@@ -1,0 +1,52 @@
+# Uniti OS
+
+**Uniti OS v1** — the implementation. What the system does is in [the specification](specification/spec/); how it is built and run, in [the implementation guide](specification/implementation/README.md); the form of its models, in [the Uniti Standard](standard/README.md). Both are held here at a locked version, as git submodules:
+
+| Source | Locked at |
+|---|---|
+| The specification and the implementation guide | `v1.0` |
+| The Uniti Standard | `v0.1.0` |
+
+Clone with `git clone --recurse-submodules`, or run `git submodule update --init` after cloning.
+
+Licensed under the [Apache License 2.0](LICENSE).
+
+## Progress
+
+Built in [stages](specification/implementation/2-stages.md#stages) 0 – 8, each adding one capability through every layer.
+
+| Stage | Capability | Status |
+|---|---|---|
+| **0** | **Preparing** | **Under way** |
+| 1 | Remember | — |
+| 2 | Understand, Answer & Explain | — |
+| 3 | Act | — |
+| 4 | Notice | — |
+| 5 | Learn and build | — |
+| 6 | Anticipate | — |
+| 7 | Presentation and documents | — |
+| 8 | Hardening and freezing | — |
+
+### Stage 0 — preparing
+
+**Done when:** a server is installed from nothing by the recipe, and a signed build installs itself on the preview.
+
+| Step | Status |
+|---|---|
+| The coding agents' environment — rules of work, agents of their own | In review |
+| The specification and the standard locked as submodules | In review |
+| The rule of merging — the main branch protected | Waiting: the coding agents' account |
+| Minimal CI, as plain scripts | — |
+| The matters of stage 0: the tool for the browser's libraries, the waiting period for new versions | — |
+| The keys: the root, CI's working key, the key of the base modules, and their sheet | Waiting: the hardware security keys |
+| A signed build at every merge | — |
+| Installing by pull — fetch, check the signature, install, check health, go back on failure | — |
+| The recipe of installation, tried on a local virtual machine | — |
+| The front page | — |
+| The preview: one virtual machine in the cloud, from the recipe | Waiting: the cloud account, at the end of stage 0 |
+
+**Parked by a finding:** none.
+
+## For coding agents
+
+Read [`CLAUDE.md`](CLAUDE.md) first.
