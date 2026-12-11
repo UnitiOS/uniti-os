@@ -87,9 +87,9 @@ The system's owner is brought **only what the system's owner must decide**. Ever
 
 | | |
 |---|---|
-| **The coding agents' account** | A machine account of their own on the repository's host, apart from the system's owner's |
+| **The account** | **For now, the system's owner's account** on the repository's host. The host cannot tell the coding agent from the system's owner, so the rules below rest on this file — keep them exactly |
 | **Working branches** | Named `stage-N/<topic>`. The coding agent pushes them and opens requests to merge **without asking each time** |
-| **The main branch** | Protected: a change only through a request to merge, CI green, and the system's owner's approval. **The coding agent never merges**, never pushes to `main`, never bypasses a protection |
+| **The main branch** | Protected: a change only through a request to merge, never by a push. **Only the system's owner merges**, from the report. **The coding agent never merges, never approves, never pushes to `main`, never changes a protection** — even though the account could |
 | **A request to merge** | Carries its report: the part of the specification it implements and its version; what changed, in the words of the business; the tests run and their results; what was decided alone; the libraries added or updated, with the reviewer's report. **Short and readable without the code** |
 | **The specification's repository** | Changes are committed locally; **pushed and tagged only with the system's owner's approval** — it is public |
 | **Commits** | Small, each with a message that names what it holds; the decisions it follows named by ID |
