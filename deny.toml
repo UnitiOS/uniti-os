@@ -1,0 +1,40 @@
+# cargo-deny, run at every build (D-304, point 1).
+
+[graph]
+targets = ["x86_64-unknown-linux-gnu"]
+all-features = true
+
+[advisories]
+# Advisories of the RustSec database: a known vulnerability fails the build.
+yanked = "deny"
+unmaintained = "workspace"
+
+[licenses]
+# The first filter (D-120): permissive licences only.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "PostgreSQL",
+    "CC0-1.0",
+]
+confidence-threshold = 0.93
+# The list is the rule, not a list of what is used today.
+unused-allowed-license = "allow"
+# The named exceptions (D-300, D-302) are added here, by crate, when the
+# library enters — for example `webauthn-rs` under MPL-2.0.
+exceptions = []
+
+[bans]
+wildcards = "deny"
+multiple-versions = "warn"
+
+[sources]
+# Only crates.io; no other registry, no git.
+unknown-registry = "deny"
+unknown-git = "deny"

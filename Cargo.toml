@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = ["uniti"]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.lints.rust]
+# No unchecked code without a written reason (D-335): a crate that needs it
+# overrides this with its reason beside the override.
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
