@@ -4,7 +4,7 @@
 
 | Source | Locked at |
 |---|---|
-| The specification and the implementation guide | `v1.0` |
+| The specification and the implementation guide | `v1.0.1` |
 | The Uniti Standard | `v0.1.0` |
 
 Clone with `git clone --recurse-submodules`, or run `git submodule update --init` after cloning.
