@@ -36,12 +36,12 @@ Built in [stages](specification/implementation/2-stages.md#stages) 0 – 8, each
 | The coding agents' environment — rules of work, agents of their own | In review |
 | The specification and the standard locked as submodules | In review |
 | The rule of merging — the main branch protected | Done |
-| Minimal CI, as plain scripts | — |
-| The matters of stage 0: the tool for the browser's libraries, the waiting period for new versions | — |
-| The keys, in software: the root, CI's working key, the key of the base modules, and their sheet | — |
-| A signed build at every merge | — |
-| Installing by pull — fetch, check the signature, install, check health, go back on failure | — |
-| The recipe of installation, tried on a local virtual machine | — |
+| Minimal CI, as plain scripts — formatting, lints, tests, libraries | In review |
+| The matters of stage 0: the tool for the browser's libraries (Yarn 4), the waiting period for new versions (seven days) | Decided; recorded in the specification, not yet published |
+| The keys, in software: the root, CI's working key, the key of the base modules, and their sheet | Scripts ready; waiting for the system's owner to run them |
+| A signed build at every merge | In review; publishes once CI's key exists |
+| Installing by pull — fetch, check the signature, install, check health, go back on failure | In review; checked locally |
+| The recipe of installation, tried on a local virtual machine | In review; `deploy/check-recipe.sh` passed 11 of 11 on a fresh Debian 13 |
 | The front page — prepared; put on line with the domain | — |
 
 **Parked by a finding:** none.

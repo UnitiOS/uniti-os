@@ -1,0 +1,10 @@
+[package]
+name = "uniti"
+version = "0.0.0"
+description = "The Uniti OS program. In stage 0 it only answers its address of health, so that a signed build can be installed and checked."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

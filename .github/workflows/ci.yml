@@ -1,0 +1,50 @@
+# CI: the steps are plain scripts in scripts/ci/, so that CI can move to another
+# service without being written again (D-306, point 2). CI may read the
+# repository and publish builds; it can never push to main (D-306, D-382).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/ci/tools.sh
+      - run: scripts/ci/check.sh
+
+  preview-build:
+    # Every merge is a signed build for the preview (D-305, D-338).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # to publish a release; main is protected against pushes
+    concurrency:
+      group: preview-build
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/ci/build.sh "$GITHUB_RUN_NUMBER" out
+      - name: sign and publish
+        env:
+          PREVIEW_SIGNING_KEY: ${{ secrets.PREVIEW_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$PREVIEW_SIGNING_KEY" ] || [ ! -f keys/ci-preview-cert.pub ]; then
+            echo "::notice::No signing key yet: the build is made but not published."
+            exit 0
+          fi
+          scripts/ci/sign.sh out/uniti-preview.tar.gz
+          scripts/ci/publish.sh "$GITHUB_RUN_NUMBER" out
