@@ -29,7 +29,7 @@ Built in [stages](specification/implementation/2-stages.md#stages) 0 – 8, each
 
 ### Stage 0 — preparing
 
-**Done when:** a server is installed from nothing by the recipe, and a signed build installs itself on the preview.
+**Done when:** a server is installed from nothing by the recipe, and a signed build installs itself — on a local virtual machine standing for the preview, the build fetched from GitHub. The cloud and the domain come when the preview is opened to others.
 
 | Step | Status |
 |---|---|
@@ -38,12 +38,11 @@ Built in [stages](specification/implementation/2-stages.md#stages) 0 – 8, each
 | The rule of merging — the main branch protected | Done |
 | Minimal CI, as plain scripts | — |
 | The matters of stage 0: the tool for the browser's libraries, the waiting period for new versions | — |
-| The keys: the root, CI's working key, the key of the base modules, and their sheet | Waiting: the hardware security keys |
+| The keys, in software: the root, CI's working key, the key of the base modules, and their sheet | — |
 | A signed build at every merge | — |
 | Installing by pull — fetch, check the signature, install, check health, go back on failure | — |
 | The recipe of installation, tried on a local virtual machine | — |
-| The front page | — |
-| The preview: one virtual machine in the cloud, from the recipe | Waiting: the cloud account, at the end of stage 0 |
+| The front page — prepared; put on line with the domain | — |
 
 **Parked by a finding:** none.
 

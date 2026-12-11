@@ -92,13 +92,14 @@ The system's owner is brought **only what the system's owner must decide**. Ever
 | **The main branch** | Protected: a change only through a request to merge, never by a push. **Only the system's owner merges**, from the report. **The coding agent never merges, never approves, never pushes to `main`, never changes a protection** — even though the account could |
 | **A request to merge** | Carries its report: the part of the specification it implements and its version; what changed, in the words of the business; the tests run and their results; what was decided alone; the libraries added or updated, with the reviewer's report. **Short and readable without the code** |
 | **The specification's repository** | Changes are committed locally; **pushed and tagged only with the system's owner's approval** — it is public |
-| **Commits** | Small, each with a message that names what it holds; the decisions it follows named by ID |
+| **Commits** | Small, each with a message that names what it holds; the decisions it follows named by ID. **The author's e-mail is the host's private "noreply" address**, never a personal one (D-387) |
 
 **Never without the system's owner's approval:** making anything public, creating an account or a service, spending money, pushing to `main` of any repository, changing the settings of the repository's host.
 
 ## 7. Secrets, keys, and the sheet
 
-- **No secret in any repository** — no private key, PIN, token, password, or the content of a vault. CI's working key lives only in the CI service's encrypted secrets.
+- **No secret in any repository** — no private key, PIN, passphrase, token, password, or the content of a vault. CI's working key lives only in the CI service's encrypted secrets.
+- **For now every key is in software** (D-385), encrypted with a passphrase. **The system's owner makes the keys on their own machine, from a script of this repository; the coding agent never sees a passphrase or a private key**, and never asks for one.
 - **What is made and cannot be made again is recorded when it is made**, on **the sheet** (D-315): what was made, where every copy is kept, who knows, how to restore. **Never a secret.** The sheet names places and people, so **it is kept by the system's owner, outside every public repository**; the coding agent prepares its text.
 - The keys and who holds them: [the guide, operations](specification/implementation/4-operations.md#keys-and-releases). The format of every signature: [§5 releases](specification/spec/5-technology.md#releases).
 
