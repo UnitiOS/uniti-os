@@ -1,1 +1,15 @@
 /target
+
+# Never committed: secrets, private keys, files of credentials (CLAUDE.md §7).
+# Only public halves (*.pub) live in keys/.
+*credentials*
+*.csv
+*.pem
+*.key
+.env
+.env.*
+keys/*
+!keys/*.pub
+!keys/*.sh
+!keys/README.md
+!keys/revoked.krl
