@@ -35,7 +35,7 @@ Built in [stages](specification/implementation/2-stages.md#stages) 0 – 8, each
 |---|---|
 | The coding agents' environment — rules of work, agents of their own | In review |
 | The specification and the standard locked as submodules | In review |
-| The rule of merging — the main branch protected | Waiting: the coding agents' account |
+| The rule of merging — the main branch protected | Done |
 | Minimal CI, as plain scripts | — |
 | The matters of stage 0: the tool for the browser's libraries, the waiting period for new versions | — |
 | The keys: the root, CI's working key, the key of the base modules, and their sheet | Waiting: the hardware security keys |
