@@ -1,0 +1,6 @@
+[submodule "specification"]
+	path = specification
+	url = ../uniti-os-spec.git
+[submodule "standard"]
+	path = standard
+	url = ../uniti-standard.git
