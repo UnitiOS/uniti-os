@@ -35,14 +35,14 @@ Built in [stages](specification/implementation/2-stages.md#stages) 0 – 8, each
 |---|---|
 | The coding agents' environment — rules of work, agents of their own | Done |
 | The specification and the standard locked as submodules | Done; the specification at `v1.0.2` |
-| The rule of merging — the main branch protected | Done |
-| Minimal CI, as plain scripts — formatting, lints, tests, libraries | In review |
+| The rule of merging — the main branch protected; CI's check required before a merge | Done |
+| Minimal CI, as plain scripts — formatting, lints, tests, libraries | Done |
 | The matters of stage 0: the tool for the browser's libraries (Yarn 4), the waiting period for new versions (seven days) | Done; published in `v1.0.2` |
 | The keys, in software: the root, CI's working key, the key of the base modules, and their sheet | Made by the system's owner on 11 Dec 2026; their public halves in `keys/`; the sheet kept by the system's owner |
-| A signed build at every merge | In review; CI's key is in place, so the first merge publishes `preview-N` |
-| Installing by pull — fetch, check the signature, install, check health, go back on failure | In review; checked locally |
-| The recipe of installation, tried on a local virtual machine | In review; `deploy/check-recipe.sh` passed 11 of 11 on a fresh Debian 13 |
-| The cloud for the preview: AWS, one small VM in the cheapest region, a budget alert (D-390) | Account connected; budget alert set; the VM made after this merge |
+| A signed build at every merge | Done; the first, `preview-3`, published 11 Dec 2026 |
+| Installing by pull — fetch, check the signature, install, check health, go back on failure | Done; checked locally, then on the preview |
+| The recipe of installation, tried on a local virtual machine | Done; `deploy/check-recipe.sh` passed 11 of 11 on a fresh Debian 13 |
+| The cloud for the preview: AWS, one small VM in the cheapest region, a budget alert (D-390) | Done; the recipe run on the VM from nothing on 12 Dec 2026 and `preview-3` installed and healthy; **the build of this merge must install itself there** |
 | The front page — prepared; put on line with the domain, outside the cloud | — |
 
 **Parked by a finding:** none.
