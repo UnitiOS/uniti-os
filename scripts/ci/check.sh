@@ -7,6 +7,11 @@ BIN="${UNITI_TOOLS:-$HOME/.local/bin}"
 
 echo "== formatting";   cargo fmt --all --check
 echo "== lints";        cargo clippy --workspace --all-targets --locked -- -D warnings
+echo "== module corpus"
+# The standard's cases through the translator, and the system's samples,
+# for the graph's compiler to be tested on (the C2 build sheet).
+UNITI_CORPUS="$(mktemp -d)/corpus"; export UNITI_CORPUS
+python3 -B tools/corpus/translate.py "$UNITI_CORPUS"
 echo "== tests";        cargo test --workspace --locked
 echo "== libraries";    "$BIN/cargo-deny" --locked check
 echo "== manifests";    python3 -m unittest discover -q -s tools/manifest-check
