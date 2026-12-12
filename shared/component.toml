@@ -1,0 +1,12 @@
+# The manifest of the shared folder (D-323; its format D-394): types of data
+# and helpers only — no doors, no reach outside, and it uses no component.
+
+role = "Types of data and helpers shared by every component, with no doors and no reach outside."
+specification = "specification/implementation/2-stages.md"
+judges = "none"
+addresses = []
+
+[reach]
+files = []
+tables = []
+network = []

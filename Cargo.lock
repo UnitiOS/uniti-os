@@ -3,5 +3,49 @@
 version = 4
 
 [[package]]
+name = "doors-in"
+version = "0.0.0"
+
+[[package]]
+name = "evaluator"
+version = "0.0.0"
+
+[[package]]
+name = "identity"
+version = "0.0.0"
+
+[[package]]
+name = "kernel"
+version = "0.0.0"
+
+[[package]]
+name = "model-store"
+version = "0.0.0"
+
+[[package]]
+name = "module-lifecycle"
+version = "0.0.0"
+
+[[package]]
+name = "presentation"
+version = "0.0.0"
+
+[[package]]
+name = "reactions-and-clock"
+version = "0.0.0"
+
+[[package]]
+name = "read-gate"
+version = "0.0.0"
+
+[[package]]
+name = "shared"
+version = "0.0.0"
+
+[[package]]
 name = "uniti"
+version = "0.0.0"
+
+[[package]]
+name = "write-gate"
 version = "0.0.0"
