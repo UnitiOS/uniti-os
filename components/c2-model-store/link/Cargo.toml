@@ -1,0 +1,17 @@
+[package]
+name = "model-store-link"
+description = "C2 — Model store: the linker — a module set: its modules, names resolved across them, what applies to what, effective choice lists, contributions, and the set fingerprint."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model-store-text = { path = "../text" }
+model-store-ir = { path = "../ir" }
+
+[dev-dependencies]
+model-store-read = { path = "../read" }
