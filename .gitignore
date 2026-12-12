@@ -13,3 +13,6 @@ keys/*
 !keys/*.sh
 !keys/README.md
 !keys/revoked.krl
+
+# Python caches of the build tools
+__pycache__/
