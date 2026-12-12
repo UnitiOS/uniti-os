@@ -1,0 +1,17 @@
+[package]
+name = "model-store-check"
+description = "C2 — Model store: the checks of completeness — what a module version must hold before it is frozen."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model-store-text = { path = "../text" }
+model-store-ir = { path = "../ir" }
+
+[dev-dependencies]
+model-store-read = { path = "../read" }
