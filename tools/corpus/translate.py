@@ -12,7 +12,10 @@ against it.
 
 Writes the documents in `<folder>/standard/<case>/` and
 `<folder>/system/<group>/`, and `<folder>/fingerprints.tsv`: one line per
-document, its path in the folder, a tab, its fingerprint.
+document, its path in the folder, a tab, its fingerprint. And
+`<folder>/complete.tsv`: for every module of the standard, its path, a tab,
+and `complete` or `incomplete` as the reference calculator's check of the
+full form judges it (appendix A §2.8).
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ sys.path[:0] = [str(STANDARD / "reference"), str(TOOL)]
 
 import document as D          # noqa: E402
 import from_notation as F     # noqa: E402
+from calculator import completeness  # noqa: E402
 from calculator.module_set import ModuleSet  # noqa: E402
 
 LIBRARY = sorted((STANDARD / "content").rglob("*.md"))
@@ -40,7 +44,7 @@ FILES = sorted((STANDARD / "conformance").glob("[0-9]*.md")) + LIBRARY
 def main() -> int:
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    lines = []
+    lines, judged = [], []
     modules = {f: F.read(f.read_text(encoding="utf-8"), markdown=True) for f in FILES}
     for f in FILES:
         other = [m for p in LIBRARY if p != f for m in modules[p]]
@@ -52,6 +56,7 @@ def main() -> int:
             path = folder / f"{doc['module'].replace('/', '.')}@{doc['version']}.json"
             (out / path).write_text(D.pretty(doc), encoding="utf-8", newline="\n")
             lines.append(f"{path.as_posix()}\t{D.fingerprint(doc)}")
+            judged.append(f"{path.as_posix()}\t{'incomplete' if completeness.check(m) else 'complete'}")
     for sample in sorted(SAMPLES.rglob("*.json")):
         text = sample.read_text(encoding="utf-8")
         path = Path("system") / sample.relative_to(SAMPLES)
@@ -59,6 +64,7 @@ def main() -> int:
         (out / path).write_text(text, encoding="utf-8", newline="\n")
         lines.append(f"{path.as_posix()}\t{D.fingerprint(D.load(text))}")
     (out / "fingerprints.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    (out / "complete.tsv").write_text("\n".join(judged) + "\n", encoding="utf-8", newline="\n")
     print(f"corpus: {len(lines)} documents in {out}")
     return 0
 
