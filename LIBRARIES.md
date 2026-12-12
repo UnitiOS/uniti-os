@@ -10,15 +10,16 @@
 | **The waiting period** | **Seven days** from a version's publication (D-389), for every library pulled in, not only the direct ones. A version that fixes an advisory touching v1 may be taken sooner, its review saying so |
 | **Every addition or update** | Reviewed by a separate session, by a fixed list ([the reviewer](.claude/agents/library-update-reviewer.md), D-329); its report attached to the request to merge |
 | **Cryptography** | Only from a library: no primitive or protocol written anew (D-222, principle 4). A library of cryptography is marked in this list |
+| **Notices** | MIT, Apache-2.0, and Unicode-3.0 ask that their notice travel with every copy. **A release carries the notices of every library built into it**, gathered from `vendor/` — added to the build with the first library the program links (today none: the preview's program uses no library yet) |
 
 ## In use — Rust
 
-| Library | Version | Licence | Used by | Why | Not chosen |
-|---|---|---|---|---|---|
-| `sha2` — **cryptography** | 0.11.3 | MIT or Apache-2.0 | C2, the module text | The fingerprint of a module document is SHA-256 over its canonical form (D-61, D-369). Of the RustCrypto project, the common implementation of SHA-2 in Rust | Writing SHA-256 ourselves — against "no cryptography of our own"; `ring` — larger, with code in C and assembly to build |
-| `unicode-normalization` | 0.1.26 | MIT or Apache-2.0, and Unicode-3.0 for its tables | C2, the module text | Text in a module document must be in the normal form NFC (principle 8, check `module.1`); the check needs Unicode's own tables | Copying Unicode's tables ourselves — a second copy to keep up with every version of Unicode |
+| Library | Version | Licence | Maintained by | Used by | Why | Not chosen |
+|---|---|---|---|---|---|---|
+| `sha2` — **cryptography** | 0.11.3 | MIT or Apache-2.0 | The RustCrypto project | C2, the module text | The fingerprint of a module document is SHA-256 over its canonical form (D-61, D-369). Of the RustCrypto project, the common implementation of SHA-2 in Rust | Writing SHA-256 ourselves — against "no cryptography of our own"; `ring` — larger, with code in C and assembly to build |
+| `unicode-normalization` | 0.1.26 | MIT or Apache-2.0, and Unicode-3.0 for its tables | The unicode-rs project | C2, the module text | Text in a module document must be in the normal form NFC (principle 8, check `module.1`); the check needs Unicode's own tables | Copying Unicode's tables ourselves — a second copy to keep up with every version of Unicode |
 
-**Pulled in by them**, each past the waiting period when taken: `block-buffer` 0.12.1, `cfg-if` 1.0.5, `cpufeatures` 0.3.1, `crypto-common` 0.2.2, `digest` 0.11.3, `hybrid-array` 0.4.15, `libc` 0.2.191 (on some processors only), `typenum` 1.20.1 (by `sha2`); `tinyvec` 1.13.3 (by `unicode-normalization`). `block-buffer`, `cpufeatures`, and `hybrid-array` were held one version back, their newest being younger than seven days on 12 Dec 2026.
+**Pulled in by them**, each past the waiting period when taken: `block-buffer` 0.12.1, `cfg-if` 1.0.5, `cpufeatures` 0.3.1, `crypto-common` 0.2.2, `digest` 0.11.3, `hybrid-array` 0.4.15, `libc` 0.2.191 (on some processors only), `typenum` 1.20.1 (by `sha2`); `tinyvec` 1.13.3 (by `unicode-normalization`). `digest`, `block-buffer`, and `crypto-common` are parts of `sha2`'s project, so cryptography too. `block-buffer`, `cpufeatures`, and `hybrid-array` were held one version back, their newest being younger than seven days on 12 Dec 2026.
 
 ## Decided, not yet in use
 
