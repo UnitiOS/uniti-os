@@ -34,7 +34,7 @@ Built in [stages](specification/implementation/2-stages.md#stages) 0 – 8, each
 | Step | What | Status |
 |---|---|---|
 | 1a | The components' folders, their manifests, and the checker of manifests in CI (D-323 – D-325, D-394) | Done |
-| 1b | The graph's compiler: reading module text, checking it, linking a set; the standard's cases through the translator | Under way — part 1 (reading a document, its fingerprint, every document of the standard and the system's samples read) in review |
+| 1b | The graph's compiler: reading module text, checking it, linking a set; the standard's cases through the translator | Under way — part 1 (reading a document, its fingerprint) and part 2 (the form readers and the intermediate representation; the standard's forms read in full) in review |
 | 1c | The kernel: the journal, the value store, two times, corrections | — |
 | 1d | The content of the base modules, approved by the system's owner first (D-392); the birth package frozen and signed with the key of the base modules | — |
 | 1e | The write gate's stages, the read gate's floor, the evaluator's part for the birth package, the clock | — |
