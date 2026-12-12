@@ -1,0 +1,12 @@
+[package]
+name = "kernel"
+description = "The door crate of C1 — Kernel: the only part other components may use."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

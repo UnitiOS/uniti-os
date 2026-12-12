@@ -1,6 +1,19 @@
 [workspace]
 resolver = "3"
-members = ["uniti"]
+members = [
+    "uniti",
+    "shared",
+    "components/c1-kernel/door",
+    "components/c2-model-store/door",
+    "components/c3-evaluator/door",
+    "components/c4-write-gate/door",
+    "components/c5-reactions-and-clock/door",
+    "components/c6-doors-in/door",
+    "components/c7-identity/door",
+    "components/c10-module-lifecycle/door",
+    "components/c12-read-gate/door",
+    "components/c13-presentation/door",
+]
 
 [workspace.package]
 edition = "2024"

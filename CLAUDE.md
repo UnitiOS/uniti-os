@@ -42,6 +42,8 @@ The system's owner is brought **only what the system's owner must decide**. Ever
 | | Accounts, money, anything made public, anything pushed to a branch that is not a working branch |
 | | **Whenever the coding agent is unsure, or the sources conflict — unsure counts as important** |
 
+*(D-392)* **The content of the base modules is approved before its code:** the coding agent writes each part in the specification's repository and shows it to the system's owner as cards and examples in the words of the business; the code of the birth package that uses it is written only after the system's owner approves it.
+
 **Safeguards:**
 
 1. **Check against the sources before deciding alone**, not after being asked.
@@ -121,6 +123,14 @@ The system's owner is brought **only what the system's owner must decide**. Ever
 | **The shared folder** | One, for types of data and helpers only: no doors, no reach outside (no files, no tables, no network), and it uses no component |
 | **The shell** | One TypeScript package; it reaches the server **only through the doors**, never server code |
 | **The checker of manifests** | Runs in CI from stage 1; a refusal fails CI like a failed test |
+
+**How the code is laid out**, so that the checker ([`tools/manifest-check`](tools/manifest-check/check.py)) can read it:
+
+- A component is the folder `components/c<N>-<name>/`, named as its file in the specification (`c1-kernel`, `c4-write-gate`, …), with its manifest **`component.toml`** (D-394).
+- **Its door crate is the crate named `<name>`** (folder `door/`); its other crates are named `<name>-<part>`.
+- **A door is a public module `door_<number>`** of the door crate, numbered as in the component's "Its doors"; another component uses it by the path `<name>::door_<number>`, and lists it in `[[uses]]`.
+- The shared folder is `shared/`, with a manifest of its own. **The program** that assembles the components is `uniti/`, and build tools are under `tools/`: neither is a component, and both use only door crates.
+- A crossing is made only by its judge: the kernel's door 1 by the write gate, the graph's door 49 by the module lifecycle, the evaluator's answering doors never by the doors in, the doors out, or presentation.
 
 ## 10. Practice of coding
 

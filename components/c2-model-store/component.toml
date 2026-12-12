@@ -1,0 +1,27 @@
+# The manifest of C2 — Model store (D-323 – D-325; its format D-394).
+# Checked against the code in CI by tools/manifest-check.
+
+role = "Holds what it means: the store of frozen module versions, the one compiler, and the compiled models."
+specification = "specification/spec/3-components/c2-model-store/README.md"
+
+# The crossing it judges: facts-in, model-in, meaning-out, or none (I-B4).
+judges = "none"
+
+# The content addresses it relies on (D-84).
+addresses = []
+
+# Its doors, one [[offers]] per door of its door crate, as each is built:
+#   [[offers]]
+#   door = 1
+#   name = "..."
+
+# The doors of other components it uses, one [[uses]] per component:
+#   [[uses]]
+#   component = "c1-kernel"
+#   doors = [1, 2]
+
+# Its reach outside the process; an empty list means none.
+[reach]
+files = []
+tables = []
+network = []

@@ -17,8 +17,8 @@ Built in [stages](specification/implementation/2-stages.md#stages) 0 – 8, each
 
 | Stage | Capability | Status |
 |---|---|---|
-| **0** | **Preparing** | **Under way** |
-| 1 | Remember | — |
+| 0 | Preparing | Done, 12 Dec 2026 |
+| **1** | **Remember** | **Under way** |
 | 2 | Understand, Answer & Explain | — |
 | 3 | Act | — |
 | 4 | Notice | — |
@@ -27,23 +27,25 @@ Built in [stages](specification/implementation/2-stages.md#stages) 0 – 8, each
 | 7 | Presentation and documents | — |
 | 8 | Hardening and freezing | — |
 
-### Stage 0 — preparing
+### Stage 1 — remember
 
-**Done when:** a server is installed from nothing by the recipe, and a signed build installs itself — on a local virtual machine standing for the preview, then on the preview's one VM on AWS (D-390), the build fetched from GitHub. The domain and the front page come later, outside the cloud.
+**Done when:** the standard's conformance cases with no calculation rule pass; **a person records and reads in the shell, and an agent on an outside platform reads and writes through MCP**; reading at two times. Tried on a local installation (`localhost`) until a domain exists (D-386).
 
-| Step | Status |
-|---|---|
-| The coding agents' environment — rules of work, agents of their own | Done |
-| The specification and the standard locked as submodules | Done; the specification at `v1.0.2` |
-| The rule of merging — the main branch protected; CI's check required before a merge | Done |
-| Minimal CI, as plain scripts — formatting, lints, tests, libraries | Done |
-| The matters of stage 0: the tool for the browser's libraries (Yarn 4), the waiting period for new versions (seven days) | Done; published in `v1.0.2` |
-| The keys, in software: the root, CI's working key, the key of the base modules, and their sheet | Made by the system's owner on 11 Dec 2026; their public halves in `keys/`; the sheet kept by the system's owner |
-| A signed build at every merge | Done; the first, `preview-3`, published 11 Dec 2026 |
-| Installing by pull — fetch, check the signature, install, check health, go back on failure | Done; checked locally, then on the preview |
-| The recipe of installation, tried on a local virtual machine | Done; `deploy/check-recipe.sh` passed 11 of 11 on a fresh Debian 13 |
-| The cloud for the preview: AWS, one small VM in the cheapest region, a budget alert (D-390) | Done; the recipe run on the VM from nothing on 12 Dec 2026 and `preview-3` installed and healthy; **the build of this merge must install itself there** |
-| The front page — prepared; put on line with the domain, outside the cloud | — |
+| Step | What | Status |
+|---|---|---|
+| 1a | The components' folders, their manifests, and the checker of manifests in CI (D-323 – D-325, D-394) | In review |
+| 1b | The graph's compiler: reading module text, checking it, linking a set; the standard's cases through the translator | — |
+| 1c | The kernel: the journal, the value store, two times, corrections | — |
+| 1d | The content of the base modules, approved by the system's owner first (D-392); the birth package frozen and signed with the key of the base modules | — |
+| 1e | The write gate's stages, the read gate's floor, the evaluator's part for the birth package, the clock | — |
+| 1f | Identity: founding, invitations, passkeys, the confirmation page for one act, agents' login (D-391) | — |
+| 1g | The API and MCP generated | — |
+| 1h | The shell with the generated base; the visual prototype, judged by the system's owner by looking (started early, beside the others) | — |
+| 1i | The example of the capability, the outside agent's test, the report | — |
+
+### Stage 0 — preparing (done)
+
+A server is installed from nothing by the recipe, and a signed build installs itself — tried on a local virtual machine, then on the preview's VM on AWS, where `preview-5` installed itself on 12 Dec 2026.
 
 **Parked by a finding:** none.
 
