@@ -121,6 +121,16 @@ def rust_files(repo: Path, root: Path) -> list[Path]:
     return sorted((repo / root).rglob("*.rs"))
 
 
+# The folders of a crate whose code never runs in the system: a test may read
+# its fixtures from files, and that is no reach of the component.
+NOT_IN_THE_SYSTEM = {"tests", "benches"}
+
+
+def product_files(repo: Path, root: Path) -> list[Path]:
+    return [p for p in rust_files(repo, root)
+            if not NOT_IN_THE_SYSTEM & set(p.relative_to(repo / root).parts[:1])]
+
+
 def check(repo: Path, meta: dict) -> list[str]:
     refusals: list[str] = []
 
@@ -277,7 +287,7 @@ def check(repo: Path, meta: dict) -> list[str]:
             for kind, libs in REACH_LIBRARIES.items():
                 for lib in sorted(crate.libraries & libs):
                     reached.setdefault(kind, []).append(f"{crate.name} depends on {lib}")
-            for path in rust_files(repo, crate.root):
+            for path in product_files(repo, crate.root):
                 text = path.read_text(encoding="utf-8")
                 for kind, patterns in REACH_PATHS.items():
                     for pat in patterns:
