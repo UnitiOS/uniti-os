@@ -1,0 +1,10 @@
+# The sources of every library are copied into the repository, in vendor/
+# (D-304, point 1): a build reads them from there, never from the network.
+# Refreshed only with `cargo vendor --locked --versioned-dirs vendor`, after a
+# change to Cargo.lock reviewed by the library reviewer (D-329).
+
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "vendor"

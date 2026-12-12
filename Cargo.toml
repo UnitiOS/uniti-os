@@ -5,6 +5,7 @@ members = [
     "shared",
     "components/c1-kernel/door",
     "components/c2-model-store/door",
+    "components/c2-model-store/text",
     "components/c3-evaluator/door",
     "components/c4-write-gate/door",
     "components/c5-reactions-and-clock/door",
