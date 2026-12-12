@@ -14,7 +14,9 @@
 //!
 //! Version 1 holds the standard's forms in full, the system's parts that
 //! stand on their cards (settings, titles, clauses, the parts of an action),
-//! and keeps a card of a system form not yet read as [`Body::NotYetRead`]:
+//! the kind of action and the read rule with their examples `call` and
+//! `sees` (stage 1), and keeps a card of a system form not yet read as
+//! [`Body::NotYetRead`]:
 //! its reader is built in the stage that builds the form
 //! ([the conformance suites by stage](../../../../specification/implementation/2-stages.md#the-conformance-suites-by-stage)).
 
@@ -109,6 +111,10 @@ pub enum Body {
     Constraint(Constraint),
     Contribution(Contribution),
     Example(Box<Example>),
+    /// The system's: what an action records together (D-71).
+    ActionKind(ActionKind),
+    /// The system's: who may know what (D-82, D-181).
+    ReadRule(ReadRule),
     /// A card of a system form whose reader is built in a later stage: its
     /// form and its parts, kept exactly as written.
     NotYetRead {
@@ -209,6 +215,100 @@ pub struct Contribution {
     /// The concept and the property it adds to.
     pub to: Option<(String, String)>,
     pub rule: Rule,
+}
+
+/// A kind of action: what is recorded together; it judges nothing (D-71).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ActionKind {
+    /// The entities of the action, each under a name.
+    pub entities: Option<BTreeMap<String, ActionEntity>>,
+    /// The parts the caller gives, each under the name the caller uses.
+    pub given: Option<BTreeMap<String, Given>>,
+    /// The facts always stated: by entity, then by property.
+    pub fixed: Option<BTreeMap<String, BTreeMap<String, Fixed>>>,
+    pub reason_required: bool,
+    /// The facts are given by the caller as written (the merge, D-96).
+    pub as_written: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ActionEntity {
+    pub concept: Option<String>,
+    /// A generic kind: an existing entity of any concept (D-85).
+    pub which_concept: Option<Which>,
+    /// The caller may name a concept below `concept` for a new entity.
+    pub narrower: bool,
+    pub is: Option<EntityIs>,
+    pub repeats: bool,
+    /// For an entity that repeats: the entity each one belongs to.
+    pub within: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntityIs {
+    New,
+    Existing,
+    ExistingOrNew,
+}
+
+/// What a generic kind lets the caller name (D-85).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Which {
+    Any,
+    /// Only a property with the mark for settings.
+    Setting,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Given {
+    pub entity: Option<String>,
+    pub property: Option<String>,
+    pub which_property: Option<Which>,
+    pub required: bool,
+    pub many: bool,
+    /// Left out: set.
+    pub mode: Option<Mode>,
+    /// *D-159:* given only where its entity is created.
+    pub when_new: bool,
+}
+
+/// How a value enters; left out, it is set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Add,
+    End,
+    Correct,
+    Retract,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Fixed {
+    /// None for a fact that ends or retracts the value in force.
+    pub value: Option<FixedValue>,
+    pub mode: Option<Mode>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FixedValue {
+    /// A fixed value or a choice: the same in every call.
+    Value(Value),
+    /// Another entity of the action.
+    Entity(String),
+    /// The actor of the call.
+    Actor,
+    /// The approver if the call names one, otherwise the actor.
+    Responsible,
+}
+
+/// A read rule (D-181): it opens, or with `closes` it closes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReadRule {
+    pub concept: Option<String>,
+    /// The properties it names; none for the whole concept.
+    pub properties: Option<Vec<String>>,
+    pub closes: bool,
+    /// Yes or no; `reader` and `question_time` are its own values.
+    pub condition: Option<Node>,
 }
 
 /// A value written in a document.
@@ -360,8 +460,9 @@ pub enum Argument {
     Unit(Powers),
 }
 
-/// An example of the standard's kinds — compute, accept, reject. Examples of
-/// the system's kinds are read with their forms.
+/// An example: of the standard's kinds — compute, accept, reject — and of
+/// the system's kinds read so far — `call`, `sees`. The others are read with
+/// their forms.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Example {
     pub kind: Option<ExampleKind>,
@@ -376,6 +477,14 @@ pub struct Example {
     pub facts: Option<Facts>,
     pub action: Option<Action>,
     pub questions: Option<Vec<Question>>,
+    /// `call`: the call, and the facts it records.
+    pub call: Option<Call>,
+    /// `sees`: the entity that reads, the time of reading, and for an agent
+    /// the person it acts for and its workflow (D-186).
+    pub reader: Option<String>,
+    pub read_at: Option<String>,
+    pub on_behalf_of: Option<String>,
+    pub workflow: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -383,6 +492,80 @@ pub enum ExampleKind {
     Compute,
     Accept,
     Reject,
+    Call,
+    Sees,
+}
+
+/// The call of an example `call`: a kind of action called, and exactly the
+/// facts it records, or the constraint that rejects it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Call {
+    pub action_kind: Option<String>,
+    pub recorded: Option<String>,
+    pub actor: Option<String>,
+    pub approver: Option<String>,
+    pub reason: Option<String>,
+    pub task: Option<String>,
+    pub on_behalf_of: Option<String>,
+    pub valid: Option<String>,
+    /// By the name of the entity, those given.
+    pub entities: Option<BTreeMap<String, Vec<CallEntity>>>,
+    /// `Recorded` or `RejectedBy`.
+    pub result: Option<Outcome>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CallEntity {
+    /// The local name the example uses, also for one created.
+    pub id: Option<String>,
+    pub given: Option<BTreeMap<String, GivenValue>>,
+    pub within: Option<String>,
+    /// Created, where it may be found or created.
+    pub new: bool,
+    /// The narrower concept the caller names.
+    pub concept: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GivenValue {
+    One(Value),
+    /// For a part with `many`.
+    Many(Vec<Value>),
+    /// *D-397:* for a part with `which_property`: the property the caller
+    /// names, and its value.
+    Named {
+        property: String,
+        value: Value,
+    },
+}
+
+/// A fact a call records, at the level of meaning.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Recorded {
+    pub entity: String,
+    pub property: String,
+    pub value: Option<Value>,
+    /// Left out: a plain statement.
+    pub mark: Option<Mark>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    Added,
+    Ended,
+    Corrected,
+    Retracted,
+}
+
+/// Why a reader is not shown something (D-181, D-186).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClosedWhy {
+    /// No rule opens it, or none could tell.
+    NoOpening,
+    /// The property of an entity not there for the reader.
+    NotThere,
+    /// The floor, or a personal value for an agent with no workflow.
+    Floor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -462,6 +645,13 @@ pub enum Outcome {
         entity: Option<String>,
         at: Option<String>,
     },
+    /// An example `call`: exactly the facts recorded.
+    Recorded(Vec<Recorded>),
+    /// An example `sees`.
+    Visible,
+    Closed(ClosedWhy),
+    /// The closing rule, by its name.
+    ClosedBy(String),
 }
 
 impl Module {

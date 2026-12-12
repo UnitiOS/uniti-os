@@ -4,7 +4,7 @@
 
 | Source | Locked at |
 |---|---|
-| The specification and the implementation guide | `v1.0.4` |
+| The specification and the implementation guide | `v1.0.5` |
 | The Uniti Standard | `v0.1.0` |
 
 Clone with `git clone --recurse-submodules`, or run `git submodule update --init` after cloning.
@@ -34,7 +34,7 @@ Built in [stages](specification/implementation/2-stages.md#stages) 0 – 8, each
 | Step | What | Status |
 |---|---|---|
 | 1a | The components' folders, their manifests, and the checker of manifests in CI (D-323 – D-325, D-394) | Done |
-| 1b | The graph's compiler: reading module text, checking it, linking a set; the standard's cases through the translator | Under way — parts 1 and 2 done (reading a document, its fingerprint; the form readers and the intermediate representation); part 3 (linking a set, its fingerprint; the checks of completeness) in review |
+| 1b | The graph's compiler: reading module text, checking it, linking a set; the standard's cases through the translator | Under way — parts 1 – 3 done (reading a document, its fingerprint; the form readers and the intermediate representation; linking a set, the checks of completeness); part 4 (the system's forms of stage 1 — the kind of action and the read rule with their examples, the default of a setting; the samples of read rules brought in line) in review |
 | 1c | The kernel: the journal, the value store, two times, corrections | — |
 | 1d | The content of the base modules, approved by the system's owner first (D-392); the birth package frozen and signed with the key of the base modules | — |
 | 1e | The write gate's stages, the read gate's floor, the evaluator's part for the birth package, the clock | — |

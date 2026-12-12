@@ -1,8 +1,10 @@
 //! Cards and examples (the module text format, "Cards" and "Examples";
 //! checks `property.1`, `ordered_choices.1`, `example.1` – `example.3`).
+//! The system's forms of stage 1 are read in [`crate::system`].
 
 use crate::ctx::{Ctx, Parts, SHAPE};
 use crate::formula::{self, Names};
+use crate::system;
 use crate::written;
 use model_store_ir::{
     Action, Body, Bridge, Card, CardText, Computed, Constraint, Contribution, Example, ExampleKind,
@@ -24,11 +26,9 @@ const COMMON: &[&str] = &[
 /// The cards of the system's forms whose readers are built with their
 /// stage; kept as written until then.
 pub const NOT_YET_READ: &[&str] = &[
-    "action_kind",
     "reaction",
     "outgoing_mapping",
     "incoming_mapping",
-    "read_rule",
     "reading",
     "agent_workflow",
     "hold",
@@ -40,21 +40,32 @@ pub const NOT_YET_READ: &[&str] = &[
 
 /// The system's kinds of example, and the form each needs stated.
 const SYSTEM_EXAMPLES: &[(&str, &[&str])] = &[
-    ("call", &["action_kind"]),
     ("react", &["reaction"]),
     ("message_in", &["incoming_mapping"]),
     ("message_out", &["outgoing_mapping"]),
     ("answer", &["incoming_mapping", "outgoing_mapping"]),
-    ("sees", &["read_rule"]),
     ("agent", &["agent_workflow"]),
     ("shows", &["view"]),
     ("navigates", &["navigation"]),
 ];
 
-/// The parts only an example of a system kind has.
+/// The parts only an example of some kinds has (`example.2`).
 const SYSTEM_EXAMPLE_PARTS: &[&str] = &[
-    "call", "steps", "message", "send", "result", "reader", "read_at", "tasks", "attempts", "view",
-    "with", "expect",
+    "action",
+    "call",
+    "steps",
+    "message",
+    "send",
+    "result",
+    "reader",
+    "read_at",
+    "on_behalf_of",
+    "workflow",
+    "tasks",
+    "attempts",
+    "view",
+    "with",
+    "expect",
 ];
 
 pub fn card(c: &mut Ctx, x: &Json) -> Option<Card> {
@@ -92,6 +103,8 @@ pub fn card(c: &mut Ctx, x: &Json) -> Option<Card> {
         "helper" => &["concept", "parameters", "result", "personal", "formula"],
         "constraint" => &["concept", "message", "personal", "formula"],
         "contribution" => &["to", "personal", "formula"],
+        "action_kind" => system::ACTION_KIND,
+        "read_rule" => system::READ_RULE,
         other => {
             c.at("form", |c| {
                 c.shape(format!("{other:?} is not a form of a card"))
@@ -200,6 +213,8 @@ pub fn card(c: &mut Ctx, x: &Json) -> Option<Card> {
             message: p.read(c, "message", |c, v| c.by_language(v)),
             rule: rule(c),
         }),
+        "action_kind" => system::action_kind(c, &p),
+        "read_rule" => system::read_rule(c, &p),
         _ => Body::Contribution(Contribution {
             to: p.read(c, "to", |c, v| {
                 let q = c.object(v, &["concept", "property"], &["concept", "property"])?;
@@ -292,12 +307,18 @@ fn example(c: &mut Ctx, x: &Json) -> Option<Card> {
         "reason",
         "replaced_by",
         "facts",
-        "action",
         "questions",
     ];
+    allowed.extend(system::example_parts(kind));
+    match kind {
+        Some("call") => c.used.insert("action_kind"),
+        Some("sees") => c.used.insert("read_rule"),
+        _ => false,
+    };
+    let sees = kind == Some("sees");
     if let Json::Object(parts) = x {
         for (k, _) in parts {
-            if SYSTEM_EXAMPLE_PARTS.contains(&k.as_str()) {
+            if !allowed.contains(&k.as_str()) && SYSTEM_EXAMPLE_PARTS.contains(&k.as_str()) {
                 c.bad(
                     "example.2",
                     format!("an example of this kind holds no {k:?}"),
@@ -314,6 +335,8 @@ fn example(c: &mut Ctx, x: &Json) -> Option<Card> {
                 ("compute", ExampleKind::Compute),
                 ("accept", ExampleKind::Accept),
                 ("reject", ExampleKind::Reject),
+                ("call", ExampleKind::Call),
+                ("sees", ExampleKind::Sees),
             ],
         )
     });
@@ -342,7 +365,14 @@ fn example(c: &mut Ctx, x: &Json) -> Option<Card> {
             })
         }),
         action: p.read(c, "action", action),
-        questions: p.read(c, "questions", |c, v| c.list(v, question)),
+        questions: p.read(c, "questions", |c, v| {
+            c.list(v, |c, q| question(c, q, sees))
+        }),
+        call: p.read(c, "call", system::call),
+        reader: p.text(c, "reader"),
+        read_at: p.read(c, "read_at", time),
+        on_behalf_of: p.text(c, "on_behalf_of"),
+        workflow: p.text(c, "workflow"),
     };
     // example.1: a label names one fact of its example.
     let mut seen = std::collections::BTreeSet::new();
@@ -445,12 +475,37 @@ fn action(c: &mut Ctx, v: &Json) -> Option<Action> {
     Some(a)
 }
 
-fn question(c: &mut Ctx, v: &Json) -> Option<Question> {
+fn question(c: &mut Ctx, v: &Json, sees: bool) -> Option<Question> {
+    if sees {
+        for part in ["args", "cites"] {
+            if v.get(part).is_some() {
+                c.at(part, |c| {
+                    c.bad(
+                        "example.2",
+                        format!("a question of an example `sees` takes no {part:?}"),
+                    )
+                });
+            }
+        }
+    }
     let q = c.object(
         v,
         &["entity", "property", "args", "T", "R", "result", "cites"],
         &[],
     )?;
+    if sees {
+        return Some(Question {
+            entity: q.text(c, "entity"),
+            property: q.text(c, "property"),
+            args: None,
+            t: q.read(c, "T", time),
+            r: q.read(c, "R", time),
+            result: q.read(c, "result", |c, v| {
+                system::outcome(c, v, &["visible", "closed", "closed_by"])
+            }),
+            cites: None,
+        });
+    }
     Some(Question {
         entity: q.text(c, "entity"),
         property: q.text(c, "property"),

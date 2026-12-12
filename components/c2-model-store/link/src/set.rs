@@ -22,6 +22,10 @@ pub struct Set {
     pub applies: BTreeMap<Address, BTreeMap<Address, Applies>>,
     /// The contributions to each open computed property.
     pub contributions: BTreeMap<Address, Vec<Address>>,
+    /// The kinds of action, their names resolved (D-71).
+    pub action_kinds: BTreeMap<Address, crate::LinkedActionKind>,
+    /// The read rules, their names resolved (D-82).
+    pub read_rules: BTreeMap<Address, crate::LinkedReadRule>,
     pub findings: Vec<Finding>,
 }
 
@@ -79,11 +83,12 @@ pub struct Applies {
 
 /// What a name names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Concept,
     Property,
     ChoiceList,
     Choice,
+    Action,
     Other,
 }
 
@@ -94,6 +99,7 @@ impl Kind {
             Kind::Property => "a property",
             Kind::ChoiceList => "a choice list",
             Kind::Choice => "a choice",
+            Kind::Action => "a kind of action",
             Kind::Other => "content",
         }
     }
@@ -113,6 +119,7 @@ fn names(m: &Module) -> BTreeMap<String, Kind> {
                 Kind::ChoiceList
             }
             Body::Choice { .. } => Kind::Choice,
+            Body::ActionKind(_) => Kind::Action,
             _ => Kind::Other,
         };
         out.insert(name.clone(), kind);
@@ -120,19 +127,19 @@ fn names(m: &Module) -> BTreeMap<String, Kind> {
     out
 }
 
-fn owner(address: &str) -> &str {
+pub(crate) fn owner(address: &str) -> &str {
     address.split('/').next().unwrap_or("")
 }
 
-struct Linker<'a> {
+pub(crate) struct Linker<'a> {
     /// The members, by module address.
-    members: BTreeMap<String, &'a Module>,
-    names: BTreeMap<String, BTreeMap<String, Kind>>,
-    findings: Vec<Finding>,
+    pub(crate) members: BTreeMap<String, &'a Module>,
+    pub(crate) names: BTreeMap<String, BTreeMap<String, Kind>>,
+    pub(crate) findings: Vec<Finding>,
 }
 
 impl Linker<'_> {
-    fn bad(&mut self, m: &Module, path: &str, check: &'static str, message: String) {
+    pub(crate) fn bad(&mut self, m: &Module, path: &str, check: &'static str, message: String) {
         let at = format!(
             "{}@{}",
             m.address.as_deref().unwrap_or("?"),
@@ -161,7 +168,26 @@ impl Linker<'_> {
 
     /// A name written in `m`, resolved to the address of content of the
     /// kind wanted (appendix A §2.5).
-    fn resolve(&mut self, m: &Module, path: &str, writing: &str, want: Kind) -> Option<Address> {
+    pub(crate) fn resolve(
+        &mut self,
+        m: &Module,
+        path: &str,
+        writing: &str,
+        want: Kind,
+    ) -> Option<Address> {
+        self.resolve_as(m, path, writing, want, "CALC-17")
+    }
+
+    /// As [`Self::resolve`], a name not found reported under `check`; a name
+    /// found twice is always NOTATION-9.
+    pub(crate) fn resolve_as(
+        &mut self,
+        m: &Module,
+        path: &str,
+        writing: &str,
+        want: Kind,
+        check: &'static str,
+    ) -> Option<Address> {
         let visible = self.visible(m);
         let (module, name) = match writing.rsplit_once('/') {
             Some((module, name)) => {
@@ -169,7 +195,7 @@ impl Linker<'_> {
                     self.bad(
                         m,
                         path,
-                        "CALC-17",
+                        check,
                         format!("{writing}: the module {module} is not this module or one it uses"),
                     );
                     return None;
@@ -187,7 +213,7 @@ impl Linker<'_> {
                         self.bad(
                             m,
                             path,
-                            "CALC-17",
+                            check,
                             format!("{writing} is in neither this module nor one it uses"),
                         );
                         return None;
@@ -211,24 +237,19 @@ impl Linker<'_> {
                 self.bad(
                     m,
                     path,
-                    "CALC-17",
+                    check,
                     format!("{writing} is {}, not {}", k.word(), want.word()),
                 );
                 None
             }
             None => {
-                self.bad(
-                    m,
-                    path,
-                    "CALC-17",
-                    format!("{writing}: {module} has no {name}"),
-                );
+                self.bad(m, path, check, format!("{writing}: {module} has no {name}"));
                 None
             }
         }
     }
 
-    fn value_type(&mut self, m: &Module, path: &str, t: &ValueType) -> LinkedType {
+    pub(crate) fn value_type(&mut self, m: &Module, path: &str, t: &ValueType) -> LinkedType {
         let want = match t.kind {
             TypeKind::Reference => Some(Kind::Concept),
             TypeKind::Choice => Some(Kind::ChoiceList),
@@ -537,6 +558,9 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
             }
         }
     }
+    // The system's forms of stage 1, once effective lists and what applies
+    // are known.
+    crate::system::link(&mut l, &mut set, &members);
     // Parents: no loop (CONCEPT-10).
     for start in set.concepts.keys() {
         let mut seen = vec![start.clone()];

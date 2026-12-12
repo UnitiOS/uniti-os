@@ -5,7 +5,11 @@
 //! half-done draft reads; before it is frozen, every card holds the parts
 //! the standard requires (appendix A §2.8) — CONCEPT-1, CONCEPT-3, CALC-4,
 //! CALC-37, VALUE-12, VALUE-19 — and every call writes the arguments its
-//! form requires (NOTATION-15). Every hole is reported at once, as data.
+//! form requires (NOTATION-15); of the system's forms of stage 1, a kind of
+//! action names its entities' concepts and its parts' properties
+//! (`action_kind.1`, `action_kind.3`), and a read rule its concept and its
+//! condition (`read_rule.4`; rule 10, `read_rule.2`). Every hole is reported
+//! at once, as data.
 
 use model_store_ir::{Argument, Body, Card, Module, Node, Outcome};
 use model_store_text::Finding;
@@ -109,7 +113,37 @@ pub fn complete(m: &Module) -> Vec<Finding> {
                     lack("CALC-4", "the formula");
                 }
             }
-            Body::Example(_) | Body::NotYetRead { .. } => {}
+            Body::ActionKind(k) if !k.as_written => {
+                for (entity, e) in k.entities.iter().flatten() {
+                    if e.is.is_none() {
+                        lack(
+                            "action_kind.1",
+                            &format!("whether {entity} is new or existing"),
+                        );
+                    }
+                    if e.concept.is_none() && e.which_concept.is_none() {
+                        lack("action_kind.1", &format!("the concept of {entity}"));
+                    }
+                }
+                for (part, g) in k.given.iter().flatten() {
+                    if g.entity.is_none() {
+                        lack("action_kind.3", &format!("the entity {part} is about"));
+                    }
+                    if g.property.is_none() && g.which_property.is_none() {
+                        lack("action_kind.3", &format!("the property {part} gives"));
+                    }
+                }
+            }
+            Body::ReadRule(r) => {
+                if r.concept.is_none() {
+                    lack("read_rule.4", "the concept it applies to");
+                }
+                // Rule 10: a card with no condition opens nothing.
+                if r.condition.is_none() {
+                    lack("read_rule.2", "the condition");
+                }
+            }
+            Body::ActionKind(_) | Body::Example(_) | Body::NotYetRead { .. } => {}
         }
         calls(card, name, &mut out);
     }
@@ -124,6 +158,7 @@ fn calls(card: &Card, name: &str, out: &mut Vec<Finding>) {
         Body::Helper(h) => nodes.extend(&h.rule.formula),
         Body::Constraint(c) => nodes.extend(&c.rule.formula),
         Body::Contribution(c) => nodes.extend(&c.rule.formula),
+        Body::ReadRule(r) => nodes.extend(&r.condition),
         Body::Example(e) => {
             for q in e.questions.iter().flatten() {
                 nodes.extend(q.args.iter().flatten());

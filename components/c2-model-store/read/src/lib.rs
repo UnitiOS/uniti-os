@@ -15,6 +15,7 @@
 mod cards;
 mod ctx;
 mod formula;
+mod system;
 mod written;
 
 use ctx::Ctx;
@@ -123,7 +124,7 @@ fn letters(c: &mut Ctx, content: &Json) {
         let ok: Option<fn(&str) -> bool> = match form {
             "concept" | "choice_list" => Some(written::capital),
             "property" | "choice" | "computed" | "helper" | "constraint" | "contribution"
-            | "example" => Some(written::small),
+            | "example" | "action_kind" | "read_rule" => Some(written::small),
             _ => None,
         };
         if let Some(ok) = ok
