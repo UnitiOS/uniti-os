@@ -8,6 +8,8 @@ members = [
     "components/c2-model-store/text",
     "components/c2-model-store/ir",
     "components/c2-model-store/read",
+    "components/c2-model-store/link",
+    "components/c2-model-store/check",
     "components/c3-evaluator/door",
     "components/c4-write-gate/door",
     "components/c5-reactions-and-clock/door",
