@@ -1,0 +1,13 @@
+[package]
+name = "model-store-ir"
+description = "C2 — Model store: the intermediate representation — the meaning of a module version in one canonical structure, and its writing back as a document."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model-store-text = { path = "../text" }

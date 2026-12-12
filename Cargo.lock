@@ -81,6 +81,21 @@ name = "model-store"
 version = "0.0.0"
 
 [[package]]
+name = "model-store-ir"
+version = "0.0.0"
+dependencies = [
+ "model-store-text",
+]
+
+[[package]]
+name = "model-store-read"
+version = "0.0.0"
+dependencies = [
+ "model-store-ir",
+ "model-store-text",
+]
+
+[[package]]
 name = "model-store-text"
 version = "0.0.0"
 dependencies = [

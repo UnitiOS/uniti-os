@@ -32,6 +32,8 @@ exceptions = []
 
 [bans]
 wildcards = "deny"
+# The crates of this workspace use each other by path; none is published.
+allow-wildcard-paths = true
 multiple-versions = "warn"
 
 [sources]

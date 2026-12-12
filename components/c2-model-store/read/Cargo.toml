@@ -1,0 +1,14 @@
+[package]
+name = "model-store-read"
+description = "C2 — Model store: the form readers — a module document of form version 1 read into the intermediate representation, every finding of its writing reported at once."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model-store-text = { path = "../text" }
+model-store-ir = { path = "../ir" }
