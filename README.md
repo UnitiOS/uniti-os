@@ -4,7 +4,7 @@
 
 | Source | Locked at |
 |---|---|
-| The specification and the implementation guide | `v1.0.2` |
+| The specification and the implementation guide | `v1.0.3` |
 | The Uniti Standard | `v0.1.0` |
 
 Clone with `git clone --recurse-submodules`, or run `git submodule update --init` after cloning.
@@ -33,7 +33,7 @@ Built in [stages](specification/implementation/2-stages.md#stages) 0 – 8, each
 
 | Step | What | Status |
 |---|---|---|
-| 1a | The components' folders, their manifests, and the checker of manifests in CI (D-323 – D-325, D-394) | In review |
+| 1a | The components' folders, their manifests, and the checker of manifests in CI (D-323 – D-325, D-394) | Done |
 | 1b | The graph's compiler: reading module text, checking it, linking a set; the standard's cases through the translator | — |
 | 1c | The kernel: the journal, the value store, two times, corrections | — |
 | 1d | The content of the base modules, approved by the system's owner first (D-392); the birth package frozen and signed with the key of the base modules | — |
