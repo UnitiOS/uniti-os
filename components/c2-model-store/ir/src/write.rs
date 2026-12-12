@@ -120,6 +120,8 @@ fn card(c: &Card) -> Json {
         Body::Constraint(_) => "constraint",
         Body::Contribution(_) => "contribution",
         Body::Example(_) => "example",
+        Body::ActionKind(_) => "action_kind",
+        Body::ReadRule(_) => "read_rule",
         Body::NotYetRead { form, .. } => form,
     };
     o.put("form", Json::Text(form.to_string()));
@@ -225,6 +227,17 @@ fn card(c: &Card) -> Json {
             rule(&mut o, &x.rule);
         }
         Body::Example(e) => example(&mut o, e),
+        Body::ActionKind(k) => action_kind(&mut o, k),
+        Body::ReadRule(r) => {
+            let mut applies = Obj::default();
+            applies.text("concept", &r.concept);
+            applies.texts("properties", &r.properties);
+            o.put("applies_to", applies.done());
+            o.flag("closes", r.closes);
+            if let Some(f) = &r.condition {
+                o.put("condition", node(f));
+            }
+        }
         Body::NotYetRead { parts, .. } => {
             for (k, v) in parts {
                 o.put(k, v.clone());
@@ -232,6 +245,141 @@ fn card(c: &Card) -> Json {
         }
     }
     o.done()
+}
+
+fn which(w: Which) -> Json {
+    Json::Text(
+        match w {
+            Which::Any => "any",
+            Which::Setting => "setting",
+        }
+        .into(),
+    )
+}
+
+fn mode(o: &mut Obj, m: Option<Mode>) {
+    if let Some(m) = m {
+        let m = match m {
+            Mode::Add => "add",
+            Mode::End => "end",
+            Mode::Correct => "correct",
+            Mode::Retract => "retract",
+        };
+        o.put("mode", Json::Text(m.into()));
+    }
+}
+
+fn action_kind(o: &mut Obj, k: &ActionKind) {
+    if let Some(entities) = &k.entities {
+        let entities = entities.iter().map(|(name, e)| {
+            let mut x = Obj::default();
+            x.text("concept", &e.concept);
+            if let Some(w) = e.which_concept {
+                x.put("which_concept", which(w));
+            }
+            x.flag("narrower", e.narrower);
+            if let Some(is) = e.is {
+                let is = match is {
+                    EntityIs::New => "new",
+                    EntityIs::Existing => "existing",
+                    EntityIs::ExistingOrNew => "existing_or_new",
+                };
+                x.put("is", Json::Text(is.into()));
+            }
+            x.flag("repeats", e.repeats);
+            x.text("within", &e.within);
+            (name.clone(), x.done())
+        });
+        o.put("entities", Json::Object(entities.collect()));
+    }
+    if let Some(given) = &k.given {
+        let given = given.iter().map(|(name, g)| {
+            let mut x = Obj::default();
+            x.text("entity", &g.entity);
+            x.text("property", &g.property);
+            if let Some(w) = g.which_property {
+                x.put("which_property", which(w));
+            }
+            x.flag("required", g.required);
+            x.flag("many", g.many);
+            mode(&mut x, g.mode);
+            x.flag("when_new", g.when_new);
+            (name.clone(), x.done())
+        });
+        o.put("given", Json::Object(given.collect()));
+    }
+    if let Some(fixed) = &k.fixed {
+        let fixed = fixed.iter().map(|(entity, props)| {
+            let props = props.iter().map(|(property, f)| {
+                let mut x = Obj::default();
+                if let Some(v) = &f.value {
+                    let v = match v {
+                        FixedValue::Value(v) => value(v),
+                        FixedValue::Entity(e) => value(&Value::Entity(e.clone())),
+                        FixedValue::Actor | FixedValue::Responsible => {
+                            let who = if *v == FixedValue::Actor {
+                                "actor"
+                            } else {
+                                "responsible"
+                            };
+                            Json::Object(vec![("call".into(), Json::Text(who.into()))])
+                        }
+                    };
+                    x.put("value", v);
+                }
+                mode(&mut x, f.mode);
+                (property.clone(), x.done())
+            });
+            (entity.clone(), Json::Object(props.collect()))
+        });
+        o.put("fixed", Json::Object(fixed.collect()));
+    }
+    o.flag("reason_required", k.reason_required);
+    o.flag("as_written", k.as_written);
+}
+
+fn call(c: &Call) -> Json {
+    let mut x = Obj::default();
+    x.text("action_kind", &c.action_kind);
+    x.text("recorded", &c.recorded);
+    x.text("actor", &c.actor);
+    x.text("approver", &c.approver);
+    x.text("reason", &c.reason);
+    x.text("task", &c.task);
+    x.text("on_behalf_of", &c.on_behalf_of);
+    x.text("valid", &c.valid);
+    if let Some(entities) = &c.entities {
+        let entities = entities.iter().map(|(name, list)| {
+            let list = list.iter().map(|e| {
+                let mut y = Obj::default();
+                y.text("id", &e.id);
+                if let Some(given) = &e.given {
+                    let given = given.iter().map(|(k, g)| {
+                        let g = match g {
+                            GivenValue::One(v) => value(v),
+                            GivenValue::Many(vs) => Json::List(vs.iter().map(value).collect()),
+                            GivenValue::Named { property, value: v } => Json::Object(vec![
+                                ("property".into(), Json::Text(property.clone())),
+                                ("value".into(), value(v)),
+                            ]),
+                        };
+                        (k.clone(), g)
+                    });
+                    y.put("given", Json::Object(given.collect()));
+                }
+                y.text("within", &e.within);
+                y.flag("new", e.new);
+                y.text("concept", &e.concept);
+                y.done()
+            });
+            (name.clone(), Json::List(list.collect()))
+        });
+        x.put("entities", Json::Object(entities.collect()));
+    }
+    if let Some(r) = &c.result {
+        x.put("result", outcome(r));
+    }
+    x.done()
 }
 
 fn rule(o: &mut Obj, r: &Rule) {
@@ -443,6 +591,8 @@ fn example(o: &mut Obj, e: &Example) {
             ExampleKind::Compute => "compute",
             ExampleKind::Accept => "accept",
             ExampleKind::Reject => "reject",
+            ExampleKind::Call => "call",
+            ExampleKind::Sees => "sees",
         };
         o.put("kind", Json::Text(k.into()));
     }
@@ -485,6 +635,13 @@ fn example(o: &mut Obj, e: &Example) {
         }
         o.put("action", x.done());
     }
+    if let Some(c) = &e.call {
+        o.put("call", call(c));
+    }
+    o.text("reader", &e.reader);
+    o.text("read_at", &e.read_at);
+    o.text("on_behalf_of", &e.on_behalf_of);
+    o.text("workflow", &e.workflow);
     if let Some(questions) = &e.questions {
         let questions = questions
             .iter()
@@ -548,6 +705,37 @@ fn outcome(r: &Outcome) -> Json {
             o.text("entity", entity);
             o.text("at", at);
         }
+        Outcome::Recorded(facts) => {
+            let facts = facts.iter().map(|f| {
+                let mut x = Obj::default();
+                x.put("entity", Json::Text(f.entity.clone()));
+                x.put("property", Json::Text(f.property.clone()));
+                if let Some(v) = &f.value {
+                    x.put("value", value(v));
+                }
+                if let Some(m) = f.mark {
+                    let m = match m {
+                        Mark::Added => "added",
+                        Mark::Ended => "ended",
+                        Mark::Corrected => "corrected",
+                        Mark::Retracted => "retracted",
+                    };
+                    x.put(m, Json::YesNo(true));
+                }
+                x.done()
+            });
+            o.put("recorded", Json::List(facts.collect()));
+        }
+        Outcome::Visible => o.put("visible", Json::YesNo(true)),
+        Outcome::Closed(why) => {
+            let why = match why {
+                ClosedWhy::NoOpening => "no_opening",
+                ClosedWhy::NotThere => "not_there",
+                ClosedWhy::Floor => "floor",
+            };
+            o.put("closed", Json::Text(why.into()));
+        }
+        Outcome::ClosedBy(rule) => o.put("closed_by", Json::Text(rule.clone())),
     }
     o.done()
 }

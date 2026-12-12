@@ -43,7 +43,7 @@ fn every_module_links() {
         .flat_map(|l| cases.get(&format!("standard/{l}")).into_iter().flatten())
         .collect();
     let (mut sets, mut problems) = (0, Vec::new());
-    let (mut concepts, mut properties, mut lists) = (0, 0, 0);
+    let (mut concepts, mut properties, mut lists, mut kinds, mut rules) = (0, 0, 0, 0, 0);
     for (case, modules) in &cases {
         let mut store: Vec<&Module> = modules.iter().collect();
         if case.starts_with("standard/") {
@@ -59,6 +59,8 @@ fn every_module_links() {
             concepts += set.concepts.len();
             properties += set.properties.len();
             lists += set.choice_lists.len();
+            kinds += set.action_kinds.len();
+            rules += set.read_rules.len();
             for f in &set.findings {
                 problems.push(format!("{case}: {} at {}: {}", f.check, f.path, f.message));
             }
@@ -67,7 +69,7 @@ fn every_module_links() {
     problems.sort();
     problems.dedup();
     eprintln!(
-        "corpus: {sets} sets linked — {concepts} concepts, {properties} properties, {lists} choice lists in all; {} findings",
+        "corpus: {sets} sets linked — {concepts} concepts, {properties} properties, {lists} choice lists, {kinds} kinds of action, {rules} read rules in all; {} findings",
         problems.len()
     );
     assert!(problems.is_empty(), "{}", problems.join("\n"));

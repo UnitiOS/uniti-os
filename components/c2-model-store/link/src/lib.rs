@@ -12,9 +12,16 @@
 //! fingerprint** (D-369). Every hole is reported as a finding; linking never
 //! stops at the first.
 //!
+//! The system's forms of stage 1 are linked too: kinds of action and read
+//! rules, their names resolved (`action_kind.1` – `action_kind.3`,
+//! `action_kind.6`, `read_rule.4`), and the default of a setting
+//! (`setting.1`).
+//!
 //! Names inside formulas are resolved with the typed plans of the
 //! evaluator's rules, from stage 2.
 
 mod set;
+mod system;
 
 pub use set::*;
+pub use system::{LinkedActionKind, LinkedEntity, LinkedFixed, LinkedGiven, LinkedReadRule};

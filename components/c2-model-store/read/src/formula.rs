@@ -349,10 +349,12 @@ pub fn node(c: &mut Ctx, x: &Json) -> Node {
         "this_action" => simple(c, Node::ThisAction),
         "contributions" => simple(c, Node::Contributions),
         "reader" | "question_time" | "subject" | "subject_key" => {
-            c.bad(
+            if !c.own_values.contains(&op) {
+                c.bad(
                 "formula.5",
                 format!("{op:?} is written only in the formulas of a read rule, a workflow, a reading, a view, or the navigation"),
             );
+            }
             simple(
                 c,
                 match op {

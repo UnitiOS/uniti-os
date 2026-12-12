@@ -16,6 +16,9 @@ pub struct Ctx {
     pub findings: Vec<Finding>,
     /// The forms the document uses, as found while reading (check `module.3`).
     pub used: BTreeSet<&'static str>,
+    /// The system's values the formula being read may write (`formula.5`):
+    /// `reader` and `question_time` in the condition of a read rule.
+    pub own_values: &'static [&'static str],
     path: Vec<String>,
 }
 
