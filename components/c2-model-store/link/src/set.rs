@@ -1,0 +1,642 @@
+use model_store_ir::{Body, Direction, Json, ListKind, Module, Powers, TypeKind, ValueType};
+use model_store_text::Finding;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The address of a piece of content: `owner/module/Name`.
+pub type Address = String;
+
+/// A module set, linked.
+#[derive(Clone, Debug, Default)]
+pub struct Set {
+    /// SHA-256 over the canonical JSON of `{address: fingerprint of its
+    /// version}` (D-369).
+    pub fingerprint: String,
+    /// By module address.
+    pub modules: BTreeMap<String, Member>,
+    pub concepts: BTreeMap<Address, Concept>,
+    /// Stored properties and computed properties.
+    pub properties: BTreeMap<Address, Property>,
+    pub choice_lists: BTreeMap<Address, ChoiceList>,
+    /// What applies to a concept, as stated in the set — not yet inherited;
+    /// see [`Set::applies_to`].
+    pub applies: BTreeMap<Address, BTreeMap<Address, Applies>>,
+    /// The contributions to each open computed property.
+    pub contributions: BTreeMap<Address, Vec<Address>>,
+    pub findings: Vec<Finding>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Member {
+    pub version: String,
+    /// The fingerprint of the version's document.
+    pub fingerprint: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Concept {
+    pub module: String,
+    pub parent: Option<Address>,
+    /// *D-289:* the property that names an entity of the concept.
+    pub title: Option<Address>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Property {
+    pub module: String,
+    pub computed: bool,
+    pub value_type: Option<LinkedType>,
+    pub personal: Option<bool>,
+    pub named_only: bool,
+    pub setting: bool,
+}
+
+/// A value type whose `to` is resolved to an address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkedType {
+    pub kind: TypeKind,
+    pub to: Option<Address>,
+    pub quantity: Option<Powers>,
+    pub direction: Option<Direction>,
+    pub many: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChoiceList {
+    pub module: String,
+    pub kind: Option<ListKind>,
+    pub ordered: bool,
+    /// Its own choices in their order, then the choices other modules of
+    /// the set add, in the order of their addresses.
+    pub choices: Vec<Address>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Applies {
+    pub required: bool,
+    /// The modules that state it.
+    pub stated_by: BTreeSet<String>,
+}
+
+/// What a name names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Concept,
+    Property,
+    ChoiceList,
+    Choice,
+    Other,
+}
+
+impl Kind {
+    fn word(self) -> &'static str {
+        match self {
+            Kind::Concept => "a concept",
+            Kind::Property => "a property",
+            Kind::ChoiceList => "a choice list",
+            Kind::Choice => "a choice",
+            Kind::Other => "content",
+        }
+    }
+}
+
+/// The names of a module: its cards and the choices written in its lists.
+fn names(m: &Module) -> BTreeMap<String, Kind> {
+    let mut out = BTreeMap::new();
+    for (name, card) in m.cards.iter().flatten() {
+        let kind = match &card.body {
+            Body::Concept { .. } => Kind::Concept,
+            Body::Property(_) | Body::Computed(_) => Kind::Property,
+            Body::ChoiceList { choices, .. } => {
+                for c in choices.iter().flatten() {
+                    out.insert(c.clone(), Kind::Choice);
+                }
+                Kind::ChoiceList
+            }
+            Body::Choice { .. } => Kind::Choice,
+            _ => Kind::Other,
+        };
+        out.insert(name.clone(), kind);
+    }
+    out
+}
+
+fn owner(address: &str) -> &str {
+    address.split('/').next().unwrap_or("")
+}
+
+struct Linker<'a> {
+    /// The members, by module address.
+    members: BTreeMap<String, &'a Module>,
+    names: BTreeMap<String, BTreeMap<String, Kind>>,
+    findings: Vec<Finding>,
+}
+
+impl Linker<'_> {
+    fn bad(&mut self, m: &Module, path: &str, check: &'static str, message: String) {
+        let at = format!(
+            "{}@{}",
+            m.address.as_deref().unwrap_or("?"),
+            m.version.as_deref().unwrap_or("?")
+        );
+        self.findings.push(Finding {
+            check,
+            path: if path.is_empty() {
+                at
+            } else {
+                format!("{at}: {path}")
+            },
+            message,
+        });
+    }
+
+    /// The modules a name written in `m` may point to: `m` itself and the
+    /// modules it uses, if they are members.
+    fn visible(&self, m: &Module) -> Vec<String> {
+        let own = m.address.clone().into_iter();
+        let used = m.uses.iter().flatten().map(|(a, _)| a.clone());
+        own.chain(used)
+            .filter(|a| self.members.contains_key(a))
+            .collect()
+    }
+
+    /// A name written in `m`, resolved to the address of content of the
+    /// kind wanted (appendix A §2.5).
+    fn resolve(&mut self, m: &Module, path: &str, writing: &str, want: Kind) -> Option<Address> {
+        let visible = self.visible(m);
+        let (module, name) = match writing.rsplit_once('/') {
+            Some((module, name)) => {
+                if !visible.iter().any(|v| v == module) {
+                    self.bad(
+                        m,
+                        path,
+                        "CALC-17",
+                        format!("{writing}: the module {module} is not this module or one it uses"),
+                    );
+                    return None;
+                }
+                (module.to_string(), name.to_string())
+            }
+            None => {
+                let found: Vec<&String> = visible
+                    .iter()
+                    .filter(|v| self.names[*v].contains_key(writing))
+                    .collect();
+                match found.as_slice() {
+                    [one] => ((*one).clone(), writing.to_string()),
+                    [] => {
+                        self.bad(
+                            m,
+                            path,
+                            "CALC-17",
+                            format!("{writing} is in neither this module nor one it uses"),
+                        );
+                        return None;
+                    }
+                    _ => {
+                        self.bad(
+                            m,
+                            path,
+                            "NOTATION-9",
+                            format!("{writing} is in more than one module: write its full address"),
+                        );
+                        return None;
+                    }
+                }
+            }
+        };
+        match self.names[&module].get(&name) {
+            Some(k) if *k == want => Some(format!("{module}/{name}")),
+            Some(k) => {
+                let k = *k;
+                self.bad(
+                    m,
+                    path,
+                    "CALC-17",
+                    format!("{writing} is {}, not {}", k.word(), want.word()),
+                );
+                None
+            }
+            None => {
+                self.bad(
+                    m,
+                    path,
+                    "CALC-17",
+                    format!("{writing}: {module} has no {name}"),
+                );
+                None
+            }
+        }
+    }
+
+    fn value_type(&mut self, m: &Module, path: &str, t: &ValueType) -> LinkedType {
+        let want = match t.kind {
+            TypeKind::Reference => Some(Kind::Concept),
+            TypeKind::Choice => Some(Kind::ChoiceList),
+            _ => None,
+        };
+        let to = match (&t.to, want) {
+            (Some(to), Some(want)) => self.resolve(m, &format!("{path}.to"), to, want),
+            _ => None,
+        };
+        LinkedType {
+            kind: t.kind,
+            to,
+            quantity: t.quantity.clone(),
+            direction: t.direction,
+            many: t.many,
+        }
+    }
+}
+
+/// Links the module set of `roots` — each a module's address and version —
+/// from the versions in `store`: the roots and everything they use.
+pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
+    let by_version: BTreeMap<(String, String), &Module> = store
+        .iter()
+        .filter_map(|m| Some(((m.address.clone()?, m.version.clone()?), *m)))
+        .collect();
+    let mut l = Linker {
+        members: BTreeMap::new(),
+        names: BTreeMap::new(),
+        findings: Vec::new(),
+    };
+    // The members: the roots and, down the whole chain, what they use.
+    let mut todo: Vec<(String, String, Option<&Module>)> = roots
+        .iter()
+        .map(|(a, v)| (a.to_string(), v.to_string(), None))
+        .collect();
+    while let Some((address, version, by)) = todo.pop() {
+        let Some(m) = by_version.get(&(address.clone(), version.clone())).copied() else {
+            let message = format!("{address}@{version} is used, and is not in the store");
+            match by {
+                Some(by) => l.bad(by, "uses", "CHANGE-14", message),
+                None => l.findings.push(Finding {
+                    check: "CHANGE-14",
+                    path: format!("{address}@{version}"),
+                    message,
+                }),
+            }
+            continue;
+        };
+        if let Some(other) = l.members.get(&address) {
+            if other.version.as_deref() != Some(version.as_str()) {
+                let message = format!(
+                    "two versions of {address} in one module set: {} and {version}",
+                    other.version.as_deref().unwrap_or("?")
+                );
+                l.bad(m, "", "CHANGE-16", message);
+            }
+            continue;
+        }
+        l.members.insert(address, m);
+        for (a, v) in m.uses.iter().flatten() {
+            todo.push((a.clone(), v.clone(), Some(m)));
+        }
+    }
+    l.names = l
+        .members
+        .iter()
+        .map(|(a, m)| (a.clone(), names(m)))
+        .collect();
+
+    let mut set = Set::default();
+    let members: Vec<&Module> = l.members.values().copied().collect();
+    for m in &members {
+        let module = m.address.clone().unwrap_or_default();
+        set.modules.insert(
+            module.clone(),
+            Member {
+                version: m.version.clone().unwrap_or_default(),
+                fingerprint: m.document_fingerprint(),
+            },
+        );
+        for (name, card) in m.cards.iter().flatten() {
+            let address = format!("{module}/{name}");
+            let path = format!("content.{name}");
+            match &card.body {
+                Body::Concept { parent, .. } => {
+                    let parent = parent
+                        .as_ref()
+                        .and_then(|p| l.resolve(m, &format!("{path}.parent"), p, Kind::Concept));
+                    set.concepts.insert(
+                        address,
+                        Concept {
+                            module: module.clone(),
+                            parent,
+                            title: None,
+                        },
+                    );
+                }
+                Body::Property(p) => {
+                    let value_type = p
+                        .value_type
+                        .as_ref()
+                        .map(|t| l.value_type(m, &format!("{path}.type"), t));
+                    set.properties.insert(
+                        address,
+                        Property {
+                            module: module.clone(),
+                            computed: false,
+                            value_type,
+                            personal: p.personal,
+                            named_only: p.named_only,
+                            setting: p.setting,
+                        },
+                    );
+                }
+                Body::Computed(c) => {
+                    let value_type = c
+                        .result
+                        .as_ref()
+                        .map(|t| l.value_type(m, &format!("{path}.result"), t));
+                    if let Some(concept) = &c.concept
+                        && let Some(concept) =
+                            l.resolve(m, &format!("{path}.concept"), concept, Kind::Concept)
+                    {
+                        set.applies
+                            .entry(concept)
+                            .or_default()
+                            .entry(address.clone())
+                            .or_default()
+                            .stated_by
+                            .insert(module.clone());
+                    }
+                    set.properties.insert(
+                        address,
+                        Property {
+                            module: module.clone(),
+                            computed: true,
+                            value_type,
+                            personal: c.rule.personal,
+                            named_only: false,
+                            setting: false,
+                        },
+                    );
+                }
+                Body::ChoiceList {
+                    kind,
+                    choices,
+                    ordered,
+                } => {
+                    let own = choices
+                        .iter()
+                        .flatten()
+                        .map(|c| format!("{module}/{c}"))
+                        .collect();
+                    set.choice_lists.insert(
+                        address,
+                        ChoiceList {
+                            module: module.clone(),
+                            kind: *kind,
+                            ordered: *ordered,
+                            choices: own,
+                        },
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+    // What needs every card of the set: added choices, contributions,
+    // applies to, titles, helpers', constraints' concepts, bridges.
+    let mut added: Vec<(Address, Address, &Module)> = Vec::new();
+    for m in &members {
+        let module = m.address.clone().unwrap_or_default();
+        for (name, card) in m.cards.iter().flatten() {
+            let address = format!("{module}/{name}");
+            let path = format!("content.{name}");
+            match &card.body {
+                Body::Choice { list: Some(list) } => {
+                    if let Some(list) =
+                        l.resolve(m, &format!("{path}.list"), list, Kind::ChoiceList)
+                    {
+                        added.push((list, address, m));
+                    }
+                }
+                Body::Contribution(c) => {
+                    if let Some((concept, property)) = &c.to {
+                        l.resolve(m, &format!("{path}.to.concept"), concept, Kind::Concept);
+                        if let Some(property) =
+                            l.resolve(m, &format!("{path}.to.property"), property, Kind::Property)
+                        {
+                            set.contributions.entry(property).or_default().push(address);
+                        }
+                    }
+                }
+                Body::Helper(h) => {
+                    if let Some(concept) = &h.concept {
+                        l.resolve(m, &format!("{path}.concept"), concept, Kind::Concept);
+                    }
+                }
+                Body::Constraint(c) => {
+                    if let Some(concept) = &c.concept {
+                        l.resolve(m, &format!("{path}.concept"), concept, Kind::Concept);
+                    }
+                }
+                _ => {}
+            }
+            for (n, b) in card.text.bridges.iter().flatten().enumerate() {
+                bridge(&mut l, m, &format!("{path}.bridges.{n}"), name, &b.target);
+            }
+        }
+        for (concept, props) in m.applies_to.iter().flatten() {
+            let path = format!("applies_to.{concept}");
+            let Some(concept_address) = l.resolve(m, &path, concept, Kind::Concept) else {
+                continue;
+            };
+            for (prop, a) in props {
+                let Some(prop_address) =
+                    l.resolve(m, &format!("{path}.{prop}"), prop, Kind::Property)
+                else {
+                    continue;
+                };
+                if a.required && owner(&concept_address) != owner(&module) {
+                    l.bad(
+                        m,
+                        &format!("{path}.{prop}"),
+                        "CONCEPT-8",
+                        format!(
+                            "{prop} is made required for {concept_address}, whose owner is another"
+                        ),
+                    );
+                }
+                let entry = set
+                    .applies
+                    .entry(concept_address.clone())
+                    .or_default()
+                    .entry(prop_address)
+                    .or_default();
+                entry.required |= a.required;
+                entry.stated_by.insert(module.clone());
+            }
+        }
+    }
+    // Choices added to the lists of others (VALUE-13).
+    added.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    for (list, choice, m) in added {
+        let Some(target) = set.choice_lists.get_mut(&list) else {
+            continue;
+        };
+        let own = Some(target.module.as_str()) == m.address.as_deref();
+        if !own && target.kind != Some(ListKind::Open) {
+            let path = format!("content.{}", choice.rsplit('/').next().unwrap_or(""));
+            l.bad(
+                m,
+                &path,
+                "VALUE-13",
+                format!("{list} is not open: no other party adds a choice to it"),
+            );
+            continue;
+        }
+        target.choices.push(choice);
+    }
+    // Titles (title.1), once what applies is known.
+    for m in &members {
+        let module = m.address.clone().unwrap_or_default();
+        for (name, card) in m.cards.iter().flatten() {
+            let Body::Concept {
+                title: Some(title), ..
+            } = &card.body
+            else {
+                continue;
+            };
+            let path = format!("content.{name}.title");
+            let concept = format!("{module}/{name}");
+            let found = l.resolve(m, &path, title, Kind::Property);
+            let fits = found.as_ref().is_some_and(|p| {
+                let stated = set
+                    .applies
+                    .get(&concept)
+                    .and_then(|a| a.get(p))
+                    .is_some_and(|a| a.stated_by.contains(&module));
+                let kind_ok = set
+                    .properties
+                    .get(p)
+                    .and_then(|p| p.value_type.as_ref())
+                    .is_some_and(|t| {
+                        !t.many
+                            && matches!(
+                                t.kind,
+                                TypeKind::Text
+                                    | TypeKind::Number
+                                    | TypeKind::Date
+                                    | TypeKind::Instant
+                            )
+                    });
+                stated && kind_ok
+            });
+            if !fits {
+                l.bad(
+                    m,
+                    &path,
+                    "title.1",
+                    format!("{title} is not a property of one value — text, number, date, or instant — this module applies to {name}"),
+                );
+            } else if let Some(c) = set.concepts.get_mut(&concept) {
+                c.title = found;
+            }
+        }
+    }
+    // Parents: no loop (CONCEPT-10).
+    for start in set.concepts.keys() {
+        let mut seen = vec![start.clone()];
+        let mut at = set.concepts[start].parent.clone();
+        while let Some(p) = at {
+            if p == *start {
+                let module = &set.concepts[start].module;
+                let m = l.members[module];
+                let name = start.rsplit('/').next().unwrap_or("");
+                l.bad(
+                    m,
+                    &format!("content.{name}.parent"),
+                    "CONCEPT-10",
+                    format!("the chain of parents loops: {} → {p}", seen.join(" → ")),
+                );
+                break;
+            }
+            if seen.contains(&p) {
+                break;
+            }
+            seen.push(p.clone());
+            at = set.concepts.get(&p).and_then(|c| c.parent.clone());
+        }
+    }
+    set.fingerprint = set_fingerprint(&set.modules);
+    set.findings = l.findings;
+    set
+}
+
+/// A bridge to content of a module in the set: it exists, and is of the
+/// same kind (RELATION-12). A bridge outside the set, or to an IRI, cannot
+/// be checked here.
+fn bridge(l: &mut Linker, m: &Module, path: &str, name: &str, target: &str) {
+    if target.contains("://") {
+        return;
+    }
+    let Some((module, other)) = target.rsplit_once('/') else {
+        return;
+    };
+    let Some(names) = l.names.get(module) else {
+        return;
+    };
+    let own = l.names[m.address.as_deref().unwrap_or("")]
+        .get(name)
+        .copied();
+    match names.get(other).copied() {
+        None => l.bad(m, path, "RELATION-12", format!("{target} does not exist")),
+        Some(k) if Some(k) != own => l.bad(
+            m,
+            path,
+            "RELATION-12",
+            format!(
+                "{target} is {}: a bridge connects content of the same kind",
+                k.word()
+            ),
+        ),
+        Some(_) => {}
+    }
+}
+
+/// D-369: SHA-256 over the canonical JSON of `{address: fingerprint}`.
+pub fn set_fingerprint(modules: &BTreeMap<String, Member>) -> String {
+    let map = Json::Object(
+        modules
+            .iter()
+            .map(|(a, m)| (a.clone(), Json::Text(m.fingerprint.clone())))
+            .collect(),
+    );
+    model_store_text::fingerprint(&map)
+}
+
+impl Set {
+    /// The concept and all its parents, nearest first (CONCEPT-12).
+    pub fn ancestors(&self, concept: &str) -> Vec<Address> {
+        let mut out = vec![concept.to_string()];
+        let mut at = self.concepts.get(concept).and_then(|c| c.parent.clone());
+        while let Some(p) = at {
+            if out.contains(&p) {
+                break;
+            }
+            at = self.concepts.get(&p).and_then(|c| c.parent.clone());
+            out.push(p);
+        }
+        out
+    }
+
+    /// Whether `a` is `b` or a descendant of it.
+    pub fn is_a(&self, a: &str, b: &str) -> bool {
+        self.ancestors(a).iter().any(|x| x == b)
+    }
+
+    /// What applies to a concept, its parents' included, and whether it is
+    /// required (CONCEPT-11).
+    pub fn applies_to(&self, concept: &str) -> BTreeMap<Address, bool> {
+        let mut out = BTreeMap::new();
+        for c in self.ancestors(concept) {
+            for (p, a) in self.applies.get(&c).into_iter().flatten() {
+                *out.entry(p.clone()).or_insert(false) |= a.required;
+            }
+        }
+        out
+    }
+}
