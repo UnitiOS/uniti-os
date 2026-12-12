@@ -163,6 +163,10 @@ class TestChecker(unittest.TestCase):
         self.ws.replace("kernel", libs=["rusqlite"])
         self.assertIn("reach.not_declared", self.ws.codes())
 
+    def test_a_test_reading_files_is_no_reach(self):
+        self.ws.write("components/c1-kernel/door/tests/fixtures.rs", "use std::fs;\n")
+        self.assertNotIn("reach.not_declared", self.ws.codes())
+
     def test_the_shared_folder_stays_inside(self):
         self.ws.replace("shared", deps=["kernel"])
         self.assertIn("shared.uses_component", self.ws.codes())
