@@ -14,7 +14,7 @@ For each library added or changed, directly or by being pulled in:
 
 1. **Why** — the reason given for the update, and its notes of changes between the old and the new version.
 2. **What it brings in** — every new library it pulls in, with its version.
-3. **Licence** — against the first filter: permissive only (MIT, Apache-2.0, BSD, ISC, Zlib, the PostgreSQL licence, public domain). The only exceptions are the named ones (`webauthn-rs` under MPL-2.0, used unmodified; Typst). Anything else: **refuse**.
+3. **Licence** — against the first filter: permissive only (MIT, Apache-2.0, BSD, ISC, Zlib, the PostgreSQL licence, Unicode-3.0 — the licence of Unicode's data tables, accepted by the system's owner on 12 Dec 2026 —, public domain). The only exceptions are the named ones (`webauthn-rs` under MPL-2.0, used unmodified; Typst). Anything else: **refuse**.
 4. **Scripts of installing** — `build.rs`, procedural macros, npm install scripts (which must stay switched off). Say what each does.
 5. **New reach** — to files, the network, processes, or `unsafe` code not checked as safe. Compare with the old version.
 6. **Known advisories** — RustSec or the npm advisory database, for the new version and what it pulls in.
