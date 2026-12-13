@@ -3,9 +3,10 @@
 //! identifiers and fingerprints — and the kernel's own guard, the rules that
 //! keep the record whole and need no model.
 //!
-//! Specification (v1.0.5): `specification/spec/3-components/c1-kernel/03-content.md`,
+//! Specification (v1.0.6): `specification/spec/3-components/c1-kernel/03-content.md`,
 //! "Action and fact" (D-43) and "Fact kinds, values, and entities" (D-44,
-//! D-369, D-398); the standard's `form/01-facts.md` and `form/03-values.md`.
+//! D-369), with the approved finding F-1 (`docs/findings.md`); the
+//! standard's `form/01-facts.md` and `form/03-values.md`.
 //!
 //! **The kernel names the model but never reads it** (D-46): a property, a
 //! choice, a concept, a version used, a kind of action, a source are opaque

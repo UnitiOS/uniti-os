@@ -4,7 +4,7 @@
 //! FACT-17), returning the facts in force with their provenance. It never
 //! computes.
 //!
-//! Specification (v1.0.5): `specification/spec/3-components/c1-kernel/03-content.md`,
+//! Specification (v1.0.6): `specification/spec/3-components/c1-kernel/03-content.md`,
 //! "Reading at two times".
 //!
 //! | Choice | Here |
