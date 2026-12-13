@@ -1,31 +1,13 @@
 //! How a single text is written: the one way of each kind of value
-//! (principle 2), the letters of names (ADDRESS-2), and the standard's
+//! (principle 2) — numbers and times from the shared folder, which the
+//! kernel reads too —, the letters of names (ADDRESS-2), and the standard's
 //! writing of names, addresses, and versions (appendix A §2.5, §2.7;
 //! NOTATION-16; RELATION-8). Plain functions; no regular expressions.
 
+pub use shared::written::{date, instant, number, offset, time};
+
 fn all(s: &str, ok: impl Fn(char) -> bool) -> bool {
     s.chars().all(ok)
-}
-
-fn digits(s: &str, n: usize) -> Option<u32> {
-    (s.len() == n && all(s, |c| c.is_ascii_digit()))
-        .then(|| s.parse().ok())
-        .flatten()
-}
-
-/// An exact decimal: digits and a point, `-` for negative, no zero to spare,
-/// no thousands mark; never minus zero.
-pub fn number(s: &str) -> bool {
-    let body = s.strip_prefix('-').unwrap_or(s);
-    let (whole, fraction) = match body.split_once('.') {
-        Some((w, f)) => (w, Some(f)),
-        None => (body, None),
-    };
-    let whole_ok = whole == "0"
-        || (!whole.is_empty() && !whole.starts_with('0') && all(whole, |c| c.is_ascii_digit()));
-    let fraction_ok = fraction
-        .is_none_or(|f| !f.is_empty() && all(f, |c| c.is_ascii_digit()) && !f.ends_with('0'));
-    whole_ok && fraction_ok && s != "-0"
 }
 
 /// A power of a unit or a quantity: a whole number, never zero.
@@ -40,67 +22,6 @@ pub fn power(s: &str) -> Option<i64> {
 /// A whole number written in the head: `"1"`, `"2"`.
 pub fn whole(s: &str) -> bool {
     !s.starts_with('-') && power(s).is_some()
-}
-
-fn days_in(year: u32, month: u32) -> u32 {
-    match month {
-        4 | 6 | 9 | 11 => 30,
-        2 if (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400) => {
-            29
-        }
-        2 => 28,
-        _ => 31,
-    }
-}
-
-/// ISO 8601: `2026-10-06`, a day of the calendar.
-pub fn date(s: &str) -> bool {
-    let p: Vec<&str> = s.split('-').collect();
-    let [y, m, d] = p.as_slice() else {
-        return false;
-    };
-    match (digits(y, 4), digits(m, 2), digits(d, 2)) {
-        (Some(y), Some(m), Some(d)) => (1..=12).contains(&m) && d >= 1 && d <= days_in(y, m),
-        _ => false,
-    }
-}
-
-/// An offset of a zone: `+07:00`.
-pub fn offset(s: &str) -> bool {
-    let Some(rest) = s.strip_prefix('+').or_else(|| s.strip_prefix('-')) else {
-        return false;
-    };
-    match rest.split_once(':') {
-        Some((h, m)) => {
-            matches!((digits(h, 2), digits(m, 2)), (Some(h), Some(m)) if h <= 23 && m <= 59)
-        }
-        None => false,
-    }
-}
-
-/// ISO 8601, to the second, always with its offset:
-/// `2026-10-06T09:00:00+07:00`.
-pub fn instant(s: &str) -> bool {
-    let Some((day, rest)) = s.split_once('T') else {
-        return false;
-    };
-    if !date(day) || rest.len() != 14 {
-        return false;
-    }
-    let (time, zone) = rest.split_at(8);
-    let t: Vec<&str> = time.split(':').collect();
-    let [h, m, sec] = t.as_slice() else {
-        return false;
-    };
-    matches!(
-        (digits(h, 2), digits(m, 2), digits(sec, 2)),
-        (Some(h), Some(m), Some(s)) if h <= 23 && m <= 59 && s <= 59
-    ) && offset(zone)
-}
-
-/// A date or an instant.
-pub fn time(s: &str) -> bool {
-    date(s) || instant(s)
 }
 
 /// Small letters, digits, and underscores, starting with a letter: a
@@ -224,23 +145,6 @@ pub fn local(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn numbers_have_one_writing() {
-        for ok in ["0", "50000", "-1.5", "0.05", "12.25"] {
-            assert!(number(ok), "{ok}");
-        }
-        for bad in ["", "-0", "1,500", "1.50", "01", ".5", "1.", "+1", "1e3"] {
-            assert!(!number(bad), "{bad}");
-        }
-    }
-
-    #[test]
-    fn times_are_iso() {
-        assert!(date("2024-02-29") && !date("2026-02-29") && !date("6 Oct 2026"));
-        assert!(instant("2026-10-06T09:00:00+07:00"));
-        assert!(!instant("2026-10-06T12:00:00") && !instant("2026-10-06T24:00:00+00:00"));
-    }
 
     #[test]
     fn names_and_addresses() {

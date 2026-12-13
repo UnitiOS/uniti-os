@@ -12,3 +12,4 @@ workspace = true
 [dependencies]
 model-store-text = { path = "../text" }
 model-store-ir = { path = "../ir" }
+shared = { path = "../../../shared" }
