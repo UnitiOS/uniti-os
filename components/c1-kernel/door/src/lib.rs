@@ -101,6 +101,51 @@ pub mod door_6 {
     }
 }
 
+/// **Door 7 — attachments**: a file uploaded before its action stored with
+/// its uploader, waiting 24 hours; whether it is held for an actor; a file
+/// fetched; its holders; orphans removed (D-34, D-196, D-306, D-364). The
+/// caller gives the time, from the clock. Stored by the doors in (C6),
+/// asked by the write gate (C4), fetched by the read gate (C12).
+pub mod door_7 {
+    pub use kernel_files::WAITING;
+
+    use crate::{Action, Error, Fingerprint, Id, Kernel};
+
+    /// Its fingerprint, the same whether the store held it or not.
+    pub fn store(
+        kernel: &mut Kernel,
+        content: impl std::io::Read,
+        uploader: &Id,
+        at: i64,
+    ) -> Result<Fingerprint, Error> {
+        kernel.store_file(content, uploader, at)
+    }
+
+    /// Whether `actor` uploaded it within the waiting time before `at`.
+    pub fn held_for(
+        kernel: &Kernel,
+        file: &Fingerprint,
+        actor: &Id,
+        at: i64,
+    ) -> Result<bool, Error> {
+        kernel.held_for(file, actor, at)
+    }
+
+    pub fn fetch(kernel: &Kernel, file: &Fingerprint) -> Result<Option<std::fs::File>, Error> {
+        kernel.fetch_file(file)
+    }
+
+    /// Every action that names it, whole.
+    pub fn holders(kernel: &Kernel, file: &Fingerprint) -> Result<Vec<(u64, Action)>, Error> {
+        kernel.file_holders(file)
+    }
+
+    /// The files no action names, past their waiting time at `now`.
+    pub fn remove_orphans(kernel: &mut Kernel, now: i64) -> Result<Vec<Fingerprint>, Error> {
+        kernel.remove_orphans(now)
+    }
+}
+
 /// **Door 9 — managing kernels**, as far as stage 1 needs: the birth of a
 /// kernel of a kind with its time zone, the register of the number of
 /// values, the time zone at its correction (D-40, D-41, D-46, D-54, D-364).

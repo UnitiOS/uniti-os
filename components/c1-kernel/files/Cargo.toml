@@ -1,0 +1,15 @@
+[package]
+name = "kernel-files"
+description = "C1 — Kernel: the attachment store — files named by their fingerprint, never changed, and the waiting room of files uploaded before their action (D-34, D-196, D-306, D-364)."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kernel-form = { path = "../form" }
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled"] }
+shared = { path = "../../../shared" }

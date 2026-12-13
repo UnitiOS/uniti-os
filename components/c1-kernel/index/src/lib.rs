@@ -12,6 +12,7 @@
 //! | `indexed_action` | Action: its position, identifier, actor, request key, recorded time, and its frame — the action without its facts, written as in the journal | Provenance; the guard's knowledge of actions; finding an action by actor and request key |
 //! | `indexed_fact` | Fact, keyed by entity, property, position, place — **the per-entity index** | Doors 2, 4, 5; the guard's knowledge of facts and entities |
 //! | `indexed_reference` | Fact whose value refers to an entity, keyed by the entity referred to | Door 10 |
+//! | `indexed_attachment` | File an action names, with the action's position | Door 7: a file's holders (D-306); keeping a file named |
 //! | `indexed_mark` | The format of these tables, and the last position taken | Catching up, rebuilding |
 //!
 //! **No value is kept here** but the identifier a reference names: the rest
@@ -27,14 +28,14 @@ mod held;
 
 use std::path::Path;
 
-use kernel_form::{Action, Fact, FactKind, Id, Time, Value};
+use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, Value};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 pub use held::Snapshot;
 pub use rusqlite::Error;
 
 /// The version of these tables. Another one is dropped and built again.
-pub const FORMAT: &str = "1";
+pub const FORMAT: &str = "2";
 
 const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS indexed_mark (
@@ -71,13 +72,19 @@ const TABLES: &str = "
         fact TEXT NOT NULL,
         PRIMARY KEY (referred, entity, property, fact)
     ) WITHOUT ROWID;
-    CREATE INDEX IF NOT EXISTS indexed_reference_fact ON indexed_reference (fact);";
+    CREATE INDEX IF NOT EXISTS indexed_reference_fact ON indexed_reference (fact);
+    CREATE TABLE IF NOT EXISTS indexed_attachment (
+        fingerprint TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        PRIMARY KEY (fingerprint, position)
+    ) WITHOUT ROWID;";
 
 const DROP: &str = "
     DROP TABLE IF EXISTS indexed_mark;
     DROP TABLE IF EXISTS indexed_action;
     DROP TABLE IF EXISTS indexed_fact;
-    DROP TABLE IF EXISTS indexed_reference;";
+    DROP TABLE IF EXISTS indexed_reference;
+    DROP TABLE IF EXISTS indexed_attachment;";
 
 /// A fact as the index holds it — its value left out —, with what reading
 /// needs of its action.
@@ -285,6 +292,16 @@ impl Index {
         found.map(|(p, i)| Ok((uint(p), id(&i)?))).transpose()
     }
 
+    /// The positions of the actions that name a file, in order.
+    pub fn holders(&self, file: &Fingerprint) -> Result<Vec<u64>, Error> {
+        self.db
+            .prepare(
+                "SELECT position FROM indexed_attachment WHERE fingerprint = ?1 ORDER BY position",
+            )?
+            .query_map(params![file.as_str()], |row| row.get::<_, i64>(0).map(uint))?
+            .collect()
+    }
+
     /// Whether any fact has a date as its valid time (D-54).
     pub fn any_date(&self) -> Result<bool, Error> {
         self.db
@@ -307,6 +324,12 @@ fn add_action(tx: &Transaction<'_>, position: u64, a: &Action) -> Result<(), Err
             kernel_journal::write_frame(a),
         ],
     )?;
+    let mut file = tx.prepare(
+        "INSERT OR IGNORE INTO indexed_attachment (fingerprint, position) VALUES (?1, ?2)",
+    )?;
+    for f in &a.attachments {
+        file.execute(params![f.as_str(), int(position)?])?;
+    }
     let mut fact = tx.prepare(
         "INSERT INTO indexed_fact
          (entity, property, position, place, id, kind, valid, target, version, recorded)

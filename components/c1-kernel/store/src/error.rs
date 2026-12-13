@@ -54,6 +54,8 @@ pub enum Error {
     Io(std::io::Error),
     Values(kernel_values::Error),
     Index(kernel_index::Error),
+    /// The attachment store.
+    Files(kernel_files::Error),
     /// The chain does not hold.
     Broken(Broken),
     /// A record names a value the value store does not hold.
@@ -85,6 +87,7 @@ impl fmt::Display for Error {
             Error::Io(e) => write!(f, "{e}"),
             Error::Values(e) => write!(f, "the value store: {e}"),
             Error::Index(e) => write!(f, "the indexes: {e}"),
+            Error::Files(e) => write!(f, "the attachment store: {e}"),
             Error::Broken(b) => write!(f, "the chain does not hold: {b}"),
             Error::ValueMissing { position, key } => {
                 write!(f, "position {position}: no value under {key}")
@@ -113,6 +116,12 @@ impl From<std::io::Error> for Error {
 impl From<kernel_values::Error> for Error {
     fn from(e: kernel_values::Error) -> Error {
         Error::Values(e)
+    }
+}
+
+impl From<kernel_files::Error> for Error {
+    fn from(e: kernel_files::Error) -> Error {
+        Error::Files(e)
     }
 }
 

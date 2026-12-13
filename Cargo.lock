@@ -104,8 +104,18 @@ version = "0.0.0"
 name = "kernel"
 version = "0.0.0"
 dependencies = [
+ "kernel-files",
  "kernel-form",
  "kernel-store",
+]
+
+[[package]]
+name = "kernel-files"
+version = "0.0.0"
+dependencies = [
+ "kernel-form",
+ "rusqlite",
+ "shared",
 ]
 
 [[package]]
@@ -144,6 +154,7 @@ dependencies = [
 name = "kernel-store"
 version = "0.0.0"
 dependencies = [
+ "kernel-files",
  "kernel-form",
  "kernel-index",
  "kernel-journal",

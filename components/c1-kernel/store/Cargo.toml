@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+kernel-files = { path = "../files" }
 kernel-form = { path = "../form" }
 kernel-index = { path = "../index" }
 kernel-journal = { path = "../journal" }
