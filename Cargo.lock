@@ -116,6 +116,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kernel-index"
+version = "0.0.0"
+dependencies = [
+ "kernel-form",
+ "kernel-journal",
+ "rusqlite",
+ "shared",
+]
+
+[[package]]
 name = "kernel-journal"
 version = "0.0.0"
 dependencies = [
@@ -135,7 +145,9 @@ name = "kernel-store"
 version = "0.0.0"
 dependencies = [
  "kernel-form",
+ "kernel-index",
  "kernel-journal",
+ "kernel-read",
  "kernel-values",
  "shared",
 ]

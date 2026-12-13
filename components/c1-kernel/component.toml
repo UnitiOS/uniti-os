@@ -15,6 +15,34 @@ addresses = []
 door = 1
 name = "Add an action"
 
+[[offers]]
+door = 2
+name = "Facts that hold"
+
+[[offers]]
+door = 4
+name = "History"
+
+[[offers]]
+door = 5
+name = "Whole entity"
+
+[[offers]]
+door = 6
+name = "Stream of changes"
+
+[[offers]]
+door = 9
+name = "Managing kernels"
+
+[[offers]]
+door = 10
+name = "Who refers to this entity"
+
+[[offers]]
+door = 13
+name = "The kernel's state"
+
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]
 #   component = "c1-kernel"
@@ -23,5 +51,8 @@ name = "Add an action"
 # Its reach outside the process; an empty list means none.
 [reach]
 files = ["the organisation's folder: the journal's segments (journal/)"]
-tables = ["the value store, SQLite (values.sqlite)"]
+tables = [
+    "the value store and the register, SQLite (values.sqlite)",
+    "the derived indexes, SQLite (index.sqlite)",
+]
 network = []

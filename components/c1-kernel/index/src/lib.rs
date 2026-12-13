@@ -1,0 +1,349 @@
+//! **C1 — Kernel: the derived indexes** (physical form, row 11): what makes
+//! reading fast, rebuilt from the journal and the value store at any time,
+//! never backed up, never truth (D-117, D-142).
+//!
+//! Specification (v1.0.6): `specification/spec/3-components/c1-kernel/05-physical-form.md`,
+//! row 11 and paths 1, 2, 7; `04-doors.md`, doors 2, 4, 5, 10 and finding an
+//! action by its actor and request key (D-28, D-48, D-364). In SQLite
+//! (D-151), the file `index.sqlite` of the organisation's folder.
+//!
+//! | Table | One row per | Serves |
+//! |---|---|---|
+//! | `indexed_action` | Action: its position, identifier, actor, request key, recorded time, and its frame — the action without its facts, written as in the journal | Provenance; the guard's knowledge of actions; finding an action by actor and request key |
+//! | `indexed_fact` | Fact, keyed by entity, property, position, place — **the per-entity index** | Doors 2, 4, 5; the guard's knowledge of facts and entities |
+//! | `indexed_reference` | Fact whose value refers to an entity, keyed by the entity referred to | Door 10 |
+//! | `indexed_mark` | The format of these tables, and the last position taken | Catching up, rebuilding |
+//!
+//! **No value is kept here** but the identifier a reference names: the rest
+//! stays in the value store (D-42). A redaction removes the reference of the
+//! fact it redacts.
+//!
+//! **It follows the journal**: a group is added once its records are on the
+//! disk, with no wait of its own for the disk (path 1). What it lacks after a
+//! crash is taken again from the journal on opening; a format this code does
+//! not write is dropped and built again.
+
+mod held;
+
+use std::path::Path;
+
+use kernel_form::{Action, Fact, FactKind, Id, Time, Value};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+
+pub use held::Snapshot;
+pub use rusqlite::Error;
+
+/// The version of these tables. Another one is dropped and built again.
+pub const FORMAT: &str = "1";
+
+const TABLES: &str = "
+    CREATE TABLE IF NOT EXISTS indexed_mark (
+        name TEXT PRIMARY KEY NOT NULL,
+        value TEXT NOT NULL
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS indexed_action (
+        position INTEGER PRIMARY KEY NOT NULL,
+        id TEXT NOT NULL UNIQUE,
+        actor TEXT NOT NULL,
+        request_key TEXT,
+        recorded INTEGER NOT NULL,
+        frame BLOB NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS indexed_action_request
+        ON indexed_action (actor, request_key) WHERE request_key IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS indexed_fact (
+        entity TEXT NOT NULL,
+        property TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        place INTEGER NOT NULL,
+        id TEXT NOT NULL UNIQUE,
+        kind TEXT NOT NULL,
+        valid TEXT NOT NULL,
+        target TEXT,
+        version TEXT NOT NULL,
+        recorded INTEGER NOT NULL,
+        PRIMARY KEY (entity, property, position, place)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS indexed_reference (
+        referred TEXT NOT NULL,
+        entity TEXT NOT NULL,
+        property TEXT NOT NULL,
+        fact TEXT NOT NULL,
+        PRIMARY KEY (referred, entity, property, fact)
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS indexed_reference_fact ON indexed_reference (fact);";
+
+const DROP: &str = "
+    DROP TABLE IF EXISTS indexed_mark;
+    DROP TABLE IF EXISTS indexed_action;
+    DROP TABLE IF EXISTS indexed_fact;
+    DROP TABLE IF EXISTS indexed_reference;";
+
+/// A fact as the index holds it — its value left out —, with what reading
+/// needs of its action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub fact: Fact,
+    pub position: u64,
+    /// The action's recorded time, in seconds.
+    pub recorded: i64,
+    /// Its place in the action, from 0.
+    pub place: usize,
+}
+
+/// An action's frame: the action with no fact and none of its words, and
+/// whether it has a name and a reason in the value store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frame {
+    pub action: Action,
+    pub has_name: bool,
+    pub has_reason: bool,
+}
+
+/// One organisation's derived indexes.
+#[derive(Debug)]
+pub struct Index {
+    db: Connection,
+}
+
+fn int(n: u64) -> Result<i64, Error> {
+    i64::try_from(n).map_err(|_| Error::IntegralValueOutOfRange(0, i64::MAX))
+}
+
+fn uint(n: i64) -> u64 {
+    u64::try_from(n).unwrap_or(0)
+}
+
+fn id(s: &str) -> Result<Id, Error> {
+    Id::parse(s).ok_or_else(|| bad(format!("not an identifier: {s}")))
+}
+
+fn bad(why: String) -> Error {
+    Error::InvalidParameterName(format!("the index holds what it never wrote: {why}"))
+}
+
+fn seconds(recorded: &str) -> i64 {
+    shared::written::instant_seconds(recorded).unwrap_or(i64::MIN)
+}
+
+impl Index {
+    /// Opens the indexes at `path`, made if they are not there; dropped and
+    /// made again if they are of another format.
+    pub fn open(path: &Path) -> Result<Index, Error> {
+        let db = Connection::open(path)?;
+        db.pragma_update(None, "journal_mode", "WAL")?;
+        // Derived: a crash loses at most what is taken again on opening.
+        db.pragma_update(None, "synchronous", "NORMAL")?;
+        db.execute_batch(TABLES)?;
+        let mut index = Index { db };
+        if index.mark("format")?.as_deref() != Some(FORMAT) {
+            index.clear()?;
+        }
+        Ok(index)
+    }
+
+    /// Empties every table, to be built again from the first action.
+    pub fn clear(&mut self) -> Result<(), Error> {
+        self.db.execute_batch(DROP)?;
+        self.db.execute_batch(TABLES)?;
+        self.db.execute(
+            "INSERT INTO indexed_mark (name, value) VALUES ('format', ?1)",
+            params![FORMAT],
+        )?;
+        Ok(())
+    }
+
+    fn mark(&self, name: &str) -> Result<Option<String>, Error> {
+        self.db
+            .prepare("SELECT value FROM indexed_mark WHERE name = ?1")?
+            .query_row(params![name], |row| row.get(0))
+            .optional()
+    }
+
+    /// The last action taken: its position and recorded time in seconds.
+    pub fn last(&self) -> Result<Option<(u64, i64)>, Error> {
+        self.db
+            .prepare(
+                "SELECT position, recorded FROM indexed_action ORDER BY position DESC LIMIT 1",
+            )?
+            .query_row([], |row| Ok((uint(row.get(0)?), row.get(1)?)))
+            .optional()
+    }
+
+    /// Takes actions in order of position, each with the values it states
+    /// — a value missing only leaves its reference out. In one transaction.
+    pub fn add(&mut self, actions: &[(u64, &Action)]) -> Result<(), Error> {
+        let tx = self.db.transaction()?;
+        for (position, a) in actions {
+            add_action(&tx, *position, a)?;
+        }
+        tx.commit()
+    }
+
+    /// The facts of one entity and property, in order of position.
+    pub fn facts(&self, entity: &Id, property: &str) -> Result<Vec<Row>, Error> {
+        let mut q = self.db.prepare(
+            "SELECT id, kind, valid, target, version, position, place, recorded
+             FROM indexed_fact WHERE entity = ?1 AND property = ?2
+             ORDER BY position, place",
+        )?;
+        let rows = q.query_map(params![entity.as_str(), property], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, i64>(5)?,
+                row.get::<_, i64>(6)?,
+                row.get::<_, i64>(7)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            let (fact, kind, valid, target, version, position, place, recorded) = r?;
+            out.push(Row {
+                fact: Fact {
+                    id: id(&fact)?,
+                    entity: entity.clone(),
+                    property: property.to_owned(),
+                    value: None,
+                    valid: Time::parse(&valid).ok_or_else(|| bad(valid.clone()))?,
+                    kind: FactKind::named(&kind).ok_or_else(|| bad(kind.clone()))?,
+                    target: target.as_deref().map(id).transpose()?,
+                    version,
+                },
+                position: uint(position),
+                recorded,
+                place: usize::try_from(place).unwrap_or(0),
+            });
+        }
+        Ok(out)
+    }
+
+    /// The properties an entity has facts of, in order of address.
+    pub fn properties(&self, entity: &Id) -> Result<Vec<String>, Error> {
+        self.db
+            .prepare(
+                "SELECT DISTINCT property FROM indexed_fact WHERE entity = ?1 ORDER BY property",
+            )?
+            .query_map(params![entity.as_str()], |row| row.get(0))?
+            .collect()
+    }
+
+    /// The entities and properties of the facts whose value refers to
+    /// `referred` — in force or not: reading decides.
+    pub fn referring(&self, referred: &Id) -> Result<Vec<(Id, String)>, Error> {
+        let mut q = self.db.prepare(
+            "SELECT DISTINCT entity, property FROM indexed_reference
+             WHERE referred = ?1 ORDER BY entity, property",
+        )?;
+        let pairs = q.query_map(params![referred.as_str()], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut out = Vec::new();
+        for p in pairs {
+            let (entity, property) = p?;
+            out.push((id(&entity)?, property));
+        }
+        Ok(out)
+    }
+
+    /// The frame of the action at `position`.
+    pub fn frame(&self, position: u64) -> Result<Option<Frame>, Error> {
+        let bytes: Option<Vec<u8>> = self
+            .db
+            .prepare("SELECT frame FROM indexed_action WHERE position = ?1")?
+            .query_row(params![int(position)?], |row| row.get(0))
+            .optional()?;
+        bytes
+            .map(|b| {
+                let (action, has_name, has_reason) =
+                    kernel_journal::read_frame(&b).map_err(|why| bad(why.to_owned()))?;
+                Ok(Frame {
+                    action,
+                    has_name,
+                    has_reason,
+                })
+            })
+            .transpose()
+    }
+
+    /// The action of `actor` that holds `key`: its position and identifier
+    /// (D-28, D-97).
+    pub fn by_request_key(&self, actor: &Id, key: &str) -> Result<Option<(u64, Id)>, Error> {
+        let found: Option<(i64, String)> = self
+            .db
+            .prepare(
+                "SELECT position, id FROM indexed_action
+                 WHERE actor = ?1 AND request_key = ?2 ORDER BY position LIMIT 1",
+            )?
+            .query_row(params![actor.as_str(), key], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()?;
+        found.map(|(p, i)| Ok((uint(p), id(&i)?))).transpose()
+    }
+
+    /// Whether any fact has a date as its valid time (D-54).
+    pub fn any_date(&self) -> Result<bool, Error> {
+        self.db
+            .prepare("SELECT EXISTS (SELECT 1 FROM indexed_fact WHERE instr(valid, 'T') = 0)")?
+            .query_row([], |row| row.get(0))
+    }
+}
+
+fn add_action(tx: &Transaction<'_>, position: u64, a: &Action) -> Result<(), Error> {
+    let recorded = seconds(&a.recorded);
+    tx.execute(
+        "INSERT INTO indexed_action (position, id, actor, request_key, recorded, frame)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            int(position)?,
+            a.id.as_str(),
+            a.actor.as_str(),
+            a.request_key,
+            recorded,
+            kernel_journal::write_frame(a),
+        ],
+    )?;
+    let mut fact = tx.prepare(
+        "INSERT INTO indexed_fact
+         (entity, property, position, place, id, kind, valid, target, version, recorded)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+    )?;
+    let mut refers = tx.prepare(
+        "INSERT OR IGNORE INTO indexed_reference (referred, entity, property, fact)
+         VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    let mut forget = tx.prepare("DELETE FROM indexed_reference WHERE fact = ?1")?;
+    for (place, f) in a.facts.iter().enumerate() {
+        fact.execute(params![
+            f.entity.as_str(),
+            f.property,
+            int(position)?,
+            int(place as u64)?,
+            f.id.as_str(),
+            f.kind.name(),
+            f.valid.as_str(),
+            f.target.as_ref().map(Id::as_str),
+            f.version,
+            recorded,
+        ])?;
+        if let Some(Value::Reference(referred)) = &f.value {
+            refers.execute(params![
+                referred.as_str(),
+                f.entity.as_str(),
+                f.property,
+                f.id.as_str()
+            ])?;
+        }
+        if let (FactKind::Redaction, Some(target)) = (f.kind, &f.target) {
+            forget.execute(params![target.as_str()])?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

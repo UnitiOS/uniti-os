@@ -6,6 +6,8 @@
 //!   recorded times never go back;
 //! - **only ever added** (FACT-3): no identifier of an action or a fact is
 //!   used twice, and none is used for two things (FACT-5);
+//! - **a request key used once per actor** (D-28, D-97), so that finding an
+//!   action by its actor and request key finds one;
 //! - **a value exactly when the kind needs one** (FACT-2);
 //! - **the target** exists, was recorded earlier — not in the same action —
 //!   and has the same subject and property (FACT-9);
@@ -16,7 +18,7 @@
 //! model. So a failure here is **an error — the gate has a bug** — never a
 //! rejection record (D-44).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use shared::written;
@@ -42,6 +44,8 @@ pub trait Held {
     fn fact(&self, id: &Id) -> Option<(Id, String)>;
     /// What an identifier is used for, if it is used.
     fn use_of(&self, id: &Id) -> Option<Use>;
+    /// Whether an action of this actor holds this request key.
+    fn request_key_used(&self, actor: &Id, key: &str) -> bool;
 }
 
 /// The kernel's refusal of an action: an error to the write gate (D-44).
@@ -88,6 +92,7 @@ pub struct Guard<'a, H: Held> {
     held: &'a H,
     uses: HashMap<Id, Use>,
     facts: HashMap<Id, (Id, String)>,
+    keys: HashSet<(Id, String)>,
 }
 
 impl<'a, H: Held> Guard<'a, H> {
@@ -104,6 +109,7 @@ impl<'a, H: Held> Guard<'a, H> {
             held,
             uses: HashMap::new(),
             facts: HashMap::new(),
+            keys: HashSet::new(),
         };
         for action in actions {
             let seconds = guard.action(action)?;
@@ -153,6 +159,12 @@ impl<'a, H: Held> Guard<'a, H> {
         if let Some((_, why)) = shape.iter().find(|(ok, _)| !ok) {
             return Err(form(a, None, "form", why));
         }
+        if let Some(key) = &a.request_key {
+            let pair = (a.actor.clone(), key.clone());
+            if self.keys.contains(&pair) || self.held.request_key_used(&a.actor, key) {
+                return Err(form(a, None, "form", "the actor used this request key"));
+            }
+        }
         // The identifiers the action itself uses so far.
         let mut own: HashMap<&Id, Use> = HashMap::new();
         for f in &a.facts {
@@ -163,6 +175,9 @@ impl<'a, H: Held> Guard<'a, H> {
         // Only now are its facts held: none of them is a target in the
         // same action (FACT-9).
         self.uses.insert(a.id.clone(), Use::Action);
+        if let Some(key) = &a.request_key {
+            self.keys.insert((a.actor.clone(), key.clone()));
+        }
         for f in &a.facts {
             self.uses.insert(f.id.clone(), Use::Fact);
             self.uses.insert(f.entity.clone(), Use::Entity);
