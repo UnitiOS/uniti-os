@@ -4,7 +4,7 @@
 use kernel_form::{Action, Fact, FactKind, Id, Time, Value};
 
 use crate::tests::{folder, id};
-use crate::{AsOf, Ask, Error, Holding, Kernel, Kind};
+use crate::{AsOf, Ask, Error, Holding, Kernel, Kind, Property};
 
 const NAME: &str = "alex/rental/customer_name";
 const CUSTOMER: &str = "alex/rental/customer";
@@ -76,8 +76,11 @@ fn action(n: u64, name: &str, facts: Vec<Fact>) -> Action {
 fn kernel(name: &str) -> Kernel {
     use FactKind::*;
     let mut k = Kernel::birth(&folder(name), Kind::Main, "+07:00").unwrap();
-    k.register(&[(NAME.into(), false), (CUSTOMER.into(), false)])
-        .unwrap();
+    k.register(&[
+        Property::new(NAME, false, false),
+        Property::new(CUSTOMER, false, false),
+    ])
+    .unwrap();
     let actions = [
         action(
             1,

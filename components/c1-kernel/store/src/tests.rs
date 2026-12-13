@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use kernel_form::{Action, Fact, FactKind, Id, KernelError, Time, Value};
 use kernel_values::{Entry, Values};
 
-use crate::{AddError, Closed, Error, Kernel, Kind, Refused};
+use crate::{AddError, Closed, Error, Kernel, Kind, Property, Refused};
 
 pub(crate) fn folder(name: &str) -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
@@ -23,8 +23,8 @@ pub(crate) fn folder(name: &str) -> PathBuf {
 pub(crate) fn born(dir: &std::path::Path) -> Kernel {
     let mut k = Kernel::birth(dir, Kind::Main, "+07:00").unwrap();
     k.register(&[
-        ("alex/rental/customer_name".into(), false),
-        ("alex/rental/rental_date".into(), false),
+        Property::new("alex/rental/customer_name", false, false),
+        Property::new("alex/rental/rental_date", false, false),
     ])
     .unwrap();
     k

@@ -79,6 +79,9 @@ pub enum Error {
     /// The indexes are behind the journal and could not catch up; reading
     /// waits until they do.
     Behind,
+    /// A search asked a property the register does not mark `searchable`
+    /// (D-198).
+    NotSearchable(String),
 }
 
 impl fmt::Display for Error {
@@ -99,6 +102,7 @@ impl fmt::Display for Error {
             Error::WritingClosed(c) => write!(f, "writing is closed: {c}"),
             Error::Unregistered(p) => write!(f, "{p} is not in the register"),
             Error::Behind => write!(f, "the indexes are behind the journal"),
+            Error::NotSearchable(p) => write!(f, "{p} is not marked searchable"),
         }
     }
 }

@@ -147,10 +147,11 @@ pub mod door_7 {
 }
 
 /// **Door 9 — managing kernels**, as far as stage 1 needs: the birth of a
-/// kernel of a kind with its time zone, the register of the number of
-/// values, the time zone at its correction (D-40, D-41, D-46, D-54, D-364).
+/// kernel of a kind with its time zone, the register of properties — one
+/// value or many, searchable or not —, the time zone at its correction
+/// (D-40, D-41, D-46, D-54, D-198, D-364; F-6).
 pub mod door_9 {
-    pub use kernel_store::{Kind, Refused};
+    pub use kernel_store::{Kind, Property, Refused};
 
     use crate::{Error, Kernel};
 
@@ -160,10 +161,10 @@ pub mod door_9 {
         Kernel::birth(folder, kind, zone)
     }
 
-    /// For every property address a module version brings: one value
-    /// (`false`) or many (`true`).
-    pub fn register(kernel: &mut Kernel, addresses: &[(String, bool)]) -> Result<(), Error> {
-        kernel.register(addresses)
+    /// For every property address a module version brings: one value or
+    /// many, never changed; whether it is searchable, as the version says.
+    pub fn register(kernel: &mut Kernel, properties: &[Property]) -> Result<(), Error> {
+        kernel.register(properties)
     }
 
     /// Only while no fact has a date as its valid time.
@@ -185,6 +186,21 @@ pub mod door_10 {
         properties: Option<&[String]>,
     ) -> Result<Vec<Vec<Holding>>, Error> {
         kernel.referring(referred, t, r, properties)
+    }
+}
+
+/// **Door 11 — search by written values**: the entities whose searchable
+/// text matches — exactly, by the start of a word, or by a part of a word —
+/// and holds at *T*, at the latest *R* only (D-122, D-198, D-364; F-6).
+/// Called by the read gate (C12), which names only the properties the asker
+/// may read.
+pub mod door_11 {
+    pub use kernel_store::{Found, Match, Search};
+
+    use crate::{Error, Kernel};
+
+    pub fn search(kernel: &Kernel, search: &Search) -> Result<Vec<Found>, Error> {
+        kernel.search(search)
     }
 }
 

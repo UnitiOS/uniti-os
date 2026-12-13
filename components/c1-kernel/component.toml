@@ -44,6 +44,10 @@ door = 10
 name = "Who refers to this entity"
 
 [[offers]]
+door = 11
+name = "Search by written values"
+
+[[offers]]
 door = 13
 name = "The kernel's state"
 

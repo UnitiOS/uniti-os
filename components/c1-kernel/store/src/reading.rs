@@ -47,24 +47,24 @@ pub struct Period {
 
 /// The rows in force, by their place in `rows`, and whether each is
 /// redacted.
-type InForce = Vec<(usize, bool)>;
+pub(crate) type InForce = Vec<(usize, bool)>;
 
 /// The actions met while answering, read once each.
-type Frames = HashMap<u64, Action>;
+pub(crate) type Frames = HashMap<u64, Action>;
 
 impl Kernel {
-    fn many(&self, property: &str) -> Result<bool, Error> {
+    pub(crate) fn many(&self, property: &str) -> Result<bool, Error> {
         self.values
             .many(property)?
             .ok_or_else(|| Error::Unregistered(property.to_owned()))
     }
 
-    fn rows(&self, entity: &Id, property: &str) -> Result<Vec<Row>, Error> {
+    pub(crate) fn rows(&self, entity: &Id, property: &str) -> Result<Vec<Row>, Error> {
         self.index.facts(entity, property).map_err(Error::Index)
     }
 
     /// The standard's steps over the rows of one entity and property.
-    fn in_force(&self, rows: &[Row], t: &Time, r: AsOf, many: bool) -> InForce {
+    pub(crate) fn in_force(&self, rows: &[Row], t: &Time, r: AsOf, many: bool) -> InForce {
         let entries: Vec<Entry<'_>> = rows
             .iter()
             .map(|row| Entry {
@@ -94,7 +94,12 @@ impl Kernel {
             .collect()
     }
 
-    fn holding(&self, row: &Row, redacted: bool, frames: &mut Frames) -> Result<Holding, Error> {
+    pub(crate) fn holding(
+        &self,
+        row: &Row,
+        redacted: bool,
+        frames: &mut Frames,
+    ) -> Result<Holding, Error> {
         let mut fact = row.fact.clone();
         if fact.kind.has_value() && !redacted {
             fact.value = Some(self.value(row.position, &fact.id)?);

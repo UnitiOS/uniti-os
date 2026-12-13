@@ -3,9 +3,10 @@
 //! never backed up, never truth (D-117, D-142).
 //!
 //! Specification (v1.0.6): `specification/spec/3-components/c1-kernel/05-physical-form.md`,
-//! row 11 and paths 1, 2, 7; `04-doors.md`, doors 2, 4, 5, 10 and finding an
-//! action by its actor and request key (D-28, D-48, D-364). In SQLite
-//! (D-151), the file `index.sqlite` of the organisation's folder.
+//! row 11, paths 1, 2, 7, and "search by written values"; `04-doors.md`,
+//! doors 2, 4, 5, 10, 11, and finding an action by its actor and request key
+//! (D-28, D-48, D-122, D-198, D-364; F-6). In SQLite (D-151), the file
+//! `index.sqlite` of the organisation's folder.
 //!
 //! | Table | One row per | Serves |
 //! |---|---|---|
@@ -13,11 +14,13 @@
 //! | `indexed_fact` | Fact, keyed by entity, property, position, place — **the per-entity index** | Doors 2, 4, 5; the guard's knowledge of facts and entities |
 //! | `indexed_reference` | Fact whose value refers to an entity, keyed by the entity referred to | Door 10 |
 //! | `indexed_attachment` | File an action names, with the action's position | Door 7: a file's holders (D-306); keeping a file named |
+//! | `indexed_searchable`, `indexed_searched`, `indexed_text` | Text value of a property marked `searchable` | Door 11 (`search.rs`) |
 //! | `indexed_mark` | The format of these tables, and the last position taken | Catching up, rebuilding |
 //!
-//! **No value is kept here** but the identifier a reference names: the rest
-//! stays in the value store (D-42). A redaction removes the reference of the
-//! fact it redacts.
+//! **No value is kept here** but the identifier a reference names and the
+//! text of a searchable property: the rest stays in the value store (D-42).
+//! A redaction removes the reference and the text of the fact it redacts,
+//! overwritten in the file (`secure_delete`).
 //!
 //! **It follows the journal**: a group is added once its records are on the
 //! disk, with no wait of its own for the disk (path 1). What it lacks after a
@@ -25,7 +28,9 @@
 //! not write is dropped and built again.
 
 mod held;
+mod search;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, Value};
@@ -33,9 +38,10 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 pub use held::Snapshot;
 pub use rusqlite::Error;
+pub use search::{Candidate, Match};
 
 /// The version of these tables. Another one is dropped and built again.
-pub const FORMAT: &str = "2";
+pub const FORMAT: &str = "3";
 
 const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS indexed_mark (
@@ -111,6 +117,8 @@ pub struct Frame {
 #[derive(Debug)]
 pub struct Index {
     db: Connection,
+    /// The addresses the search index follows.
+    searchable: BTreeSet<String>,
 }
 
 fn int(n: u64) -> Result<i64, Error> {
@@ -141,23 +149,34 @@ impl Index {
         db.pragma_update(None, "journal_mode", "WAL")?;
         // Derived: a crash loses at most what is taken again on opening.
         db.pragma_update(None, "synchronous", "NORMAL")?;
+        // A searchable text redacted is overwritten, not only unlinked.
+        db.pragma_update(None, "secure_delete", "ON")?;
         db.execute_batch(TABLES)?;
-        let mut index = Index { db };
+        db.execute_batch(search::TABLES)?;
+        let mut index = Index {
+            db,
+            searchable: BTreeSet::new(),
+        };
         if index.mark("format")?.as_deref() != Some(FORMAT) {
             index.clear()?;
         }
+        index.read_searchable()?;
         Ok(index)
     }
 
-    /// Empties every table, to be built again from the first action.
+    /// Empties every table, to be built again from the first action; the
+    /// search index keeps following the same addresses.
     pub fn clear(&mut self) -> Result<(), Error> {
         self.db.execute_batch(DROP)?;
+        self.db.execute_batch(search::DROP)?;
         self.db.execute_batch(TABLES)?;
+        self.db.execute_batch(search::TABLES)?;
+        self.db.execute(search::SECURE, [])?;
         self.db.execute(
             "INSERT INTO indexed_mark (name, value) VALUES ('format', ?1)",
             params![FORMAT],
         )?;
-        Ok(())
+        self.write_searchable()
     }
 
     fn mark(&self, name: &str) -> Result<Option<String>, Error> {
@@ -182,7 +201,7 @@ impl Index {
     pub fn add(&mut self, actions: &[(u64, &Action)]) -> Result<(), Error> {
         let tx = self.db.transaction()?;
         for (position, a) in actions {
-            add_action(&tx, *position, a)?;
+            add_action(&tx, &self.searchable, *position, a)?;
         }
         tx.commit()
     }
@@ -310,7 +329,12 @@ impl Index {
     }
 }
 
-fn add_action(tx: &Transaction<'_>, position: u64, a: &Action) -> Result<(), Error> {
+fn add_action(
+    tx: &Transaction<'_>,
+    searchable: &BTreeSet<String>,
+    position: u64,
+    a: &Action,
+) -> Result<(), Error> {
     let recorded = seconds(&a.recorded);
     tx.execute(
         "INSERT INTO indexed_action (position, id, actor, request_key, recorded, frame)
@@ -364,6 +388,7 @@ fn add_action(tx: &Transaction<'_>, position: u64, a: &Action) -> Result<(), Err
         if let (FactKind::Redaction, Some(target)) = (f.kind, &f.target) {
             forget.execute(params![target.as_str()])?;
         }
+        search::add_fact(tx, searchable, f)?;
     }
     Ok(())
 }

@@ -4,20 +4,20 @@
 //! (door 1), read through the doors that read.
 //!
 //! Specification (v1.0.6): `specification/spec/3-components/c1-kernel/04-doors.md`,
-//! doors 1, 2, 4, 5, 6, 9 (birth, the register), 10, 13, and finding an
-//! action by its actor and request key (D-28, D-48, D-155, D-364);
+//! doors 1, 2, 4, 5, 6, 9 (birth, the register), 10, 11, 13, and finding
+//! an action by its actor and request key (D-28, D-48, D-155, D-364);
 //! `03-content.md`, reading at two times and the relation to the model
 //! (D-45, D-46); `05-physical-form.md`, paths 1, 2, 7 and rows 1 – 3, 10,
 //! 11 (D-117, D-142, D-153, D-238, D-306); door 7, attachments (D-34,
-//! D-196, D-364); the approved findings F-2, F-4, and F-5
-//! (`docs/findings.md`).
+//! D-196, D-364); search (D-122, D-198); the approved findings F-2, F-4,
+//! F-5, and F-6 (`docs/findings.md`).
 //!
 //! | In the folder | Holds | Kind |
 //! |---|---|---|
 //! | `journal/` | The journal's segments (`kernel-journal`) | Truth |
 //! | `values.sqlite` | The value store and the register (`kernel-values`) | Truth |
 //! | `attachments/`, `files.sqlite` | The attachment store and its waiting room (`kernel-files`) | Truth |
-//! | `index.sqlite` | The per-entity index, the references, the actions, the files they name (`kernel-index`) | Derived |
+//! | `index.sqlite` | The per-entity index, the references, the actions, the files they name, the search index (`kernel-index`) | Derived |
 //!
 //! **Adding a group** holds three steps in order (D-97): the guard — still
 //! valid? —, numbering, durable storing — the values first, then the
@@ -34,7 +34,9 @@
 mod attachments;
 mod error;
 mod reading;
+mod search;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use kernel_files::Files;
@@ -47,8 +49,9 @@ use shared::json::Json;
 
 pub use error::{AddError, Closed, Error};
 pub use kernel_read::AsOf;
-pub use kernel_values::{Kind, Refused};
+pub use kernel_values::{Kind, Property, Refused};
 pub use reading::{Ask, Holding, Period};
+pub use search::{Found, Match, Search};
 
 const JOURNAL: &str = "journal";
 const VALUES: &str = "values.sqlite";
@@ -146,6 +149,7 @@ impl Kernel {
             indexed,
             closed,
         };
+        kernel.follow_marks()?;
         kernel.catch_up()?;
         Ok(kernel)
     }
@@ -326,11 +330,31 @@ impl Kernel {
         failed.map_or(Ok(()), Err)
     }
 
-    /// **Door 9 — the register of the number of values**, written by the
+    /// **Door 9 — the register of properties**, written by the
     /// installation path for every property address a module version
-    /// brings (D-46). All or nothing; an address never changes its number.
-    pub fn register(&mut self, addresses: &[(String, bool)]) -> Result<(), Error> {
-        Ok(self.values.register(addresses)?)
+    /// brings: one value or many (D-46), and whether it is searchable
+    /// (D-198; F-6). All or nothing; an address never changes its number of
+    /// values. The search index follows the marks at once.
+    pub fn register(&mut self, properties: &[Property]) -> Result<(), Error> {
+        self.values.register(properties)?;
+        self.follow_marks()
+    }
+
+    /// The search index follows the register's marks. A mark added to a
+    /// property that has facts builds the indexes again from the journal —
+    /// unless the chain is broken: then that property waits, unsearched,
+    /// until the kernel is opened again and holds.
+    fn follow_marks(&mut self) -> Result<(), Error> {
+        let mut wanted: BTreeSet<String> = self.values.searchable()?.into_iter().collect();
+        if self.closed.is_some() {
+            wanted.retain(|a| self.index.searchable().contains(a));
+        }
+        if self.index.follow(&wanted).map_err(Error::Index)? {
+            self.index.clear().map_err(Error::Index)?;
+            self.indexed = 0;
+            self.catch_up()?;
+        }
+        Ok(())
     }
 
     /// **Door 9 — the default time zone at its correction**, by the write
@@ -436,5 +460,7 @@ fn flush(
 mod attachment_tests;
 #[cfg(test)]
 mod reading_tests;
+#[cfg(test)]
+mod search_tests;
 #[cfg(test)]
 mod tests;
