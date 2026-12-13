@@ -1,0 +1,13 @@
+[package]
+name = "kernel-form"
+description = "C1 — Kernel: the form of an action and of a fact, its values and identifiers, and the kernel's own guard of the record (D-43, D-44, D-369)."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+shared = { path = "../../../shared" }
