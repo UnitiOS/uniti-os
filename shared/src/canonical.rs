@@ -25,14 +25,42 @@ pub fn fingerprint(value: &Json) -> String {
 
 /// `sha256:` and the hex digest of some bytes, in small letters.
 pub fn sha256(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(7 + 64);
-    out.push_str("sha256:");
-    for byte in digest {
-        out.push(char::from(b"0123456789abcdef"[usize::from(byte >> 4)]));
-        out.push(char::from(b"0123456789abcdef"[usize::from(byte & 0xf)]));
+    let mut h = Hasher::new();
+    h.update(bytes);
+    h.finish()
+}
+
+/// SHA-256 over bytes that come in parts — a file read piece by piece —,
+/// written as [`sha256`] writes it.
+#[derive(Clone, Default)]
+pub struct Hasher(Sha256);
+
+impl std::fmt::Debug for Hasher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Hasher(sha256)")
     }
-    out
+}
+
+impl Hasher {
+    pub fn new() -> Hasher {
+        Hasher(Sha256::new())
+    }
+
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+
+    /// `sha256:` and the hex digest.
+    pub fn finish(self) -> String {
+        let digest = self.0.finalize();
+        let mut out = String::with_capacity(7 + 64);
+        out.push_str("sha256:");
+        for byte in digest {
+            out.push(char::from(b"0123456789abcdef"[usize::from(byte >> 4)]));
+            out.push(char::from(b"0123456789abcdef"[usize::from(byte & 0xf)]));
+        }
+        out
+    }
 }
 
 fn write(value: &Json, out: &mut Vec<u8>) {
