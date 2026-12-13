@@ -61,6 +61,8 @@ From [its doors](../../../specification/spec/3-components/c1-kernel/04-doors.md#
 | 10. Attachments | Files named by their fingerprint, in the organisation's folder, outside the databases; object storage in a cloud only as an optional addition (D-120) |
 | 11. Indexes | Per entity, by action, by outside identifier, and for search, in SQLite, as derived storage; the two-range cards in DuckDB. The search index is done by the built-in search, with no added engine (D-122). **Indexes by action:** two small indexes, (actor, position) and (kind of action, position), one row per action; by request key its own index (D-28); by time none needed (D-119) |
 
+*F-2:* **the exact writing of the journal** — one line per action, written as a module document is, chained by SHA-256, each record naming its group; segments of 64 MiB; what a crash leaves past the last confirmed group cut on opening — and **the value store** holding every value and every action's name and reason, in SQLite: [the findings](../../findings.md). In the organisation's folder: `journal/` and `values.sqlite`. *For now* the guard's knowledge of what is held — identifiers, facts, the last action — is built in memory from the whole journal on opening; the per-entity index takes its place with the doors that read.
+
 ### How each path of work is served
 
 *(D-117, D-155)* *Confirmed by measuring* (D-155): paths 1, 2, 3, 5 (in bulk), 7, and 8. *Kept as design, tested in implementation* ([testing](../3-testing.md#speed-and-load)): path 4, imports beside real writing in path 5, path 6, and the four reading needs. What each path promises: [the specification](../../../specification/spec/3-components/c1-kernel/05-physical-form.md#physical-form).
