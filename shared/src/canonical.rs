@@ -1,11 +1,12 @@
-//! The one writing of a document and its fingerprint (the module text format,
-//! "One writing, and the fingerprint"; D-61, D-369).
+//! The one writing of a value and its fingerprint — the module text format,
+//! "One writing, and the fingerprint" (D-61, D-369), used for the kernel's
+//! journal too (F-2).
 //!
 //! RFC 8785 (JCS): no space between tokens, the keys of every object sorted,
-//! text as it is, UTF-8. Its two hard parts never arise here — the format has
-//! no JSON number (principle 2), and keys are plain ASCII (principle 8), so
-//! sorting by UTF-16 code units is sorting by bytes. The fingerprint is
-//! SHA-256 over this writing.
+//! text as it is, UTF-8. Its two hard parts never arise here — the system
+//! writes no JSON number, and keys are plain ASCII, so sorting by UTF-16
+//! code units is sorting by bytes. The fingerprint is SHA-256 over this
+//! writing.
 
 use crate::json::Json;
 use sha2::{Digest, Sha256};
@@ -19,7 +20,12 @@ pub fn canonical(value: &Json) -> Vec<u8> {
 
 /// `sha256:` and the hex digest of the canonical writing.
 pub fn fingerprint(value: &Json) -> String {
-    let digest = Sha256::digest(canonical(value));
+    sha256(&canonical(value))
+}
+
+/// `sha256:` and the hex digest of some bytes, in small letters.
+pub fn sha256(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
     let mut out = String::with_capacity(7 + 64);
     out.push_str("sha256:");
     for byte in digest {

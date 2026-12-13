@@ -10,5 +10,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-sha2 = { version = "0.11.3", default-features = false }
+shared = { path = "../../../shared" }
 unicode-normalization = { version = "0.1.26", default-features = false }
