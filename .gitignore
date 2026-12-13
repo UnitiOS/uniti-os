@@ -14,5 +14,9 @@ keys/*
 !keys/README.md
 !keys/revoked.krl
 
+# The copied sources of libraries are kept whole: cargo checks every file
+# against its checksum, a table of a library's own tests included.
+!vendor/**/*.csv
+
 # Python caches of the build tools
 __pycache__/
