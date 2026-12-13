@@ -1,0 +1,14 @@
+[package]
+name = "kernel-journal"
+description = "C1 — Kernel: the journal — the truth, one record per action, only appended, chained, in segments on disk (D-117, D-153, F-2)."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kernel-form = { path = "../form" }
+shared = { path = "../../../shared" }

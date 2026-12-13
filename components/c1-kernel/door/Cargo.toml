@@ -10,3 +10,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+kernel-form = { path = "../form" }
+kernel-store = { path = "../store" }

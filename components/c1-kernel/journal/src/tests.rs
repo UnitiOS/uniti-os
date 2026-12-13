@@ -1,0 +1,279 @@
+//! The journal's mechanical tests: the writing there and back, segments, the
+//! chain, and what a crash leaves.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, Value};
+
+use crate::record;
+use crate::{Fault, Journal, Record};
+
+/// A folder of its own for one test, emptied first.
+fn folder(name: &str) -> PathBuf {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("uniti-journal-{}-{name}-{n}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    dir
+}
+
+fn id(n: u64) -> Id {
+    Id::parse(&format!("00000000-0000-4000-8000-{n:012x}")).unwrap()
+}
+
+/// An action `n`, with one statement of a value, a name, and a reason.
+fn action(n: u64) -> Action {
+    Action {
+        id: id(1000 + n),
+        recorded: "2026-12-13T09:00:00+07:00".into(),
+        actor: id(1),
+        on_behalf_of: None,
+        approver: None,
+        approval: None,
+        source: "direct".into(),
+        name: Some(format!("record {n}")),
+        reason: Some("Budi asked".into()),
+        confidence: None,
+        authority: None,
+        task: None,
+        request_key: Some(format!("k{n}")),
+        kind: Some("uniti/base/record".into()),
+        attachments: Vec::new(),
+        facts: vec![Fact {
+            id: id(2000 + n),
+            entity: id(3000 + n),
+            property: "alex/rental/rental_date".into(),
+            value: Some(Value::Date("2026-10-06".into())),
+            valid: Time::parse("2026-10-06").unwrap(),
+            kind: FactKind::Statement,
+            target: None,
+            version: "alex/rental@1.0.0".into(),
+        }],
+    }
+}
+
+/// The action as the journal gives it back: no value, no words.
+fn stripped(mut a: Action) -> Action {
+    a.name = None;
+    a.reason = None;
+    for f in &mut a.facts {
+        f.value = None;
+    }
+    a
+}
+
+fn records(j: &Journal) -> Vec<Record> {
+    let mut out = Vec::new();
+    j.scan(|r| out.push(r)).unwrap();
+    out
+}
+
+fn segment(dir: &std::path::Path, first: u64) -> PathBuf {
+    dir.join(format!("{first:012}.journal"))
+}
+
+fn append_raw(path: &std::path::Path, bytes: &[u8]) {
+    let mut f = OpenOptions::new().append(true).open(path).unwrap();
+    f.write_all(bytes).unwrap();
+}
+
+#[test]
+fn a_record_there_and_back_with_every_part() {
+    let mut a = action(1);
+    a.on_behalf_of = Some(id(7));
+    a.approver = Some(id(8));
+    a.approval = Some("passkey:abc".into());
+    a.confidence = Some("high".into());
+    a.authority = Some("manager".into());
+    a.task = Some(id(9));
+    a.attachments = vec![Fingerprint::parse(&format!("sha256:{}", "0a".repeat(32))).unwrap()];
+    a.facts.push(Fact {
+        id: id(2100),
+        entity: id(3001),
+        property: "alex/rental/rental_date".into(),
+        value: None,
+        valid: Time::parse("2026-10-06T10:00:00+07:00").unwrap(),
+        kind: FactKind::Retraction,
+        target: Some(id(2001)),
+        version: "alex/rental@1.0.0".into(),
+    });
+    let line = record::write(5, Some("sha256:00"), (4, 6), &a);
+    let r = record::read(&line).unwrap();
+    assert_eq!((r.position, r.group), (5, (4, 6)));
+    assert_eq!(r.previous.as_deref(), Some("sha256:00"));
+    assert!(r.has_name && r.has_reason);
+    assert_eq!(r.action, stripped(a));
+    // No value and no word of the action is in the journal.
+    let text = String::from_utf8(line).unwrap();
+    assert!(
+        !text.contains("2026-10-06\"}") && !text.contains("Budi") && !text.contains("record 1")
+    );
+}
+
+#[test]
+fn only_the_one_writing_is_read() {
+    let line = record::write(1, None, (1, 1), &action(1));
+    let text = String::from_utf8(line.clone()).unwrap();
+    let spaced = text.replacen(':', ": ", 1);
+    assert!(record::read(spaced.as_bytes()).is_err());
+    let other = text.replace("\"format\":\"1\"", "\"format\":\"2\"");
+    assert!(record::read(other.as_bytes()).is_err());
+    let extra = text.replacen('{', "{\"colour\":\"red\",", 1);
+    assert!(record::read(extra.as_bytes()).is_err());
+    assert!(record::read(&line).is_ok());
+}
+
+#[test]
+fn groups_take_their_positions_and_come_back_in_order() {
+    let dir = folder("groups");
+    let mut j = Journal::open(&dir).unwrap();
+    assert_eq!(j.last(), 0);
+    j.append(&[action(1)]).unwrap();
+    j.append(&[action(2), action(3), action(4)]).unwrap();
+    assert_eq!(j.last(), 4);
+    drop(j);
+    let j = Journal::open(&dir).unwrap();
+    assert!(j.broken().is_none());
+    let rs = records(&j);
+    let shape: Vec<_> = rs.iter().map(|r| (r.position, r.group)).collect();
+    assert_eq!(shape, [(1, (1, 1)), (2, (2, 4)), (3, (2, 4)), (4, (2, 4))]);
+    assert_eq!(rs[0].previous, None);
+    assert_eq!(rs[2].action, stripped(action(3)));
+}
+
+#[test]
+fn segments_close_at_the_limit_and_link() {
+    let dir = folder("segments");
+    let mut j = Journal::open_with_limit(&dir, 1).unwrap();
+    for n in 1..=3 {
+        j.append(&[action(n)]).unwrap();
+    }
+    j.append(&[action(4), action(5)]).unwrap();
+    drop(j);
+    for first in [1, 2, 3, 4] {
+        assert!(segment(&dir, first).exists(), "segment {first}");
+    }
+    let mut j = Journal::open_with_limit(&dir, 1).unwrap();
+    assert!(j.broken().is_none());
+    assert_eq!(j.last(), 5);
+    j.append(&[action(6)]).unwrap();
+    assert_eq!(records(&j).len(), 6);
+}
+
+#[test]
+fn a_line_cut_short_by_a_crash_is_cut() {
+    let dir = folder("torn");
+    let mut j = Journal::open(&dir).unwrap();
+    j.append(&[action(1)]).unwrap();
+    drop(j);
+    let line = record::write(2, Some("sha256:x"), (2, 2), &action(2));
+    append_raw(&segment(&dir, 1), &line[..line.len() / 2]);
+    let mut j = Journal::open(&dir).unwrap();
+    assert!(j.broken().is_none());
+    assert_eq!(j.last(), 1);
+    j.append(&[action(2)]).unwrap();
+    assert_eq!(records(&j).len(), 2);
+}
+
+/// The bytes of a journal holding action 1, then the group 2 – 4, and the
+/// line where each record ends.
+fn two_groups() -> Vec<Vec<u8>> {
+    let full = folder("full");
+    let mut k = Journal::open(&full).unwrap();
+    k.append(&[action(1)]).unwrap();
+    k.append(&[action(2), action(3), action(4)]).unwrap();
+    let bytes = fs::read(segment(&full, 1)).unwrap();
+    bytes
+        .split_inclusive(|b| *b == b'\n')
+        .map(<[u8]>::to_vec)
+        .collect()
+}
+
+#[test]
+fn a_group_not_finished_is_cut_whole() {
+    let lines = two_groups();
+    let dir = folder("unfinished");
+    let mut j = Journal::open(&dir).unwrap();
+    j.append(&[action(1)]).unwrap();
+    drop(j);
+    // As a crash leaves it: two whole records of the group, the third lost.
+    append_raw(&segment(&dir, 1), &[&lines[1][..], &lines[2][..]].concat());
+    let mut j = Journal::open(&dir).unwrap();
+    assert!(j.broken().is_none(), "{:?}", j.broken());
+    assert_eq!(j.last(), 1);
+    // Exactly as before the group: the same chain goes on.
+    j.append(&[action(2), action(3), action(4)]).unwrap();
+    assert_eq!(fs::read(segment(&dir, 1)).unwrap(), lines.concat());
+}
+
+#[test]
+fn a_whole_line_that_cannot_be_read_breaks_the_chain() {
+    let mut lines = two_groups();
+    lines[2][10] = 0;
+    let dir = folder("unreadable");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(segment(&dir, 1), lines.concat()).unwrap();
+    let j = Journal::open(&dir).unwrap();
+    assert_eq!(j.broken().map(|b| b.line), Some(3));
+    // Nothing was cut: a person decides.
+    assert_eq!(fs::read(segment(&dir, 1)).unwrap(), lines.concat());
+}
+
+#[test]
+fn a_changed_record_breaks_the_chain_and_closes_writing() {
+    let dir = folder("changed");
+    let mut j = Journal::open(&dir).unwrap();
+    for n in 1..=3 {
+        j.append(&[action(n)]).unwrap();
+    }
+    drop(j);
+    let path = segment(&dir, 1);
+    let text = String::from_utf8(fs::read(&path).unwrap()).unwrap();
+    let changed = text.replacen("\"source\":\"direct\"", "\"source\":\"import\"", 1);
+    fs::write(&path, changed).unwrap();
+    let mut j = Journal::open(&dir).unwrap();
+    let b = j.broken().cloned().unwrap();
+    assert_eq!(b.line, 2, "{b}");
+    assert!(j.append(&[action(4)]).is_err());
+    assert!(matches!(j.scan(|_| {}), Err(Fault::Broken(_))));
+    // Nothing was cut.
+    assert_eq!(fs::read(&path).unwrap().len(), text.len());
+}
+
+#[test]
+fn a_changed_closed_segment_is_found_by_its_links() {
+    let dir = folder("closed");
+    let mut j = Journal::open_with_limit(&dir, 1).unwrap();
+    for n in 1..=3 {
+        j.append(&[action(n)]).unwrap();
+    }
+    drop(j);
+    let path = segment(&dir, 2);
+    let text = String::from_utf8(fs::read(&path).unwrap()).unwrap();
+    fs::write(
+        &path,
+        text.replace("\"source\":\"direct\"", "\"source\":\"other\""),
+    )
+    .unwrap();
+    let j = Journal::open_with_limit(&dir, 1).unwrap();
+    assert_eq!(
+        j.broken().map(|b| b.segment.as_str()),
+        Some("000000000003.journal")
+    );
+}
+
+#[test]
+fn a_missing_segment_breaks_the_chain() {
+    let dir = folder("missing");
+    let mut j = Journal::open_with_limit(&dir, 1).unwrap();
+    for n in 1..=3 {
+        j.append(&[action(n)]).unwrap();
+    }
+    drop(j);
+    fs::remove_file(segment(&dir, 2)).unwrap();
+    let j = Journal::open_with_limit(&dir, 1).unwrap();
+    assert!(j.broken().is_some());
+}

@@ -10,10 +10,10 @@ judges = "none"
 # The content addresses it relies on (D-84).
 addresses = []
 
-# Its doors, one [[offers]] per door of its door crate, as each is built:
-#   [[offers]]
-#   door = 1
-#   name = "..."
+# Its doors, one [[offers]] per door of its door crate, as each is built.
+[[offers]]
+door = 1
+name = "Add an action"
 
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]
@@ -22,6 +22,6 @@ addresses = []
 
 # Its reach outside the process; an empty list means none.
 [reach]
-files = []
-tables = []
+files = ["the organisation's folder: the journal's segments (journal/)"]
+tables = ["the value store, SQLite (values.sqlite)"]
 network = []
