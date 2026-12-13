@@ -23,7 +23,7 @@ Licensed under the [Apache License 2.0](LICENSE).
 
 Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capability through every layer. **This README is the only place of progress.**
 
-**Findings waiting:** four, approved — [F-1 – F-4](docs/findings.md): what the kernel checks of an identifier and a value; the exact writing of the journal, with an action's own words kept in the value store; erasing those words, out of scope of v1; the kernel's register and the exact writing of the doors that read. Folded at the end of stage 1. **Parked by a finding:** none.
+**Findings waiting:** five, approved — [F-1 – F-5](docs/findings.md): what the kernel checks of an identifier and a value; the exact writing of the journal, with an action's own words kept in the value store; erasing those words, out of scope of v1; the kernel's register and the exact writing of the doors that read; the exact writing of the attachment store. Folded at the end of stage 1. **Parked by a finding:** none.
 
 | Stage | Capability | Status |
 |---|---|---|
@@ -45,7 +45,7 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 |---|---|---|
 | 1a | The components' folders, their manifests, and the checker of manifests in CI (D-323 – D-325, D-394) | Done |
 | 1b | The graph's compiler: reading module text, checking it, linking a set; the standard's cases through the translator | Done — reading a document and its fingerprint; the form readers and the intermediate representation; linking a set and the checks of completeness; the system's forms of stage 1. The model's answers to other components are built with their callers (1e) |
-| 1c | The kernel: the journal, the value store, two times, corrections | Under way — parts 1 – 2 done (the form of an action and a fact, the kernel's own guard, reading at two times; the journal and the value store on disk, door 1 — adding an action); part 3 in review (the register, the derived indexes, the doors that read — 2, 4, 5, 6, 10, 13 — and door 9's birth and register); next attachments (door 7), rejections (door 8), search (door 11) |
+| 1c | The kernel: the journal, the value store, two times, corrections | Under way — parts 1 – 2 done (the form of an action and a fact, the kernel's own guard, reading at two times; the journal and the value store on disk, door 1 — adding an action); part 3 done (the register, the derived indexes, the doors that read — 2, 4, 5, 6, 10, 13 — and door 9's birth and register); part 4 in review (attachments, door 7); next rejections (door 8), search (door 11) |
 | 1d | The content of the base modules, written here as findings and approved by the system's owner first (D-392, D-399); the birth package frozen and signed with the key of the base modules | — |
 | 1e | The write gate's stages, the read gate's floor, the evaluator's part for the birth package, the clock | — |
 | 1f | Identity: founding, invitations, passkeys, the confirmation page for one act, agents' login (D-391) | — |
