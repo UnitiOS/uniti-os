@@ -63,6 +63,32 @@ impl FactKind {
             FactKind::Statement | FactKind::Replacement | FactKind::Correction
         )
     }
+
+    /// Its name as written: `statement`, `replacement`, …
+    pub fn name(self) -> &'static str {
+        match self {
+            FactKind::Statement => "statement",
+            FactKind::Replacement => "replacement",
+            FactKind::Ending => "ending",
+            FactKind::Correction => "correction",
+            FactKind::Retraction => "retraction",
+            FactKind::Redaction => "redaction",
+        }
+    }
+
+    /// The kind written so.
+    pub fn named(name: &str) -> Option<FactKind> {
+        [
+            FactKind::Statement,
+            FactKind::Replacement,
+            FactKind::Ending,
+            FactKind::Correction,
+            FactKind::Retraction,
+            FactKind::Redaction,
+        ]
+        .into_iter()
+        .find(|k| k.name() == name)
+    }
 }
 
 /// A fact, as the kernel holds it (D-43). Its value is kept apart from its

@@ -17,7 +17,7 @@ mod record;
 pub mod value;
 
 pub use disk::{Broken, Fault, Journal, SEGMENT_LIMIT};
-pub use record::{FORMAT, Record, name_key, reason_key, value_key};
+pub use record::{FORMAT, Record, name_key, read_frame, reason_key, value_key, write_frame};
 
 #[cfg(test)]
 mod tests;
