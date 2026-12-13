@@ -193,15 +193,21 @@ impl Journal {
             return Ok(Ok(()));
         };
         let mut last: Option<Last> = None;
+        // On a break, the last record is the last confirmed before it: the
+        // journal stays readable up to there.
         for &first in closed {
             match self.check_closed(first, last.as_ref())? {
                 Ok(l) => last = Some(l),
-                Err(b) => return Ok(Err(b)),
+                Err(b) => {
+                    self.last = last;
+                    return Ok(Err(b));
+                }
             }
         }
         let path = self.path(open);
         let bytes = fs::read(&path)?;
         if last.as_ref().map_or(1, |l| l.position + 1) != open {
+            self.last = last;
             return Ok(Err(broken(
                 open,
                 1,
@@ -222,7 +228,10 @@ impl Journal {
                     }
                     last = Some(l);
                 }
-                Err(why) => return Ok(Err(broken(open, n + 1, &why))),
+                Err(why) => {
+                    self.last = confirmed.1;
+                    return Ok(Err(broken(open, n + 1, &why)));
+                }
             }
         }
         let file = OpenOptions::new().read(true).append(true).open(&path)?;
@@ -265,7 +274,8 @@ impl Journal {
         }
     }
 
-    /// The position of the last record; 0 for an empty journal.
+    /// The position of the last confirmed record; 0 for an empty journal.
+    /// When the chain is broken, the last confirmed before the break.
     pub fn last(&self) -> u64 {
         self.last.as_ref().map_or(0, |l| l.position)
     }
@@ -329,19 +339,50 @@ impl Journal {
     /// Reads every record from the first, checking the whole chain, and
     /// gives each to `each` in order of position.
     pub fn scan(&self, mut each: impl FnMut(Record)) -> Result<(), Fault> {
+        self.read_from(1, |r| {
+            each(r);
+            true
+        })
+    }
+
+    /// Reads the records from position `from`, in order, until `each`
+    /// answers `false` or the last confirmed record is given. The segments
+    /// wholly before `from` are checked as on start — their links —, every
+    /// segment read is checked whole. A chain broken is reported once the
+    /// records before the break are given.
+    pub fn read_from(&self, from: u64, mut each: impl FnMut(Record) -> bool) -> Result<(), Fault> {
+        let end = self.last();
         let mut last: Option<Last> = None;
-        for &first in &self.segments {
+        for (i, &first) in self.segments.iter().enumerate() {
             if last.as_ref().map_or(1, |l| l.position + 1) != first {
                 let why = "the segment is not named by its first position";
                 return Err(Fault::Broken(broken(first, 1, why)));
+            }
+            if first > end {
+                break;
+            }
+            if self.segments.get(i + 1).is_some_and(|&next| next <= from) {
+                last = Some(
+                    self.check_closed(first, last.as_ref())?
+                        .map_err(Fault::Broken)?,
+                );
+                continue;
             }
             let bytes = fs::read(self.path(first))?;
             for (n, (line, _)) in lines(&bytes).into_iter().enumerate() {
                 let (r, l) = follow(last.as_ref(), line)
                     .map_err(|why| Fault::Broken(broken(first, n + 1, &why)))?;
+                if r.position > end {
+                    break;
+                }
                 last = Some(l);
-                each(r);
+                if r.position >= from && !each(r) {
+                    return Ok(());
+                }
             }
+        }
+        if let Some(b) = &self.broken {
+            return Err(Fault::Broken(b.clone()));
         }
         if last.as_ref().is_some_and(|l| !l.closes()) {
             let at = self.segments.last().copied().unwrap_or(0);

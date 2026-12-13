@@ -164,6 +164,26 @@ fn segments_close_at_the_limit_and_link() {
 }
 
 #[test]
+fn reading_from_a_position_skips_the_segments_before_it() {
+    let dir = folder("from");
+    let mut j = Journal::open_with_limit(&dir, 1).unwrap();
+    for n in 1..=3 {
+        j.append(&[action(n)]).unwrap();
+    }
+    j.append(&[action(4), action(5)]).unwrap();
+    let mut got = Vec::new();
+    j.read_from(3, |r| {
+        got.push(r.position);
+        r.position < 4
+    })
+    .unwrap();
+    assert_eq!(got, [3, 4]);
+    // A segment skipped is still checked by its links.
+    fs::write(segment(&dir, 2), b"").unwrap();
+    assert!(matches!(j.read_from(4, |_| true), Err(Fault::Broken(_))));
+}
+
+#[test]
 fn a_line_cut_short_by_a_crash_is_cut() {
     let dir = folder("torn");
     let mut j = Journal::open(&dir).unwrap();

@@ -71,7 +71,7 @@ pub fn write(position: u64, previous: Option<&str>, group: (u64, u64), action: &
         ("last".to_owned(), text(&group.1.to_string())),
     ];
     let mut o = vec![
-        ("action".to_owned(), write_action(action)),
+        ("action".to_owned(), write_action(action, true)),
         ("format".to_owned(), text(FORMAT)),
         ("group".to_owned(), Json::Object(span)),
         ("position".to_owned(), text(&position.to_string())),
@@ -92,16 +92,33 @@ fn put(o: &mut Vec<(String, Json)>, key: &str, value: Option<&str>) {
     }
 }
 
-fn write_action(a: &Action) -> Json {
+/// An action alone, its facts left out — what the kernel's indexes keep of
+/// it, its provenance: the canonical writing of `action` in a record, with
+/// an empty list of facts.
+pub fn write_frame(a: &Action) -> Vec<u8> {
+    canonical(&write_action(a, false))
+}
+
+/// An action alone read back: the action, with no fact, and whether it has
+/// a name and a reason in the value store.
+pub fn read_frame(bytes: &[u8]) -> Result<(Action, bool, bool), Refusal> {
+    let text = std::str::from_utf8(bytes).map_err(|_| "a frame is UTF-8")?;
+    let json = shared::json::read(text).map_err(|_| "a frame is strict JSON")?;
+    read_action(&json)
+}
+
+fn write_action(a: &Action, facts: bool) -> Json {
+    let facts = if facts {
+        a.facts.iter().map(write_fact).collect()
+    } else {
+        Vec::new()
+    };
     let mut o = vec![
         ("id".to_owned(), text(a.id.as_str())),
         ("recorded".to_owned(), text(&a.recorded)),
         ("actor".to_owned(), text(a.actor.as_str())),
         ("source".to_owned(), text(&a.source)),
-        (
-            "facts".to_owned(),
-            Json::List(a.facts.iter().map(write_fact).collect()),
-        ),
+        ("facts".to_owned(), Json::List(facts)),
     ];
     put(
         &mut o,
@@ -128,17 +145,8 @@ fn write_action(a: &Action) -> Json {
     Json::Object(o)
 }
 
-const KINDS: [(FactKind, &str); 6] = [
-    (FactKind::Statement, "statement"),
-    (FactKind::Replacement, "replacement"),
-    (FactKind::Ending, "ending"),
-    (FactKind::Correction, "correction"),
-    (FactKind::Retraction, "retraction"),
-    (FactKind::Redaction, "redaction"),
-];
-
 fn write_fact(f: &Fact) -> Json {
-    let kind = KINDS.iter().find(|(k, _)| *k == f.kind).map_or("", |k| k.1);
+    let kind = f.kind.name();
     let mut o = vec![
         ("id".to_owned(), text(f.id.as_str())),
         ("entity".to_owned(), text(f.entity.as_str())),
@@ -313,12 +321,7 @@ fn read_action(json: &Json) -> Result<(Action, bool, bool), Refusal> {
 
 fn read_fact(json: &Json) -> Result<Fact, Refusal> {
     let mut o = Obj::new(json)?;
-    let kind = o.need("kind")?;
-    let kind = KINDS
-        .iter()
-        .find(|(_, w)| *w == kind)
-        .map(|(k, _)| *k)
-        .ok_or("a fact kind is one of six")?;
+    let kind = FactKind::named(&o.need("kind")?).ok_or("a fact kind is one of six")?;
     let fact = Fact {
         id: o.need_id("id")?,
         entity: o.need_id("entity")?,
