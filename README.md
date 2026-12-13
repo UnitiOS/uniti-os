@@ -45,7 +45,7 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 |---|---|---|
 | 1a | The components' folders, their manifests, and the checker of manifests in CI (D-323 – D-325, D-394) | Done |
 | 1b | The graph's compiler: reading module text, checking it, linking a set; the standard's cases through the translator | Done — reading a document and its fingerprint; the form readers and the intermediate representation; linking a set and the checks of completeness; the system's forms of stage 1. The model's answers to other components are built with their callers (1e) |
-| 1c | The kernel: the journal, the value store, two times, corrections | Under way — part 1 (the form of an action and a fact, the kernel's own guard, reading at two times) in review, waiting for the handing over below; next the journal and the value store on disk, then the derived index and the doors |
+| 1c | The kernel: the journal, the value store, two times, corrections | Under way — part 1 (the form of an action and a fact, the kernel's own guard, reading at two times) in review; next the journal and the value store on disk, then the derived index and the doors |
 | 1d | The content of the base modules, written here as findings and approved by the system's owner first (D-392, D-399); the birth package frozen and signed with the key of the base modules | — |
 | 1e | The write gate's stages, the read gate's floor, the evaluator's part for the birth package, the clock | — |
 | 1f | Identity: founding, invitations, passkeys, the confirmation page for one act, agents' login (D-391) | — |
