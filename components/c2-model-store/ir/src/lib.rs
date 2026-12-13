@@ -1,5 +1,5 @@
 //! C2 — Model store: **the intermediate representation** — stage 2 of the
-//! one compiler ([C2 — for building](../../../../specification/implementation/components/c2-model-store.md#the-compiler-inside),
+//! one compiler ([C2 — for building](../../../../docs/guide/components/c2-model-store.md#the-compiler-inside),
 //! D-64, D-370).
 //!
 //! The meaning of one module version, in one canonical structure, as the
@@ -18,7 +18,7 @@
 //! `sees` (stage 1), and keeps a card of a system form not yet read as
 //! [`Body::NotYetRead`]:
 //! its reader is built in the stage that builds the form
-//! ([the conformance suites by stage](../../../../specification/implementation/2-stages.md#the-conformance-suites-by-stage)).
+//! ([the conformance suites by stage](../../../../docs/guide/2-stages.md#the-conformance-suites-by-stage)).
 
 pub mod write;
 

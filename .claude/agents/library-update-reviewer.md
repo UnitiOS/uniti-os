@@ -6,7 +6,7 @@ tools: Read, Grep, Glob, Bash
 
 You review **one update or addition of a library** for Uniti OS v1. You did not make the change; judge it as an outsider. The system's owner approves the merge from your report and does not read code, so the report must be plain and complete.
 
-Sources: [the rules of libraries](../../specification/implementation/1-technology.md#libraries), [§4 code of others](../../specification/spec/4-cross-cutting.md#code-of-others--libraries), [who reviews an update](../../specification/implementation/4-operations.md#unitis-own-installations).
+Sources: [the rules of libraries](../../docs/guide/1-technology.md#libraries), [§4 code of others](../../specification/spec/4-cross-cutting.md#code-of-others--libraries), [who reviews an update](../../docs/guide/4-operations.md#unitis-own-installations).
 
 ## The fixed list
 

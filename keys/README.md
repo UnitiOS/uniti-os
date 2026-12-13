@@ -2,7 +2,7 @@
 
 Only **public** halves and certificates live here. No private key, passphrase, or secret ever enters this repository.
 
-The chain of signatures and its format: [§5 of the specification](../specification/spec/5-technology.md#the-chain-of-signatures). Who holds which key, for now in software: [operations](../specification/implementation/4-operations.md#keys-and-releases) (D-385).
+The chain of signatures and its format: [§5 of the specification](../specification/spec/5-technology.md#the-chain-of-signatures). Who holds which key, for now in software: [operations](../docs/guide/4-operations.md#keys-and-releases) (D-385).
 
 | File | What | Made by |
 |---|---|---|

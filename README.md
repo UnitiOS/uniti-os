@@ -1,11 +1,19 @@
 # Uniti OS
 
-**Uniti OS v1** — the implementation. What the system does is in [the specification](specification/spec/); how it is built and run, in [the implementation guide](specification/implementation/README.md); the form of its models, in [the Uniti Standard](standard/README.md). Both are held here at a locked version, as git submodules:
+**Uniti OS v1** — the implementation. What the system does is in [the specification](specification/spec/); the form of its models, in [the Uniti Standard](standard/README.md). Both are held here at a locked version, as git submodules:
 
 | Source | Locked at |
 |---|---|
-| The specification and the implementation guide | `v1.0.5` |
+| The specification | `v1.0.6` |
 | The Uniti Standard | `v0.1.0` |
+
+Kept in this repository, beside the code:
+
+| | |
+|---|---|
+| [`docs/guide/`](docs/guide/README.md) | **The implementation guide** — who builds v1, with what tools, in what order, how it is tested and run; a build sheet per component |
+| [`docs/findings.md`](docs/findings.md) | **Findings for the specification** — what building found wrong or silent in it; once approved they bind the code, and they are folded into the specification at the end of each stage |
+| [`docs/decisions.md`](docs/decisions.md) | **Decisions about building** — tools, the cloud, keys, the rules of work |
 
 Clone with `git clone --recurse-submodules`, or run `git submodule update --init` after cloning.
 
@@ -13,7 +21,9 @@ Licensed under the [Apache License 2.0](LICENSE).
 
 ## Progress
 
-Built in [stages](specification/implementation/2-stages.md#stages) 0 – 8, each adding one capability through every layer.
+Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capability through every layer. **This README is the only place of progress.**
+
+**Findings waiting:** one, approved — [F-1](docs/findings.md), what the kernel checks of an identifier and a value; folded at the end of stage 1. **Parked by a finding:** none.
 
 | Stage | Capability | Status |
 |---|---|---|
@@ -34,9 +44,9 @@ Built in [stages](specification/implementation/2-stages.md#stages) 0 – 8, each
 | Step | What | Status |
 |---|---|---|
 | 1a | The components' folders, their manifests, and the checker of manifests in CI (D-323 – D-325, D-394) | Done |
-| 1b | The graph's compiler: reading module text, checking it, linking a set; the standard's cases through the translator | Under way — parts 1 – 3 done (reading a document, its fingerprint; the form readers and the intermediate representation; linking a set, the checks of completeness); part 4 (the system's forms of stage 1 — the kind of action and the read rule with their examples, the default of a setting; the samples of read rules brought in line) in review |
-| 1c | The kernel: the journal, the value store, two times, corrections | — |
-| 1d | The content of the base modules, approved by the system's owner first (D-392); the birth package frozen and signed with the key of the base modules | — |
+| 1b | The graph's compiler: reading module text, checking it, linking a set; the standard's cases through the translator | Done — reading a document and its fingerprint; the form readers and the intermediate representation; linking a set and the checks of completeness; the system's forms of stage 1. The model's answers to other components are built with their callers (1e) |
+| 1c | The kernel: the journal, the value store, two times, corrections | Under way — part 1 (the form of an action and a fact, the kernel's own guard, reading at two times) in review, waiting for the handing over below; next the journal and the value store on disk, then the derived index and the doors |
+| 1d | The content of the base modules, written here as findings and approved by the system's owner first (D-392, D-399); the birth package frozen and signed with the key of the base modules | — |
 | 1e | The write gate's stages, the read gate's floor, the evaluator's part for the birth package, the clock | — |
 | 1f | Identity: founding, invitations, passkeys, the confirmation page for one act, agents' login (D-391) | — |
 | 1g | The API and MCP generated | — |
@@ -47,7 +57,7 @@ Built in [stages](specification/implementation/2-stages.md#stages) 0 – 8, each
 
 A server is installed from nothing by the recipe, and a signed build installs itself — tried on a local virtual machine, then on the preview's VM on AWS, where `preview-5` installed itself on 12 Dec 2026.
 
-**Parked by a finding:** none.
+**The handing over, completed on 13 Dec 2026** (D-399): the implementation guide, the decisions about building, and the progress moved here from the specification's repository, which now holds the specification only; findings wait here and are folded into it at the end of each stage; the rules of work rewritten, with a hook that refuses an edit of the specification or the standard, and one that formats Rust after an edit.
 
 ## For coding agents
 

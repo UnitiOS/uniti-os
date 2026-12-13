@@ -1,5 +1,5 @@
 //! C2 — Model store: **the linker** — stage 4 of the one compiler
-//! ([C2 — for building](../../../../specification/implementation/components/c2-model-store.md#the-compiler-inside),
+//! ([C2 — for building](../../../../docs/guide/components/c2-model-store.md#the-compiler-inside),
 //! D-63, D-64, D-370).
 //!
 //! A **module set** — the versions installed and everything they use — is

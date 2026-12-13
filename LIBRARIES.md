@@ -1,6 +1,6 @@
 # The list of libraries
 
-*(D-222, principle 1; D-304, point 3.)* Every library the code of Uniti OS uses directly, with its reason. The rules: [the implementation guide, libraries](specification/implementation/1-technology.md#libraries) and [§4, code of others](specification/spec/4-cross-cutting.md#code-of-others--libraries).
+*(D-222, principle 1; D-304, point 3.)* Every library the code of Uniti OS uses directly, with its reason. The rules: [the implementation guide, libraries](docs/guide/1-technology.md#libraries) and [§4, code of others](specification/spec/4-cross-cutting.md#code-of-others--libraries).
 
 | Rule | Here |
 |---|---|
