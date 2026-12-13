@@ -1,0 +1,16 @@
+[package]
+name = "kernel-store"
+description = "C1 — Kernel: one organisation's kernel on disk — the journal and the value store together, the kernel's guard before every group, writing closed by a broken chain (D-48, D-153, D-238, D-364)."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kernel-form = { path = "../form" }
+kernel-journal = { path = "../journal" }
+kernel-values = { path = "../values" }
+shared = { path = "../../../shared" }
