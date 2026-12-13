@@ -3,4 +3,6 @@
 //! No doors, no reach outside the process — no files, no tables, no network —
 //! and it uses no component. Checked by `tools/manifest-check`.
 
+pub mod canonical;
+pub mod json;
 pub mod written;

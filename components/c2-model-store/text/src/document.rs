@@ -79,7 +79,7 @@ impl Document {
     }
 
     pub fn fingerprint(&self) -> String {
-        crate::canonical::fingerprint(&self.json)
+        shared::canonical::fingerprint(&self.json)
     }
 
     pub fn is_well_formed(&self) -> bool {
