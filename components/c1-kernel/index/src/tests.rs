@@ -1,12 +1,14 @@
 //! The indexes' mechanical tests: what is taken comes back, references
-//! follow redaction, the guard's snapshot, another format rebuilt.
+//! follow redaction, the guard's snapshot, another format rebuilt, the
+//! search index.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use kernel_form::{Action, Fact, FactKind, Held, Id, Time, Use, Value};
 
-use crate::Index;
+use crate::{Index, Match};
 
 fn path(name: &str) -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
@@ -151,4 +153,88 @@ fn the_actions_that_name_a_file_are_its_holders() {
     assert_eq!(ix.holders(&scan).unwrap(), [1, 2]);
     let other = kernel_form::Fingerprint::parse(&shared::canonical::sha256(b"other")).unwrap();
     assert!(ix.holders(&other).unwrap().is_empty());
+}
+
+fn named(n: u64, entity: u64, kind: FactKind, name: Option<&str>, target: Option<u64>) -> Fact {
+    Fact {
+        property: "alex/rental/name".into(),
+        ..fact(
+            n,
+            entity,
+            kind,
+            name.map(|t| Value::Text {
+                text: t.into(),
+                lang: None,
+            }),
+            target,
+        )
+    }
+}
+
+fn found(ix: &Index, text: &str, matching: Match) -> Vec<(u64, String)> {
+    ix.search(text, matching, &["alex/rental/name".to_owned()])
+        .unwrap()
+        .into_iter()
+        .map(|c| {
+            let n = u64::from_str_radix(&c.fact.as_str()[24..], 16).unwrap();
+            (n, c.written)
+        })
+        .collect()
+}
+
+#[test]
+fn searchable_text_is_found_by_exact_word_start_and_part() {
+    let mut ix = Index::open(&path("search")).unwrap();
+    let marks: BTreeSet<String> = ["alex/rental/name".to_owned()].into();
+    assert!(
+        !ix.follow(&marks).unwrap(),
+        "no facts yet: nothing to rebuild"
+    );
+    let stated = action(
+        100,
+        None,
+        vec![
+            named(200, 30, FactKind::Statement, Some("Budiman"), None),
+            named(201, 31, FactKind::Statement, Some("Pak Budi"), None),
+            named(202, 32, FactKind::Statement, Some("budi"), None),
+            named(203, 33, FactKind::Statement, Some("Abudi"), None),
+        ],
+    );
+    ix.add(&[(1, &stated)]).unwrap();
+    let all = found(&ix, "BUDI", Match::Part);
+    let order: Vec<u64> = all.iter().map(|f| f.0).collect();
+    assert_eq!(order, [202, 200, 201, 203], "exact, word starts, part");
+    assert_eq!(found(&ix, "budi", Match::Exact).len(), 1);
+    assert_eq!(found(&ix, "budi", Match::WordStart).len(), 3);
+    assert_eq!(found(&ix, "iman", Match::Part)[0].0, 200);
+    assert_eq!(found(&ix, "bu", Match::WordStart).len(), 3, "short: read");
+    assert!(
+        found(&ix, "bdui", Match::Part).is_empty(),
+        "no typing errors"
+    );
+
+    // A correction takes its target out; a redaction its own.
+    let touched = action(
+        101,
+        None,
+        vec![
+            named(204, 30, FactKind::Correction, Some("Budi Man"), Some(200)),
+            named(205, 31, FactKind::Redaction, None, Some(201)),
+        ],
+    );
+    ix.add(&[(2, &touched)]).unwrap();
+    let now: Vec<u64> = found(&ix, "budi", Match::Part)
+        .iter()
+        .map(|f| f.0)
+        .collect();
+    assert_eq!(now, [202, 204, 203]);
+
+    // A mark taken away removes its values; added back, it asks for a rebuild.
+    assert!(!ix.follow(&BTreeSet::new()).unwrap());
+    assert!(found(&ix, "budi", Match::Part).is_empty());
+    assert!(ix.follow(&marks).unwrap());
+    ix.clear().unwrap();
+    assert_eq!(ix.searchable(), &marks, "a rebuild keeps the marks");
+    ix.add(&[(1, &stated), (2, &touched)]).unwrap();
+    assert_eq!(found(&ix, "budi", Match::Part).len(), 3);
 }

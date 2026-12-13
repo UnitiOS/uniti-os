@@ -7,6 +7,7 @@
 //! | The kind of the kernel (D-40) | Its birth (door 9) | Never |
 //! | The default time zone, an offset such as `+07:00` (VALUE-10) | Its birth; its correction by the write gate (door 9) | Only while no fact has a date as its valid time (D-54) — checked by the kernel's store, which knows the facts |
 //! | One value or many, per property address | The installation path, for every address a module version brings (door 9) | Never: changing it needs a new address (`form/04` §2.9). Written again the same, it is kept; written otherwise, refused |
+//! | Whether a property is **searchable**, per address (D-198; F-6) | The installation path, with the number of values (door 9) | With any version: the last written holds, and the search index follows it |
 
 use rusqlite::{OptionalExtension, params};
 
@@ -34,6 +35,26 @@ impl Kind {
         [Kind::Main, Kind::Test, Kind::Example]
             .into_iter()
             .find(|k| k.as_str() == s)
+    }
+}
+
+/// What the register holds of one property address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Property {
+    pub address: String,
+    /// One value (`false`) or many (`true`).
+    pub many: bool,
+    /// Marked `searchable` in its module: its text is in the search index.
+    pub searchable: bool,
+}
+
+impl Property {
+    pub fn new(address: &str, many: bool, searchable: bool) -> Property {
+        Property {
+            address: address.to_owned(),
+            many,
+            searchable,
+        }
     }
 }
 
@@ -77,7 +98,8 @@ pub(crate) const TABLES: &str = "
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS register_property (
         address TEXT PRIMARY KEY NOT NULL,
-        many INTEGER NOT NULL
+        many INTEGER NOT NULL,
+        searchable INTEGER NOT NULL
     ) WITHOUT ROWID;";
 
 impl Values {
@@ -138,28 +160,37 @@ impl Values {
             .optional()
     }
 
-    /// Registers the number of values of addresses, all or nothing.
-    pub fn register(&mut self, addresses: &[(String, bool)]) -> Result<(), Refused> {
-        for (address, many) in addresses {
-            if self.many(address)?.is_some_and(|held| held != *many) {
+    /// Registers properties, all or nothing: the number of values never
+    /// changes; the mark `searchable` takes the value written last.
+    pub fn register(&mut self, properties: &[Property]) -> Result<(), Refused> {
+        for p in properties {
+            if self.many(&p.address)?.is_some_and(|held| held != p.many) {
                 return Err(Refused::Changed {
-                    address: address.clone(),
-                    many: !*many,
+                    address: p.address.clone(),
+                    many: !p.many,
                 });
             }
         }
         let tx = self.db.transaction()?;
         {
             let mut insert = tx.prepare(
-                "INSERT INTO register_property (address, many) VALUES (?1, ?2)
-                 ON CONFLICT (address) DO NOTHING",
+                "INSERT INTO register_property (address, many, searchable) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (address) DO UPDATE SET searchable = excluded.searchable",
             )?;
-            for (address, many) in addresses {
-                insert.execute(params![address, many])?;
+            for p in properties {
+                insert.execute(params![p.address, p.many, p.searchable])?;
             }
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// The addresses marked `searchable`, in order.
+    pub fn searchable(&self) -> Result<Vec<String>, Error> {
+        self.db
+            .prepare("SELECT address FROM register_property WHERE searchable ORDER BY address")?
+            .query_map([], |row| row.get(0))?
+            .collect()
     }
 }
 
@@ -189,14 +220,25 @@ mod tests {
     #[test]
     fn the_number_of_values_never_changes() {
         let mut v = store("many");
-        let tags = ("alex/rental/tags".to_owned(), true);
-        let name = ("alex/rental/name".to_owned(), false);
+        let tags = Property::new("alex/rental/tags", true, false);
+        let name = Property::new("alex/rental/name", false, false);
         v.register(&[tags.clone(), name.clone()]).unwrap();
         v.register(std::slice::from_ref(&tags)).unwrap();
-        let other = ("alex/rental/other".to_owned(), false);
-        let changed = v.register(&[other.clone(), (name.0.clone(), true)]);
+        let other = Property::new("alex/rental/other", false, false);
+        let changed = v.register(&[other.clone(), Property::new(&name.address, true, false)]);
         assert!(matches!(changed, Err(Refused::Changed { .. })));
-        assert_eq!(v.many(&other.0).unwrap(), None, "all or nothing");
-        assert_eq!(v.many(&tags.0).unwrap(), Some(true));
+        assert_eq!(v.many(&other.address).unwrap(), None, "all or nothing");
+        assert_eq!(v.many(&tags.address).unwrap(), Some(true));
+    }
+
+    #[test]
+    fn the_mark_searchable_follows_the_last_version() {
+        let mut v = store("searchable");
+        let name = |searchable| Property::new("alex/rental/name", false, searchable);
+        v.register(&[name(true), Property::new("alex/rental/tags", true, false)])
+            .unwrap();
+        assert_eq!(v.searchable().unwrap(), ["alex/rental/name"]);
+        v.register(&[name(false)]).unwrap();
+        assert!(v.searchable().unwrap().is_empty());
     }
 }

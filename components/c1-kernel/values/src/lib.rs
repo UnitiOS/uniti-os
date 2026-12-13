@@ -17,7 +17,8 @@
 //! | **Destroyed** | `secure_delete` is on: a removed value is overwritten in the file, not only unlinked — the seam for redaction (D-55), built with it |
 //!
 //! **The kernel's register** — its kind, its zone, one value or many per
-//! address — is kept in the same file (`register.rs`).
+//! address, whether it is searchable — is kept in the same file
+//! (`register.rs`).
 
 use std::path::Path;
 
@@ -25,7 +26,7 @@ mod register;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-pub use register::{Kind, Refused};
+pub use register::{Kind, Property, Refused};
 pub use rusqlite::Error;
 
 /// One organisation's value store.
