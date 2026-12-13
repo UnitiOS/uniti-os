@@ -71,6 +71,20 @@ name = "kernel"
 version = "0.0.0"
 
 [[package]]
+name = "kernel-form"
+version = "0.0.0"
+dependencies = [
+ "shared",
+]
+
+[[package]]
+name = "kernel-read"
+version = "0.0.0"
+dependencies = [
+ "kernel-form",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -111,6 +125,7 @@ version = "0.0.0"
 dependencies = [
  "model-store-ir",
  "model-store-text",
+ "shared",
 ]
 
 [[package]]
