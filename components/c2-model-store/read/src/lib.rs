@@ -1,5 +1,5 @@
 //! C2 — Model store: **the form readers** — stage 1 of the one compiler
-//! ([C2 — for building](../../../../specification/implementation/components/c2-model-store.md#the-compiler-inside),
+//! ([C2 — for building](../../../../docs/guide/components/c2-model-store.md#the-compiler-inside),
 //! D-64, D-370).
 //!
 //! A module document of form version 1 read into the intermediate

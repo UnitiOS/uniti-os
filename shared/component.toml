@@ -2,7 +2,7 @@
 # and helpers only — no doors, no reach outside, and it uses no component.
 
 role = "Types of data and helpers shared by every component, with no doors and no reach outside."
-specification = "specification/implementation/2-stages.md"
+specification = "docs/guide/2-stages.md"
 judges = "none"
 addresses = []
 

@@ -1,5 +1,5 @@
 //! C2 — Model store: **the checks of completeness** — stage 3 of the one
-//! compiler ([C2 — for building](../../../../specification/implementation/components/c2-model-store.md#the-compiler-inside)).
+//! compiler ([C2 — for building](../../../../docs/guide/components/c2-model-store.md#the-compiler-inside)).
 //!
 //! Well formed is not complete (the module text format, principle 7): a
 //! half-done draft reads; before it is frozen, every card holds the parts

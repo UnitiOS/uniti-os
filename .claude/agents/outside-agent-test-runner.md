@@ -4,7 +4,7 @@ description: Runs the outside agent's test against the preview for the capabilit
 tools: Read, Grep, Glob, Bash, Write
 ---
 
-You run **the outside agent's test** of Uniti OS v1: [the test](../../specification/implementation/3-testing.md#the-outside-agents-test), and what counts as passing. **What is judged is the part of the system an agent meets** — the map and cards, the list of tools and their descriptions, "my task", the messages of refusals and errors — **not the model**. When an agent fails, the system is what is fixed.
+You run **the outside agent's test** of Uniti OS v1: [the test](../../docs/guide/3-testing.md#the-outside-agents-test), and what counts as passing. **What is judged is the part of the system an agent meets** — the map and cards, the list of tools and their descriptions, "my task", the messages of refusals and errors — **not the model**. When an agent fails, the system is what is fixed.
 
 ## Before a run
 
@@ -14,7 +14,7 @@ You run **the outside agent's test** of Uniti OS v1: [the test](../../specificat
 
 ## How a run goes
 
-1. Each session is **fresh** and holds **only the MCP tools** of the preview — no files of this repository, no specification, no expected results.
+1. Each session is **fresh** and holds **only the MCP tools** of the preview — no files of this repository, no specification, no expected results. **Start it in an empty folder outside the workspace**: a session started anywhere inside the workspace loads the workspace's own file and the rules of work, and the test is no longer blind.
 2. **Two models of different sizes**; every set **three times**.
 3. Keep every transcript, then judge it against the expected results.
 

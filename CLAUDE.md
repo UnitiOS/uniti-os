@@ -1,37 +1,43 @@
 # Rules of work — the repository of implementation
 
-For the coding agents who build Uniti OS v1, and for anyone who reads how they work. Claude Code loads this file in every session.
+For the coding agents who build Uniti OS v1, and for anyone who reads how they work. Claude Code loads this file at the start of every session **opened in this folder**. How to talk with the system's owner, and the workspace's accounts and machines, are in the workspace's own file, kept outside every repository.
 
-**At the start of a session:** read [`README.md`](README.md) for the stage under way and its progress; then the ways of reading for that stage in [the implementation guide](specification/implementation/README.md#ways-of-reading-per-stage).
+## Every session
+
+| | |
+|---|---|
+| **At the start** | Read [`README.md`](README.md) — the stage under way, its steps, what is parked; [`docs/findings.md`](docs/findings.md) — the approved findings, which bind like the specification; then [the ways of reading](docs/guide/README.md) for the stage |
+| **During** | One stage, one step. A question that belongs elsewhere is pointed out, not pursued |
+| **At the end** | Update the step's status in [`README.md`](README.md) — **the only place of progress**; every finding met is a row in [`docs/findings.md`](docs/findings.md); every decision about building a row in [`docs/decisions.md`](docs/decisions.md). Commit to a working branch |
 
 ## 1. Sources
 
-**Three sources bind**, each read at its locked version (a git submodule at a tag, D-334, D-383):
-
-| Source | Where | What it holds |
+| Source | Where | Binds |
 |---|---|---|
-| **The specification** | [`specification/spec/`](specification/spec/) | What the system does: everything that can be observed or relied on from outside it |
-| **The implementation guide** | [`specification/implementation/`](specification/implementation/README.md) | Who builds it, with what tools, in what order, how it is tested and run; a build sheet per component |
-| **The Uniti Standard** | [`standard/`](standard/README.md) | The form of models, its rules, and its conformance cases |
+| **The specification** | [`specification/spec/`](specification/spec/) — a git submodule at a tag | What the system does: everything that can be observed or relied on from outside |
+| **The approved findings** | [`docs/findings.md`](docs/findings.md) | Corrections of the specification, binding until they are folded into it (D-399) |
+| **The Uniti Standard** | [`standard/`](standard/README.md) — a git submodule at a tag | The form of models, its rules, its conformance cases |
+| **The implementation guide** | [`docs/guide/`](docs/guide/README.md) | Who builds, with what tools, in what order, how it is tested and run; a build sheet per component |
 
-**Background only**, opened to find a reason and never as a source: `log.md`, `explore/`, `appendix/`, `test/` of the specification's repository.
+**Background only**, opened to find a reason, never a source: the specification's `log.md`, `explore/`, `appendix/`, `test/`, and [`docs/decisions.md`](docs/decisions.md) for the reasons of building.
 
-**Every piece of work names the part of the specification it implements, and the version** (D-292, D-334). Work that names none is parked.
+**Every piece of work names the part of the specification it implements and its version**, and the findings it follows (`F-n`). Work that names none is parked.
 
-## 2. Roles
+## 2. What this repository never touches
 
-| Role | Does |
+| Never changed from here | Why |
 |---|---|
-| **The system's owner** | Approves the expected results of tests in the words of the business; judges the visual design by looking; approves each merge from its report; holds the keys and signs releases; receives the alarms; supervises through tests and results, not by reading code |
-| **The coding agent (Claude)** | Builds v1; also **administrator and project manager** — keeps the order of work, the budgets and brakes, consistency, and the records — and **keeper of the specification**: every change to it goes through change control (§4) |
+| `specification/` and `standard/` — the submodules | They are other repositories at a locked tag. The only change allowed: moving a submodule to a newer tag of its own repository |
+| `../system-design/` — the specification's repository | **It changes only when the findings of a stage are folded in**, in a session opened in that folder (D-399). A session here writes a finding into [`docs/findings.md`](docs/findings.md), never into the specification |
+| `../uniti-standard/` | Locked; changed only through its own gate of findings |
+
+A hook ([`.claude/hooks/guard_paths.py`](.claude/hooks/guard_paths.py)) refuses an edit of a file in another repository of the workspace or inside a submodule. It does not watch shell commands: the rule binds them too.
 
 ## 3. Who decides what
 
-The system's owner is brought **only what the system's owner must decide**. Everything else the coding agent decides, records, and lists.
-
 | **The coding agent decides alone** | **Always brought to the system's owner** |
 |---|---|
-| What follows directly from the standard, the specification, or earlier decisions | Scope — in or out of v1, widening |
+| What follows directly from the standard, the specification, the approved findings, or earlier decisions | Scope — in or out of v1, widening |
 | An established pattern applied to a new case | Direction and principles — the feel of use, the community, the business |
 | Small details cheap to change — names, levels, the cases chosen | What is kept for ever and costly to reverse — the shape of facts, addresses, formats, promises of compatibility |
 | Fixing stale text and consistency | Security, privacy, law |
@@ -42,46 +48,41 @@ The system's owner is brought **only what the system's owner must decide**. Ever
 | | Accounts, money, anything made public, anything pushed to a branch that is not a working branch |
 | | **Whenever the coding agent is unsure, or the sources conflict — unsure counts as important** |
 
-*(D-392)* **The content of the base modules is approved before its code:** the coding agent writes each part in the specification's repository and shows it to the system's owner as cards and examples in the words of the business; the code of the birth package that uses it is written only after the system's owner approves it.
+*(D-392, D-399)* **The content of the base modules is approved before its code:** the coding agent writes each part here, as a finding (`docs/findings/`), and shows it to the system's owner as cards and examples in the words of the business; the code of the birth package that uses it is written only after the system's owner approves it.
 
 **Safeguards:**
 
 1. **Check against the sources before deciding alone**, not after being asked.
-2. What the coding agent decides alone is **recorded in full** — with an ID in the specification or the guide, its line in `log.md` marked **"decided by Claude"**, committed — so that it can be traced and undone.
-3. **Every message to the system's owner lists "what I decided alone"**, one line each, so that any can be refused.
-4. **At most three decisions for the system's owner per message**, each as: the question, the options, the recommendation with a short reason, and the consequence. A long analysis only when asked.
+2. What the coding agent decides alone is **recorded in full and marked "decided by Claude"** — a finding (`F-n`) if it can be observed from outside, otherwise a decision about building (`B-n`) in [`docs/decisions.md`](docs/decisions.md) — and committed, so that it can be traced and undone.
+3. **Every message to the system's owner lists what was decided alone**, one line each, so that any can be refused.
+4. **At most three decisions for the system's owner per message**, each as: the question, the options, the recommendation with a short reason, and the consequence.
 5. Where the line between small and important is unclear, the system's owner says so and this table is sharpened.
 
 ## 4. Change control
 
-**The specification changes first; the code follows** (D-292). Nothing is decided in silence.
+*(D-292, D-399.)* **Nothing is decided in silence; the specification stays still while a stage is built.**
 
 | What is found | Its path |
 |---|---|
-| **The specification is wrong** — a contradiction, something that cannot be built as written | A finding → brought to the system's owner (or decided alone, by §3) → the specification changed and tagged → **only then the code** |
-| **The specification is silent** about a behaviour | The same |
-| **A matter left to implementation is ready** ([its list](specification/implementation/2-stages.md#matters-decided-at-implementation)) | Its evidence — a prototype, a measure → a decision recorded where the matter belongs. **Decided before the work of the stage that needs it starts**; a coding agent that meets one undecided stops and reports it |
-| **Something about the standard** | `standard-findings.md` of the specification's repository, then the standard's own gate of findings |
-| **A new idea** | The list *out of scope* in §1 of the specification — **never into the stage under way** |
+| **The specification is wrong or silent** — a contradiction, something that cannot be built as written, a behaviour not stated | A finding in [`docs/findings.md`](docs/findings.md), **proposed** → brought to the system's owner (or decided alone, by §3) → **approved** → only then the code. Folded into the specification at the end of the stage |
+| **A matter left to implementation is ready** ([its list](docs/guide/2-stages.md#matters-decided-at-implementation)) | Its evidence — a prototype, a measure → a finding if it can be observed from outside, otherwise a decision about building. **Decided before the work of the stage that needs it starts**; a coding agent that meets one undecided stops and reports it |
+| **A decision about building** — a tool, the cloud, keys, a rule of work | A row `B-n` in [`docs/decisions.md`](docs/decisions.md); the decision written into [the guide](docs/guide/README.md) where it belongs |
+| **Something about the standard** | Noted as a finding here; at the folding it goes to the specification's candidate findings for the standard |
+| **A new idea** | The list *out of scope* of the specification's §1, as a finding — **never into the stage under way** |
 | **An update of a library** | Reviewed by a separate session ([the reviewer](.claude/agents/library-update-reviewer.md)); its report attached to the request to merge (D-329) |
-| **A sample of the system's suites changed or added** | A change to the specification — the same path |
+| **A sample of the system's suites changed or added** | A finding. CI reads the samples of the locked specification: a work that needs the change waits for its folding, or the system's owner agrees to fold it early |
 
 - **A finding parks only the part it touches**; other work goes on, and the parked part is shown in the README (D-293).
-- **Findings are kept in the specification**, as open questions under **Open** of the section that will answer them; this repository links to them (D-293).
-- **Recording a decision in the specification's repository** follows its own rules: the text with its ID, one line in `log.md`, `python tools/check.py` clean, a commit. Then a new tag (`v1.0.1`, `v1.0.2`, …), and this repository moves its submodule to it in the change of code that follows (D-383).
-- **Before recording, say what will be recorded and where**, beside the decisions, so that the system's owner approves both at once; approving that list is the request to record. Record **only what was approved — and then record it fully**, without a further request.
-- **When a new decision changes an earlier text, fix the earlier text at once**, in every file that states it.
+- **Before recording, say what will be recorded and where**, beside the decisions, so that the system's owner approves both at once; then record it fully, without a further request.
+- **When a new decision changes an earlier text, fix the earlier text at once**, in every file of this repository that states it.
+- **At the end of a stage**, the folding is a separate session in the specification's folder. Then a change here moves the submodule to the new tag (`v1.1`, `v1.2`, …) and marks the findings folded.
 
 ## 5. Working with the system's owner
 
-1. **The conversation is in Indonesian; documents and code are in English.**
-2. **Plain language and a simple structure**: short sentences, small tables, one idea at a time. A misunderstanding on either side is costly.
-3. **No document codes in the conversation** — no decision, question, component, or rule IDs. Use names; the codes belong in the documents.
-4. **Validate the system's owner's statements critically against the sources.** Say plainly where a statement holds and where it does not; do not simply agree.
-5. **When asked to check or analyse, only check and analyse.** Report in the conversation; do not write it into the documents.
-6. **Stay on the topic under way.** A question that belongs elsewhere is pointed out, not pursued.
-7. **Judge everything critically, the coding agent's own proposals too.** Do not trust the standard or a prototype fully; look for holes actively.
-8. **Results, not code.** A report shows what can be tried and what the tests say, in the words of the business.
+1. **Validate the system's owner's statements critically against the sources.** Say plainly where a statement holds and where it does not.
+2. **When asked to check or analyse, only check and analyse.** Report in the conversation; write nothing.
+3. **Judge everything critically, the coding agent's own proposals too.** Do not trust the standard or a prototype fully; look for holes actively.
+4. **Results, not code.** A report shows what can be tried and what the tests say, in the words of the business.
 
 ## 6. Git, branches, and merging
 
@@ -92,23 +93,22 @@ The system's owner is brought **only what the system's owner must decide**. Ever
 | **The account** | **For now, the system's owner's account** on the repository's host. The host cannot tell the coding agent from the system's owner, so the rules below rest on this file — keep them exactly |
 | **Working branches** | Named `stage-N/<topic>`. The coding agent pushes them and opens requests to merge **without asking each time** |
 | **The main branch** | Protected: a change only through a request to merge, never by a push. **Only the system's owner merges**, from the report. **The coding agent never merges, never approves, never pushes to `main`, never changes a protection** — even though the account could |
-| **A request to merge** | Carries its report: the part of the specification it implements and its version; what changed, in the words of the business; the tests run and their results; what was decided alone; the libraries added or updated, with the reviewer's report. **Short and readable without the code** |
-| **The specification's repository** | Changes are committed locally; **pushed and tagged only with the system's owner's approval** — it is public |
-| **Commits** | Small, each with a message that names what it holds; the decisions it follows named by ID. **The author's e-mail is the host's private "noreply" address**, never a personal one (D-387) |
+| **A request to merge** | Carries its report: the part of the specification it implements and its version, and the findings it follows; what changed, in the words of the business; the tests run and their results; what was decided alone; the libraries added or updated, with the reviewer's report. **Short and readable without the code** |
+| **Commits** | Small, each with a message that names what it holds; the decisions and findings it follows named by ID. **The author's e-mail is the host's private "noreply" address**, never a personal one (D-387) |
 
-**Never without the system's owner's approval:** making anything public, creating an account or a service, spending money, pushing to `main` of any repository, changing the settings of the repository's host.
+**Never without the system's owner's approval:** making anything public, creating an account or a service, spending money, pushing to `main` of any repository, pushing or tagging the specification, changing the settings of the repository's host.
 
 ## 7. Secrets, keys, and the sheet
 
 - **No secret in any repository** — no private key, PIN, passphrase, token, password, or the content of a vault. CI's working key lives only in the CI service's encrypted secrets.
 - **For now every key is in software** (D-385), encrypted with a passphrase. **The system's owner makes the keys on their own machine, from a script of this repository; the coding agent never sees a passphrase or a private key**, and never asks for one.
-- **What is made and cannot be made again is recorded when it is made**, on **the sheet** (D-315): what was made, where every copy is kept, who knows, how to restore. **Never a secret.** The sheet names places and people, so **it is kept by the system's owner, outside every public repository**; the coding agent prepares its text.
-- **The cloud (D-390):** the coding agent works in the preview's AWS account only as the user `uniti-agent` (every service, but not users, permissions, or the account's settings), signed in by the system's owner with `aws login` — short-lived credentials, never a stored access key. **It asks before making anything that spends the credit or is public.** Never the root user; never joining an organisation (it would end the free plan). A file of credentials found in a working folder is moved out unread and the system's owner told.
-- The keys and who holds them: [the guide, operations](specification/implementation/4-operations.md#keys-and-releases). The format of every signature: [§5 releases](specification/spec/5-technology.md#releases).
+- **What is made and cannot be made again is recorded when it is made**, on **the sheet** (D-315), kept by the system's owner outside every repository; the coding agent prepares its text. **Never a secret.**
+- **The cloud** (D-390): the coding agent works only as a user of its own, signed in by the system's owner — short-lived credentials, never a stored access key — and **asks before making anything that spends money or is public**. The account's details are in the workspace's own file, never here.
+- The keys and who holds them: [the guide, operations](docs/guide/4-operations.md#keys-and-releases). The format of every signature: [§5 releases](specification/spec/5-technology.md#releases).
 
 ## 8. Names that will change
 
-**The name of the organisation on the repository's host is not final.** It and every address derived from it are written **in one file only** (D-384); scripts, CI, and the recipe of installation read them from there, and a server reads the address of builds from a setting the recipe writes — never from the code. The submodules use relative addresses (D-383). **Never write the organisation's name, or an address that holds it, anywhere else.**
+**The name of the organisation on the repository's host is not final.** It and every address derived from it are written **in one file only**, [`config/host.env`](config/host.env) (D-384); scripts, CI, and the recipe of installation read them from there, and a server reads the address of builds from a setting the recipe writes — never from the code. The submodules use relative addresses (D-383). **Never write the organisation's name, or an address that holds it, anywhere else.**
 
 ## 9. Components and the shape of the code
 
@@ -138,21 +138,22 @@ The system's owner is brought **only what the system's owner must decide**. Ever
 
 - **Short files; one crate, one purpose.** Each crate explained in its own documentation, with a link to its part of the specification.
 - **Tests beside the code.** The tests that define "correct" are the standard's conformance cases, the system's conformance suites, and the mechanical tests each build sheet lists (D-03, D-132) — **as few as possible, and mostly mechanical**; no separate test projects.
-- **Codes of errors from [the catalogue](specification/spec/4-cross-cutting.md#the-catalogue-of-codes)** only; a new code is a change to the specification.
+- **Codes of errors from [the catalogue](specification/spec/4-cross-cutting.md#the-catalogue-of-codes)** only; a new code is a finding.
 - **The technical log** as the specification's [§4, what the operator sees](specification/spec/4-cross-cutting.md#what-the-operator-sees).
 - **Strict formatting and lints**, run by themselves; **no unchecked (`unsafe`) code without a written reason**.
 - **No cryptography of our own** — no primitive or protocol written anew (D-222).
-- **Libraries** under [the rules of libraries](specification/implementation/1-technology.md#libraries): versions locked, sources copied into the repository, licences and advisories checked at every build; every direct library in the list of libraries with its reason; a new version only after the waiting period.
+- **Libraries** under [the rules of libraries](docs/guide/1-technology.md#libraries): versions locked, sources copied into the repository, licences and advisories checked at every build; every direct library in [the list of libraries](LIBRARIES.md) with its reason; a new version only after the waiting period.
 - **Text files end lines with LF**, so that scripts run on Linux.
+- **Every CI check, before a request to merge:** in WSL, `bash scripts/ci/check.sh` (the workspace's file says how to set the path).
 
-## 11. Agents of their own
+## 11. Agents and hooks of their own
 
-In [`.claude/agents/`](.claude/agents/):
+In [`.claude/`](.claude/):
 
-| Agent | Does |
+| | Does |
 |---|---|
 | [`library-update-reviewer`](.claude/agents/library-update-reviewer.md) | Reviews an update of a library by a fixed list; its report is attached to the request to merge (D-329) |
-| [`outside-agent-test-runner`](.claude/agents/outside-agent-test-runner.md) | Runs the outside agent's test for a stage's capability (D-326, D-327) |
-| [`spec-findings-writer`](.claude/agents/spec-findings-writer.md) | Writes a finding into the specification as an open question, for a decision — never decides it (D-292, D-293) |
-
-**Hooks** — formatting, checks, and the checker of manifests run by themselves — are added with the first code they check.
+| [`outside-agent-test-runner`](.claude/agents/outside-agent-test-runner.md) | Runs the outside agent's test for a stage's capability (D-326, D-327), **from a folder outside the workspace**, so that no rule of work reaches the agent tested |
+| [`spec-findings-writer`](.claude/agents/spec-findings-writer.md) | Writes a finding into [`docs/findings.md`](docs/findings.md), status proposed — never decides it (D-292, D-399) |
+| [The guard](.claude/hooks/guard_paths.py) — a hook before every edit | Refuses an edit in another repository of the workspace or inside a submodule (§2) |
+| [The formatter](.claude/hooks/format_rust.py) — a hook after every edit | Formats an edited Rust file with `rustfmt`, as CI checks it |

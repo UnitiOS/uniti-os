@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v python >/dev/null 2>&1; then python \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_paths.py\"; else python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_paths.py\"; fi",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v python >/dev/null 2>&1; then python \"$CLAUDE_PROJECT_DIR/.claude/hooks/format_rust.py\"; else python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/format_rust.py\"; fi",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
