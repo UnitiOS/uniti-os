@@ -7,15 +7,17 @@
 //! doors 1, 2, 4, 5, 6, 9 (birth, the register), 10, 13, and finding an
 //! action by its actor and request key (D-28, D-48, D-155, D-364);
 //! `03-content.md`, reading at two times and the relation to the model
-//! (D-45, D-46); `05-physical-form.md`, paths 1, 2, 7 and rows 1 – 3, 11
-//! (D-117, D-142, D-153, D-238); the approved findings F-2 and F-4
+//! (D-45, D-46); `05-physical-form.md`, paths 1, 2, 7 and rows 1 – 3, 10,
+//! 11 (D-117, D-142, D-153, D-238, D-306); door 7, attachments (D-34,
+//! D-196, D-364); the approved findings F-2, F-4, and F-5
 //! (`docs/findings.md`).
 //!
 //! | In the folder | Holds | Kind |
 //! |---|---|---|
 //! | `journal/` | The journal's segments (`kernel-journal`) | Truth |
 //! | `values.sqlite` | The value store and the register (`kernel-values`) | Truth |
-//! | `index.sqlite` | The per-entity index, the references, the actions (`kernel-index`) | Derived |
+//! | `attachments/`, `files.sqlite` | The attachment store and its waiting room (`kernel-files`) | Truth |
+//! | `index.sqlite` | The per-entity index, the references, the actions, the files they name (`kernel-index`) | Derived |
 //!
 //! **Adding a group** holds three steps in order (D-97): the guard — still
 //! valid? —, numbering, durable storing — the values first, then the
@@ -29,12 +31,14 @@
 //! readable, every write is refused, and it opens again only when the chain
 //! passes its check again (D-240) — here, when it is opened again and holds.
 
+mod attachments;
 mod error;
 mod reading;
 
 use std::path::Path;
 
-use kernel_form::{Action, Guard, Id};
+use kernel_files::Files;
+use kernel_form::{Action, Guard, Id, KernelError};
 use kernel_index::Index;
 use kernel_journal::{Fault, Journal, Record, value};
 use kernel_values::{Entry, Values};
@@ -49,6 +53,8 @@ pub use reading::{Ask, Holding, Period};
 const JOURNAL: &str = "journal";
 const VALUES: &str = "values.sqlite";
 const INDEX: &str = "index.sqlite";
+const ATTACHMENTS: &str = "attachments";
+const FILES: &str = "files.sqlite";
 
 /// The indexes take this many actions in one transaction when catching up.
 const BATCH: usize = 1000;
@@ -72,6 +78,7 @@ pub struct Kernel {
     journal: Journal,
     values: Values,
     index: Index,
+    files: Files,
     kind: Kind,
     zone: String,
     /// The zone in seconds east of UTC.
@@ -127,10 +134,12 @@ impl Kernel {
             index.clear().map_err(Error::Index)?;
             indexed = 0;
         }
+        let files = Files::open(&folder.join(ATTACHMENTS), &folder.join(FILES))?;
         let mut kernel = Kernel {
             journal,
             values,
             index,
+            files,
             kind,
             zone,
             zone_seconds,
@@ -219,6 +228,18 @@ impl Kernel {
         let first = Guard::check(&held, follows, actions).map_err(AddError::Refused)?;
         if actions.is_empty() {
             return Ok(first);
+        }
+        // Every file an action names is in the store (D-34): the write gate
+        // checked it, the kernel checks it again.
+        for a in actions {
+            if a.attachments.iter().any(|f| !self.files.has(f)) {
+                return Err(AddError::Refused(KernelError::Form {
+                    action: a.id.clone(),
+                    fact: None,
+                    rule: "form",
+                    why: "an attachment is not in the store".to_owned(),
+                }));
+            }
         }
         let mut entries = Vec::new();
         for (i, a) in actions.iter().enumerate() {
@@ -411,6 +432,8 @@ fn flush(
     Ok(())
 }
 
+#[cfg(test)]
+mod attachment_tests;
 #[cfg(test)]
 mod reading_tests;
 #[cfg(test)]

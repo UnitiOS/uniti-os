@@ -32,6 +32,10 @@ door = 6
 name = "Stream of changes"
 
 [[offers]]
+door = 7
+name = "Attachments"
+
+[[offers]]
 door = 9
 name = "Managing kernels"
 
@@ -50,9 +54,13 @@ name = "The kernel's state"
 
 # Its reach outside the process; an empty list means none.
 [reach]
-files = ["the organisation's folder: the journal's segments (journal/)"]
+files = [
+    "the organisation's folder: the journal's segments (journal/)",
+    "the organisation's folder: the attachment store (attachments/)",
+]
 tables = [
     "the value store and the register, SQLite (values.sqlite)",
     "the derived indexes, SQLite (index.sqlite)",
+    "the waiting room of uploads, SQLite (files.sqlite)",
 ]
 network = []

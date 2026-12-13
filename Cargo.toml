@@ -4,6 +4,7 @@ members = [
     "uniti",
     "shared",
     "components/c1-kernel/door",
+    "components/c1-kernel/files",
     "components/c1-kernel/form",
     "components/c1-kernel/index",
     "components/c1-kernel/journal",

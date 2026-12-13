@@ -139,3 +139,16 @@ fn another_format_is_dropped_and_built_again() {
     let ix = Index::open(&p).unwrap();
     assert_eq!(ix.last().unwrap(), None);
 }
+
+#[test]
+fn the_actions_that_name_a_file_are_its_holders() {
+    let scan = kernel_form::Fingerprint::parse(&shared::canonical::sha256(b"scan")).unwrap();
+    let (mut first, mut redact) = two();
+    first.attachments = vec![scan.clone()];
+    redact.attachments = vec![scan.clone()];
+    let mut ix = Index::open(&path("holders")).unwrap();
+    ix.add(&[(1, &first), (2, &redact)]).unwrap();
+    assert_eq!(ix.holders(&scan).unwrap(), [1, 2]);
+    let other = kernel_form::Fingerprint::parse(&shared::canonical::sha256(b"other")).unwrap();
+    assert!(ix.holders(&other).unwrap().is_empty());
+}
