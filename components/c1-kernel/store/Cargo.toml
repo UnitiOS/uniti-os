@@ -1,6 +1,6 @@
 [package]
 name = "kernel-store"
-description = "C1 — Kernel: one organisation's kernel on disk — the journal and the value store together, the kernel's guard before every group, writing closed by a broken chain (D-48, D-153, D-238, D-364)."
+description = "C1 — Kernel: one organisation's kernel on disk — the journal, the value store and its register, the derived indexes; the kernel's guard before every group, the doors that read, writing closed by a broken chain (D-45, D-46, D-48, D-153, D-238, D-364)."
 version = "0.0.0"
 edition.workspace = true
 license.workspace = true
@@ -11,6 +11,8 @@ workspace = true
 
 [dependencies]
 kernel-form = { path = "../form" }
+kernel-index = { path = "../index" }
 kernel-journal = { path = "../journal" }
+kernel-read = { path = "../read" }
 kernel-values = { path = "../values" }
 shared = { path = "../../../shared" }

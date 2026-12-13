@@ -1,0 +1,132 @@
+//! Why the kernel refuses, or cannot answer.
+
+use std::fmt;
+
+use kernel_form::KernelError;
+use kernel_journal::{Broken, Fault};
+
+/// Why writing is closed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Closed {
+    /// The chain does not hold (D-238).
+    Chain(Broken),
+    /// Storing a group failed half way: open the kernel again, which cuts
+    /// what was not confirmed.
+    Storing(String),
+}
+
+impl fmt::Display for Closed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Closed::Chain(b) => write!(f, "the chain does not hold: {b}"),
+            Closed::Storing(why) => write!(f, "storing failed: {why}"),
+        }
+    }
+}
+
+/// Why a group was not added.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AddError {
+    /// The kernel's guard refuses it: an error to the write gate (D-44).
+    Refused(KernelError),
+    /// Writing is closed; the write gate refuses with `writing_closed`
+    /// (D-240).
+    WritingClosed(Closed),
+    /// The disk refused; nothing was stored.
+    Disk(String),
+}
+
+impl fmt::Display for AddError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AddError::Refused(e) => write!(f, "{e}"),
+            AddError::WritingClosed(c) => write!(f, "writing is closed: {c}"),
+            AddError::Disk(why) => write!(f, "the disk refused: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for AddError {}
+
+/// Why a kernel could not be opened, born, managed, or read.
+#[derive(Debug)]
+pub enum Error {
+    Io(std::io::Error),
+    Values(kernel_values::Error),
+    Index(kernel_index::Error),
+    /// The chain does not hold.
+    Broken(Broken),
+    /// A record names a value the value store does not hold.
+    ValueMissing {
+        position: u64,
+        key: String,
+    },
+    /// No kernel was born in this folder.
+    NotBorn,
+    /// The register refuses: born already, or a number of values changed.
+    Register(kernel_values::Refused),
+    /// A time zone is written as an offset, such as `+07:00`.
+    NotAnOffset(String),
+    /// The zone is fixed once a fact has a date as its valid time (D-54).
+    ZoneFixed,
+    /// Writing is closed (D-240).
+    WritingClosed(Closed),
+    /// Reading needs to know whether the property holds one value or many,
+    /// and the register does not know it (D-46).
+    Unregistered(String),
+    /// The indexes are behind the journal and could not catch up; reading
+    /// waits until they do.
+    Behind,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Io(e) => write!(f, "{e}"),
+            Error::Values(e) => write!(f, "the value store: {e}"),
+            Error::Index(e) => write!(f, "the indexes: {e}"),
+            Error::Broken(b) => write!(f, "the chain does not hold: {b}"),
+            Error::ValueMissing { position, key } => {
+                write!(f, "position {position}: no value under {key}")
+            }
+            Error::NotBorn => write!(f, "no kernel was born here"),
+            Error::Register(r) => write!(f, "the register: {r}"),
+            Error::NotAnOffset(z) => write!(f, "{z:?} is not an offset such as +07:00"),
+            Error::ZoneFixed => write!(f, "a fact has a date as its valid time: the zone is fixed"),
+            Error::WritingClosed(c) => write!(f, "writing is closed: {c}"),
+            Error::Unregistered(p) => write!(f, "{p} is not in the register"),
+            Error::Behind => write!(f, "the indexes are behind the journal"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Error {
+        Error::Io(e)
+    }
+}
+
+// The value store and the indexes share the error of SQLite: `?` names
+// the value store, an index is named with `map_err(Error::Index)`.
+impl From<kernel_values::Error> for Error {
+    fn from(e: kernel_values::Error) -> Error {
+        Error::Values(e)
+    }
+}
+
+impl From<kernel_values::Refused> for Error {
+    fn from(e: kernel_values::Refused) -> Error {
+        Error::Register(e)
+    }
+}
+
+impl From<Fault> for Error {
+    fn from(f: Fault) -> Error {
+        match f {
+            Fault::Io(e) => Error::Io(e),
+            Fault::Broken(b) => Error::Broken(b),
+        }
+    }
+}

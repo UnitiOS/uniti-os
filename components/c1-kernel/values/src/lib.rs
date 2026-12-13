@@ -15,11 +15,17 @@
 //! | **Durable** | Every group in one transaction, forced to the disk before the journal's records are written: a value is always there for a confirmed record |
 //! | **A crash between the two** | Values of positions past the journal's last are of a group never confirmed: [`Values::forget_after`] removes them on opening |
 //! | **Destroyed** | `secure_delete` is on: a removed value is overwritten in the file, not only unlinked — the seam for redaction (D-55), built with it |
+//!
+//! **The kernel's register** — its kind, its zone, one value or many per
+//! address — is kept in the same file (`register.rs`).
 
 use std::path::Path;
 
+mod register;
+
 use rusqlite::{Connection, OptionalExtension, params};
 
+pub use register::{Kind, Refused};
 pub use rusqlite::Error;
 
 /// One organisation's value store.
@@ -55,6 +61,7 @@ impl Values {
              ) WITHOUT ROWID;
              CREATE INDEX IF NOT EXISTS held_value_position ON held_value (position);",
         )?;
+        db.execute_batch(register::TABLES)?;
         Ok(Values { db })
     }
 

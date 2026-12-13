@@ -1,131 +1,69 @@
-//! **C1 — Kernel: one organisation's kernel on disk** — the journal and the
-//! value store in the organisation's folder, written together under the
-//! kernel's guard (door 1), read back together.
+//! **C1 — Kernel: one organisation's kernel on disk** — the journal, the
+//! value store with the register, and the derived indexes in the
+//! organisation's folder, written together under the kernel's guard
+//! (door 1), read through the doors that read.
 //!
 //! Specification (v1.0.6): `specification/spec/3-components/c1-kernel/04-doors.md`,
-//! door 1 and the order guard (D-48, D-155, D-364);
-//! `05-physical-form.md`, path 1 and rows 1 – 3 (D-117, D-153, D-238); the
-//! approved finding F-2 (`docs/findings.md`).
+//! doors 1, 2, 4, 5, 6, 9 (birth, the register), 10, 13, and finding an
+//! action by its actor and request key (D-28, D-48, D-155, D-364);
+//! `03-content.md`, reading at two times and the relation to the model
+//! (D-45, D-46); `05-physical-form.md`, paths 1, 2, 7 and rows 1 – 3, 11
+//! (D-117, D-142, D-153, D-238); the approved findings F-2 and F-4
+//! (`docs/findings.md`).
 //!
-//! | In the folder | Holds |
-//! |---|---|
-//! | `journal/` | The journal's segments (`kernel-journal`) |
-//! | `values.sqlite` | The value store (`kernel-values`) |
+//! | In the folder | Holds | Kind |
+//! |---|---|---|
+//! | `journal/` | The journal's segments (`kernel-journal`) | Truth |
+//! | `values.sqlite` | The value store and the register (`kernel-values`) | Truth |
+//! | `index.sqlite` | The per-entity index, the references, the actions (`kernel-index`) | Derived |
 //!
 //! **Adding a group** holds three steps in order (D-97): the guard — still
 //! valid? —, numbering, durable storing — the values first, then the
 //! journal's records. A group is confirmed once its records are on the disk;
 //! a crash before leaves values of positions past the journal's last, which
-//! opening forgets.
+//! opening forgets. **The indexes follow** with no wait of their own for the
+//! disk (D-142): what they lack is taken again from the journal — on
+//! opening, and before the next group.
 //!
 //! **Writing closes** when the chain does not hold (D-238): the kernel stays
 //! readable, every write is refused, and it opens again only when the chain
 //! passes its check again (D-240) — here, when it is opened again and holds.
 
-mod held;
+mod error;
+mod reading;
 
-use std::fmt;
 use std::path::Path;
 
-use kernel_form::{Action, Guard, KernelError};
-use kernel_journal::{Broken, Fault, Journal, Record, value};
+use kernel_form::{Action, Guard, Id};
+use kernel_index::Index;
+use kernel_journal::{Fault, Journal, Record, value};
 use kernel_values::{Entry, Values};
 use shared::canonical::canonical;
 use shared::json::Json;
 
-use held::Index;
+pub use error::{AddError, Closed, Error};
+pub use kernel_read::AsOf;
+pub use kernel_values::{Kind, Refused};
+pub use reading::{Ask, Holding, Period};
 
-/// Why writing is closed.
+const JOURNAL: &str = "journal";
+const VALUES: &str = "values.sqlite";
+const INDEX: &str = "index.sqlite";
+
+/// The indexes take this many actions in one transaction when catching up.
+const BATCH: usize = 1000;
+
+/// The kernel's state (door 13).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Closed {
-    /// The chain does not hold (D-238).
-    Chain(Broken),
-    /// Storing a group failed half way: open the kernel again, which cuts
-    /// what was not confirmed.
-    Storing(String),
-}
-
-impl fmt::Display for Closed {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Closed::Chain(b) => write!(f, "the chain does not hold: {b}"),
-            Closed::Storing(why) => write!(f, "storing failed: {why}"),
-        }
-    }
-}
-
-/// Why a group was not added.
-#[derive(Debug, PartialEq, Eq)]
-pub enum AddError {
-    /// The kernel's guard refuses it: an error to the write gate (D-44).
-    Refused(KernelError),
-    /// Writing is closed; the write gate refuses with `writing_closed`
-    /// (D-240).
-    WritingClosed(Closed),
-    /// The disk refused the values; nothing was stored.
-    Disk(String),
-}
-
-impl fmt::Display for AddError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            AddError::Refused(e) => write!(f, "{e}"),
-            AddError::WritingClosed(c) => write!(f, "writing is closed: {c}"),
-            AddError::Disk(why) => write!(f, "the disk refused the values: {why}"),
-        }
-    }
-}
-
-impl std::error::Error for AddError {}
-
-/// Why a kernel could not be opened or read.
-#[derive(Debug)]
-pub enum Error {
-    Io(std::io::Error),
-    Values(kernel_values::Error),
-    /// The chain does not hold.
-    Broken(Broken),
-    /// A record names a value the value store does not hold.
-    ValueMissing {
-        position: u64,
-        key: String,
-    },
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Error::Io(e) => write!(f, "{e}"),
-            Error::Values(e) => write!(f, "the value store: {e}"),
-            Error::Broken(b) => write!(f, "the chain does not hold: {b}"),
-            Error::ValueMissing { position, key } => {
-                write!(f, "position {position}: no value under {key}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for Error {}
-
-impl From<std::io::Error> for Error {
-    fn from(e: std::io::Error) -> Error {
-        Error::Io(e)
-    }
-}
-
-impl From<kernel_values::Error> for Error {
-    fn from(e: kernel_values::Error) -> Error {
-        Error::Values(e)
-    }
-}
-
-impl From<Fault> for Error {
-    fn from(f: Fault) -> Error {
-        match f {
-            Fault::Io(e) => Error::Io(e),
-            Fault::Broken(b) => Error::Broken(b),
-        }
-    }
+pub struct State {
+    /// Fixed at birth (D-40).
+    pub kind: Kind,
+    /// `None` while writing is open; why it is closed otherwise (D-238).
+    pub writing_closed: Option<Closed>,
+    /// The default time zone, as an offset (VALUE-10).
+    pub zone: String,
+    /// The position of the last action; 0 for an empty kernel.
+    pub last: u64,
 }
 
 /// One organisation's kernel.
@@ -133,33 +71,74 @@ impl From<Fault> for Error {
 pub struct Kernel {
     journal: Journal,
     values: Values,
-    held: Index,
+    index: Index,
+    kind: Kind,
+    zone: String,
+    /// The zone in seconds east of UTC.
+    zone_seconds: i64,
+    /// The last position the indexes hold.
+    indexed: u64,
     closed: Option<Closed>,
 }
 
+fn offset(zone: &str) -> Result<i64, Error> {
+    shared::written::offset_seconds(zone).ok_or_else(|| Error::NotAnOffset(zone.to_owned()))
+}
+
 impl Kernel {
-    /// Opens the kernel in an organisation's folder, made empty if it is
-    /// not there. A chain that does not hold opens it closed for writing.
-    pub fn open(folder: &Path) -> Result<Kernel, Error> {
+    /// **Door 9 — the birth of a kernel**: an empty kernel of a kind with
+    /// its default time zone, in a folder that holds none (D-40, D-41,
+    /// D-364). Its first action — the birth action, or an example's
+    /// starting facts — is added through door 1.
+    pub fn birth(folder: &Path, kind: Kind, zone: &str) -> Result<Kernel, Error> {
+        offset(zone)?;
+        let journal = folder.join(JOURNAL);
+        let born =
+            folder.join(VALUES).is_file() && Values::open(&folder.join(VALUES))?.kind()?.is_some();
+        if born || journal.read_dir().is_ok_and(|mut d| d.next().is_some()) {
+            return Err(Error::Register(Refused::Born));
+        }
         std::fs::create_dir_all(folder)?;
-        let journal = Journal::open(&folder.join("journal"))?;
-        let mut values = Values::open(&folder.join("values.sqlite"))?;
-        let mut closed = journal.broken().cloned().map(Closed::Chain);
+        Values::open(&folder.join(VALUES))?.birth(kind, zone)?;
+        Kernel::open(folder)
+    }
+
+    /// Opens the kernel born in an organisation's folder. A chain that does
+    /// not hold opens it closed for writing.
+    pub fn open(folder: &Path) -> Result<Kernel, Error> {
+        if !folder.join(VALUES).is_file() {
+            return Err(Error::NotBorn);
+        }
+        let mut values = Values::open(&folder.join(VALUES))?;
+        let (Some(kind), Some(zone)) = (values.kind()?, values.zone()?) else {
+            return Err(Error::NotBorn);
+        };
+        let zone_seconds = offset(&zone)?;
+        let journal = Journal::open(&folder.join(JOURNAL))?;
+        let closed = journal.broken().cloned().map(Closed::Chain);
         if closed.is_none() {
             values.forget_after(journal.last())?;
         }
-        let mut held = Index::default();
-        match journal.scan(|r| held.add(r.position, &r.action)) {
-            Ok(()) => {}
-            Err(Fault::Broken(b)) => closed = closed.or(Some(Closed::Chain(b))),
-            Err(Fault::Io(e)) => return Err(Error::Io(e)),
+        let mut index = Index::open(&folder.join(INDEX)).map_err(Error::Index)?;
+        let mut indexed = index.last().map_err(Error::Index)?.map_or(0, |l| l.0);
+        if indexed > journal.last() && closed.is_none() {
+            // Indexes of another journal: built again. With the chain
+            // broken they are kept as they are: reading goes on (D-238).
+            index.clear().map_err(Error::Index)?;
+            indexed = 0;
         }
-        Ok(Kernel {
+        let mut kernel = Kernel {
             journal,
             values,
-            held,
+            index,
+            kind,
+            zone,
+            zone_seconds,
+            indexed,
             closed,
-        })
+        };
+        kernel.catch_up()?;
+        Ok(kernel)
     }
 
     /// The position of the last action; 0 for an empty kernel.
@@ -172,14 +151,72 @@ impl Kernel {
         self.closed.as_ref()
     }
 
+    /// **Door 13 — the kernel's state**, from memory (D-364).
+    pub fn state(&self) -> State {
+        State {
+            kind: self.kind,
+            writing_closed: self.closed.clone(),
+            zone: self.zone.clone(),
+            last: self.last(),
+        }
+    }
+
+    /// The indexes take what the journal holds past them. A chain that
+    /// breaks on the way closes writing; the indexes keep what they took.
+    fn catch_up(&mut self) -> Result<(), Error> {
+        if self.indexed >= self.journal.last() {
+            return Ok(());
+        }
+        let Kernel {
+            journal,
+            values,
+            index,
+            indexed,
+            closed,
+            ..
+        } = self;
+        let mut batch: Vec<(u64, Action)> = Vec::new();
+        let mut failed = None;
+        let read = journal.read_from(*indexed + 1, |r| {
+            batch.push((r.position, with_values_found(values, r)));
+            if batch.len() >= BATCH
+                && let Err(e) = flush(index, &mut batch, indexed)
+            {
+                failed = Some(e);
+                return false;
+            }
+            true
+        });
+        if let Some(e) = failed {
+            return Err(e);
+        }
+        flush(index, &mut batch, indexed)?;
+        match read {
+            Ok(()) => Ok(()),
+            Err(Fault::Broken(b)) => {
+                closed.get_or_insert(Closed::Chain(b));
+                Ok(())
+            }
+            Err(Fault::Io(e)) => Err(Error::Io(e)),
+        }
+    }
+
     /// **Door 1.** Adds a group of actions that follows position `follows`
     /// — 0 in an empty kernel —, all or nothing (D-48, D-364). Gives the
     /// position of its first action; the rest follow one by one.
     pub fn add(&mut self, follows: u64, actions: &[Action]) -> Result<u64, AddError> {
+        let disk = |e: Error| AddError::Disk(e.to_string());
+        if self.closed.is_none() {
+            self.catch_up().map_err(disk)?;
+        }
         if let Some(c) = &self.closed {
             return Err(AddError::WritingClosed(c.clone()));
         }
-        let first = Guard::check(&self.held, follows, actions).map_err(AddError::Refused)?;
+        let held = self
+            .index
+            .snapshot(actions)
+            .map_err(|e| disk(Error::Index(e)))?;
+        let first = Guard::check(&held, follows, actions).map_err(AddError::Refused)?;
         if actions.is_empty() {
             return Ok(first);
         }
@@ -217,10 +254,40 @@ impl Kernel {
             self.closed = Some(c.clone());
             return Err(AddError::WritingClosed(c));
         }
-        for (i, a) in actions.iter().enumerate() {
-            self.held.add(first + i as u64, a);
+        // Confirmed. The indexes follow; if they cannot, they catch up later
+        // and reading waits for them.
+        let group: Vec<(u64, &Action)> = (first..).zip(actions).collect();
+        if self.index.add(&group).is_ok() {
+            self.indexed = self.journal.last();
         }
         Ok(first)
+    }
+
+    /// **Finding an action by its actor and request key** (D-28, D-97): its
+    /// position and identifier, so that the write gate gives the first
+    /// result to a request sent again.
+    pub fn by_request_key(&self, actor: &Id, key: &str) -> Result<Option<(u64, Id)>, Error> {
+        self.ready()?;
+        self.index.by_request_key(actor, key).map_err(Error::Index)
+    }
+
+    /// **Door 6 — the stream of changes**: up to `most` actions from
+    /// position `from`, in order, each whole — its facts, values, and
+    /// words (D-48, D-109).
+    pub fn changes(&self, from: u64, most: usize) -> Result<Vec<(u64, Action)>, Error> {
+        let mut out = Vec::new();
+        let mut failed = None;
+        if most == 0 {
+            return Ok(out);
+        }
+        self.journal.read_from(from.max(1), |r| {
+            match self.whole(r) {
+                Ok(pa) => out.push(pa),
+                Err(e) => failed = Some(e),
+            }
+            failed.is_none() && out.len() < most
+        })?;
+        failed.map_or(Ok(out), Err)
     }
 
     /// Reads every action from the first, with its values and words, the
@@ -238,30 +305,67 @@ impl Kernel {
         failed.map_or(Ok(()), Err)
     }
 
+    /// **Door 9 — the register of the number of values**, written by the
+    /// installation path for every property address a module version
+    /// brings (D-46). All or nothing; an address never changes its number.
+    pub fn register(&mut self, addresses: &[(String, bool)]) -> Result<(), Error> {
+        Ok(self.values.register(addresses)?)
+    }
+
+    /// **Door 9 — the default time zone at its correction**, by the write
+    /// gate, only while no fact has a date as its valid time (D-54, D-364).
+    pub fn correct_zone(&mut self, zone: &str) -> Result<(), Error> {
+        let seconds = offset(zone)?;
+        if let Some(c) = &self.closed {
+            return Err(Error::WritingClosed(c.clone()));
+        }
+        self.ready()?;
+        if self.index.any_date().map_err(Error::Index)? {
+            return Err(Error::ZoneFixed);
+        }
+        self.values.correct_zone(zone)?;
+        self.zone = zone.to_owned();
+        self.zone_seconds = seconds;
+        Ok(())
+    }
+
+    /// Reading waits for the indexes to hold every confirmed action.
+    fn ready(&self) -> Result<(), Error> {
+        if self.indexed < self.journal.last() {
+            return Err(Error::Behind);
+        }
+        Ok(())
+    }
+
     /// A record with its values and words put back.
     fn whole(&self, r: Record) -> Result<(u64, Action), Error> {
         let position = r.position;
-        let text = |key: String| -> Result<String, Error> {
-            let json = self.json(position, key.clone())?;
-            json.as_text()
-                .map(str::to_owned)
-                .ok_or(Error::ValueMissing { position, key })
-        };
         let mut a = r.action;
         if r.has_name {
-            a.name = Some(text(kernel_journal::name_key(&a.id))?);
+            a.name = Some(self.text(position, kernel_journal::name_key(&a.id))?);
         }
         if r.has_reason {
-            a.reason = Some(text(kernel_journal::reason_key(&a.id))?);
+            a.reason = Some(self.text(position, kernel_journal::reason_key(&a.id))?);
         }
         for f in &mut a.facts {
             if f.kind.has_value() {
-                let key = kernel_journal::value_key(&f.id);
-                let json = self.json(position, key.clone())?;
-                f.value = Some(value::read(&json).ok_or(Error::ValueMissing { position, key })?);
+                f.value = Some(self.value(position, &f.id)?);
             }
         }
         Ok((position, a))
+    }
+
+    fn text(&self, position: u64, key: String) -> Result<String, Error> {
+        let json = self.json(position, key.clone())?;
+        json.as_text()
+            .map(str::to_owned)
+            .ok_or(Error::ValueMissing { position, key })
+    }
+
+    fn value(&self, position: u64, fact: &Id) -> Result<kernel_form::Value, Error> {
+        let key = kernel_journal::value_key(fact);
+        let json = self.json(position, key.clone())?;
+        value::read(&json).ok_or(Error::ValueMissing { position, key })
     }
 
     fn json(&self, position: u64, key: String) -> Result<Json, Error> {
@@ -274,5 +378,40 @@ impl Kernel {
     }
 }
 
+/// A record with the values of its facts that the value store holds — what
+/// the indexes need, never failing on a value destroyed.
+fn with_values_found(values: &Values, r: Record) -> Action {
+    let mut a = r.action;
+    for f in &mut a.facts {
+        if f.kind.has_value() {
+            let key = kernel_journal::value_key(&f.id);
+            f.value = values
+                .get(&key)
+                .ok()
+                .flatten()
+                .and_then(|t| shared::json::read(&t).ok())
+                .and_then(|j| value::read(&j));
+        }
+    }
+    a
+}
+
+fn flush(
+    index: &mut Index,
+    batch: &mut Vec<(u64, Action)>,
+    indexed: &mut u64,
+) -> Result<(), Error> {
+    let Some(&(last, _)) = batch.last() else {
+        return Ok(());
+    };
+    let group: Vec<(u64, &Action)> = batch.iter().map(|(p, a)| (*p, a)).collect();
+    index.add(&group).map_err(Error::Index)?;
+    *indexed = last;
+    batch.clear();
+    Ok(())
+}
+
+#[cfg(test)]
+mod reading_tests;
 #[cfg(test)]
 mod tests;

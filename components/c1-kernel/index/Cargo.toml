@@ -1,0 +1,16 @@
+[package]
+name = "kernel-index"
+description = "C1 — Kernel: the derived indexes in SQLite — per entity, of references, by request key — rebuilt from the journal, never truth (D-28, D-117, D-142, D-364)."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kernel-form = { path = "../form" }
+kernel-journal = { path = "../journal" }
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled"] }
+shared = { path = "../../../shared" }

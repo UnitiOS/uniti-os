@@ -187,6 +187,10 @@ impl Held for Book {
             })
         })
     }
+
+    fn request_key_used(&self, _: &Id, _: &str) -> bool {
+        false
+    }
 }
 
 fn as_of(s: &str) -> AsOf {

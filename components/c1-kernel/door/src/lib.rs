@@ -8,25 +8,149 @@
 //! and listed in `component.toml` (D-324, D-394).
 //!
 //! **Opening an organisation's kernel** — [`Kernel::open`] on its folder —
-//! is the program's, when it starts; giving birth to one is door 9, built
-//! with founding.
+//! is the program's, when it starts; giving birth to one is door 9.
 
 pub use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, Value};
-pub use kernel_store::{Closed, Error, Kernel};
+pub use kernel_store::{AsOf, Closed, Error, Holding, Kernel};
 
 /// **Door 1 — add an action**, or a group of actions in order, all or
 /// nothing, under the order guard: the group follows position `follows`, or
 /// is refused and checked again (D-48, D-155, D-364). Called only by the
-/// write gate (C4), the one way in for facts.
+/// write gate (C4), the one way in for facts. With it, **finding an action
+/// by its actor and request key** (D-28, D-97).
 pub mod door_1 {
     pub use kernel_form::KernelError;
     pub use kernel_store::AddError;
 
-    use crate::{Action, Kernel};
+    use crate::{Action, Error, Id, Kernel};
 
     /// Adds the group; gives the position of its first action — 1 for the
     /// first action of a kernel.
     pub fn add(kernel: &mut Kernel, follows: u64, actions: &[Action]) -> Result<u64, AddError> {
         kernel.add(follows, actions)
+    }
+
+    /// The action of `actor` that holds the request key `key`: its position
+    /// and identifier.
+    pub fn by_request_key(
+        kernel: &Kernel,
+        actor: &Id,
+        key: &str,
+    ) -> Result<Option<(u64, Id)>, Error> {
+        kernel.by_request_key(actor, key)
+    }
+}
+
+/// **Door 2 — facts that hold**: for each question — entity, property, *T*,
+/// *R* — the facts in force with their provenance, by the standard's steps
+/// (D-45, D-48). Many questions at once.
+pub mod door_2 {
+    pub use kernel_store::Ask;
+
+    use crate::{Error, Holding, Kernel};
+
+    pub fn holds(kernel: &Kernel, asks: &[Ask]) -> Result<Vec<Vec<Holding>>, Error> {
+        kernel.holds(asks)
+    }
+}
+
+/// **Door 4 — history**: what holds for a property of an entity across a
+/// range of valid time, as known at *R* — one period at every change.
+pub mod door_4 {
+    pub use kernel_store::Period;
+
+    use crate::{AsOf, Error, Id, Kernel, Time};
+
+    /// From `from` up to, not including, `until`.
+    pub fn history(
+        kernel: &Kernel,
+        entity: &Id,
+        property: &str,
+        from: &Time,
+        until: &Time,
+        r: AsOf,
+    ) -> Result<Vec<Period>, Error> {
+        kernel.history(entity, property, from, until, r)
+    }
+}
+
+/// **Door 5 — the whole entity**: every property in force at *T*, as known
+/// at *R*.
+pub mod door_5 {
+    use crate::{AsOf, Error, Holding, Id, Kernel, Time};
+
+    pub fn entity(
+        kernel: &Kernel,
+        entity: &Id,
+        t: &Time,
+        r: AsOf,
+    ) -> Result<Vec<(String, Vec<Holding>)>, Error> {
+        kernel.entity(entity, t, r)
+    }
+}
+
+/// **Door 6 — the stream of changes**: the actions from position *N*, in
+/// order, each whole (D-109). Its one follower for meaning is the
+/// evaluator (C3).
+pub mod door_6 {
+    use crate::{Action, Error, Kernel};
+
+    /// Up to `most` actions from position `from`.
+    pub fn changes(kernel: &Kernel, from: u64, most: usize) -> Result<Vec<(u64, Action)>, Error> {
+        kernel.changes(from, most)
+    }
+}
+
+/// **Door 9 — managing kernels**, as far as stage 1 needs: the birth of a
+/// kernel of a kind with its time zone, the register of the number of
+/// values, the time zone at its correction (D-40, D-41, D-46, D-54, D-364).
+pub mod door_9 {
+    pub use kernel_store::{Kind, Refused};
+
+    use crate::{Error, Kernel};
+
+    /// An empty kernel in a folder that holds none; its zone an offset,
+    /// such as `+07:00`.
+    pub fn birth(folder: &std::path::Path, kind: Kind, zone: &str) -> Result<Kernel, Error> {
+        Kernel::birth(folder, kind, zone)
+    }
+
+    /// For every property address a module version brings: one value
+    /// (`false`) or many (`true`).
+    pub fn register(kernel: &mut Kernel, addresses: &[(String, bool)]) -> Result<(), Error> {
+        kernel.register(addresses)
+    }
+
+    /// Only while no fact has a date as its valid time.
+    pub fn correct_zone(kernel: &mut Kernel, zone: &str) -> Result<(), Error> {
+        kernel.correct_zone(zone)
+    }
+}
+
+/// **Door 10 — who refers to these entities**: every fact in force whose
+/// value refers to each, optionally of some properties only (D-56).
+pub mod door_10 {
+    use crate::{AsOf, Error, Holding, Id, Kernel, Time};
+
+    pub fn referring(
+        kernel: &Kernel,
+        referred: &[Id],
+        t: &Time,
+        r: AsOf,
+        properties: Option<&[String]>,
+    ) -> Result<Vec<Vec<Holding>>, Error> {
+        kernel.referring(referred, t, r, properties)
+    }
+}
+
+/// **Door 13 — the kernel's state**, from memory: its kind, whether
+/// writing is open, its default time zone, its last position (D-364).
+pub mod door_13 {
+    pub use kernel_store::State;
+
+    use crate::Kernel;
+
+    pub fn state(kernel: &Kernel) -> State {
+        kernel.state()
     }
 }
