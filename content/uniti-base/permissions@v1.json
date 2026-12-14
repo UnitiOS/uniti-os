@@ -1,0 +1,2680 @@
+{
+  "applies_to": {
+    "Organisation": {
+      "administrators": {},
+      "direct_writers": {},
+      "members": {}
+    }
+  },
+  "content": {
+    "add_member": {
+      "definition": {
+        "en": "The person becomes a member of this organisation."
+      },
+      "entities": {
+        "organisation": {
+          "concept": "Organisation",
+          "is": "existing"
+        },
+        "person": {
+          "concept": "Person",
+          "is": "existing"
+        }
+      },
+      "fixed": {
+        "organisation": {
+          "members": {
+            "mode": "add",
+            "value": {
+              "entity": "person"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "label": {
+        "en": "Make a person a member"
+      }
+    },
+    "administrators": {
+      "definition": {
+        "en": "Each is a member."
+      },
+      "form": "property",
+      "label": {
+        "en": "Administrators"
+      },
+      "type": {
+        "many": true,
+        "to": "Person",
+        "type": "reference"
+      }
+    },
+    "administrators_are_members": {
+      "concept": "Organisation",
+      "definition": {
+        "en": "Every administrator is a member."
+      },
+      "form": "constraint",
+      "formula": {
+        "args": [
+          {
+            "from": {
+              "op": "this"
+            },
+            "name": "administrators",
+            "op": "get"
+          },
+          {
+            "bind": [
+              "p"
+            ],
+            "body": {
+              "a": {
+                "name": "p",
+                "op": "name"
+              },
+              "b": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "members",
+                "op": "get"
+              },
+              "op": "in"
+            }
+          }
+        ],
+        "name": "all_match",
+        "op": "call"
+      },
+      "label": {
+        "en": "Administrators are members"
+      },
+      "message": {
+        "en": "An administrator must be a member."
+      }
+    },
+    "administrators_see_details": {
+      "applies_to": {
+        "concept": "Person",
+        "properties": [
+          "person_name",
+          "email",
+          "own_language"
+        ]
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "name": "reader",
+                "op": "name"
+              },
+              "name": "is_administrator",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "name": "reader",
+            "op": "name"
+          },
+          "name": "is_administrator",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Every person's name, e-mail, and language, to administrators."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Administrators see details"
+      }
+    },
+    "administrators_see_logins": {
+      "applies_to": {
+        "concept": "Invitation"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "name": "reader",
+                "op": "name"
+              },
+              "name": "is_administrator",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "name": "reader",
+            "op": "name"
+          },
+          "name": "is_administrator",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Every invitation, used or not, to administrators."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Administrators see invitations"
+      }
+    },
+    "administrators_see_passkeys": {
+      "applies_to": {
+        "concept": "Passkey"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "name": "reader",
+                "op": "name"
+              },
+              "name": "is_administrator",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "name": "reader",
+            "op": "name"
+          },
+          "name": "is_administrator",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Every passkey's holder and whether revoked, to administrators."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Administrators see passkeys"
+      }
+    },
+    "administrators_see_people": {
+      "applies_to": {
+        "concept": "Person"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "name": "reader",
+                "op": "name"
+              },
+              "name": "is_administrator",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "name": "reader",
+            "op": "name"
+          },
+          "name": "is_administrator",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Every person is there for administrators."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Administrators see people"
+      }
+    },
+    "administrators_see_tasks": {
+      "applies_to": {
+        "concept": "Task"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "name": "reader",
+                "op": "name"
+              },
+              "name": "is_administrator",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "name": "reader",
+            "op": "name"
+          },
+          "name": "is_administrator",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Every task, to administrators."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Administrators see tasks"
+      }
+    },
+    "allow_direct_writing": {
+      "definition": {
+        "en": "A member may use the general door, for an import or a migration."
+      },
+      "entities": {
+        "organisation": {
+          "concept": "Organisation",
+          "is": "existing"
+        },
+        "person": {
+          "concept": "Person",
+          "is": "existing"
+        }
+      },
+      "fixed": {
+        "organisation": {
+          "direct_writers": {
+            "mode": "add",
+            "value": {
+              "entity": "person"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "label": {
+        "en": "Allow a person to add facts directly"
+      }
+    },
+    "allow_for_oneself": {
+      "concept": "Task",
+      "definition": {
+        "en": "A person allows a client only for themselves, as a member, and a task lives at most 30 days."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "allow_client",
+              "op": "name"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "a": {
+            "a": {
+              "a": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "for_person",
+                "op": "get"
+              },
+              "b": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "actor",
+                "op": "get"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "args": [
+                {
+                  "from": {
+                    "from": {
+                      "op": "this"
+                    },
+                    "name": "for_person",
+                    "op": "get"
+                  },
+                  "name": "may_allow_client",
+                  "op": "get"
+                }
+              ],
+              "name": "exists",
+              "op": "call"
+            },
+            "op": "and"
+          },
+          "b": {
+            "from": {
+              "from": {
+                "op": "this"
+              },
+              "name": "for_person",
+              "op": "get"
+            },
+            "name": "may_allow_client",
+            "op": "get"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "A task only for oneself"
+      },
+      "message": {
+        "en": "A task can only be for yourself, for at most 30 days."
+      }
+    },
+    "appoint_administrator": {
+      "definition": {
+        "en": "A member becomes an administrator."
+      },
+      "entities": {
+        "organisation": {
+          "concept": "Organisation",
+          "is": "existing"
+        },
+        "person": {
+          "concept": "Person",
+          "is": "existing"
+        }
+      },
+      "fixed": {
+        "organisation": {
+          "administrators": {
+            "mode": "add",
+            "value": {
+              "entity": "person"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "label": {
+        "en": "Appoint an administrator"
+      }
+    },
+    "client_kind_by_administrators": {
+      "concept": "Client",
+      "definition": {
+        "en": "Only an administrator marks a client's kind."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "mark_client_kind",
+              "op": "name"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "args": [],
+                  "name": "responsible_party",
+                  "op": "helper"
+                },
+                "name": "is_administrator",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "from": {
+              "args": [],
+              "name": "responsible_party",
+              "op": "helper"
+            },
+            "name": "is_administrator",
+            "op": "get"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "A client's kind by administrators"
+      },
+      "message": {
+        "en": "Only an administrator may do this."
+      }
+    },
+    "direct_writers": {
+      "definition": {
+        "en": "The few granted the general door — an import, a migration. Empty by default."
+      },
+      "form": "property",
+      "label": {
+        "en": "May add facts directly"
+      },
+      "type": {
+        "many": true,
+        "to": "Person",
+        "type": "reference"
+      }
+    },
+    "end_direct_writing": {
+      "definition": {
+        "en": "The person may no longer use the general door."
+      },
+      "entities": {
+        "organisation": {
+          "concept": "Organisation",
+          "is": "existing"
+        },
+        "person": {
+          "concept": "Person",
+          "is": "existing"
+        }
+      },
+      "fixed": {
+        "organisation": {
+          "direct_writers": {
+            "mode": "end",
+            "value": {
+              "entity": "person"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "label": {
+        "en": "End a person's direct writing"
+      }
+    },
+    "end_membership": {
+      "definition": {
+        "en": "The person stops being a member."
+      },
+      "entities": {
+        "organisation": {
+          "concept": "Organisation",
+          "is": "existing"
+        },
+        "person": {
+          "concept": "Person",
+          "is": "existing"
+        }
+      },
+      "fixed": {
+        "organisation": {
+          "members": {
+            "mode": "end",
+            "value": {
+              "entity": "person"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "label": {
+        "en": "End a person's membership"
+      }
+    },
+    "found": {
+      "definition": {
+        "en": "The birth: the organisation, its founder — a member and administrator, with an invitation —, the system, and the official shell, in one action. Only at birth, by the door \"found an organisation\"."
+      },
+      "entities": {
+        "founder": {
+          "concept": "Person",
+          "is": "new"
+        },
+        "invitation": {
+          "concept": "Invitation",
+          "is": "new"
+        },
+        "organisation": {
+          "concept": "Organisation",
+          "is": "new"
+        },
+        "shell": {
+          "concept": "Client",
+          "is": "new"
+        },
+        "system": {
+          "concept": "System",
+          "is": "new"
+        }
+      },
+      "fixed": {
+        "invitation": {
+          "invited": {
+            "value": {
+              "entity": "founder"
+            }
+          }
+        },
+        "organisation": {
+          "administrators": {
+            "mode": "add",
+            "value": {
+              "entity": "founder"
+            }
+          },
+          "members": {
+            "mode": "add",
+            "value": {
+              "entity": "founder"
+            }
+          }
+        },
+        "shell": {
+          "client_kind": {
+            "value": {
+              "choice": "own_application"
+            }
+          },
+          "name": {
+            "value": {
+              "lang": "en",
+              "text": "Uniti shell"
+            }
+          }
+        },
+        "system": {
+          "name": {
+            "value": {
+              "lang": "en",
+              "text": "The system"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "founder_email": {
+          "entity": "founder",
+          "property": "email"
+        },
+        "founder_name": {
+          "entity": "founder",
+          "property": "person_name",
+          "required": true
+        },
+        "name": {
+          "entity": "organisation",
+          "property": "name",
+          "required": true
+        },
+        "shell": {
+          "entity": "shell",
+          "property": "identifier",
+          "required": true
+        },
+        "time_zone": {
+          "entity": "organisation",
+          "property": "time_zone",
+          "required": true
+        }
+      },
+      "label": {
+        "en": "Found the organisation"
+      }
+    },
+    "invitation_used_once": {
+      "concept": "Invitation",
+      "definition": {
+        "en": "An invitation is used by one passkey, of the person invited."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "args": [
+            {
+              "from": {
+                "op": "this"
+              },
+              "name": "used_by",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "a": {
+            "a": {
+              "op": "not",
+              "x": {
+                "args": [
+                  {
+                    "args": [
+                      {
+                        "from": {
+                          "op": "this"
+                        },
+                        "name": "used_by",
+                        "op": "get"
+                      }
+                    ],
+                    "name": "before_action",
+                    "op": "call"
+                  }
+                ],
+                "name": "exists",
+                "op": "call"
+              }
+            },
+            "b": {
+              "a": {
+                "args": [
+                  {
+                    "from": {
+                      "op": "this"
+                    },
+                    "name": "used_by",
+                    "op": "get"
+                  }
+                ],
+                "name": "before_action",
+                "op": "call"
+              },
+              "b": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "used_by",
+                "op": "get"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "used_by",
+                "op": "get"
+              },
+              "name": "holder",
+              "op": "get"
+            },
+            "b": {
+              "from": {
+                "op": "this"
+              },
+              "name": "invited",
+              "op": "get"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "An invitation is used once"
+      },
+      "message": {
+        "en": "This invitation was used already, or is not for you."
+      }
+    },
+    "invite_only_members": {
+      "concept": "Invitation",
+      "definition": {
+        "en": "An invitation is only for a member, by one who may invite."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "invite",
+              "op": "name"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "a": {
+            "a": {
+              "a": {
+                "args": [
+                  {
+                    "from": {
+                      "from": {
+                        "op": "this"
+                      },
+                      "name": "invited",
+                      "op": "get"
+                    },
+                    "name": "is_member",
+                    "op": "get"
+                  }
+                ],
+                "name": "exists",
+                "op": "call"
+              },
+              "b": {
+                "from": {
+                  "from": {
+                    "op": "this"
+                  },
+                  "name": "invited",
+                  "op": "get"
+                },
+                "name": "is_member",
+                "op": "get"
+              },
+              "op": "and"
+            },
+            "b": {
+              "args": [
+                {
+                  "from": {
+                    "args": [],
+                    "name": "responsible_party",
+                    "op": "helper"
+                  },
+                  "name": "may_invite",
+                  "op": "get"
+                }
+              ],
+              "name": "exists",
+              "op": "call"
+            },
+            "op": "and"
+          },
+          "b": {
+            "from": {
+              "args": [],
+              "name": "responsible_party",
+              "op": "helper"
+            },
+            "name": "may_invite",
+            "op": "get"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Only members are invited"
+      },
+      "message": {
+        "en": "Only a member can be invited, by one who may invite."
+      }
+    },
+    "is_administrator": {
+      "concept": "Person",
+      "definition": {
+        "en": "The administrators; a module may add more."
+      },
+      "form": "computed",
+      "formula": {
+        "a": {
+          "a": {
+            "op": "this"
+          },
+          "b": {
+            "from": {
+              "args": [],
+              "name": "this_organisation",
+              "op": "helper"
+            },
+            "name": "administrators",
+            "op": "get"
+          },
+          "op": "in"
+        },
+        "b": {
+          "args": [
+            {
+              "op": "contributions"
+            },
+            {
+              "bind": [
+                "c"
+              ],
+              "body": {
+                "name": "c",
+                "op": "name"
+              }
+            }
+          ],
+          "name": "any_match",
+          "op": "call"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "Is an administrator"
+      },
+      "open": true,
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "is_member": {
+      "concept": "Person",
+      "definition": {
+        "en": "The members; a module may add more."
+      },
+      "form": "computed",
+      "formula": {
+        "a": {
+          "a": {
+            "op": "this"
+          },
+          "b": {
+            "from": {
+              "args": [],
+              "name": "this_organisation",
+              "op": "helper"
+            },
+            "name": "members",
+            "op": "get"
+          },
+          "op": "in"
+        },
+        "b": {
+          "args": [
+            {
+              "op": "contributions"
+            },
+            {
+              "bind": [
+                "c"
+              ],
+              "body": {
+                "name": "c",
+                "op": "name"
+              }
+            }
+          ],
+          "name": "any_match",
+          "op": "call"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "Is a member"
+      },
+      "open": true,
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "language_known": {
+      "concept": "Organisation",
+      "definition": {
+        "en": "The organisation's language is one the system has texts for — in v1, English."
+      },
+      "form": "constraint",
+      "formula": {
+        "a": {
+          "op": "not",
+          "x": {
+            "args": [
+              {
+                "from": {
+                  "op": "this"
+                },
+                "name": "language",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          }
+        },
+        "b": {
+          "a": {
+            "from": {
+              "op": "this"
+            },
+            "name": "language",
+            "op": "get"
+          },
+          "b": {
+            "op": "value",
+            "value": {
+              "text": "en"
+            }
+          },
+          "op": "equal"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "A known language"
+      },
+      "message": {
+        "en": "The system has no texts in this language yet."
+      }
+    },
+    "may_add_facts_directly": {
+      "concept": "Person",
+      "definition": {
+        "en": "Those granted it — no one at birth."
+      },
+      "form": "computed",
+      "formula": {
+        "a": {
+          "a": {
+            "op": "this"
+          },
+          "b": {
+            "from": {
+              "args": [],
+              "name": "this_organisation",
+              "op": "helper"
+            },
+            "name": "direct_writers",
+            "op": "get"
+          },
+          "op": "in"
+        },
+        "b": {
+          "args": [
+            {
+              "op": "contributions"
+            },
+            {
+              "bind": [
+                "c"
+              ],
+              "body": {
+                "name": "c",
+                "op": "name"
+              }
+            }
+          ],
+          "name": "any_match",
+          "op": "call"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "May add facts directly"
+      },
+      "open": true,
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "may_allow_client": {
+      "concept": "Person",
+      "definition": {
+        "en": "Every member, for themselves."
+      },
+      "form": "computed",
+      "formula": {
+        "a": {
+          "from": {
+            "op": "this"
+          },
+          "name": "is_member",
+          "op": "get"
+        },
+        "b": {
+          "args": [
+            {
+              "op": "contributions"
+            },
+            {
+              "bind": [
+                "c"
+              ],
+              "body": {
+                "name": "c",
+                "op": "name"
+              }
+            }
+          ],
+          "name": "any_match",
+          "op": "call"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "May allow a client"
+      },
+      "open": true,
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "may_draft": {
+      "concept": "Person",
+      "definition": {
+        "en": "Administrators; a module may add more."
+      },
+      "form": "computed",
+      "formula": {
+        "a": {
+          "from": {
+            "op": "this"
+          },
+          "name": "is_administrator",
+          "op": "get"
+        },
+        "b": {
+          "args": [
+            {
+              "op": "contributions"
+            },
+            {
+              "bind": [
+                "c"
+              ],
+              "body": {
+                "name": "c",
+                "op": "name"
+              }
+            }
+          ],
+          "name": "any_match",
+          "op": "call"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "May draft the organisation's modules"
+      },
+      "open": true,
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "may_freeze": {
+      "concept": "Person",
+      "definition": {
+        "en": "Administrators; a module may add more."
+      },
+      "form": "computed",
+      "formula": {
+        "a": {
+          "from": {
+            "op": "this"
+          },
+          "name": "is_administrator",
+          "op": "get"
+        },
+        "b": {
+          "args": [
+            {
+              "op": "contributions"
+            },
+            {
+              "bind": [
+                "c"
+              ],
+              "body": {
+                "name": "c",
+                "op": "name"
+              }
+            }
+          ],
+          "name": "any_match",
+          "op": "call"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "May freeze the organisation's modules"
+      },
+      "open": true,
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "may_install": {
+      "concept": "Person",
+      "definition": {
+        "en": "Administrators; a module may add more."
+      },
+      "form": "computed",
+      "formula": {
+        "a": {
+          "from": {
+            "op": "this"
+          },
+          "name": "is_administrator",
+          "op": "get"
+        },
+        "b": {
+          "args": [
+            {
+              "op": "contributions"
+            },
+            {
+              "bind": [
+                "c"
+              ],
+              "body": {
+                "name": "c",
+                "op": "name"
+              }
+            }
+          ],
+          "name": "any_match",
+          "op": "call"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "May install"
+      },
+      "open": true,
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "may_invite": {
+      "concept": "Person",
+      "definition": {
+        "en": "Administrators; a module may add more."
+      },
+      "form": "computed",
+      "formula": {
+        "a": {
+          "from": {
+            "op": "this"
+          },
+          "name": "is_administrator",
+          "op": "get"
+        },
+        "b": {
+          "args": [
+            {
+              "op": "contributions"
+            },
+            {
+              "bind": [
+                "c"
+              ],
+              "body": {
+                "name": "c",
+                "op": "name"
+              }
+            }
+          ],
+          "name": "any_match",
+          "op": "call"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "May invite"
+      },
+      "open": true,
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "may_repair": {
+      "concept": "Person",
+      "definition": {
+        "en": "May correct or retract a value: administrators; a module may add more."
+      },
+      "form": "computed",
+      "formula": {
+        "a": {
+          "from": {
+            "op": "this"
+          },
+          "name": "is_administrator",
+          "op": "get"
+        },
+        "b": {
+          "args": [
+            {
+              "op": "contributions"
+            },
+            {
+              "bind": [
+                "c"
+              ],
+              "body": {
+                "name": "c",
+                "op": "name"
+              }
+            }
+          ],
+          "name": "any_match",
+          "op": "call"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "May repair"
+      },
+      "open": true,
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "members": {
+      "definition": {
+        "en": "The people who work in or for the organisation. Not every person is one: a customer's contact is a person too."
+      },
+      "form": "property",
+      "label": {
+        "en": "Members"
+      },
+      "type": {
+        "many": true,
+        "to": "Person",
+        "type": "reference"
+      }
+    },
+    "members_see_agents": {
+      "applies_to": {
+        "concept": "Agent"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "name": "reader",
+                "op": "name"
+              },
+              "name": "is_member",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "name": "reader",
+            "op": "name"
+          },
+          "name": "is_member",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Agents, to members, so that \"who did this\" can be shown."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Members see agents"
+      }
+    },
+    "members_see_clients": {
+      "applies_to": {
+        "concept": "Client"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "name": "reader",
+                "op": "name"
+              },
+              "name": "is_member",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "name": "reader",
+            "op": "name"
+          },
+          "name": "is_member",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Clients and their kind, to members."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Members see clients"
+      }
+    },
+    "members_see_names": {
+      "applies_to": {
+        "concept": "Person",
+        "properties": [
+          "person_name"
+        ]
+      },
+      "condition": {
+        "a": {
+          "a": {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "name": "reader",
+                    "op": "name"
+                  },
+                  "name": "is_member",
+                  "op": "get"
+                }
+              ],
+              "name": "exists",
+              "op": "call"
+            },
+            "b": {
+              "from": {
+                "name": "reader",
+                "op": "name"
+              },
+              "name": "is_member",
+              "op": "get"
+            },
+            "op": "and"
+          },
+          "b": {
+            "args": [
+              {
+                "from": {
+                  "op": "this"
+                },
+                "name": "is_member",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "op": "and"
+        },
+        "b": {
+          "from": {
+            "op": "this"
+          },
+          "name": "is_member",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "The name of every member, to members."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Members see names"
+      }
+    },
+    "members_see_outside_systems": {
+      "applies_to": {
+        "concept": "OutsideSystem"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "name": "reader",
+                "op": "name"
+              },
+              "name": "is_member",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "name": "reader",
+            "op": "name"
+          },
+          "name": "is_member",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Outside systems, to members."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Members see outside systems"
+      }
+    },
+    "members_see_people": {
+      "applies_to": {
+        "concept": "Person"
+      },
+      "condition": {
+        "a": {
+          "a": {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "name": "reader",
+                    "op": "name"
+                  },
+                  "name": "is_member",
+                  "op": "get"
+                }
+              ],
+              "name": "exists",
+              "op": "call"
+            },
+            "b": {
+              "from": {
+                "name": "reader",
+                "op": "name"
+              },
+              "name": "is_member",
+              "op": "get"
+            },
+            "op": "and"
+          },
+          "b": {
+            "args": [
+              {
+                "from": {
+                  "op": "this"
+                },
+                "name": "is_member",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "op": "and"
+        },
+        "b": {
+          "from": {
+            "op": "this"
+          },
+          "name": "is_member",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Every member is there for members."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Members see members"
+      }
+    },
+    "members_see_the_organisation": {
+      "applies_to": {
+        "concept": "Organisation"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "name": "reader",
+                "op": "name"
+              },
+              "name": "is_member",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "name": "reader",
+            "op": "name"
+          },
+          "name": "is_member",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "This organisation — its name, time zone, language, installations, members, and administrators — to its members."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Members see the organisation"
+      }
+    },
+    "members_see_the_system": {
+      "applies_to": {
+        "concept": "System"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "name": "reader",
+                "op": "name"
+              },
+              "name": "is_member",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "name": "reader",
+            "op": "name"
+          },
+          "name": "is_member",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "The system, to members."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Members see the system"
+      }
+    },
+    "one_administrator": {
+      "concept": "Organisation",
+      "definition": {
+        "en": "There is always at least one administrator who can log in."
+      },
+      "form": "constraint",
+      "formula": {
+        "args": [
+          {
+            "from": {
+              "op": "this"
+            },
+            "name": "administrators",
+            "op": "get"
+          },
+          {
+            "bind": [
+              "p"
+            ],
+            "body": {
+              "from": {
+                "name": "p",
+                "op": "name"
+              },
+              "name": "can_log_in",
+              "op": "get"
+            }
+          }
+        ],
+        "name": "any_match",
+        "op": "call"
+      },
+      "label": {
+        "en": "One administrator"
+      },
+      "message": {
+        "en": "There must always be at least one administrator who can log in."
+      }
+    },
+    "own_details": {
+      "applies_to": {
+        "concept": "Person",
+        "properties": [
+          "person_name",
+          "email",
+          "own_language"
+        ]
+      },
+      "condition": {
+        "a": {
+          "name": "reader",
+          "op": "name"
+        },
+        "b": {
+          "op": "this"
+        },
+        "op": "equal"
+      },
+      "definition": {
+        "en": "A person's own name, e-mail, and language, to the person."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Own details"
+      }
+    },
+    "own_details_there": {
+      "applies_to": {
+        "concept": "Person"
+      },
+      "condition": {
+        "a": {
+          "name": "reader",
+          "op": "name"
+        },
+        "b": {
+          "op": "this"
+        },
+        "op": "equal"
+      },
+      "definition": {
+        "en": "A person is there for themselves."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Own record"
+      }
+    },
+    "own_invitations": {
+      "applies_to": {
+        "concept": "Invitation"
+      },
+      "condition": {
+        "a": {
+          "from": {
+            "op": "this"
+          },
+          "name": "invited",
+          "op": "get"
+        },
+        "b": {
+          "name": "reader",
+          "op": "name"
+        },
+        "op": "equal"
+      },
+      "definition": {
+        "en": "A person's own invitations, to the person."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Own invitations"
+      }
+    },
+    "own_passkeys": {
+      "applies_to": {
+        "concept": "Passkey"
+      },
+      "condition": {
+        "a": {
+          "from": {
+            "op": "this"
+          },
+          "name": "holder",
+          "op": "get"
+        },
+        "b": {
+          "name": "reader",
+          "op": "name"
+        },
+        "op": "equal"
+      },
+      "definition": {
+        "en": "A person's own passkeys, to the person."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Own passkeys"
+      }
+    },
+    "own_tasks": {
+      "applies_to": {
+        "concept": "Task"
+      },
+      "condition": {
+        "a": {
+          "from": {
+            "op": "this"
+          },
+          "name": "for_person",
+          "op": "get"
+        },
+        "b": {
+          "name": "reader",
+          "op": "name"
+        },
+        "op": "equal"
+      },
+      "definition": {
+        "en": "A person's own tasks, to the person."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Own tasks"
+      }
+    },
+    "passkey_by_its_holder": {
+      "concept": "Passkey",
+      "definition": {
+        "en": "A passkey is registered by its holder; revoked by its holder or an administrator."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "register_passkey",
+              "op": "name"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        },
+        "else": {
+          "condition": {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "op": "this_action"
+                  },
+                  "name": "kind",
+                  "op": "get"
+                }
+              ],
+              "name": "exists",
+              "op": "call"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "revoke_passkey",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "and"
+          },
+          "else": {
+            "op": "value",
+            "value": {
+              "yes_no": true
+            }
+          },
+          "op": "if",
+          "then": {
+            "a": {
+              "a": {
+                "args": [],
+                "name": "responsible_party",
+                "op": "helper"
+              },
+              "b": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "holder",
+                "op": "get"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "args": [
+                  {
+                    "from": {
+                      "args": [],
+                      "name": "responsible_party",
+                      "op": "helper"
+                    },
+                    "name": "is_administrator",
+                    "op": "get"
+                  }
+                ],
+                "name": "exists",
+                "op": "call"
+              },
+              "b": {
+                "from": {
+                  "args": [],
+                  "name": "responsible_party",
+                  "op": "helper"
+                },
+                "name": "is_administrator",
+                "op": "get"
+              },
+              "op": "and"
+            },
+            "op": "or"
+          }
+        },
+        "op": "if",
+        "then": {
+          "a": {
+            "from": {
+              "op": "this_action"
+            },
+            "name": "actor",
+            "op": "get"
+          },
+          "b": {
+            "from": {
+              "op": "this"
+            },
+            "name": "holder",
+            "op": "get"
+          },
+          "op": "equal"
+        }
+      },
+      "label": {
+        "en": "Passkeys by their holder"
+      },
+      "message": {
+        "en": "Only the holder or an administrator may do this."
+      }
+    },
+    "remove_administrator": {
+      "definition": {
+        "en": "The person stops being an administrator."
+      },
+      "entities": {
+        "organisation": {
+          "concept": "Organisation",
+          "is": "existing"
+        },
+        "person": {
+          "concept": "Person",
+          "is": "existing"
+        }
+      },
+      "fixed": {
+        "organisation": {
+          "administrators": {
+            "mode": "end",
+            "value": {
+              "entity": "person"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "label": {
+        "en": "Remove an administrator"
+      }
+    },
+    "responsible_party": {
+      "definition": {
+        "en": "For the action being checked: its approver if it has one, otherwise its actor. Every rule of who may do what reads it, so that an agent can only act with the approval of a person who holds the right."
+      },
+      "form": "helper",
+      "formula": {
+        "condition": {
+          "args": [
+            {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "approver",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "else": {
+          "from": {
+            "op": "this_action"
+          },
+          "name": "actor",
+          "op": "get"
+        },
+        "op": "if",
+        "then": {
+          "from": {
+            "op": "this_action"
+          },
+          "name": "approver",
+          "op": "get"
+        }
+      },
+      "label": {
+        "en": "The responsible party"
+      },
+      "result": {
+        "to": "Party",
+        "type": "reference"
+      }
+    },
+    "roles_by_their_own_acts": {
+      "concept": "Organisation",
+      "definition": {
+        "en": "Correcting or retracting a value never touches the organisation's roles: they change only through their own kinds of action."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "correct_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "retract_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "a": {
+            "a": {
+              "a": {
+                "args": [
+                  {
+                    "from": {
+                      "op": "this"
+                    },
+                    "name": "members",
+                    "op": "get"
+                  }
+                ],
+                "name": "before_action",
+                "op": "call"
+              },
+              "b": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "members",
+                "op": "get"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "args": [
+                  {
+                    "from": {
+                      "op": "this"
+                    },
+                    "name": "administrators",
+                    "op": "get"
+                  }
+                ],
+                "name": "before_action",
+                "op": "call"
+              },
+              "b": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "administrators",
+                "op": "get"
+              },
+              "op": "equal"
+            },
+            "op": "and"
+          },
+          "b": {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "op": "this"
+                  },
+                  "name": "direct_writers",
+                  "op": "get"
+                }
+              ],
+              "name": "before_action",
+              "op": "call"
+            },
+            "b": {
+              "from": {
+                "op": "this"
+              },
+              "name": "direct_writers",
+              "op": "get"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Roles by their own acts"
+      },
+      "message": {
+        "en": "This changes only through its own act."
+      }
+    },
+    "who_changes_a_person": {
+      "concept": "Person",
+      "definition": {
+        "en": "A person's details are changed by an administrator, or by the person themselves."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "change_person",
+              "op": "name"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "a": {
+            "a": {
+              "args": [],
+              "name": "responsible_party",
+              "op": "helper"
+            },
+            "b": {
+              "op": "this"
+            },
+            "op": "equal"
+          },
+          "b": {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "args": [],
+                    "name": "responsible_party",
+                    "op": "helper"
+                  },
+                  "name": "is_administrator",
+                  "op": "get"
+                }
+              ],
+              "name": "exists",
+              "op": "call"
+            },
+            "b": {
+              "from": {
+                "args": [],
+                "name": "responsible_party",
+                "op": "helper"
+              },
+              "name": "is_administrator",
+              "op": "get"
+            },
+            "op": "and"
+          },
+          "op": "or"
+        }
+      },
+      "label": {
+        "en": "Who changes a person"
+      },
+      "message": {
+        "en": "Only an administrator or the person may change these details."
+      }
+    },
+    "who_changes_settings": {
+      "concept": "Organisation",
+      "definition": {
+        "en": "A setting of this organisation is changed only by an administrator."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "change_setting",
+              "op": "name"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "args": [],
+                  "name": "responsible_party",
+                  "op": "helper"
+                },
+                "name": "is_administrator",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "from": {
+              "args": [],
+              "name": "responsible_party",
+              "op": "helper"
+            },
+            "name": "is_administrator",
+            "op": "get"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Who changes settings"
+      },
+      "message": {
+        "en": "Only an administrator may change this setting."
+      }
+    },
+    "who_changes_the_organisation": {
+      "concept": "Organisation",
+      "definition": {
+        "en": "Adding or ending a membership, appointing or removing an administrator, granting or ending direct writing, correcting the time zone: only when the responsible party is an administrator."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "a": {
+                "a": {
+                  "a": {
+                    "a": {
+                      "a": {
+                        "a": {
+                          "from": {
+                            "op": "this_action"
+                          },
+                          "name": "kind",
+                          "op": "get"
+                        },
+                        "b": {
+                          "name": "add_member",
+                          "op": "name"
+                        },
+                        "op": "equal"
+                      },
+                      "b": {
+                        "a": {
+                          "from": {
+                            "op": "this_action"
+                          },
+                          "name": "kind",
+                          "op": "get"
+                        },
+                        "b": {
+                          "name": "end_membership",
+                          "op": "name"
+                        },
+                        "op": "equal"
+                      },
+                      "op": "or"
+                    },
+                    "b": {
+                      "a": {
+                        "from": {
+                          "op": "this_action"
+                        },
+                        "name": "kind",
+                        "op": "get"
+                      },
+                      "b": {
+                        "name": "appoint_administrator",
+                        "op": "name"
+                      },
+                      "op": "equal"
+                    },
+                    "op": "or"
+                  },
+                  "b": {
+                    "a": {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "kind",
+                      "op": "get"
+                    },
+                    "b": {
+                      "name": "remove_administrator",
+                      "op": "name"
+                    },
+                    "op": "equal"
+                  },
+                  "op": "or"
+                },
+                "b": {
+                  "a": {
+                    "from": {
+                      "op": "this_action"
+                    },
+                    "name": "kind",
+                    "op": "get"
+                  },
+                  "b": {
+                    "name": "allow_direct_writing",
+                    "op": "name"
+                  },
+                  "op": "equal"
+                },
+                "op": "or"
+              },
+              "b": {
+                "a": {
+                  "from": {
+                    "op": "this_action"
+                  },
+                  "name": "kind",
+                  "op": "get"
+                },
+                "b": {
+                  "name": "end_direct_writing",
+                  "op": "name"
+                },
+                "op": "equal"
+              },
+              "op": "or"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "correct_time_zone",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "args": [],
+                  "name": "responsible_party",
+                  "op": "helper"
+                },
+                "name": "is_administrator",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "from": {
+              "args": [],
+              "name": "responsible_party",
+              "op": "helper"
+            },
+            "name": "is_administrator",
+            "op": "get"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Who changes the organisation"
+      },
+      "message": {
+        "en": "Only an administrator may do this."
+      }
+    },
+    "who_records_people": {
+      "concept": "Person",
+      "definition": {
+        "en": "Recording a person: only when the responsible party is an administrator."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "record_person",
+              "op": "name"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "args": [],
+                  "name": "responsible_party",
+                  "op": "helper"
+                },
+                "name": "is_administrator",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "from": {
+              "args": [],
+              "name": "responsible_party",
+              "op": "helper"
+            },
+            "name": "is_administrator",
+            "op": "get"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Who records people"
+      },
+      "message": {
+        "en": "Only an administrator may do this."
+      }
+    }
+  },
+  "forms": {
+    "action_kind": "1",
+    "action_parts": "1",
+    "applies_to": "1",
+    "computed": "1",
+    "concept": "1",
+    "constraint": "1",
+    "formula": "1",
+    "helper": "1",
+    "module": "1",
+    "property": "1",
+    "read_rule": "1"
+  },
+  "module": "uniti-base/permissions",
+  "uses": {
+    "uniti-base/system": "v1",
+    "uniti/party": "v1"
+  },
+  "version": "v1"
+}

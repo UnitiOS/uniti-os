@@ -1,0 +1,740 @@
+{
+  "applies_to": {
+    "Approval": {
+      "approves": {
+        "required": true
+      },
+      "confirmation": {
+        "required": true
+      }
+    },
+    "Proposal": {
+      "approver": {
+        "required": true
+      },
+      "carried_out": {},
+      "task": {}
+    }
+  },
+  "content": {
+    "Approval": {
+      "definition": {
+        "en": "A person's approval of one proposal, given on the confirmation page."
+      },
+      "form": "concept",
+      "label": {
+        "en": "Approval"
+      }
+    },
+    "Proposal": {
+      "definition": {
+        "en": "An action proposed for a person to approve. The action that records it holds the proposed action, apart; it names its approver."
+      },
+      "form": "concept",
+      "label": {
+        "en": "Proposal"
+      }
+    },
+    "ProposalStatus": {
+      "choices": [
+        "waiting",
+        "done",
+        "failed_to_record"
+      ],
+      "form": "choice_list",
+      "kind": "closed",
+      "label": {
+        "en": "Status of a proposal"
+      }
+    },
+    "administrators_see_approvals": {
+      "applies_to": {
+        "concept": "Approval"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "name": "reader",
+                "op": "name"
+              },
+              "name": "is_administrator",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "name": "reader",
+            "op": "name"
+          },
+          "name": "is_administrator",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Every approval, to administrators."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Administrators see approvals"
+      }
+    },
+    "administrators_see_proposals": {
+      "applies_to": {
+        "concept": "Proposal"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "name": "reader",
+                "op": "name"
+              },
+              "name": "is_administrator",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "name": "reader",
+            "op": "name"
+          },
+          "name": "is_administrator",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Every proposal — who, what kind, the approver, the status — to administrators."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Administrators see proposals"
+      }
+    },
+    "approval_of": {
+      "concept": "Proposal",
+      "definition": {
+        "en": "The approval of a proposal, if any."
+      },
+      "form": "helper",
+      "formula": {
+        "args": [
+          {
+            "name": "Approval",
+            "op": "name"
+          },
+          {
+            "bind": [
+              "a"
+            ],
+            "body": {
+              "a": {
+                "from": {
+                  "name": "a",
+                  "op": "name"
+                },
+                "name": "approves",
+                "op": "get"
+              },
+              "b": {
+                "op": "this"
+              },
+              "op": "equal"
+            }
+          }
+        ],
+        "name": "all",
+        "op": "call"
+      },
+      "label": {
+        "en": "Its approval"
+      },
+      "result": {
+        "type": "collection"
+      }
+    },
+    "approve": {
+      "definition": {
+        "en": "The approver approves one proposal on the confirmation page; the write gate then records the proposed action, checked again."
+      },
+      "entities": {
+        "approval": {
+          "concept": "Approval",
+          "is": "new"
+        },
+        "proposal": {
+          "concept": "Proposal",
+          "is": "existing"
+        }
+      },
+      "fixed": {
+        "approval": {
+          "approves": {
+            "value": {
+              "entity": "proposal"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "confirmation": {
+          "entity": "approval",
+          "property": "confirmation",
+          "required": true
+        }
+      },
+      "label": {
+        "en": "Approve"
+      }
+    },
+    "approved_by_its_approver": {
+      "concept": "Approval",
+      "definition": {
+        "en": "An approval is recorded by the proposal's approver."
+      },
+      "form": "constraint",
+      "formula": {
+        "a": {
+          "from": {
+            "op": "this_action"
+          },
+          "name": "actor",
+          "op": "get"
+        },
+        "b": {
+          "from": {
+            "from": {
+              "op": "this"
+            },
+            "name": "approves",
+            "op": "get"
+          },
+          "name": "approver",
+          "op": "get"
+        },
+        "op": "equal"
+      },
+      "label": {
+        "en": "Approved by its approver"
+      },
+      "message": {
+        "en": "Only the approver named may approve this."
+      }
+    },
+    "approved_once": {
+      "concept": "Proposal",
+      "definition": {
+        "en": "A proposal has at most one approval."
+      },
+      "form": "constraint",
+      "formula": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "this"
+              },
+              "name": "approval_of",
+              "op": "get"
+            }
+          ],
+          "name": "count",
+          "op": "call"
+        },
+        "b": {
+          "op": "value",
+          "value": {
+            "number": "1"
+          }
+        },
+        "op": "at_most"
+      },
+      "label": {
+        "en": "Approved once"
+      },
+      "message": {
+        "en": "This proposal was approved already."
+      }
+    },
+    "approver": {
+      "definition": {
+        "en": "The person who must approve. In a chat with no workflow, the person of the task, unless the agent names another."
+      },
+      "form": "property",
+      "label": {
+        "en": "Approver"
+      },
+      "type": {
+        "to": "Person",
+        "type": "reference"
+      }
+    },
+    "approver_is_a_member": {
+      "concept": "Proposal",
+      "definition": {
+        "en": "A proposal names a member as its approver."
+      },
+      "form": "constraint",
+      "formula": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "approver",
+                "op": "get"
+              },
+              "name": "is_member",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "from": {
+              "op": "this"
+            },
+            "name": "approver",
+            "op": "get"
+          },
+          "name": "is_member",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "label": {
+        "en": "The approver is a member"
+      },
+      "message": {
+        "en": "The approver must be a member."
+      }
+    },
+    "approves": {
+      "definition": {
+        "en": "The one proposal approved."
+      },
+      "form": "property",
+      "label": {
+        "en": "Approves"
+      },
+      "type": {
+        "to": "Proposal",
+        "type": "reference"
+      }
+    },
+    "carried_out": {
+      "definition": {
+        "en": "Stated by the write gate in the approved action: the proposed action was recorded."
+      },
+      "form": "property",
+      "label": {
+        "en": "Carried out"
+      },
+      "type": {
+        "type": "yes_no"
+      }
+    },
+    "confirmation": {
+      "definition": {
+        "en": "The fingerprint of what the confirmation page showed."
+      },
+      "form": "property",
+      "label": {
+        "en": "Confirmation"
+      },
+      "type": {
+        "type": "text"
+      }
+    },
+    "own_acts_only_approval": {
+      "concept": "Approval",
+      "definition": {
+        "en": "Correcting or retracting a value never touches a proposal or an approval."
+      },
+      "form": "constraint",
+      "formula": {
+        "op": "not",
+        "x": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "correct_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "retract_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Changed only by its own acts"
+      },
+      "message": {
+        "en": "This changes only through its own act."
+      }
+    },
+    "own_acts_only_proposal": {
+      "concept": "Proposal",
+      "definition": {
+        "en": "Correcting or retracting a value never touches a proposal or an approval."
+      },
+      "form": "constraint",
+      "formula": {
+        "op": "not",
+        "x": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "correct_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "retract_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Changed only by its own acts"
+      },
+      "message": {
+        "en": "This changes only through its own act."
+      }
+    },
+    "own_approvals": {
+      "applies_to": {
+        "concept": "Approval"
+      },
+      "condition": {
+        "a": {
+          "a": {
+            "from": {
+              "from": {
+                "op": "this"
+              },
+              "name": "approves",
+              "op": "get"
+            },
+            "name": "approver",
+            "op": "get"
+          },
+          "b": {
+            "name": "reader",
+            "op": "name"
+          },
+          "op": "equal"
+        },
+        "b": {
+          "a": {
+            "from": {
+              "from": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "approves",
+                "op": "get"
+              },
+              "name": "task",
+              "op": "get"
+            },
+            "name": "for_person",
+            "op": "get"
+          },
+          "b": {
+            "name": "reader",
+            "op": "name"
+          },
+          "op": "equal"
+        },
+        "op": "or"
+      },
+      "definition": {
+        "en": "An approval, to the approver and to the person of the proposal's task."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Own approvals"
+      }
+    },
+    "own_proposals": {
+      "applies_to": {
+        "concept": "Proposal"
+      },
+      "condition": {
+        "a": {
+          "a": {
+            "from": {
+              "op": "this"
+            },
+            "name": "approver",
+            "op": "get"
+          },
+          "b": {
+            "name": "reader",
+            "op": "name"
+          },
+          "op": "equal"
+        },
+        "b": {
+          "a": {
+            "from": {
+              "from": {
+                "op": "this"
+              },
+              "name": "task",
+              "op": "get"
+            },
+            "name": "for_person",
+            "op": "get"
+          },
+          "b": {
+            "name": "reader",
+            "op": "name"
+          },
+          "op": "equal"
+        },
+        "op": "or"
+      },
+      "definition": {
+        "en": "A proposal, to its approver and to the person of its task."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Own proposals"
+      }
+    },
+    "propose": {
+      "definition": {
+        "en": "An agent proposes an action for a person to approve. The proposed action is held apart, never read as true until approved."
+      },
+      "entities": {
+        "proposal": {
+          "concept": "Proposal",
+          "is": "new"
+        },
+        "task": {
+          "concept": "Task",
+          "is": "existing"
+        }
+      },
+      "fixed": {
+        "proposal": {
+          "task": {
+            "value": {
+              "entity": "task"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "approver": {
+          "entity": "proposal",
+          "property": "approver",
+          "required": true
+        }
+      },
+      "label": {
+        "en": "Propose"
+      }
+    },
+    "status": {
+      "concept": "Proposal",
+      "definition": {
+        "en": "Waiting; done, once its action is recorded; or failed to record, approved with no action."
+      },
+      "form": "computed",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this"
+                },
+                "name": "carried_out",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "from": {
+              "op": "this"
+            },
+            "name": "carried_out",
+            "op": "get"
+          },
+          "op": "and"
+        },
+        "else": {
+          "condition": {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "op": "this"
+                  },
+                  "name": "approval_of",
+                  "op": "get"
+                }
+              ],
+              "name": "count",
+              "op": "call"
+            },
+            "b": {
+              "op": "value",
+              "value": {
+                "number": "0"
+              }
+            },
+            "op": "greater"
+          },
+          "else": {
+            "name": "waiting",
+            "op": "name"
+          },
+          "op": "if",
+          "then": {
+            "name": "failed_to_record",
+            "op": "name"
+          }
+        },
+        "op": "if",
+        "then": {
+          "name": "done",
+          "op": "name"
+        }
+      },
+      "label": {
+        "en": "Status"
+      },
+      "open": false,
+      "result": {
+        "to": "ProposalStatus",
+        "type": "choice"
+      }
+    },
+    "task": {
+      "definition": {
+        "en": "The task the proposal was made in."
+      },
+      "form": "property",
+      "label": {
+        "en": "Task"
+      },
+      "type": {
+        "to": "Task",
+        "type": "reference"
+      }
+    }
+  },
+  "forms": {
+    "action_kind": "1",
+    "action_parts": "1",
+    "applies_to": "1",
+    "choice_list": "1",
+    "computed": "1",
+    "concept": "1",
+    "constraint": "1",
+    "formula": "1",
+    "helper": "1",
+    "module": "1",
+    "property": "1",
+    "read_rule": "1"
+  },
+  "module": "uniti-base/approvals",
+  "uses": {
+    "uniti-base/permissions": "v1",
+    "uniti-base/system": "v1",
+    "uniti/party": "v1"
+  },
+  "version": "v1"
+}

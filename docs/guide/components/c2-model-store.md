@@ -33,6 +33,7 @@ From [the doors](../../../specification/spec/3-components/c2-model-store/03-door
 
 ## Other notes for building
 
+- *B-1:* **the base modules' documents live in [`content/uniti-base/`](../../../content/uniti-base/)**, one file per version, read and linked by the test `link/tests/base_modules.rs` with `uniti/party` from the module corpus.
 - *From [the closing](../../../specification/spec/3-components/c2-model-store/13-closing.md#closing):* technology — structures in memory, no graph database (D-121); the module text in JSON, the compiler in Rust (D-127, D-151).
 - *From [the closing](../../../specification/spec/3-components/c2-model-store/13-closing.md#closing):* its mechanical tests are those of [testing](../3-testing.md#the-method), nothing added: the standard's conformance cases, the system's conformance suite (D-132, D-135), random input, and the fingerprint test — every set ever used compiled again, identical (D-63, point 7). *D-370:* the three tiers of the prototype's small compiler (D-127, D-133) set the scope of that prototype, not a test of v1; the reference judge proved the samples and is not run in CI.
 - *From [the module text format](../../../specification/spec/3-components/c2-model-store/12-module-text-format.md), the forms of presentation:* version 1 of each form of presentation; its exact writing may still change at implementation, before any version of it is frozen ([its list](../2-stages.md#matters-decided-at-implementation)).
