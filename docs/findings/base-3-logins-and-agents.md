@@ -82,6 +82,6 @@
 | What | Where |
 |---|---|
 | **An agent's writing approved at once** by its person — the proposal and its approval | Part 4 — approval at once |
-| Correct, retract, change a setting, restore the previous value | Part 5 — repairing data |
-| Ending a login, the handover list, "take over", keys for outside systems and workflows, secrets, operators' logins, relocation, erasure, recovery | Their stages (3 and 5) |
+| Correct, retract, change a setting | Part 5 — repairing data |
+| Ending a login, the handover list, "take over", keys for outside systems and workflows, secrets, operators' logins, relocation, erasure, recovery | Their stages (3, 5, and 8) |
 | Tasks of agents woken by reactions, with a subject; advance approvals | Stage 3 |

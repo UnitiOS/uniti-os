@@ -100,5 +100,5 @@ Each is **open**: another module, or the organisation's own, may add a contribut
 | What | Part |
 |---|---|
 | Inviting, passkeys, ending a login — which "can log in" reads —, allowing a client | 3 — logins and agents |
-| "Change a setting", "correct a value", and the other generic kinds | 4 — repairing data |
+| "Change a setting", "correct a value", and the other generic kinds | 5 — repairing data |
 | "May publish", recovery contacts, advance approvals, default read rules for the model itself and for messages out | Their stages |
