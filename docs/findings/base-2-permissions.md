@@ -1,0 +1,104 @@
+# Base modules, part 2 — rights and roles
+
+*Finding F-9, **proposed** — the content of the base module Permissions as far as stage 1 needs it: members and administrators, the rights the mechanisms read, "always at least one administrator who can log in", and the default read rules (D-392: approved by the system's owner before its code).*
+
+**What the specification fixes** ([C2 base modules](../../specification/spec/3-components/c2-model-store/11-base-modules.md#base-modules-the-application-and-the-birth-package); [C2 read rules](../../specification/spec/3-components/c2-model-store/09-read-rules.md#read-rules); [C4 who acts](../../specification/spec/3-components/c4-write-gate.md#who-acts-and-approval); [C10](../../specification/spec/3-components/c10-module-lifecycle.md); [C1 content](../../specification/spec/3-components/c1-kernel/03-content.md#relation-to-the-model)):
+
+- Permissions is in the configuration layer (D-85). It holds roles; who may install; who may draft, freeze, and publish the organisation's own modules (D-164, D-168); who may add facts directly (D-196); recovery contacts; the constraint "always at least one administrator who can log in" (D-54, D-178).
+- A role is a reference from another entity to the person, with its own start and end (CONCEPT-13).
+- Permission to write is a constraint; who may read is a read rule; both read the reader's or the actor's roles from ordinary facts (D-82, D-94).
+- "The responsible party" — the approver if there is one, otherwise the actor — so that an agent can do only what its person may (D-94).
+- Birth: the founder is administrator; the administrator holds "may freeze", "who may install", and "record a person" (D-88, D-298, D-379). Who may invite and who may allow a client are content; allowing a client: every person, for themselves (D-175, D-176).
+- Defaults of read rules: the organisation's own entity open to its members (D-186); private modules open to members, closed to outside parties and their agents (D-82); personal values open only where a rule names them (D-25).
+
+## The module
+
+| | |
+|---|---|
+| **Address** | `uniti-base/permissions` |
+| **Layer** | Configuration |
+| **Uses** | `uniti-base/system`, `uniti/party` |
+
+## Roles — facts about this organisation
+
+| Card | Label | On | Type | Notes |
+|---|---|---|---|---|
+| `members` | Members | `Organisation` | Many references to *Person* | The people who work in or for the organisation. Not every *Person* is one: a customer's contact is a *Person* too |
+| `administrators` | Administrators | `Organisation` | Many references to *Person* | Each is a member |
+| `direct_writers` | May add facts directly | `Organisation` | Many references to *Person* | The few granted the general door — an import, a migration (D-196). **Empty by default** |
+
+A role starts and ends like any fact: its history shows who held it when.
+
+## Rights — computed for a person, yes or no
+
+Each is **open**: another module, or the organisation's own, may add a contribution that gives the right to more people ("the IT team may freeze"); none can take it from an administrator.
+
+| Card | Label | By default, held by | Read by |
+|---|---|---|---|
+| `is_member` | Is a member | The members | Read rules |
+| `is_administrator` | Is an administrator | The administrators | Constraints, read rules |
+| `may_install` | May install | Administrators | The module lifecycle, installing (D-54) |
+| `may_draft` | May draft the organisation's modules | Administrators | The module lifecycle (D-164) |
+| `may_freeze` | May freeze the organisation's modules | Administrators | The module lifecycle (D-164) |
+| `may_invite` | May invite | Administrators | Identity's acts (part 3) |
+| `may_add_facts_directly` | May add facts directly | Those in `direct_writers` — no one at birth | The write gate, the general door (D-196) |
+
+"May publish" (D-168) and recovery contacts come with their stages.
+
+## The responsible party
+
+| Card | Label | Gives |
+|---|---|---|
+| `responsible_party` | The responsible party | For the action being checked: its approver if it has one, otherwise its actor (D-94). Every rule of who may do what reads it — so an agent, never a person, can only act with the approval of a person who holds the right |
+
+## Constraints
+
+| Card | Rule | Refused with |
+|---|---|---|
+| `one_administrator` | There is always at least one administrator who can log in — whose login has not been ended and who was not erased (part 3) | "There must always be at least one administrator who can log in." |
+| `administrators_are_members` | Every administrator is a member | "An administrator must be a member." |
+| `who_records_people` | Recording a person, appointing or removing an administrator, adding or ending a membership, granting or ending direct writing, and correcting the time zone: only when the responsible party is an administrator | "Only an administrator may do this." |
+| `who_changes_a_person` | A person's details are changed by an administrator, or by the person themselves | "Only an administrator or the person may change these details." |
+| `who_changes_settings` | A setting of this organisation — its language among them — is changed only by an administrator (D-79) | "Only an administrator may change this setting." |
+
+## Kinds of action
+
+| Card | Label | The caller gives | Refused when |
+|---|---|---|---|
+| `add_member` | Make a person a member | The person | — |
+| `end_membership` | End a person's membership | The person | They are still an administrator |
+| `appoint_administrator` | Appoint an administrator | The person, a member | — |
+| `remove_administrator` | Remove an administrator | The person | It would leave no administrator who can log in |
+| `allow_direct_writing` | Allow a person to add facts directly | The person, a member | — |
+| `end_direct_writing` | End a person's direct writing | The person | — |
+
+**Founding** (part 1) also makes the founder a member and an administrator.
+
+## Read rules — the defaults
+
+| Card | Opens | To |
+|---|---|---|
+| `members_see_the_organisation` | This organisation: its name, time zone, language, installations, members, and administrators (D-186) | Members |
+| `members_see_names` | The name of every member — personal, so named | Members |
+| `members_see_actors` | Agents, outside systems, and the system — so that "who did this" can be shown | Members |
+| `own_details` | A person's own name, e-mail, language, and roles | The person themselves |
+| `administrators_see_details` | Every person's name, e-mail, and language | Administrators |
+
+**Everything else stays closed**: a person who is not a member, and an outside system, see nothing of these. An agent reads only what both its person and its workflow allow; a chat with no workflow never reads a personal value (D-26, D-180).
+
+## Examples
+
+1. **Nusantara is founded.** Sari is recorded as a member and administrator in the same action. She may invite, install, and freeze from the start; no one may add facts directly.
+2. **Sari makes Rina a member.** Rina now sees the organisation and her colleagues' names, but not their e-mails; she sees her own e-mail. Pak Joko, a customer's contact recorded as a *Person*, is not a member: he sees nothing, and cannot be invited — an invitation is only for a member (part 3).
+3. **The last administrator.** Sari appoints Budi; then she removes herself — accepted, Budi remains. Budi tries to remove himself — refused: no administrator would be left.
+4. **An agent cannot do more than its person.** Rina's Claude records a new person, with Rina as approver — refused: the responsible party is Rina, not an administrator. The same with Sari as approver — accepted.
+5. **A migration.** Sari allows Dewi to add facts directly for an import of last year's sales; Dewi imports through the general door; Sari ends it the next day. Before and after, Dewi's import is refused.
+6. **The language setting.** Rina changes the organisation's language — refused: only an administrator may.
+
+## Left to other parts
+
+| What | Part |
+|---|---|
+| Inviting, passkeys, ending a login — which "can log in" reads —, allowing a client | 3 — logins and agents |
+| "Change a setting", "correct a value", and the other generic kinds | 4 — repairing data |
+| "May publish", recovery contacts, advance approvals, default read rules for the model itself and for messages out | Their stages |
