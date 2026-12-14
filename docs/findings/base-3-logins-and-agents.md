@@ -1,6 +1,6 @@
 # Base modules, part 3 — logins and agents
 
-*Finding F-10, **proposed** — the kinds of action of identity's acts that stage 1 needs, the client, the chat task, and what they open and refuse (D-392: approved by the system's owner before its code).*
+*Finding F-10, **approved** by the system's owner on 14 Dec 2026 — the kinds of action of identity's acts that stage 1 needs, the client, the chat task, and what they open and refuse (D-392: approved by the system's owner before its code).*
 
 **What the specification fixes** ([C7](../../specification/spec/3-components/c7-identity.md); [C2 base modules](../../specification/spec/3-components/c2-model-store/11-base-modules.md#base-modules-the-application-and-the-birth-package); [§2 terms](../../specification/spec/2-architecture.md#the-systems-own-terms), "Task"):
 
