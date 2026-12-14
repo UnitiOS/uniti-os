@@ -41,7 +41,7 @@
 | `name` | Name | `Organisation`, `Person`, `Agent`, `OutsideSystem`, `System` | Text | **Yes on *Person***, no elsewhere | The title of each card (D-289). Searchable on *Person* and `Organisation` |
 | `email` | E-mail | `Person` | Text | Yes | Optional. Where an invitation can be sent, once e-mail exists (capability layer) |
 | `time_zone` | Time zone | `Organisation` | Text, an offset such as `+07:00` | No | The default time zone (VALUE-10). Also written into the kernel's register |
-| `client` | Client | `Agent` | Text | No | The client's identifier — the address of its document, or the one an administrator gave it (D-343). One agent per client |
+| `client` | Client | `Agent` | Reference to `Client` (*F-10*; first a text) | No | The agent's client — its identifier on the `Client` card (part 3). One agent per client |
 | `belongs_to` | Belongs to | `OutsideSystem` | Reference to *Party* | No | The party the outside system belongs to — a bank, a supplier (D-207) |
 | `installed_application` | Installed application | `Organisation`, `Kernel` | Text, `owner/module@version` | No | The application in force, read by the set resolver (D-65). Changed only by installing |
 | `installed_set` | Installed set | `Organisation`, `Kernel` | Text, a fingerprint `sha256:…` | No | The fingerprint of the module set installed with it (D-63) |
