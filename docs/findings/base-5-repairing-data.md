@@ -1,6 +1,6 @@
 # Base modules, part 5 — repairing data
 
-*Finding F-12, **proposed** — the generic kinds of action that repair data, as far as stage 1 needs them: correct a value, retract a value, change a setting; who may use them, and what they never touch (D-392: approved by the system's owner before its code).*
+*Finding F-12, **approved** by the system's owner on 14 Dec 2026, with option A — the generic kinds of action that repair data, as far as stage 1 needs them: correct a value, retract a value, change a setting; who may use them, and what they never touch (D-392: approved by the system's owner before its code).*
 
 **What the specification fixes** ([C2 base modules](../../specification/spec/3-components/c2-model-store/11-base-modules.md#base-modules-the-application-and-the-birth-package); [C2 settings](../../specification/spec/3-components/c2-model-store/06-settings.md); [C2 the kind of action](../../specification/spec/3-components/c2-model-store/12-module-text-format.md#the-kind-of-action); [C1 reading at two times](../../specification/spec/3-components/c1-kernel/03-content.md#reading-at-two-times); [C4 special actions](../../specification/spec/3-components/c4-write-gate.md#special-actions)):
 
@@ -16,7 +16,7 @@
 
 A generic kind reaches **every** property. A rule written for one kind of action — "only a manager approves an order" — does not see "correct a value" setting the order's status. So who may use the generic kinds, and what they may touch, is decided here, once, for every module.
 
-## Who may repair — for the system's owner
+## Who may repair — decided by the system's owner: A
 
 | | **A. Administrators, and each person their own details** *(recommended)* | B. Whoever could record the value |
 |---|---|---|
