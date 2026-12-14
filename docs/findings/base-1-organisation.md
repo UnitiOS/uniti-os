@@ -1,6 +1,6 @@
 # Base modules, part 1 — the organisation and who acts
 
-*Finding F-7, **proposed** — the content of the base module System as far as stage 1 needs it: the organisation itself, the kinds of actor, the birth action, recording a person (D-392: approved by the system's owner before its code).*
+*Finding F-7, **approved** by the system's owner on 14 Dec 2026, with the two language cards of F-8 — the content of the base module System as far as stage 1 needs it: the organisation itself, the kinds of actor, the birth action, recording a person (D-392: approved by the system's owner before its code).*
 
 **What the specification fixes** ([C2 base modules](../../specification/spec/3-components/c2-model-store/11-base-modules.md#base-modules-the-application-and-the-birth-package); [C1 relation to the model](../../specification/spec/3-components/c1-kernel/03-content.md#relation-to-the-model); [C4 who acts](../../specification/spec/3-components/c4-write-gate.md#who-acts-and-approval); [C7 the life of an identity](../../specification/spec/3-components/c7-identity.md#the-life-of-an-identity)):
 
@@ -12,7 +12,7 @@
 - Installations are facts about the organisation; in an example kernel, about an entity standing for the kernel (D-364).
 - The time zone is corrected by an action of System, only while no fact has a date as its valid time (D-41, D-54, D-364).
 
-**What it leaves open, and this part writes:** the addresses, the cards, their parts, and their labels. Labels in English only (the system's owner, 14 Dec 2026).
+**What it leaves open, and this part writes:** the addresses, the cards, their parts, and their labels. **Labels in English**, the main language; a label in another language may be added later as content, with no code (F-8).
 
 ## The module
 
@@ -45,6 +45,8 @@
 | `belongs_to` | Belongs to | `OutsideSystem` | Reference to *Party* | No | The party the outside system belongs to — a bank, a supplier (D-207) |
 | `installed_application` | Installed application | `Organisation`, `Kernel` | Text, `owner/module@version` | No | The application in force, read by the set resolver (D-65). Changed only by installing |
 | `installed_set` | Installed set | `Organisation`, `Kernel` | Text, a fingerprint `sha256:…` | No | The fingerprint of the module set installed with it (D-63) |
+| `language` | Language | `Organisation` | Text, a language code (BCP 47) | No | **A setting**, default `en`: the organisation's language (D-225; F-8) |
+| `own_language` | Own language | `Person` | Text, a language code (BCP 47) | Yes | Optional: the person's own choice, read by the system only to choose the language of what they are shown (D-225; F-8) |
 
 A property marked personal is opened only by a read rule that names it (D-25).
 
@@ -94,9 +96,9 @@ Actor: Sari. Valid from 14 Dec 2026. Then the kernel's register holds `+07:00`, 
 | Roles, the administrator, who may do what, "always at least one administrator who can log in", default read rules | 2 — rights and roles |
 | The invitation, passkeys, allowing a client, recording the agent, the chat task, approval at once | 3 — logins and agents |
 | Correct, retract, change a setting, restore the previous value | 4 — repairing data |
-| The organisation's language, the translations of the system's own texts (D-225) | Waiting for the system's owner — see below |
+| The translations of the system's own texts, as labels per language (D-225) | With the catalogue of codes; English only in v1 (F-8) |
 | Tasks of woken agents, outside systems' keys, held messages, notices, the security summary, erasure | Their stages |
 
-## Open for the system's owner
+## The reader's language (F-8)
 
-- **The language of the system's own texts.** The specification promises them in Indonesian and English in v1 — the meanings of error codes, the sentences of explanations, the confirmation page (D-225). Labels of base modules in English only does not change that. Whether the system's own texts stay in two languages is asked separately.
+Which language a person is shown, in order (D-225): their own language, then the organisation's language, then English. A text not written in that language falls back to English, its language marked. **v1 writes English only**; another language — Indonesian or any — is added later as labels, with no code.
