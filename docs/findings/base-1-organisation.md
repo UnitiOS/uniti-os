@@ -95,7 +95,7 @@ Actor: Sari. Valid from 14 Dec 2026. Then the kernel's register holds `+07:00`, 
 |---|---|
 | Roles, the administrator, who may do what, "always at least one administrator who can log in", default read rules | 2 — rights and roles |
 | The invitation, passkeys, allowing a client, recording the agent, the chat task, approval at once | 3 — logins and agents |
-| Correct, retract, change a setting, restore the previous value | 4 — repairing data |
+| Correct, retract, change a setting | 5 — repairing data; restoring the previous value in stage 3 |
 | The translations of the system's own texts, as labels per language (D-225) | With the catalogue of codes; English only in v1 (F-8) |
 | Tasks of woken agents, outside systems' keys, held messages, notices, the security summary, erasure | Their stages |
 
