@@ -1,0 +1,1672 @@
+{
+  "applies_to": {
+    "Agent": {
+      "client": {
+        "required": true
+      },
+      "name": {
+        "required": true
+      }
+    },
+    "Client": {
+      "client_kind": {},
+      "identifier": {
+        "required": true
+      },
+      "name": {
+        "required": true
+      }
+    },
+    "Invitation": {
+      "invited": {
+        "required": true
+      },
+      "used_by": {}
+    },
+    "Kernel": {
+      "installed_application": {},
+      "installed_set": {}
+    },
+    "Organisation": {
+      "installed_application": {},
+      "installed_set": {},
+      "language": {},
+      "name": {
+        "required": true
+      },
+      "time_zone": {
+        "required": true
+      }
+    },
+    "OutsideSystem": {
+      "belongs_to": {},
+      "name": {
+        "required": true
+      }
+    },
+    "Passkey": {
+      "handle": {
+        "required": true
+      },
+      "holder": {
+        "required": true
+      },
+      "revoked": {}
+    },
+    "Person": {
+      "email": {},
+      "own_language": {},
+      "person_name": {}
+    },
+    "System": {
+      "name": {
+        "required": true
+      }
+    },
+    "Task": {
+      "agent": {
+        "required": true
+      },
+      "for_person": {
+        "required": true
+      },
+      "lives_until": {
+        "required": true
+      },
+      "workflow": {}
+    }
+  },
+  "content": {
+    "Agent": {
+      "definition": {
+        "en": "An AI agent that works for people through a client — \"Claude at Nusantara\". One per client per organisation. Never a person, so its actions always name an approver."
+      },
+      "form": "concept",
+      "label": {
+        "en": "Agent"
+      },
+      "title": "name"
+    },
+    "Client": {
+      "definition": {
+        "en": "An application or an agent platform that reaches the organisation — Claude, the Uniti shell, a cashier application. Known by its identifier."
+      },
+      "form": "concept",
+      "label": {
+        "en": "Client"
+      },
+      "title": "name"
+    },
+    "ClientKind": {
+      "choices": [
+        "agent_platform",
+        "own_application"
+      ],
+      "form": "choice_list",
+      "kind": "closed",
+      "label": {
+        "en": "Kind of client"
+      }
+    },
+    "Invitation": {
+      "definition": {
+        "en": "A link made for one person, used once, to register their first passkey — or a new one, when all are lost. Its life of 72 hours is kept by identity."
+      },
+      "form": "concept",
+      "label": {
+        "en": "Invitation"
+      }
+    },
+    "Kernel": {
+      "definition": {
+        "en": "Only in an example kernel, which has no organisation: the entity that carries its installations, and nothing else."
+      },
+      "form": "concept",
+      "label": {
+        "en": "Kernel"
+      }
+    },
+    "Organisation": {
+      "definition": {
+        "en": "The organisation that owns this kernel: one entity per main kernel, recorded at founding. Not a customer or a supplier — those are Organization of uniti/party."
+      },
+      "form": "concept",
+      "label": {
+        "en": "This organisation"
+      },
+      "title": "name"
+    },
+    "OutsideSystem": {
+      "definition": {
+        "en": "Another system that sends messages in, such as a payment provider: the actor of what it sends."
+      },
+      "form": "concept",
+      "label": {
+        "en": "Outside system"
+      },
+      "title": "name"
+    },
+    "Passkey": {
+      "definition": {
+        "en": "A key on one of a person's devices, with which they log in and confirm. The device's own name is never kept."
+      },
+      "form": "concept",
+      "label": {
+        "en": "Passkey"
+      }
+    },
+    "System": {
+      "definition": {
+        "en": "The organisation's own automation: the actor of what reactions record themselves. One per kernel; it has no login."
+      },
+      "form": "concept",
+      "label": {
+        "en": "The system"
+      },
+      "title": "name"
+    },
+    "Task": {
+      "definition": {
+        "en": "What an agent works under. In stage 1, a chat task: one allowing by a person, for a time."
+      },
+      "form": "concept",
+      "label": {
+        "en": "Task"
+      }
+    },
+    "agent": {
+      "definition": {
+        "en": "The agent that works under the task."
+      },
+      "form": "property",
+      "label": {
+        "en": "Agent"
+      },
+      "type": {
+        "to": "Agent",
+        "type": "reference"
+      }
+    },
+    "allow_client": {
+      "definition": {
+        "en": "A person allows a client for themselves, on the page \"allow this client\": its client and agent are recorded the first time, and a task starts."
+      },
+      "entities": {
+        "agent": {
+          "concept": "Agent",
+          "is": "existing_or_new"
+        },
+        "client": {
+          "concept": "Client",
+          "is": "existing_or_new"
+        },
+        "task": {
+          "concept": "Task",
+          "is": "new"
+        }
+      },
+      "fixed": {
+        "agent": {
+          "client": {
+            "value": {
+              "entity": "client"
+            }
+          }
+        },
+        "task": {
+          "agent": {
+            "value": {
+              "entity": "agent"
+            }
+          },
+          "for_person": {
+            "value": {
+              "call": "actor"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "agent_name": {
+          "entity": "agent",
+          "property": "name",
+          "required": true,
+          "when_new": true
+        },
+        "client_name": {
+          "entity": "client",
+          "property": "name",
+          "required": true,
+          "when_new": true
+        },
+        "identifier": {
+          "entity": "client",
+          "property": "identifier",
+          "required": true,
+          "when_new": true
+        },
+        "lives_until": {
+          "entity": "task",
+          "property": "lives_until",
+          "required": true
+        },
+        "workflow": {
+          "entity": "task",
+          "property": "workflow"
+        }
+      },
+      "label": {
+        "en": "Allow a client"
+      }
+    },
+    "belongs_to": {
+      "definition": {
+        "en": "The party the outside system belongs to — a bank, a supplier."
+      },
+      "form": "property",
+      "label": {
+        "en": "Belongs to"
+      },
+      "type": {
+        "to": "Party",
+        "type": "reference"
+      }
+    },
+    "can_log_in": {
+      "concept": "Person",
+      "definition": {
+        "en": "Holds a passkey not revoked, or an invitation not yet used."
+      },
+      "form": "computed",
+      "formula": {
+        "a": {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": "Passkey",
+                  "op": "name"
+                },
+                {
+                  "bind": [
+                    "k"
+                  ],
+                  "body": {
+                    "a": {
+                      "from": {
+                        "name": "k",
+                        "op": "name"
+                      },
+                      "name": "holder",
+                      "op": "get"
+                    },
+                    "b": {
+                      "op": "this"
+                    },
+                    "op": "equal"
+                  }
+                }
+              ],
+              "name": "all",
+              "op": "call"
+            },
+            {
+              "bind": [
+                "k"
+              ],
+              "body": {
+                "a": {
+                  "op": "not",
+                  "x": {
+                    "args": [
+                      {
+                        "from": {
+                          "name": "k",
+                          "op": "name"
+                        },
+                        "name": "revoked",
+                        "op": "get"
+                      }
+                    ],
+                    "name": "exists",
+                    "op": "call"
+                  }
+                },
+                "b": {
+                  "a": {
+                    "from": {
+                      "name": "k",
+                      "op": "name"
+                    },
+                    "name": "revoked",
+                    "op": "get"
+                  },
+                  "b": {
+                    "op": "value",
+                    "value": {
+                      "yes_no": false
+                    }
+                  },
+                  "op": "equal"
+                },
+                "op": "or"
+              }
+            }
+          ],
+          "name": "any_match",
+          "op": "call"
+        },
+        "b": {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": "Invitation",
+                  "op": "name"
+                },
+                {
+                  "bind": [
+                    "i"
+                  ],
+                  "body": {
+                    "a": {
+                      "from": {
+                        "name": "i",
+                        "op": "name"
+                      },
+                      "name": "invited",
+                      "op": "get"
+                    },
+                    "b": {
+                      "op": "this"
+                    },
+                    "op": "equal"
+                  }
+                }
+              ],
+              "name": "all",
+              "op": "call"
+            },
+            {
+              "bind": [
+                "i"
+              ],
+              "body": {
+                "op": "not",
+                "x": {
+                  "args": [
+                    {
+                      "from": {
+                        "name": "i",
+                        "op": "name"
+                      },
+                      "name": "used_by",
+                      "op": "get"
+                    }
+                  ],
+                  "name": "exists",
+                  "op": "call"
+                }
+              }
+            }
+          ],
+          "name": "any_match",
+          "op": "call"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "Can log in"
+      },
+      "open": false,
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "change_person": {
+      "definition": {
+        "en": "Changes a person's name, e-mail, or own language."
+      },
+      "entities": {
+        "person": {
+          "concept": "Person",
+          "is": "existing"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "email": {
+          "entity": "person",
+          "property": "email"
+        },
+        "name": {
+          "entity": "person",
+          "property": "person_name"
+        },
+        "own_language": {
+          "entity": "person",
+          "property": "own_language"
+        }
+      },
+      "label": {
+        "en": "Change a person's details"
+      }
+    },
+    "change_setting": {
+      "definition": {
+        "en": "A setting changes from now on."
+      },
+      "entities": {
+        "subject": {
+          "is": "existing",
+          "which_concept": "any"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "setting": {
+          "entity": "subject",
+          "required": true,
+          "which_property": "setting"
+        }
+      },
+      "label": {
+        "en": "Change a setting"
+      },
+      "reason_required": true
+    },
+    "client": {
+      "definition": {
+        "en": "The client the agent works through. One agent per client."
+      },
+      "form": "property",
+      "label": {
+        "en": "Client"
+      },
+      "type": {
+        "to": "Client",
+        "type": "reference"
+      }
+    },
+    "client_kind": {
+      "definition": {
+        "en": "Set by an administrator. With none, the client is an agent platform."
+      },
+      "form": "property",
+      "label": {
+        "en": "Kind of client"
+      },
+      "type": {
+        "to": "ClientKind",
+        "type": "choice"
+      }
+    },
+    "correct_time_zone": {
+      "definition": {
+        "en": "Corrects the organisation's time zone, while no fact has a date as its valid time."
+      },
+      "entities": {
+        "organisation": {
+          "concept": "Organisation",
+          "is": "existing"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "time_zone": {
+          "entity": "organisation",
+          "mode": "correct",
+          "property": "time_zone",
+          "required": true
+        }
+      },
+      "label": {
+        "en": "Correct the time zone"
+      },
+      "reason_required": true
+    },
+    "correct_value": {
+      "definition": {
+        "en": "The value in force was never true; this one was, all along. Any property with one value, but a setting."
+      },
+      "entities": {
+        "subject": {
+          "is": "existing",
+          "which_concept": "any"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "value": {
+          "entity": "subject",
+          "mode": "correct",
+          "required": true,
+          "which_property": "any"
+        }
+      },
+      "label": {
+        "en": "Correct a value"
+      },
+      "reason_required": true
+    },
+    "email": {
+      "definition": {
+        "en": "A person's e-mail address."
+      },
+      "form": "property",
+      "label": {
+        "en": "E-mail"
+      },
+      "personal": true,
+      "type": {
+        "type": "text"
+      }
+    },
+    "for_person": {
+      "definition": {
+        "en": "On whose behalf: the agent's rights are that person's."
+      },
+      "form": "property",
+      "label": {
+        "en": "For"
+      },
+      "type": {
+        "to": "Person",
+        "type": "reference"
+      }
+    },
+    "handle": {
+      "definition": {
+        "en": "An opaque code from identity, to find the key again; nothing more."
+      },
+      "form": "property",
+      "label": {
+        "en": "Handle"
+      },
+      "type": {
+        "type": "text"
+      }
+    },
+    "holder": {
+      "definition": {
+        "en": "Whose key it is."
+      },
+      "form": "property",
+      "label": {
+        "en": "Holder"
+      },
+      "type": {
+        "to": "Person",
+        "type": "reference"
+      }
+    },
+    "identifier": {
+      "definition": {
+        "en": "The client's identifier: the address of its document, or the one an administrator gave it."
+      },
+      "form": "property",
+      "label": {
+        "en": "Identifier"
+      },
+      "type": {
+        "type": "text"
+      }
+    },
+    "installed_application": {
+      "definition": {
+        "en": "The application in force, owner/module@version. Changed only by installing."
+      },
+      "form": "property",
+      "label": {
+        "en": "Installed application"
+      },
+      "type": {
+        "type": "text"
+      }
+    },
+    "installed_set": {
+      "definition": {
+        "en": "The fingerprint of the module set installed with it."
+      },
+      "form": "property",
+      "label": {
+        "en": "Installed set"
+      },
+      "type": {
+        "type": "text"
+      }
+    },
+    "invite": {
+      "definition": {
+        "en": "Makes an invitation for a member, used once."
+      },
+      "entities": {
+        "invitation": {
+          "concept": "Invitation",
+          "is": "new"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "person": {
+          "entity": "invitation",
+          "property": "invited",
+          "required": true
+        }
+      },
+      "label": {
+        "en": "Invite a person"
+      }
+    },
+    "invited": {
+      "definition": {
+        "en": "The person the invitation is for."
+      },
+      "form": "property",
+      "label": {
+        "en": "Invited"
+      },
+      "type": {
+        "to": "Person",
+        "type": "reference"
+      }
+    },
+    "is_own_application": {
+      "concept": "Client",
+      "definition": {
+        "en": "Marked so by an administrator; otherwise an agent platform."
+      },
+      "form": "computed",
+      "formula": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "this"
+              },
+              "name": "client_kind",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "a": {
+            "from": {
+              "op": "this"
+            },
+            "name": "client_kind",
+            "op": "get"
+          },
+          "b": {
+            "name": "own_application",
+            "op": "name"
+          },
+          "op": "equal"
+        },
+        "op": "and"
+      },
+      "label": {
+        "en": "Is a person's own application"
+      },
+      "open": false,
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "language": {
+      "default": {
+        "text": "en"
+      },
+      "definition": {
+        "en": "The organisation's language, as a language code (BCP 47)."
+      },
+      "form": "property",
+      "label": {
+        "en": "Language"
+      },
+      "setting": true,
+      "type": {
+        "type": "text"
+      }
+    },
+    "lives_until": {
+      "definition": {
+        "en": "When the task ends: at most 30 days after it starts, 8 hours by default."
+      },
+      "form": "property",
+      "label": {
+        "en": "Lives until"
+      },
+      "type": {
+        "type": "instant"
+      }
+    },
+    "mark_client_kind": {
+      "definition": {
+        "en": "An administrator marks a client as a person's own application, or an agent platform."
+      },
+      "entities": {
+        "client": {
+          "concept": "Client",
+          "is": "existing"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "kind": {
+          "entity": "client",
+          "property": "client_kind",
+          "required": true
+        }
+      },
+      "label": {
+        "en": "Mark a client's kind"
+      }
+    },
+    "name": {
+      "definition": {
+        "en": "The name of an organisation, an agent, an outside system, the system, or a client."
+      },
+      "form": "property",
+      "label": {
+        "en": "Name"
+      },
+      "searchable": true,
+      "type": {
+        "type": "text"
+      }
+    },
+    "own_acts_only_agent": {
+      "concept": "Agent",
+      "definition": {
+        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
+      },
+      "form": "constraint",
+      "formula": {
+        "op": "not",
+        "x": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "correct_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "retract_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Changed only by its own acts"
+      },
+      "message": {
+        "en": "This changes only through its own act."
+      }
+    },
+    "own_acts_only_client": {
+      "concept": "Client",
+      "definition": {
+        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
+      },
+      "form": "constraint",
+      "formula": {
+        "op": "not",
+        "x": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "correct_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "retract_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Changed only by its own acts"
+      },
+      "message": {
+        "en": "This changes only through its own act."
+      }
+    },
+    "own_acts_only_invitation": {
+      "concept": "Invitation",
+      "definition": {
+        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
+      },
+      "form": "constraint",
+      "formula": {
+        "op": "not",
+        "x": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "correct_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "retract_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Changed only by its own acts"
+      },
+      "message": {
+        "en": "This changes only through its own act."
+      }
+    },
+    "own_acts_only_kernel": {
+      "concept": "Kernel",
+      "definition": {
+        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
+      },
+      "form": "constraint",
+      "formula": {
+        "op": "not",
+        "x": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "correct_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "retract_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Changed only by its own acts"
+      },
+      "message": {
+        "en": "This changes only through its own act."
+      }
+    },
+    "own_acts_only_organisation": {
+      "concept": "Organisation",
+      "definition": {
+        "en": "Correcting or retracting a value never touches the organisation's time zone or installations."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "correct_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "retract_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "a": {
+            "a": {
+              "a": {
+                "args": [
+                  {
+                    "from": {
+                      "op": "this"
+                    },
+                    "name": "time_zone",
+                    "op": "get"
+                  }
+                ],
+                "name": "before_action",
+                "op": "call"
+              },
+              "b": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "time_zone",
+                "op": "get"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "args": [
+                  {
+                    "from": {
+                      "op": "this"
+                    },
+                    "name": "installed_application",
+                    "op": "get"
+                  }
+                ],
+                "name": "before_action",
+                "op": "call"
+              },
+              "b": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "installed_application",
+                "op": "get"
+              },
+              "op": "equal"
+            },
+            "op": "and"
+          },
+          "b": {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "op": "this"
+                  },
+                  "name": "installed_set",
+                  "op": "get"
+                }
+              ],
+              "name": "before_action",
+              "op": "call"
+            },
+            "b": {
+              "from": {
+                "op": "this"
+              },
+              "name": "installed_set",
+              "op": "get"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Changed only by its own acts"
+      },
+      "message": {
+        "en": "This changes only through its own act."
+      }
+    },
+    "own_acts_only_outsidesystem": {
+      "concept": "OutsideSystem",
+      "definition": {
+        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
+      },
+      "form": "constraint",
+      "formula": {
+        "op": "not",
+        "x": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "correct_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "retract_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Changed only by its own acts"
+      },
+      "message": {
+        "en": "This changes only through its own act."
+      }
+    },
+    "own_acts_only_passkey": {
+      "concept": "Passkey",
+      "definition": {
+        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
+      },
+      "form": "constraint",
+      "formula": {
+        "op": "not",
+        "x": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "correct_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "retract_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Changed only by its own acts"
+      },
+      "message": {
+        "en": "This changes only through its own act."
+      }
+    },
+    "own_acts_only_system": {
+      "concept": "System",
+      "definition": {
+        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
+      },
+      "form": "constraint",
+      "formula": {
+        "op": "not",
+        "x": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "correct_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "retract_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Changed only by its own acts"
+      },
+      "message": {
+        "en": "This changes only through its own act."
+      }
+    },
+    "own_acts_only_task": {
+      "concept": "Task",
+      "definition": {
+        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
+      },
+      "form": "constraint",
+      "formula": {
+        "op": "not",
+        "x": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "correct_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "retract_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "op": "and"
+        }
+      },
+      "label": {
+        "en": "Changed only by its own acts"
+      },
+      "message": {
+        "en": "This changes only through its own act."
+      }
+    },
+    "own_language": {
+      "definition": {
+        "en": "The person's own choice of language, as a language code (BCP 47); read by the system only to choose the language of what they are shown."
+      },
+      "form": "property",
+      "label": {
+        "en": "Own language"
+      },
+      "personal": true,
+      "type": {
+        "type": "text"
+      }
+    },
+    "person_name": {
+      "definition": {
+        "en": "A person's name."
+      },
+      "form": "property",
+      "label": {
+        "en": "Name"
+      },
+      "personal": true,
+      "searchable": true,
+      "type": {
+        "type": "text"
+      }
+    },
+    "record_person": {
+      "definition": {
+        "en": "Records a person, before they are invited."
+      },
+      "entities": {
+        "person": {
+          "concept": "Person",
+          "is": "new"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "email": {
+          "entity": "person",
+          "property": "email"
+        },
+        "name": {
+          "entity": "person",
+          "property": "person_name",
+          "required": true
+        }
+      },
+      "label": {
+        "en": "Record a person"
+      }
+    },
+    "register_passkey": {
+      "definition": {
+        "en": "A person registers a passkey of their own — the first with their invitation."
+      },
+      "entities": {
+        "invitation": {
+          "concept": "Invitation",
+          "is": "existing",
+          "repeats": true
+        },
+        "passkey": {
+          "concept": "Passkey",
+          "is": "new"
+        }
+      },
+      "fixed": {
+        "invitation": {
+          "used_by": {
+            "value": {
+              "entity": "passkey"
+            }
+          }
+        },
+        "passkey": {
+          "holder": {
+            "value": {
+              "call": "actor"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "handle": {
+          "entity": "passkey",
+          "property": "handle",
+          "required": true
+        }
+      },
+      "label": {
+        "en": "Register a passkey"
+      }
+    },
+    "retract_value": {
+      "definition": {
+        "en": "The value in force was never true, and nothing takes its place. Any property, but a setting."
+      },
+      "entities": {
+        "subject": {
+          "is": "existing",
+          "which_concept": "any"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "value": {
+          "entity": "subject",
+          "mode": "retract",
+          "required": true,
+          "which_property": "any"
+        }
+      },
+      "label": {
+        "en": "Retract a value"
+      },
+      "reason_required": true
+    },
+    "revoke_passkey": {
+      "definition": {
+        "en": "A revoked key never logs in again."
+      },
+      "entities": {
+        "passkey": {
+          "concept": "Passkey",
+          "is": "existing"
+        }
+      },
+      "fixed": {
+        "passkey": {
+          "revoked": {
+            "value": {
+              "yes_no": true
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "label": {
+        "en": "Revoke a passkey"
+      }
+    },
+    "revoked": {
+      "definition": {
+        "en": "A revoked key never logs in again."
+      },
+      "form": "property",
+      "label": {
+        "en": "Revoked"
+      },
+      "type": {
+        "type": "yes_no"
+      }
+    },
+    "this_organisation": {
+      "definition": {
+        "en": "The organisation's own entity. Not computable in an example kernel, which has none."
+      },
+      "form": "helper",
+      "formula": {
+        "args": [
+          {
+            "args": [
+              {
+                "name": "Organisation",
+                "op": "name"
+              }
+            ],
+            "name": "all",
+            "op": "call"
+          }
+        ],
+        "name": "single",
+        "op": "call"
+      },
+      "label": {
+        "en": "This organisation"
+      },
+      "result": {
+        "to": "Organisation",
+        "type": "reference"
+      }
+    },
+    "time_zone": {
+      "definition": {
+        "en": "The organisation's default time zone, an offset such as +07:00. Corrected only while no fact has a date as its valid time."
+      },
+      "form": "property",
+      "label": {
+        "en": "Time zone"
+      },
+      "type": {
+        "type": "text"
+      }
+    },
+    "used_by": {
+      "definition": {
+        "en": "The passkey registered with the invitation: it is used once."
+      },
+      "form": "property",
+      "label": {
+        "en": "Used by"
+      },
+      "type": {
+        "to": "Passkey",
+        "type": "reference"
+      }
+    },
+    "workflow": {
+      "definition": {
+        "en": "The address of the agent workflow, if any; none in a chat with no workflow."
+      },
+      "form": "property",
+      "label": {
+        "en": "Workflow"
+      },
+      "type": {
+        "type": "text"
+      }
+    }
+  },
+  "forms": {
+    "action_kind": "1",
+    "action_parts": "1",
+    "applies_to": "1",
+    "choice_list": "1",
+    "computed": "1",
+    "concept": "1",
+    "constraint": "1",
+    "formula": "1",
+    "helper": "1",
+    "module": "1",
+    "property": "1",
+    "setting": "1"
+  },
+  "module": "uniti-base/system",
+  "uses": {
+    "uniti/party": "v1"
+  },
+  "version": "v1"
+}

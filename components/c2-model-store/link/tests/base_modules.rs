@@ -1,0 +1,79 @@
+//! The base modules of the birth package (`content/uniti-base/`), as the
+//! system's owner approved their content (F-7, F-9 – F-12; D-392): each is
+//! read with no finding, and the set of all three links with `uniti/party`
+//! — the standard's, from the module corpus — with no finding.
+
+use model_store_ir::Module;
+use std::path::{Path, PathBuf};
+
+fn folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/uniti-base")
+}
+
+fn base_modules() -> Vec<Module> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(folder())
+        .expect("the folder of the base modules")
+        .map(|e| e.expect("an entry").path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    paths.sort();
+    assert_eq!(paths.len(), 3, "System, Permissions, Approvals");
+    paths
+        .iter()
+        .map(|p| {
+            let text = std::fs::read_to_string(p).expect("a document");
+            let (m, findings) = model_store_read::read_text(&text).expect("a document");
+            let findings: Vec<String> = findings
+                .iter()
+                .map(|f| format!("{} at {}: {}", f.check, f.path, f.message))
+                .collect();
+            assert!(findings.is_empty(), "{}: {findings:#?}", p.display());
+            m
+        })
+        .collect()
+}
+
+#[test]
+fn every_base_module_reads_with_no_finding() {
+    let modules = base_modules();
+    let addresses: Vec<&str> = modules
+        .iter()
+        .map(|m| m.address.as_deref().unwrap_or(""))
+        .collect();
+    assert_eq!(
+        addresses,
+        [
+            "uniti-base/approvals",
+            "uniti-base/permissions",
+            "uniti-base/system"
+        ]
+    );
+}
+
+#[test]
+fn the_base_modules_link_with_the_standards_party() {
+    let Some(corpus) = std::env::var_os("UNITI_CORPUS") else {
+        assert!(std::env::var_os("CI").is_none(), "UNITI_CORPUS is not set");
+        eprintln!("base modules: UNITI_CORPUS not set; linking skipped (run scripts/ci/check.sh)");
+        return;
+    };
+    let party = std::fs::read_dir(Path::new(&corpus).join("standard/party"))
+        .expect("the standard's party module in the corpus")
+        .map(|e| e.expect("an entry").path())
+        .find(|p| p.extension().is_some_and(|x| x == "json"))
+        .expect("uniti/party");
+    let (party, _) = model_store_read::read_text(&std::fs::read_to_string(party).expect("party"))
+        .expect("party");
+    let modules = base_modules();
+    let mut store: Vec<&Module> = modules.iter().collect();
+    store.push(&party);
+    let set = model_store_link::link(&[("uniti-base/approvals", "v1")], &store);
+    let findings: Vec<String> = set
+        .findings
+        .iter()
+        .map(|f| format!("{} at {}: {}", f.check, f.path, f.message))
+        .collect();
+    assert!(findings.is_empty(), "{findings:#?}");
+    assert_eq!(set.modules.len(), 4);
+    assert!(set.action_kinds.len() >= 20, "{}", set.action_kinds.len());
+}
