@@ -1,6 +1,6 @@
 # Base modules, part 4 — approval at once
 
-*Finding F-11, **proposed** — the content of the base module Approvals and proposals as far as stage 1 needs it: an agent's writing proposed, and approved at once by its person on the confirmation page; and **where the proposed facts wait**, a form kept for ever (D-392: approved by the system's owner before its code).*
+*Finding F-11, **approved** by the system's owner on 14 Dec 2026, with form A — the content of the base module Approvals and proposals as far as stage 1 needs it: an agent's writing proposed, and approved at once by its person on the confirmation page; and **where the proposed facts wait**, a form kept for ever (D-392: approved by the system's owner before its code).*
 
 **What the specification fixes** ([§2 approval](../../specification/spec/2-architecture.md#approval); [C4 who acts](../../specification/spec/3-components/c4-write-gate.md#who-acts-and-approval); [C7 a person's own door](../../specification/spec/3-components/c7-identity.md#a-persons-own-door); [C2 base modules](../../specification/spec/3-components/c2-model-store/11-base-modules.md#base-modules-the-application-and-the-birth-package)):
 
@@ -15,7 +15,7 @@
 
 ## Where the proposed facts wait — for the system's owner
 
-The specification fixes the principle (D-171), not the form. Two forms were weighed; **a decision for the system's owner**, since the form is kept for ever and decides who can see a waiting value.
+The specification fixes the principle (D-171), not the form. Two forms were weighed; **decided by the system's owner: A**, since the form is kept for ever and decides who can see a waiting value.
 
 | | **A. In the proposing action, apart** *(recommended)* | B. On stand-in entities |
 |---|---|---|
