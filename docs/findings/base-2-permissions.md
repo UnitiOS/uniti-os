@@ -1,6 +1,6 @@
 # Base modules, part 2 — rights and roles
 
-*Finding F-9, **proposed** — the content of the base module Permissions as far as stage 1 needs it: members and administrators, the rights the mechanisms read, "always at least one administrator who can log in", and the default read rules (D-392: approved by the system's owner before its code).*
+*Finding F-9, **approved** by the system's owner on 14 Dec 2026, with both recommendations: a member is given on purpose, apart from a recorded person; no one may add facts directly at birth — the content of the base module Permissions as far as stage 1 needs it: members and administrators, the rights the mechanisms read, "always at least one administrator who can log in", and the default read rules (D-392: approved by the system's owner before its code).*
 
 **What the specification fixes** ([C2 base modules](../../specification/spec/3-components/c2-model-store/11-base-modules.md#base-modules-the-application-and-the-birth-package); [C2 read rules](../../specification/spec/3-components/c2-model-store/09-read-rules.md#read-rules); [C4 who acts](../../specification/spec/3-components/c4-write-gate.md#who-acts-and-approval); [C10](../../specification/spec/3-components/c10-module-lifecycle.md); [C1 content](../../specification/spec/3-components/c1-kernel/03-content.md#relation-to-the-model)):
 
