@@ -211,6 +211,7 @@ dependencies = [
 name = "model-store-link"
 version = "0.0.0"
 dependencies = [
+ "model-store-check",
  "model-store-ir",
  "model-store-read",
  "model-store-text",

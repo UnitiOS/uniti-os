@@ -124,6 +124,7 @@
       "label": {
         "en": "Administrators"
       },
+      "personal": false,
       "type": {
         "many": true,
         "to": "Person",
@@ -734,6 +735,7 @@
       "label": {
         "en": "May add facts directly"
       },
+      "personal": false,
       "type": {
         "many": true,
         "to": "Person",
@@ -1233,6 +1235,7 @@
         "en": "Is an administrator"
       },
       "open": true,
+      "personal": false,
       "result": {
         "type": "yes_no"
       }
@@ -1283,6 +1286,7 @@
         "en": "Is a member"
       },
       "open": true,
+      "personal": false,
       "result": {
         "type": "yes_no"
       }
@@ -1381,6 +1385,7 @@
         "en": "May add facts directly"
       },
       "open": true,
+      "personal": false,
       "result": {
         "type": "yes_no"
       }
@@ -1423,6 +1428,7 @@
         "en": "May allow a client"
       },
       "open": true,
+      "personal": false,
       "result": {
         "type": "yes_no"
       }
@@ -1545,6 +1551,7 @@
         "en": "May draft the organisation's modules"
       },
       "open": true,
+      "personal": false,
       "result": {
         "type": "yes_no"
       }
@@ -1587,6 +1594,7 @@
         "en": "May freeze the organisation's modules"
       },
       "open": true,
+      "personal": false,
       "result": {
         "type": "yes_no"
       }
@@ -1629,6 +1637,7 @@
         "en": "May install"
       },
       "open": true,
+      "personal": false,
       "result": {
         "type": "yes_no"
       }
@@ -1671,6 +1680,7 @@
         "en": "May invite"
       },
       "open": true,
+      "personal": false,
       "result": {
         "type": "yes_no"
       }
@@ -1780,6 +1790,7 @@
         "en": "May repair"
       },
       "open": false,
+      "personal": false,
       "result": {
         "type": "yes_no"
       }
@@ -1792,6 +1803,7 @@
       "label": {
         "en": "Members"
       },
+      "personal": false,
       "type": {
         "many": true,
         "to": "Person",

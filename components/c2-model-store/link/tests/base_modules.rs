@@ -1,9 +1,9 @@
 //! The base modules of the birth package (`content/uniti-base/`), as the
 //! system's owner approved their content (F-7, F-9 – F-12; D-392): each is
-//! read with no finding, and the set of all three links with `uniti/party`
+//! read with no finding, is complete, and the set of all three links with `uniti/party`
 //! — the standard's, from the module corpus — with no finding.
 
-use model_store_ir::Module;
+use model_store_ir::{Body, Module};
 use std::path::{Path, PathBuf};
 
 fn folder() -> PathBuf {
@@ -48,6 +48,39 @@ fn every_base_module_reads_with_no_finding() {
             "uniti-base/system"
         ]
     );
+}
+
+/// Every card holds the parts the standard requires before a module is
+/// frozen (F-17).
+#[test]
+fn every_base_module_is_complete() {
+    for m in base_modules() {
+        let holes: Vec<String> = model_store_check::complete(&m)
+            .iter()
+            .map(|f| format!("{} at {}: {}", f.check, f.path, f.message))
+            .collect();
+        assert!(holes.is_empty(), "{:?}: {holes:#?}", m.address);
+    }
+}
+
+/// Personal are only what says something about a person (F-17): an agent in
+/// a chat with no workflow never sees these, and erasing a person destroys
+/// them.
+#[test]
+fn only_a_persons_own_details_are_personal() {
+    let modules = base_modules();
+    let mut personal: Vec<&str> = modules
+        .iter()
+        .flat_map(|m| m.cards.iter().flatten())
+        .filter(|(_, c)| match &c.body {
+            Body::Property(p) => p.personal == Some(true),
+            Body::Computed(c) => c.rule.personal == Some(true),
+            _ => false,
+        })
+        .map(|(name, _)| name.as_str())
+        .collect();
+    personal.sort_unstable();
+    assert_eq!(personal, ["email", "own_language", "person_name"]);
 }
 
 /// The standard's `uniti/party` from the module corpus; `None` outside CI

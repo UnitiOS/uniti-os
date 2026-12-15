@@ -1,6 +1,6 @@
 # Base modules, part 6 — the parts still missing from the cards
 
-*Finding F-17, **proposed** on 15 Dec 2026 — what the standard requires of every card before a module may be frozen, and the five parts before it did not say: whether each value is personal, what each concept includes and excludes, and the definition of two lists. 62 parts in all. The documents are filled in only after the system's owner approves this part (D-392).*
+*Finding F-17, **approved** by the system's owner on 15 Dec 2026, as proposed — what the standard requires of every card before a module may be frozen, and the five parts before it did not say: whether each value is personal, what each concept includes and excludes, and the definition of two lists. 62 parts in all (D-392: approved by the system's owner before the documents were filled in).*
 
 **What the standard requires:** every property and every computed property states whether its value is personal (CONCEPT-3, CONCEPT-20, CALC-4); every concept states what it includes and what it does not (CONCEPT-1); every list of choices has a definition (VALUE-19). The graph's compiler checks them as the completeness of a module.
 
@@ -40,6 +40,6 @@
 | **Kind of client** (`ClientKind`) | What a client is to the organisation: **an agent platform**, whose agents act for a person and need an approver; or **the organisation's own application**, in which a person acts directly |
 | **Status of a proposal** (`ProposalStatus`) | Where a proposal stands: **waiting** for its approver; **done**, its action recorded; **failed to record**, approved, but the action was refused when it was checked again |
 
-## After approval
+## In the documents
 
-The three documents get these parts, and the test of the base modules checks that each is complete, so that a part cannot be forgotten again.
+The three documents hold these parts, and the test of the base modules checks that each is complete, so that a part cannot be forgotten again.
