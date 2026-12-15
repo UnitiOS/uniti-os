@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype of the shell</title>
+<style>
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: #3a3f45; color: #fff; font: 15px/1.4 "Segoe UI", system-ui, sans-serif; }
+  form { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; align-items: center; padding: .55rem 1rem; }
+  label { display: flex; gap: .4rem; align-items: center; }
+  select { font: inherit; padding: .2rem .3rem; }
+  output { color: #ffd98a; }
+  div { flex: 1; display: grid; justify-items: center; min-height: 0; }
+  iframe { border: 0; background: #fff; height: 100%; width: 100%; }
+  [data-width="phone"] iframe { width: 390px; height: min(844px, 100%); align-self: center; border-radius: 14px; }
+</style>
+</head>
+<body>
+<form>
+  <b>Prototype</b>
+  <label>Screen <select name="width"><option value="computer">Computer</option><option value="phone">Phone</option></select></label>
+  <label>Mode <select name="mode"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  <label>Density <select name="density"><option value="normal">Normal</option><option value="compact">Compact</option></select></label>
+  <label>Text <select name="size"><option value="normal">Normal</option><option value="large">Large</option></select></label>
+  <label>Organisation's colour <select name="brand"><option value="none">None set</option><option value="blue">Blue</option><option value="plum">Plum</option><option value="yellow">Yellow</option></select></label>
+  <output></output>
+</form>
+<div><iframe title="The shell" src="shell.html#composed?"></iframe></div>
+<script>
+  const form = document.querySelector("form");
+  const view = document.querySelector("iframe");
+  let page = "composed", then = false;
+  addEventListener("message", (ev) => {
+    if (ev.source !== view.contentWindow) return;
+    ({ page, then } = ev.data);
+    document.querySelector("output").textContent = ev.data.kept ? "" : "This colour cannot be read in this mode, so the system's own is shown";
+  });
+  form.addEventListener("input", () => {
+    const { width, ...look } = Object.fromEntries(new FormData(form));
+    document.body.dataset.width = width;
+    view.src = `shell.html#${page}?${new URLSearchParams({ ...look, time: then ? "then" : "now" })}`;
+  });
+</script>
+</body>
+</html>

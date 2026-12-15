@@ -50,7 +50,7 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 | 1e | The write gate's stages, with the kernel's rejection records (door 8) and the action's part "proposed", which the kernel keeps and never reads as truth ([F-11](docs/findings/base-4-approval-at-once.md)), and its fences "may repair" ([F-13](docs/findings.md), point 9) and "the type of a configuration-layer entity is never taken away", with founding only at birth ([F-18](docs/findings.md)); the read gate's floor, the evaluator's part for the birth package, the clock | Under way — the evaluator: part 1 in review (exact numbers, units, and times, held against the standard's reference calculator, [F-19](docs/findings.md)); next, formulas and constraints over facts, and first a small repair: the strict reader of JSON (`shared/src/json.rs`) takes `\u+041` for "A", which is not JSON |
 | 1f | Identity: founding, invitations, passkeys, the confirmation page for one act, agents' login (D-391) | — |
 | 1g | The API and MCP generated | — |
-| 1h | The shell with the generated base; the visual prototype, judged by the system's owner by looking (started early, beside the others) | — |
+| 1h | The shell with the generated base; the visual prototype, judged by the system's owner by looking (started early, beside the others) | Under way — [the visual prototype](prototypes/shell/README.md) made, waiting for the system's owner's judgement by looking |
 | 1i | The example of the capability, the outside agent's test, the report | — |
 
 ### Stage 0 — preparing (done)
