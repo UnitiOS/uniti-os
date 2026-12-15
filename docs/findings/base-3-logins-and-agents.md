@@ -1,6 +1,6 @@
 # Base modules, part 3 — logins and agents
 
-*Finding F-10, **approved** by the system's owner on 14 Dec 2026 — the kinds of action of identity's acts that stage 1 needs, the client, the chat task, and what they open and refuse (D-392: approved by the system's owner before its code).*
+*Finding F-10, **approved** by the system's owner on 14 Dec 2026 — the kinds of action of identity's acts that stage 1 needs, the client, the chat task, and what they open and refuse (D-392: approved by the system's owner before its code). **Amended on 15 Dec 2026** ([F-14](../findings.md)): an invitation, a passkey, a client, an agent, and a task are recorded only through the acts below, never by a fact added directly or a kind of action of another module.*
 
 **What the specification fixes** ([C7](../../specification/spec/3-components/c7-identity.md); [C2 base modules](../../specification/spec/3-components/c2-model-store/11-base-modules.md#base-modules-the-application-and-the-birth-package); [§2 terms](../../specification/spec/2-architecture.md#the-systems-own-terms), "Task"):
 
@@ -62,6 +62,7 @@
 | `passkey_by_its_holder` | Constraint | A passkey is registered by its holder; revoked by its holder or an administrator. "Only the holder or an administrator may do this." |
 | `allow_for_oneself` | Constraint | A person allows a client only for themselves, and a task lives at most 30 days. "A task can only be for yourself, for at most 30 days." |
 | `client_kind_by_administrators` | Constraint | Only an administrator marks a client's kind. "Only an administrator may do this." |
+| `own_acts_only_…` | Constraint, per concept | An invitation changes only by inviting, registering a passkey, or founding; a passkey only by registering and revoking; a client only by allowing it, marking its kind, or founding; an agent and a task only by allowing a client (F-12, F-14). Otherwise one who may import could record a passkey of their own for Sari, and log in as her. "This changes only through its own act." |
 | `own_logins` | Read rule | A person's own invitations, passkeys, and tasks — to that person |
 | `administrators_see_logins` | Read rule | Every invitation — used or not —, every passkey's holder and whether revoked, every task — to administrators |
 | `members_see_clients` | Read rule | Clients and their kind — to members |

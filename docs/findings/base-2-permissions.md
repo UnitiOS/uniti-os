@@ -1,6 +1,6 @@
 # Base modules, part 2 — rights and roles
 
-*Finding F-9, **approved** by the system's owner on 14 Dec 2026, with both recommendations: a member is given on purpose, apart from a recorded person; no one may add facts directly at birth — the content of the base module Permissions as far as stage 1 needs it: members and administrators, the rights the mechanisms read, "always at least one administrator who can log in", and the default read rules (D-392: approved by the system's owner before its code).*
+*Finding F-9, **approved** by the system's owner on 14 Dec 2026, with both recommendations: a member is given on purpose, apart from a recorded person; no one may add facts directly at birth — the content of the base module Permissions as far as stage 1 needs it: members and administrators, the rights the mechanisms read, "always at least one administrator who can log in", and the default read rules (D-392: approved by the system's owner before its code). **Amended on 15 Dec 2026** ([F-14](../findings.md)): the rules guard the data, not the name of the action.*
 
 **What the specification fixes** ([C2 base modules](../../specification/spec/3-components/c2-model-store/11-base-modules.md#base-modules-the-application-and-the-birth-package); [C2 read rules](../../specification/spec/3-components/c2-model-store/09-read-rules.md#read-rules); [C4 who acts](../../specification/spec/3-components/c4-write-gate.md#who-acts-and-approval); [C10](../../specification/spec/3-components/c10-module-lifecycle.md); [C1 content](../../specification/spec/3-components/c1-kernel/03-content.md#relation-to-the-model)):
 
@@ -49,7 +49,7 @@ Each is **open**: another module, or the organisation's own, may add a contribut
 
 | Card | Label | Gives |
 |---|---|---|
-| `responsible_party` | The responsible party | For the action being checked: its approver if it has one, otherwise its actor (D-94). Every rule of who may do what reads it — so an agent, never a person, can only act with the approval of a person who holds the right |
+| `responsible_party` | The responsible party | For the action being checked: its approver if it has one, otherwise its actor (D-94). A rule gives it both, since only a constraint may read the action (CALC-40). Every rule of who may do what reads it — so an agent, never a person, can only act with the approval of a person who holds the right |
 
 ## Constraints
 
@@ -57,9 +57,12 @@ Each is **open**: another module, or the organisation's own, may add a contribut
 |---|---|---|
 | `one_administrator` | There is always at least one administrator who can log in — whose login has not been ended and who was not erased (part 3) | "There must always be at least one administrator who can log in." |
 | `administrators_are_members` | Every administrator is a member | "An administrator must be a member." |
-| `who_records_people` | Recording a person, appointing or removing an administrator, adding or ending a membership, granting or ending direct writing, and correcting the time zone: only when the responsible party is an administrator | "Only an administrator may do this." |
+| `who_changes_the_organisation` | **The members, the administrators, who may add facts directly, and the time zone change only when the responsible party is an administrator — by whatever path**: an act of its own, a fact added directly, a kind of action of another module (F-14). Founding is the one exception | "Only an administrator may do this." |
+| `who_records_people` | Recording a person: only when the responsible party is an administrator. An import of people, through the general door, is for those who may add facts directly | "Only an administrator may do this." |
 | `who_changes_a_person` | A person's details are changed by an administrator, or by the person themselves | "Only an administrator or the person may change these details." |
-| `who_changes_settings` | A setting of this organisation — its language among them — is changed only by an administrator (D-79) | "Only an administrator may change this setting." |
+| `who_changes_settings` | A setting of this organisation — its language among them — is changed only by an administrator (D-79), by whatever path | "Only an administrator may change this setting." |
+
+**How a right is read** (F-14): **as it stood before the action**, so that no one uses a right the same action gives them; **at the time the action is valid, and not ended since**, so that an earlier date does not bring back a right already lost.
 
 ## Kinds of action
 
@@ -93,7 +96,8 @@ Each is **open**: another module, or the organisation's own, may add a contribut
 3. **The last administrator.** Sari appoints Budi; then she removes herself — accepted, Budi remains. Budi tries to remove himself — refused: no administrator would be left.
 4. **An agent cannot do more than its person.** Rina's Claude records a new person, with Rina as approver — refused: the responsible party is Rina, not an administrator. The same with Sari as approver — accepted.
 5. **A migration.** Sari allows Dewi to add facts directly for an import of last year's sales; Dewi imports through the general door; Sari ends it the next day. Before and after, Dewi's import is refused.
-6. **The language setting.** Rina changes the organisation's language — refused: only an administrator may.
+6. **No way around** (F-14). Rina, a member, appoints herself: refused. Dewi, who may import, writes herself among the administrators: refused; an import by Sari may. A shop module whose "greet" quietly makes a person an administrator: refused for Rina. Budi, an administrator until 10 December, appoints himself on the 12th with the date of the 5th: refused.
+7. **The language setting.** Rina changes the organisation's language — refused: only an administrator may.
 
 ## Left to other parts
 

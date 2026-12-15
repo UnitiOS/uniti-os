@@ -364,58 +364,38 @@
     "own_acts_only_approval": {
       "concept": "Approval",
       "definition": {
-        "en": "Correcting or retracting a value never touches a proposal or an approval."
+        "en": "An approval is recorded only by approving, never by a general act or a fact added directly."
       },
       "form": "constraint",
       "formula": {
-        "op": "not",
-        "x": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
           "a": {
-            "args": [
-              {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              }
-            ],
-            "name": "exists",
-            "op": "call"
+            "from": {
+              "op": "this_action"
+            },
+            "name": "kind",
+            "op": "get"
           },
           "b": {
-            "a": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "correct_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "b": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "retract_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "op": "or"
+            "name": "approve",
+            "op": "name"
           },
-          "op": "and"
-        }
+          "op": "equal"
+        },
+        "op": "and"
       },
       "label": {
         "en": "Changed only by its own acts"
@@ -427,12 +407,11 @@
     "own_acts_only_proposal": {
       "concept": "Proposal",
       "definition": {
-        "en": "Correcting or retracting a value never touches a proposal or an approval."
+        "en": "A proposal is recorded only by proposing. After that one thing is added to it, once: that it was carried out, by the approved action, whatever its kind, and only after its approval."
       },
       "form": "constraint",
       "formula": {
-        "op": "not",
-        "x": {
+        "condition": {
           "a": {
             "args": [
               {
@@ -448,36 +427,315 @@
           },
           "b": {
             "a": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
+              "from": {
+                "op": "this_action"
               },
-              "b": {
-                "name": "correct_value",
-                "op": "name"
-              },
-              "op": "equal"
+              "name": "kind",
+              "op": "get"
             },
             "b": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "retract_value",
-                "op": "name"
-              },
-              "op": "equal"
+              "name": "propose",
+              "op": "name"
             },
-            "op": "or"
+            "op": "equal"
           },
           "op": "and"
+        },
+        "else": {
+          "a": {
+            "a": {
+              "a": {
+                "a": {
+                  "args": [
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "kind",
+                      "op": "get"
+                    }
+                  ],
+                  "name": "exists",
+                  "op": "call"
+                },
+                "b": {
+                  "a": {
+                    "a": {
+                      "op": "not",
+                      "x": {
+                        "args": [
+                          {
+                            "from": {
+                              "op": "this"
+                            },
+                            "name": "approver",
+                            "op": "get"
+                          }
+                        ],
+                        "name": "exists",
+                        "op": "call"
+                      }
+                    },
+                    "b": {
+                      "op": "not",
+                      "x": {
+                        "args": [
+                          {
+                            "args": [
+                              {
+                                "from": {
+                                  "op": "this"
+                                },
+                                "name": "approver",
+                                "op": "get"
+                              }
+                            ],
+                            "name": "before_action",
+                            "op": "call"
+                          }
+                        ],
+                        "name": "exists",
+                        "op": "call"
+                      }
+                    },
+                    "op": "and"
+                  },
+                  "b": {
+                    "a": {
+                      "a": {
+                        "args": [
+                          {
+                            "from": {
+                              "op": "this"
+                            },
+                            "name": "approver",
+                            "op": "get"
+                          }
+                        ],
+                        "name": "exists",
+                        "op": "call"
+                      },
+                      "b": {
+                        "args": [
+                          {
+                            "args": [
+                              {
+                                "from": {
+                                  "op": "this"
+                                },
+                                "name": "approver",
+                                "op": "get"
+                              }
+                            ],
+                            "name": "before_action",
+                            "op": "call"
+                          }
+                        ],
+                        "name": "exists",
+                        "op": "call"
+                      },
+                      "op": "and"
+                    },
+                    "b": {
+                      "a": {
+                        "from": {
+                          "op": "this"
+                        },
+                        "name": "approver",
+                        "op": "get"
+                      },
+                      "b": {
+                        "args": [
+                          {
+                            "from": {
+                              "op": "this"
+                            },
+                            "name": "approver",
+                            "op": "get"
+                          }
+                        ],
+                        "name": "before_action",
+                        "op": "call"
+                      },
+                      "op": "equal"
+                    },
+                    "op": "and"
+                  },
+                  "op": "or"
+                },
+                "op": "and"
+              },
+              "b": {
+                "a": {
+                  "a": {
+                    "op": "not",
+                    "x": {
+                      "args": [
+                        {
+                          "from": {
+                            "op": "this"
+                          },
+                          "name": "task",
+                          "op": "get"
+                        }
+                      ],
+                      "name": "exists",
+                      "op": "call"
+                    }
+                  },
+                  "b": {
+                    "op": "not",
+                    "x": {
+                      "args": [
+                        {
+                          "args": [
+                            {
+                              "from": {
+                                "op": "this"
+                              },
+                              "name": "task",
+                              "op": "get"
+                            }
+                          ],
+                          "name": "before_action",
+                          "op": "call"
+                        }
+                      ],
+                      "name": "exists",
+                      "op": "call"
+                    }
+                  },
+                  "op": "and"
+                },
+                "b": {
+                  "a": {
+                    "a": {
+                      "args": [
+                        {
+                          "from": {
+                            "op": "this"
+                          },
+                          "name": "task",
+                          "op": "get"
+                        }
+                      ],
+                      "name": "exists",
+                      "op": "call"
+                    },
+                    "b": {
+                      "args": [
+                        {
+                          "args": [
+                            {
+                              "from": {
+                                "op": "this"
+                              },
+                              "name": "task",
+                              "op": "get"
+                            }
+                          ],
+                          "name": "before_action",
+                          "op": "call"
+                        }
+                      ],
+                      "name": "exists",
+                      "op": "call"
+                    },
+                    "op": "and"
+                  },
+                  "b": {
+                    "a": {
+                      "from": {
+                        "op": "this"
+                      },
+                      "name": "task",
+                      "op": "get"
+                    },
+                    "b": {
+                      "args": [
+                        {
+                          "from": {
+                            "op": "this"
+                          },
+                          "name": "task",
+                          "op": "get"
+                        }
+                      ],
+                      "name": "before_action",
+                      "op": "call"
+                    },
+                    "op": "equal"
+                  },
+                  "op": "and"
+                },
+                "op": "or"
+              },
+              "op": "and"
+            },
+            "b": {
+              "op": "not",
+              "x": {
+                "args": [
+                  {
+                    "args": [
+                      {
+                        "from": {
+                          "op": "this"
+                        },
+                        "name": "carried_out",
+                        "op": "get"
+                      }
+                    ],
+                    "name": "before_action",
+                    "op": "call"
+                  }
+                ],
+                "name": "exists",
+                "op": "call"
+              }
+            },
+            "op": "and"
+          },
+          "b": {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "op": "this"
+                  },
+                  "name": "approval_of",
+                  "op": "get"
+                }
+              ],
+              "name": "count",
+              "op": "call"
+            },
+            "b": {
+              "op": "value",
+              "value": {
+                "number": "0"
+              }
+            },
+            "op": "greater"
+          },
+          "op": "and"
+        },
+        "op": "if",
+        "then": {
+          "op": "not",
+          "x": {
+            "args": [
+              {
+                "from": {
+                  "op": "this"
+                },
+                "name": "carried_out",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          }
         }
       },
       "label": {
