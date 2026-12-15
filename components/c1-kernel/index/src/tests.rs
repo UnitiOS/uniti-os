@@ -103,7 +103,7 @@ fn a_redaction_takes_its_reference_away() {
     ix.add(&[(1, &first)]).unwrap();
     assert_eq!(
         ix.referring(&id(40)).unwrap(),
-        [(id(30), "alex/rental/customer".to_owned())]
+        [(id(30), "alex/rental/customer".to_owned(), vec![id(200)])]
     );
     ix.add(&[(2, &redact)]).unwrap();
     assert!(ix.referring(&id(40)).unwrap().is_empty());
@@ -233,10 +233,21 @@ fn searchable_text_is_found_by_exact_word_start_and_part() {
     assert!(!ix.follow(&BTreeSet::new()).unwrap());
     assert!(found(&ix, "budi", Match::Part).is_empty());
     assert!(ix.follow(&marks).unwrap());
-    // Emptied in the same step: stopped here, opening finds indexes to be
-    // filled from the journal, never marks whose values are missing.
-    assert_eq!(ix.last().unwrap(), None);
-    assert_eq!(ix.searchable(), &marks, "a rebuild keeps the marks");
-    ix.add(&[(1, &stated), (2, &touched)]).unwrap();
+    // A rebuild not finished leaves the old, following the marks they hold.
+    let half = ix.build_again(&marks, |b| {
+        b.take(1, &stated).unwrap();
+        false
+    });
+    assert!(!half.unwrap());
+    assert_eq!(ix.last().unwrap().unwrap().0, 2);
+    assert!(ix.searchable().is_empty() && found(&ix, "budi", Match::Part).is_empty());
+    // Finished, it takes their place.
+    let whole = ix.build_again(&marks, |b| {
+        b.take(1, &stated).unwrap();
+        b.take(2, &touched).unwrap();
+        true
+    });
+    assert!(whole.unwrap());
+    assert_eq!(ix.searchable(), &marks);
     assert_eq!(found(&ix, "budi", Match::Part).len(), 3);
 }

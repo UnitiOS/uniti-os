@@ -42,7 +42,10 @@
 //! **A value that cannot be read is never passed over** (F-21): a value the
 //! store lacks, or holds damaged, is refused where it is asked; the indexes,
 //! built without it, note its fact, and the doors that find facts by their
-//! value — 10, 11 — are refused while it could be among the answers.
+//! value — 10, 11 — are refused while that fact holds at the times asked:
+//! it could be among the answers. A value that is not what the indexes took
+//! from it is damaged too. *Stated openly:* one changed into another valid
+//! value, and the indexes lost since, cannot be told from the true one.
 //!
 //! **Writing closes** when the chain does not hold (D-238): the kernel stays
 //! readable, every write is refused, and it opens again only when the chain
@@ -59,7 +62,7 @@ use std::fs::{File, TryLockError};
 use std::path::Path;
 
 use kernel_files::Files;
-use kernel_form::{Action, Guard, Id, KernelError};
+use kernel_form::{Action, Guard, Id, KernelError, Time};
 use kernel_index::Index;
 use kernel_journal::{Fault, Journal, Record, value};
 use kernel_values::{Entry, Values};
@@ -225,37 +228,87 @@ impl Kernel {
         }
     }
 
-    /// The indexes are emptied, to be built again, when a value they lacked
-    /// can be read now: it was put back (F-21). Past a broken chain they are
-    /// kept as they are (F-4, 12).
+    /// The indexes are built again when a value they lacked can be read now:
+    /// it was put back (F-21). Past a broken chain they are kept as they are
+    /// (F-4, 12).
     fn take_values_put_back(&mut self) -> Result<(), Error> {
         if self.closed.is_some() {
             return Ok(());
         }
         for u in self.index.unread().map_err(Error::Index)? {
             if value_of(&self.values, &u.fact)?.is_some() {
-                self.index.clear().map_err(Error::Index)?;
-                self.indexed = 0;
-                break;
+                let followed = self.index.searchable().clone();
+                return self.build_again(&followed);
             }
         }
         Ok(())
     }
 
-    /// Refuses, naming the value, when the indexes were built without a
-    /// value of one of `properties` — of any, if none is named: what is
-    /// found by its value may lack an answer (F-21).
-    fn every_value_read(&self, properties: Option<&[String]>) -> Result<(), Error> {
-        let unread = self.index.unread().map_err(Error::Index)?;
-        let one = unread
-            .into_iter()
-            .find(|u| properties.is_none_or(|ps| ps.contains(&u.property)));
-        one.map_or(Ok(()), |u| {
-            Err(Error::ValueMissing {
-                position: u.position,
-                key: kernel_journal::value_key(&u.fact),
-            })
-        })
+    /// Builds the indexes again from the first action, the search index
+    /// following `searchable`, beside the old, then swapped (path 7). A
+    /// chain that breaks on the way closes writing, and the old are kept:
+    /// reading goes on (F-4, 12).
+    fn build_again(&mut self, searchable: &BTreeSet<String>) -> Result<(), Error> {
+        let Kernel {
+            journal,
+            values,
+            index,
+            indexed,
+            closed,
+            ..
+        } = self;
+        let mut failed = None;
+        let built = index.build_again(searchable, |new| {
+            let read = journal.read_from(1, |r| {
+                let position = r.position;
+                let taken = with_values_found(values, r)
+                    .and_then(|a| new.take(position, &a).map_err(Error::Index));
+                failed = taken.err();
+                failed.is_none()
+            });
+            if failed.is_none() {
+                failed = read.err().map(Error::from);
+            }
+            failed.is_none()
+        });
+        if built.map_err(Error::Index)? {
+            *indexed = journal.last();
+        }
+        match failed {
+            None => Ok(()),
+            Some(Error::Broken(b)) => {
+                closed.get_or_insert(Closed::Chain(b));
+                Ok(())
+            }
+            Some(e) => Err(e),
+        }
+    }
+
+    /// Refuses, naming the value, when the indexes were built without the
+    /// value of a fact in force at `t` as known at `r`, of one of
+    /// `properties` — of any, if none is named: what is found by its value
+    /// would lack an answer (F-21).
+    fn every_value_read(
+        &self,
+        t: &Time,
+        r: AsOf,
+        properties: Option<&[String]>,
+    ) -> Result<(), Error> {
+        for u in self.index.unread().map_err(Error::Index)? {
+            if properties.is_some_and(|ps| !ps.contains(&u.property)) {
+                continue;
+            }
+            let many = self.many(&u.property)?;
+            let rows = self.rows(&u.entity, &u.property)?;
+            let holds = self
+                .in_force(&rows, t, r, many)
+                .into_iter()
+                .any(|(i, redacted)| !redacted && rows[i].fact.id == u.fact);
+            if holds {
+                return Err(damaged(u.position, &u.fact));
+            }
+        }
+        Ok(())
     }
 
     /// The indexes take what the journal holds past them. A chain that
@@ -433,16 +486,15 @@ impl Kernel {
 
     /// The search index follows the register's marks. A mark added to a
     /// property that has facts builds the indexes again from the journal —
-    /// unless the chain is broken: then that property waits, unsearched,
-    /// until the kernel is opened again and holds.
+    /// unless the chain is broken, or found broken then: that property
+    /// waits, unsearched, until the kernel is opened again and holds.
     fn follow_marks(&mut self) -> Result<(), Error> {
         let mut wanted: BTreeSet<String> = self.values.searchable()?.into_iter().collect();
         if self.closed.is_some() {
             wanted.retain(|a| self.index.searchable().contains(a));
         }
         if self.index.follow(&wanted).map_err(Error::Index)? {
-            self.indexed = 0;
-            self.catch_up()?;
+            self.build_again(&wanted)?;
         }
         Ok(())
     }
@@ -498,10 +550,7 @@ impl Kernel {
     }
 
     fn value(&self, position: u64, fact: &Id) -> Result<kernel_form::Value, Error> {
-        value_of(&self.values, fact)?.ok_or_else(|| Error::ValueMissing {
-            position,
-            key: kernel_journal::value_key(fact),
-        })
+        value_of(&self.values, fact)?.ok_or_else(|| damaged(position, fact))
     }
 
     fn json(&self, position: u64, key: String) -> Result<Json, Error> {
@@ -511,6 +560,14 @@ impl Kernel {
         };
         let text = self.values.get(&key)?.ok_or_else(missing)?;
         shared::json::read(&text).map_err(|_| missing())
+    }
+}
+
+/// The value of a fact is missing or damaged.
+fn damaged(position: u64, fact: &Id) -> Error {
+    Error::ValueMissing {
+        position,
+        key: kernel_journal::value_key(fact),
     }
 }
 

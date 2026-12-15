@@ -114,10 +114,9 @@ impl Index {
 
     /// Follows the register's marks. A mark taken away removes the values
     /// at once. A mark added to a property that has facts needs the values
-    /// of the past: the indexes are emptied in the same step, following
-    /// `wanted`, and it gives `true` — the caller fills them again from the
-    /// journal. A crash leaves them as they were, or empty and to be filled
-    /// on opening; never following a mark whose values they lack.
+    /// of the past: nothing is changed, and it gives `true` — the caller
+    /// builds the indexes again, following `wanted` ([`Index::build_again`]).
+    /// So they never follow a mark whose values they lack.
     pub fn follow(&mut self, wanted: &BTreeSet<String>) -> Result<bool, Error> {
         let tx = self.db.transaction()?;
         let mut past = false;
@@ -127,9 +126,6 @@ impl Index {
                 .query_row(params![added], |row| row.get::<_, bool>(0))?;
         }
         if past {
-            crate::make_again(&tx, wanted)?;
-            tx.commit()?;
-            self.searchable = wanted.clone();
             return Ok(true);
         }
         for gone in self.searchable.difference(wanted) {

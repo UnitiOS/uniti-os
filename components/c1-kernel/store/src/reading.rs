@@ -241,8 +241,9 @@ impl Kernel {
     /// **Door 10 — who refers to these entities**: for each, every fact in
     /// force at `t` as known at `r` whose value refers to it, optionally
     /// only of some properties (D-56). A redacted value refers to no one;
-    /// one that cannot be read may refer to any, so the question is refused
-    /// (F-21).
+    /// one in force that cannot be read may refer to any, and one that does
+    /// not say what the indexes took from it is damaged: the question is
+    /// refused (F-21).
     pub fn referring(
         &self,
         referred: &[Id],
@@ -251,23 +252,28 @@ impl Kernel {
         properties: Option<&[String]>,
     ) -> Result<Vec<Vec<Holding>>, Error> {
         self.ready()?;
-        self.every_value_read(properties)?;
+        self.every_value_read(t, r, properties)?;
         let mut frames = Frames::new();
         let mut out = Vec::new();
         for target in referred {
             let mut found = Vec::new();
-            for (entity, property) in self.index.referring(target).map_err(Error::Index)? {
+            let indexed = self.index.referring(target).map_err(Error::Index)?;
+            for (entity, property, facts) in indexed {
                 if properties.is_some_and(|ps| !ps.contains(&property)) {
                     continue;
                 }
                 let many = self.many(&property)?;
                 let rows = self.rows(&entity, &property)?;
                 let points = Value::Reference(target.clone());
-                found.extend(
-                    self.answer(&rows, t, r, many, &mut frames)?
-                        .into_iter()
-                        .filter(|h| h.fact.value.as_ref() == Some(&points)),
-                );
+                for h in self.answer(&rows, t, r, many, &mut frames)? {
+                    let refers = h.fact.value.as_ref() == Some(&points);
+                    if !h.redacted && refers != facts.contains(&h.fact.id) {
+                        return Err(crate::damaged(h.position, &h.fact.id));
+                    }
+                    if refers {
+                        found.push(h);
+                    }
+                }
             }
             out.push(found);
         }
