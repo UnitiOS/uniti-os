@@ -255,7 +255,11 @@ impl Reader<'_> {
             .s
             .get(self.i..self.i + 4)
             .ok_or_else(|| self.error("json", "`\\u` needs four hex digits"))?;
-        let text = std::str::from_utf8(digits).unwrap_or("");
+        // Digits only: the reading of a number takes a sign too, `+041`.
+        let text = std::str::from_utf8(digits)
+            .ok()
+            .filter(|t| t.bytes().all(|b| b.is_ascii_hexdigit()))
+            .unwrap_or_default();
         let n = u32::from_str_radix(text, 16)
             .map_err(|_| self.error("json", "`\\u` needs four hex digits"))?;
         self.i += 4;
@@ -310,6 +314,9 @@ mod tests {
             r#"{"a" "b"}"#,
             r#"["a",]"#,
             r#""\ud800""#,
+            r#""\u+041""#,
+            r#""\u00g1""#,
+            r#""\u04""#,
             "\"a\u{1}\"",
             r#"{} x"#,
         ] {
