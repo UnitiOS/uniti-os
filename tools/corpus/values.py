@@ -14,8 +14,8 @@ list is joined by ` ; `.
 
 Where the calculator stops as for a rule written wrongly, because a value is
 not one the operation takes, the outcome is the one of F-19. A time past its
-own calendar, years 1 - 9999, it cannot judge; those cases are counted and
-left out, and tested by hand beside the code.
+own calendar, years 1 - 9999, it cannot judge: such a case stops this tool,
+none is left out in silence, and the ends are tested by hand beside the code.
 """
 
 from __future__ import annotations
@@ -103,6 +103,7 @@ class Draw(random.Random):
     def step(self) -> V.Number:
         """Never so short that a range falls into thousands of pieces."""
         value = Fraction(self.randint(0, 40), self.choice([1, 1, 2]))
+        value = -value if self.random() < 0.1 else value
         unit = self.choice(LENGTHS[3:])
         return V.Number(value, V.parse_unit(unit)) if self.random() < 0.8 else \
             V.Number(value * 12, V.parse_unit("hour"))
@@ -182,7 +183,7 @@ def not_taken(name: str, takes: tuple) -> str:
 
 
 def main() -> int:
-    lines, past = [], 0
+    lines = []
     for name, operation, takes in cases(Draw(20261215)):
         try:
             outcome = write(operation(*takes))
@@ -190,12 +191,9 @@ def main() -> int:
             outcome = f"! {why.kind}"
         except V.NotationError:
             outcome = not_taken(name, takes)
-        except (OverflowError, ValueError):
-            past += 1
-            continue
         lines.append("\t".join([name, *map(write, takes), outcome]))
     Path(sys.argv[1]).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-    print(f"values: {len(lines)} operations in {sys.argv[1]}; {past} left out, past the calendar")
+    print(f"values: {len(lines)} operations in {sys.argv[1]}")
     return 0
 
 

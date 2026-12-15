@@ -61,6 +61,17 @@ fn yes_no(x: bool) -> String {
     if x { "yes" } else { "no" }.into()
 }
 
+/// The last piece of `split` ends with the range, at the range's own offset;
+/// the calculator may write the same moment at the offset of its start.
+fn same_pieces(got: &str, expected: &str) -> bool {
+    match (got.rsplit_once(" .. "), expected.rsplit_once(" .. ")) {
+        (Some((a, x)), Some((b, y))) => {
+            a == b && time(x).compare(&time(y), ZONE) == Ordering::Equal
+        }
+        _ => false,
+    }
+}
+
 /// What the evaluator gives for one case.
 fn outcome(operation: &str, takes: &[&str]) -> Result<String, Failure> {
     let n = |i: usize| number(takes[i]);
@@ -121,7 +132,8 @@ fn every_operation_gives_what_the_reference_calculator_gives() {
         let count = seen.entry(operation).or_default();
         count.0 += 1;
         count.1 += usize::from(expected.starts_with('!'));
-        if got != *expected {
+        let same = got == *expected || operation == &"split" && same_pieces(&got, expected);
+        if !same {
             wrong.push(format!("{line}\n    got {got}"));
         }
     }
