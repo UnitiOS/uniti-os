@@ -1,0 +1,15 @@
+[package]
+name = "evaluator-value"
+description = "C3 — Evaluator: the values formulas compute with — exact numbers, units, and times — and why a result cannot be computed."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+shared = { path = "../../../shared" }
+num-bigint = "0.5.1"
+num-integer = "0.1.47"

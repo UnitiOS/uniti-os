@@ -5,4 +5,5 @@
 
 pub mod canonical;
 pub mod json;
+pub mod unit;
 pub mod written;

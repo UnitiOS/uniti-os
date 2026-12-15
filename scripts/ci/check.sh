@@ -12,6 +12,8 @@ echo "== module corpus"
 # for the graph's compiler to be tested on (the C2 build sheet).
 UNITI_CORPUS="$(mktemp -d)/corpus"; export UNITI_CORPUS
 python3 -B tools/corpus/translate.py "$UNITI_CORPUS"
+# Operations on values, done by the reference calculator (C3).
+python3 -B tools/corpus/values.py "$UNITI_CORPUS/values.tsv"
 echo "== tests";        cargo test --workspace --locked
 echo "== libraries";    "$BIN/cargo-deny" --locked check
 echo "== manifests";    python3 -m unittest discover -q -s tools/manifest-check
