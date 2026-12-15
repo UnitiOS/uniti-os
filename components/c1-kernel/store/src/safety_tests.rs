@@ -410,3 +410,39 @@ fn indexes_that_cannot_be_built_again_are_kept() {
     assert_eq!(referring(&k, None).unwrap(), 1);
     assert_eq!(search(&k, NAME).unwrap(), 4);
 }
+
+/// A mark taken away removes its texts at once, also when the mark added
+/// with it needs a rebuild that meets a broken chain (F-6, 2).
+#[test]
+fn a_mark_taken_away_is_gone_though_the_rebuild_fails() {
+    let (dir, mut k) = renting("unmarked");
+    let title = "alex/rental/title";
+    k.register(&[
+        Property::new(NAME, false, true),
+        Property::new(title, false, false),
+    ])
+    .unwrap();
+    let mut third = action(3);
+    third.facts[0].property = title.into();
+    k.add(2, &[third]).unwrap();
+    assert_eq!(search(&k, NAME).unwrap(), 2);
+    // The second record damaged while the kernel is open.
+    let journal = dir.join("journal/000000000001.journal");
+    let text = fs::read_to_string(&journal).unwrap();
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let second = lines[1].replacen("\"direct\"", "\"import\"", 1);
+    fs::write(&journal, [lines[0], &second, lines[2]].concat()).unwrap();
+    k.register(&[
+        Property::new(NAME, false, false),
+        Property::new(title, false, true),
+    ])
+    .unwrap();
+    assert!(k.closed().is_some());
+    for _ in 0..2 {
+        for property in [NAME, title] {
+            assert!(matches!(search(&k, property), Err(Error::NotSearchable(_))));
+        }
+        drop(k);
+        k = Kernel::open(&dir).unwrap();
+    }
+}
