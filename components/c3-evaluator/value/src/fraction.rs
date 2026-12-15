@@ -17,10 +17,10 @@ use shared::written;
 
 use crate::reason::Failure;
 
-/// A power is not computed when the bits of the number's larger part, times
-/// the power, pass this: 2 to the 65,536, or 10 to the 32,768. A limit of
-/// the machine, not of the meaning: finding the common factor of two
-/// numbers of 100,000 bits takes about 0.06 s, of a million bits 6 s.
+/// The most bits either part of a number may have, about 39,000 digits
+/// (F-19). A limit of the machine, not of the meaning: finding the common
+/// factor of two numbers of 100,000 bits takes about 0.06 s, of a million
+/// bits 6 s.
 const MAX_BITS: u64 = 1 << 17;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -141,7 +141,7 @@ impl Fraction {
         }
     }
 
-    pub fn add(&self, o: &Fraction) -> Fraction {
+    pub(crate) fn add(&self, o: &Fraction) -> Fraction {
         if let (Small(a, b), Small(c, d)) = (&self.0, &o.0) {
             return small_sum(*a, *b, i128::from(*c), *d);
         }
@@ -149,7 +149,7 @@ impl Fraction {
         reduce(a * d + c * b, b * d)
     }
 
-    pub fn sub(&self, o: &Fraction) -> Fraction {
+    pub(crate) fn sub(&self, o: &Fraction) -> Fraction {
         if let (Small(a, b), Small(c, d)) = (&self.0, &o.0) {
             return small_sum(*a, *b, -i128::from(*c), *d);
         }
@@ -157,7 +157,7 @@ impl Fraction {
         reduce(a * d - c * b, b * d)
     }
 
-    pub fn mul(&self, o: &Fraction) -> Fraction {
+    pub(crate) fn mul(&self, o: &Fraction) -> Fraction {
         if let (Small(a, b), Small(c, d)) = (&self.0, &o.0) {
             return small_product([*a, *b].map(i128::from), [*c, *d].map(i128::from));
         }
@@ -179,20 +179,31 @@ impl Fraction {
         Some(reduce(a * d, b * c))
     }
 
-    pub fn neg(&self) -> Fraction {
+    /// Itself, unless it is too large for the machine. [`crate::Number`] and
+    /// [`crate::Time`] ask this of every result, so no formula can make one
+    /// grow without end; the operations here do not.
+    pub(crate) fn limited(self) -> Result<Fraction, Failure> {
+        match &self.0 {
+            Large(p) if p.0.bits().max(p.1.bits()) > MAX_BITS => Err(Failure::TooLarge),
+            _ => Ok(self),
+        }
+    }
+
+    pub(crate) fn neg(&self) -> Fraction {
         Fraction::ZERO.sub(self)
     }
 
     /// The largest whole number not more than it.
-    pub fn floor(&self) -> Fraction {
+    pub(crate) fn floor(&self) -> Fraction {
         match &self.0 {
             Small(n, d) => Fraction::whole(Integer::div_floor(n, d)),
             Large(p) => reduce(p.0.div_floor(&p.1), BigInt::from(1)),
         }
     }
 
-    /// To a whole power; `None` for zero to a power below zero.
-    pub fn power(&self, n: &Fraction) -> Option<Result<Fraction, Failure>> {
+    /// To a whole power, within the limit; `None` for zero to a power below
+    /// zero.
+    pub(crate) fn power(&self, n: &Fraction) -> Option<Result<Fraction, Failure>> {
         let one = Fraction::whole(1);
         if self.is_zero() && n.is_negative() {
             return None;
@@ -209,20 +220,23 @@ impl Fraction {
             return Some(Ok(if even { one } else { one.neg() }));
         }
         let (a, b) = &*self.parts();
-        let bits = a.bits().max(b.bits());
+        // At least so many bits, and at most twice as many, has the power:
+        // one past the limit is refused before it is computed.
+        let bits = a.bits().max(b.bits()) - 1;
         let times = n
             .as_whole()
             .and_then(|n| u32::try_from(n.unsigned_abs()).ok())
-            .filter(|t| bits.saturating_mul(u64::from(*t)) <= MAX_BITS);
+            .filter(|t| bits.saturating_mul(u64::from(*t)) < MAX_BITS);
         let Some(times) = times else {
             return Some(Err(Failure::TooLarge));
         };
         let (a, b) = (a.pow(times), b.pow(times));
-        Some(Ok(if n.is_negative() {
+        let power = if n.is_negative() {
             reduce(b, a)
         } else {
             reduce(a, b)
-        }))
+        };
+        Some(power.limited())
     }
 }
 
@@ -338,10 +352,19 @@ mod tests {
         assert_eq!(p("2", "-3"), Some(Ok(f("0.125"))));
         assert_eq!(p("0", "-1"), None);
         assert_eq!(p("0", "0"), Some(Ok(f("1"))));
-        assert!(matches!(p("2", "65536"), Some(Ok(_))));
-        assert_eq!(p("2", "65537"), Some(Err(Failure::TooLarge)));
-        assert!(matches!(p("10", "32768"), Some(Ok(_))));
-        assert_eq!(p("10", "32769"), Some(Err(Failure::TooLarge)));
+        for (a, n, past) in [
+            ("2", "131071", "131072"),
+            ("0.5", "131071", "131072"),
+            ("10", "39456", "39457"),
+            ("2", "-131071", "-99999999999999999999"),
+        ] {
+            assert!(matches!(p(a, n), Some(Ok(_))), "{a} to the {n}");
+            assert_eq!(
+                p(a, past),
+                Some(Err(Failure::TooLarge)),
+                "{a} to the {past}"
+            );
+        }
         assert_eq!(p("-1", "99999999999999999999"), Some(Ok(f("-1"))));
     }
 }

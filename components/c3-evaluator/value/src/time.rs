@@ -159,8 +159,13 @@ impl Time {
                     seconds: i.seconds.add(&amount),
                     offset: i.offset,
                 };
-                let fits = shifted.in_calendar();
-                fits.then_some(Time::Instant(shifted)).ok_or_else(past)
+                if !shifted.in_calendar() {
+                    return Err(past());
+                }
+                Ok(Time::Instant(Instant {
+                    seconds: shifted.seconds.limited()?,
+                    offset: i.offset,
+                }))
             }
             (Time::Instant(_), _) => Err(mismatch()),
             (Time::Date(d), Group::Time) => {
@@ -204,7 +209,7 @@ impl Time {
             (true, false) => value.floor(),
             (true, true) => value.neg().floor().neg(),
         };
-        Ok(Number::new(value, unit.clone()))
+        Number::result(value, unit.clone())
     }
 }
 
@@ -306,7 +311,7 @@ impl Range {
         let pieces = Pieces {
             range: self.clone(),
             step: step.clone(),
-            next: 0,
+            next: Some(0),
         };
         let forward = !step.value.is_zero() && !step.value.is_negative();
         // The unit is judged first, as everywhere (CALC-53): whether it
@@ -328,12 +333,14 @@ impl Range {
     }
 }
 
-/// The pieces of a range, in order.
+/// The pieces of a range, in order. A failure, of the machine's limit only,
+/// is the last thing given: the pieces before it are not the whole.
 #[derive(Clone, Debug)]
 pub struct Pieces {
     range: Range,
     step: Number,
-    next: i64,
+    /// The point the next piece starts at; `None` after the last.
+    next: Option<i64>,
 }
 
 impl Pieces {
@@ -346,30 +353,37 @@ impl Pieces {
             .shift(&Number::new(by, self.step.unit.clone()))
     }
 
-    /// The point, and where it lies beside the end of the range: both are
-    /// dates, or both instants, so no zone is asked for. The end is in the
+    /// The point, if it lies before the end of the range: both are dates,
+    /// or both instants, so no zone is asked for. The end is in the
     /// calendar, so a point that is not lies past it.
-    fn beside_end(&self, k: i64) -> Option<(Time, Ordering)> {
-        let at = self.point(k).ok()?;
-        let order = at.compare(&self.range.end, 0);
-        Some((at, order))
+    fn before_end(&self, k: i64) -> Result<Option<Time>, Failure> {
+        match self.point(k) {
+            Ok(at) if at.compare(&self.range.end, 0) == Ordering::Less => Ok(Some(at)),
+            Ok(_) => Ok(None),
+            Err(why) if why.reason() == Some(Reason::OutsideDomain) => Ok(None),
+            Err(why) => Err(why),
+        }
+    }
+
+    fn piece(&self, k: i64) -> Result<Option<Range>, Failure> {
+        let Some(start) = self.before_end(k)? else {
+            return Ok(None);
+        };
+        // The end as the range has it, at its own offset.
+        let end = self.before_end(k + 1)?;
+        let end = end.unwrap_or_else(|| self.range.end.clone());
+        Ok(Some(Range { start, end }))
     }
 }
 
 impl Iterator for Pieces {
-    type Item = Range;
+    type Item = Result<Range, Failure>;
 
-    fn next(&mut self) -> Option<Range> {
-        let (start, Ordering::Less) = self.beside_end(self.next)? else {
-            return None;
-        };
-        self.next += 1;
-        let end = match self.beside_end(self.next) {
-            Some((at, Ordering::Less)) => at,
-            // The end as the range has it, at its own offset.
-            _ => self.range.end.clone(),
-        };
-        Some(Range { start, end })
+    fn next(&mut self) -> Option<Self::Item> {
+        let k = self.next.take()?;
+        let piece = self.piece(k).transpose()?;
+        self.next = piece.is_ok().then_some(k + 1);
+        Some(piece)
     }
 }
 
@@ -449,14 +463,17 @@ mod tests {
         let r = range("2026-01-31", "2026-04-15");
         let starts = |step: Number| -> Vec<String> {
             let pieces = r.split(&step).expect("a step");
-            pieces.map(|p| p.start().to_string()).collect()
+            pieces
+                .map(|p| p.expect("a piece").start().to_string())
+                .collect()
         };
         assert_eq!(
             starts(by("1", "month")),
             ["2026-01-31", "2026-02-28", "2026-03-31"]
         );
         let last = r.split(&by("1", "month")).expect("a step").last();
-        assert_eq!(last.expect("pieces").end(), &t("2026-04-15"));
+        let last = last.expect("pieces").expect("a piece");
+        assert_eq!(last.end(), &t("2026-04-15"));
         let why = |step| r.split(&step).expect_err("no step").reason();
         assert_eq!(why(by("12", "hour")), Some(Reason::UnitMismatch));
         assert_eq!(why(by("0", "day")), Some(Reason::OutsideDomain));
@@ -469,6 +486,32 @@ mod tests {
         assert_eq!(pieces.count(), 2);
     }
 
+    /// A part of a second may be too fine for the machine (F-19): no time is
+    /// given, and no piece that only looks like the last.
+    #[test]
+    fn no_time_is_finer_than_the_machine_holds() {
+        let part = |base: i64, n: i64| {
+            let part = Fraction::whole(base).power(&Fraction::whole(-n));
+            let part = part.expect("not zero").expect("within the limit");
+            Number::new(part, Unit::code("second").expect("a unit"))
+        };
+        let (a, b) = ("2026-10-06T09:00:00+07:00", "2026-10-06T09:00:01+07:00");
+        let (fine, other) = (part(2, 70_000), part(3, 45_000));
+        let at = t(a).shift(&fine).expect("a time");
+        assert_eq!(at.shift(&other), Err(Failure::TooLarge));
+        let late = Range::new(&at, &t(b), WIB).expect("in order");
+        assert_eq!(late.split(&other).err(), Some(Failure::TooLarge));
+        // Three parts of 50,000 bits: the first two points hold two of them
+        // each, the third point all three.
+        let (two, three, five) = (part(2, 50_000), part(3, 31_546), part(5, 21_533));
+        let from = t(a).shift(&three).and_then(|t| t.shift(&five));
+        let step = by("1", "second").add(&two).and_then(|n| n.sub(&three));
+        let long = Range::new(&from.expect("a time"), &t("2026-10-06T10:00:00+07:00"), WIB);
+        let pieces = long.expect("in order").split(&step.expect("a step"));
+        let given: Vec<_> = pieces.expect("two points").collect();
+        assert!(matches!(given[..], [Ok(_), Err(Failure::TooLarge)]));
+    }
+
     /// Where the calendar ends does not depend on the offset an instant is
     /// written with.
     #[test]
@@ -476,12 +519,13 @@ mod tests {
         let last = range("9999-12-31T22:00:00+07:00", "9999-12-31T22:00:00-05:00");
         let pieces = last.split(&by("1", "hour")).expect("a step");
         let hours: Vec<Number> = pieces
-            .map(|p| p.span(&Unit::code("hour").expect("a unit"), WIB))
+            .map(|p| p?.span(&Unit::code("hour").expect("a unit"), WIB))
             .collect::<Result<_, _>>()
             .expect("spans");
         assert_eq!(hours, vec![by("1", "hour"); 12]);
         let pieces = last.split(&by("6", "hour")).expect("a step");
-        assert_eq!(pieces.last().expect("a piece").end(), last.end());
+        let end = pieces.last().expect("pieces").expect("a piece");
+        assert_eq!(end.end(), last.end());
         for at in ["9999-12-31T22:00:00+07:00", "9999-12-31T10:00:00-05:00"] {
             assert!(t(at).shift(&by("12", "hour")).is_ok(), "{at}");
             let far = t(at).shift(&by("3", "day")).expect_err("past");

@@ -20,6 +20,11 @@ impl Number {
         Number { value, unit }
     }
 
+    /// What an operation gives: no number too large for the machine (F-19).
+    pub(crate) fn result(value: Fraction, unit: Unit) -> Result<Number, Failure> {
+        Ok(Number::new(value.limited()?, unit))
+    }
+
     /// Without a unit.
     pub fn plain(value: Fraction) -> Number {
         Number::new(value, Unit::None)
@@ -41,12 +46,12 @@ impl Number {
 
     pub fn add(&self, o: &Number) -> Result<Number, Failure> {
         let unit = self.shared_unit(o, "+")?;
-        Ok(Number::new(self.value.add(&o.value), unit))
+        Number::result(self.value.add(&o.value), unit)
     }
 
     pub fn sub(&self, o: &Number) -> Result<Number, Failure> {
         let unit = self.shared_unit(o, "−")?;
-        Ok(Number::new(self.value.sub(&o.value), unit))
+        Number::result(self.value.sub(&o.value), unit)
     }
 
     pub fn neg(&self) -> Number {
@@ -55,7 +60,7 @@ impl Number {
 
     pub fn mul(&self, o: &Number) -> Result<Number, Failure> {
         let unit = self.unit.times(&o.unit, 1)?;
-        Ok(Number::new(self.value.mul(&o.value), unit))
+        Number::result(self.value.mul(&o.value), unit)
     }
 
     pub fn div(&self, o: &Number) -> Result<Number, Failure> {
@@ -63,7 +68,7 @@ impl Number {
             let detail = format!("{self} ÷ {o}");
             return Err(Failure::new(Reason::DivisionByZero, detail));
         };
-        Ok(Number::new(value, self.unit.times(&o.unit, -1)?))
+        Number::result(value, self.unit.times(&o.unit, -1)?)
     }
 
     /// `power(a, n)`, for a whole `n` without a unit.
@@ -88,7 +93,7 @@ impl Number {
         let unit = self.shared_unit(of, "floor_multiple")?;
         match self.value.div(&of.value) {
             Some(times) if !of.value.is_negative() => {
-                Ok(Number::new(times.floor().mul(&of.value), unit))
+                Number::result(times.floor().mul(&of.value), unit)
             }
             _ => Err(Failure::new(
                 Reason::OutsideDomain,
@@ -135,7 +140,7 @@ impl Number {
                 value = value.mul(&factor);
             }
         }
-        Ok(Number::new(value, to.clone()))
+        Number::result(value, to.clone())
     }
 }
 
@@ -187,6 +192,26 @@ mod tests {
         for (a, u) in [("10 USD", "IDR"), ("1 month", "day"), ("1 kg", "m")] {
             fails(to(a, u), Reason::UnitMismatch);
         }
+    }
+
+    /// F-19: whatever the operation, a number too large is no result.
+    #[test]
+    fn no_operation_gives_a_number_too_large() {
+        let most = n("2 cm").value.power(&n("131071").value);
+        let most = Number::plain(most.expect("a power").expect("within the limit"));
+        let small = n("1").div(&most).expect("within the limit");
+        let too_large = |r: Result<Number, Failure>| assert_eq!(r, Err(Failure::TooLarge));
+        too_large(most.add(&most));
+        too_large(most.neg().sub(&most));
+        too_large(most.mul(&n("2")));
+        too_large(most.div(&n("0.5")));
+        too_large(most.mul(&most));
+        too_large(small.div(&n("2")));
+        let length = Number::new(most.value.clone(), Unit::code("km").expect("a unit"));
+        too_large(length.convert(&Unit::code("mm").expect("a unit")));
+        assert_eq!(most.mul(&small), Ok(n("1")));
+        assert_eq!(most.sub(&most), Ok(n("0")));
+        assert_eq!(most.compare(&small), Ok(Ordering::Greater));
     }
 
     /// F-19: a value the operation does not take has a reason of its own.

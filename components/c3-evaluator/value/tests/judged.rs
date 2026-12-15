@@ -106,8 +106,8 @@ fn outcome(operation: &str, takes: &[&str]) -> Result<String, Failure> {
         "split" => {
             let pieces = r(0).split(&n(1))?;
             pieces
-                .map(|p| write_range(&p))
-                .collect::<Vec<_>>()
+                .map(|p| Ok(write_range(&p?)))
+                .collect::<Result<Vec<_>, Failure>>()?
                 .join(" ; ")
         }
         other => panic!("an operation not known: {other}"),
