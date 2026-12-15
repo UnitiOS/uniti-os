@@ -21,7 +21,19 @@
       "definition": {
         "en": "A person's approval of one proposal, given on the confirmation page."
       },
+      "excludes": {
+        "en": [
+          "A refusal",
+          "An approval in advance",
+          "A business approval a module defines, such as a manager's sign-off on a purchase"
+        ]
+      },
       "form": "concept",
+      "includes": {
+        "en": [
+          "One person's yes to one proposal, given on the confirmation page"
+        ]
+      },
       "label": {
         "en": "Approval"
       }
@@ -30,7 +42,18 @@
       "definition": {
         "en": "An action proposed for a person to approve. The action that records it holds the proposed action, apart; it names its approver."
       },
+      "excludes": {
+        "en": [
+          "A business offer to a customer, such as a quotation",
+          "An action recorded without approval"
+        ]
+      },
       "form": "concept",
+      "includes": {
+        "en": [
+          "An action an agent or a person puts forward, waiting for, or decided by, its one approver"
+        ]
+      },
       "label": {
         "en": "Proposal"
       }
@@ -41,6 +64,9 @@
         "done",
         "failed_to_record"
       ],
+      "definition": {
+        "en": "Where a proposal stands: waiting for its approver; done, its action recorded; failed to record, approved, but the action was refused when it was checked again."
+      },
       "form": "choice_list",
       "kind": "closed",
       "label": {
@@ -275,6 +301,7 @@
       "label": {
         "en": "Approver"
       },
+      "personal": false,
       "type": {
         "to": "Person",
         "type": "reference"
@@ -332,6 +359,7 @@
       "label": {
         "en": "Approves"
       },
+      "personal": false,
       "type": {
         "to": "Proposal",
         "type": "reference"
@@ -345,6 +373,7 @@
       "label": {
         "en": "Carried out"
       },
+      "personal": false,
       "type": {
         "type": "yes_no"
       }
@@ -357,6 +386,7 @@
       "label": {
         "en": "Confirmation"
       },
+      "personal": false,
       "type": {
         "type": "text"
       }
@@ -955,6 +985,7 @@
         "en": "Status"
       },
       "open": false,
+      "personal": false,
       "result": {
         "to": "ProposalStatus",
         "type": "choice"
@@ -968,6 +999,7 @@
       "label": {
         "en": "Task"
       },
+      "personal": false,
       "type": {
         "to": "Task",
         "type": "reference"

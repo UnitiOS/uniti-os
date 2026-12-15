@@ -81,7 +81,19 @@
       "definition": {
         "en": "An AI agent that works for people through a client — \"Claude at Nusantara\". One per client per organisation. Never a person, so its actions always name an approver."
       },
+      "excludes": {
+        "en": [
+          "A person",
+          "A program that only sends messages in: an outside system",
+          "The organisation's own automation: the system"
+        ]
+      },
       "form": "concept",
+      "includes": {
+        "en": [
+          "An AI that reads and proposes for a person, through one client"
+        ]
+      },
       "label": {
         "en": "Agent"
       },
@@ -91,7 +103,19 @@
       "definition": {
         "en": "An application or an agent platform that reaches the organisation — Claude, the Uniti shell, a cashier application. Known by its identifier."
       },
+      "excludes": {
+        "en": [
+          "The person or the agent who uses it",
+          "A payment provider that sends messages in: an outside system",
+          "A customer"
+        ]
+      },
       "form": "concept",
+      "includes": {
+        "en": [
+          "An application or an agent platform through which people or agents reach the organisation: the Uniti shell, Claude, a cashier application"
+        ]
+      },
       "label": {
         "en": "Client"
       },
@@ -102,6 +126,9 @@
         "agent_platform",
         "own_application"
       ],
+      "definition": {
+        "en": "What a client is to the organisation: an agent platform, whose agents act for a person and need an approver; or the organisation's own application, in which a person acts directly."
+      },
       "form": "choice_list",
       "kind": "closed",
       "label": {
@@ -112,7 +139,19 @@
       "definition": {
         "en": "A link made for one person, used once, to register their first passkey — or a new one, when all are lost. Its life of 72 hours is kept by identity."
       },
+      "excludes": {
+        "en": [
+          "An invitation to a meeting",
+          "Allowing a client",
+          "Making a person a member"
+        ]
+      },
       "form": "concept",
+      "includes": {
+        "en": [
+          "A link for one member to register a passkey: the first, or a new one after all were lost"
+        ]
+      },
       "label": {
         "en": "Invitation"
       }
@@ -121,7 +160,17 @@
       "definition": {
         "en": "Only in an example kernel, which has no organisation: the entity that carries its installations, and nothing else."
       },
+      "excludes": {
+        "en": [
+          "The kernel of an organisation: there, This organisation carries them"
+        ]
+      },
       "form": "concept",
+      "includes": {
+        "en": [
+          "The entity that carries the installations of an example kernel"
+        ]
+      },
       "label": {
         "en": "Kernel"
       }
@@ -130,7 +179,17 @@
       "definition": {
         "en": "The organisation that owns this kernel: one entity per main kernel, recorded at founding. Not a customer or a supplier — those are Organization of uniti/party."
       },
+      "excludes": {
+        "en": [
+          "A customer, a supplier, or a branch: those are Organization of uniti/party, or a module's own concept"
+        ]
+      },
       "form": "concept",
+      "includes": {
+        "en": [
+          "The one organisation this kernel belongs to: a company, a school, a shop of one person"
+        ]
+      },
       "label": {
         "en": "This organisation"
       },
@@ -140,7 +199,19 @@
       "definition": {
         "en": "Another system that sends messages in, such as a payment provider: the actor of what it sends."
       },
+      "excludes": {
+        "en": [
+          "An agent",
+          "A client a person logs in with",
+          "The party it belongs to"
+        ]
+      },
       "form": "concept",
+      "includes": {
+        "en": [
+          "A system of another party that sends messages in: a payment provider, a courier, a bank"
+        ]
+      },
       "label": {
         "en": "Outside system"
       },
@@ -150,7 +221,19 @@
       "definition": {
         "en": "A key on one of a person's devices, with which they log in and confirm. The device's own name is never kept."
       },
+      "excludes": {
+        "en": [
+          "A password",
+          "A key of an agent or an outside system",
+          "The name of the device"
+        ]
+      },
       "form": "concept",
+      "includes": {
+        "en": [
+          "A key on one device of a person, for logging in and confirming"
+        ]
+      },
       "label": {
         "en": "Passkey"
       }
@@ -159,7 +242,19 @@
       "definition": {
         "en": "The organisation's own automation: the actor of what reactions record themselves. One per kernel; it has no login."
       },
+      "excludes": {
+        "en": [
+          "An agent",
+          "An outside system",
+          "The operator of the server"
+        ]
+      },
       "form": "concept",
+      "includes": {
+        "en": [
+          "The organisation's own automation, as the actor of what its reactions record"
+        ]
+      },
       "label": {
         "en": "The system"
       },
@@ -169,7 +264,17 @@
       "definition": {
         "en": "What an agent works under. In stage 1, a chat task: one allowing by a person, for a time."
       },
+      "excludes": {
+        "en": [
+          "A piece of work given to a person: a module that plans work has its own concept"
+        ]
+      },
       "form": "concept",
+      "includes": {
+        "en": [
+          "One allowing of an agent by a person, for a time"
+        ]
+      },
       "label": {
         "en": "Task"
       }
@@ -182,6 +287,7 @@
       "label": {
         "en": "Agent"
       },
+      "personal": false,
       "type": {
         "to": "Agent",
         "type": "reference"
@@ -268,6 +374,7 @@
       "label": {
         "en": "Belongs to"
       },
+      "personal": false,
       "type": {
         "to": "Party",
         "type": "reference"
@@ -420,6 +527,7 @@
         "en": "Can log in"
       },
       "open": false,
+      "personal": false,
       "result": {
         "type": "yes_no"
       }
@@ -484,6 +592,7 @@
       "label": {
         "en": "Client"
       },
+      "personal": false,
       "type": {
         "to": "Client",
         "type": "reference"
@@ -497,6 +606,7 @@
       "label": {
         "en": "Kind of client"
       },
+      "personal": false,
       "type": {
         "to": "ClientKind",
         "type": "choice"
@@ -571,6 +681,7 @@
       "label": {
         "en": "For"
       },
+      "personal": false,
       "type": {
         "to": "Person",
         "type": "reference"
@@ -584,6 +695,7 @@
       "label": {
         "en": "Handle"
       },
+      "personal": false,
       "type": {
         "type": "text"
       }
@@ -596,6 +708,7 @@
       "label": {
         "en": "Holder"
       },
+      "personal": false,
       "type": {
         "to": "Person",
         "type": "reference"
@@ -609,6 +722,7 @@
       "label": {
         "en": "Identifier"
       },
+      "personal": false,
       "type": {
         "type": "text"
       }
@@ -621,6 +735,7 @@
       "label": {
         "en": "Installed application"
       },
+      "personal": false,
       "type": {
         "type": "text"
       }
@@ -633,6 +748,7 @@
       "label": {
         "en": "Installed set"
       },
+      "personal": false,
       "type": {
         "type": "text"
       }
@@ -667,6 +783,7 @@
       "label": {
         "en": "Invited"
       },
+      "personal": false,
       "type": {
         "to": "Person",
         "type": "reference"
@@ -712,6 +829,7 @@
         "en": "Is a person's own application"
       },
       "open": false,
+      "personal": false,
       "result": {
         "type": "yes_no"
       }
@@ -727,6 +845,7 @@
       "label": {
         "en": "Language"
       },
+      "personal": false,
       "setting": true,
       "type": {
         "type": "text"
@@ -740,6 +859,7 @@
       "label": {
         "en": "Lives until"
       },
+      "personal": false,
       "type": {
         "type": "instant"
       }
@@ -774,6 +894,7 @@
       "label": {
         "en": "Name"
       },
+      "personal": false,
       "searchable": true,
       "type": {
         "type": "text"
@@ -1241,6 +1362,7 @@
       "label": {
         "en": "Revoked"
       },
+      "personal": false,
       "type": {
         "type": "yes_no"
       }
@@ -1282,6 +1404,7 @@
       "label": {
         "en": "Time zone"
       },
+      "personal": false,
       "type": {
         "type": "text"
       }
@@ -1294,6 +1417,7 @@
       "label": {
         "en": "Used by"
       },
+      "personal": false,
       "type": {
         "to": "Passkey",
         "type": "reference"
@@ -1307,6 +1431,7 @@
       "label": {
         "en": "Workflow"
       },
+      "personal": false,
       "type": {
         "type": "text"
       }
