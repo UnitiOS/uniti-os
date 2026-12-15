@@ -45,7 +45,7 @@ pub use rusqlite::Error;
 pub use search::{Candidate, Match, matches};
 
 /// The version of these tables. Another one is dropped and built again.
-pub const FORMAT: &str = "5";
+pub const FORMAT: &str = "6";
 
 const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS indexed_mark (

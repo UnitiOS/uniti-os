@@ -113,10 +113,11 @@ impl Index {
     }
 
     /// Follows the register's marks. A mark taken away removes the values
-    /// at once. A mark added to a property that has facts needs the values
-    /// of the past: nothing is changed, and it gives `true` — the caller
-    /// builds the indexes again, following `wanted` ([`Index::build_again`]).
-    /// So they never follow a mark whose values they lack.
+    /// at once, whatever comes of the rest. A mark added to a property that
+    /// has facts needs the values of the past: no mark is added yet, and it
+    /// gives `true` — the caller builds the indexes again, following `wanted`
+    /// ([`Index::build_again`]). So they never follow a mark whose values
+    /// they lack.
     pub fn follow(&mut self, wanted: &BTreeSet<String>) -> Result<bool, Error> {
         let tx = self.db.transaction()?;
         let mut past = false;
@@ -124,9 +125,6 @@ impl Index {
             past |= tx
                 .prepare("SELECT EXISTS (SELECT 1 FROM indexed_fact WHERE property = ?1)")?
                 .query_row(params![added], |row| row.get::<_, bool>(0))?;
-        }
-        if past {
-            return Ok(true);
         }
         for gone in self.searchable.difference(wanted) {
             tx.execute(
@@ -140,10 +138,15 @@ impl Index {
             )?;
         }
         tx.execute("DELETE FROM indexed_searchable", [])?;
-        write_searchable(&tx, wanted)?;
+        let followed: BTreeSet<String> = if past {
+            self.searchable.intersection(wanted).cloned().collect()
+        } else {
+            wanted.clone()
+        };
+        write_searchable(&tx, &followed)?;
         tx.commit()?;
-        self.searchable = wanted.clone();
-        Ok(false)
+        self.searchable = followed;
+        Ok(past)
     }
 
     pub(crate) fn read_searchable(&mut self) -> Result<(), Error> {
