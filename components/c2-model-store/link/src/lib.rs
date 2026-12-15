@@ -7,8 +7,8 @@
 //! resolved across modules (appendix A §2.5; NOTATION-9; CALC-17), the
 //! parents of concepts (CONCEPT-9 – CONCEPT-12), what applies to what
 //! (CONCEPT-7, CONCEPT-8), choice lists made effective (VALUE-13),
-//! contributions gathered per open property (`form/06` §2.11), bridges
-//! checked (RELATION-12), one version per module (CHANGE-16), and **the set
+//! contributions gathered per open property, and refused to any other
+//! (`form/06` §2.11, CALC-32), bridges checked (RELATION-12), one version per module (CHANGE-16), and **the set
 //! fingerprint** (D-369). Every hole is reported as a finding; linking never
 //! stops at the first.
 //!
