@@ -19,6 +19,9 @@ pub struct Ctx {
     /// The system's values the formula being read may write (`formula.5`):
     /// `reader` and `question_time` in the condition of a read rule.
     pub own_values: &'static [&'static str],
+    /// Whether the formula being read is a constraint's: only a constraint
+    /// reads the action being checked (CALC-40).
+    pub constraint: bool,
     path: Vec<String>,
 }
 

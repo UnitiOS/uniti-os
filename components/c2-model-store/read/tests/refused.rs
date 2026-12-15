@@ -39,6 +39,8 @@ fn not_well_formed() {
         ("a unit with nothing above the line", helper(r#"{"op":"value","value":{"number":"5","unit":{"day":"-1"}}}"#), "formula.3"),
         ("two record parts of one name", helper(r#"{"op":"record","parts":[{"name":"a","value":{"op":"this"}},{"name":"a","value":{"op":"this"}}]}"#), "formula.2"),
         ("a keyword as a name", helper(r#"{"op":"name","name":"sum"}"#), "formula.1"),
+        ("the action read outside a constraint", helper(r#"{"op":"get","from":{"op":"this_action"},"name":"actor"}"#), "CALC-40"),
+        ("the state before the action read outside a constraint", helper(r#"{"op":"call","name":"before_action","args":[{"op":"this"}]}"#), "CALC-40"),
         ("reader outside a read rule", helper(r#"{"op":"reader"}"#), "formula.5"),
         ("a named argument not on the list", helper(r#"{"op":"call","name":"sum","args":[{"op":"this"}],"named":{"over":{"op":"this"}}}"#), "formula.6"),
         ("a call with an argument of the wrong kind", helper(r#"{"op":"call","name":"span","args":[{"op":"this"},{"op":"this"}]}"#), "NOTATION-15"),
