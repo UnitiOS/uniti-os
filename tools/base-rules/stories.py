@@ -190,6 +190,19 @@ STORIES = [
             fact("evil", "members", to("dewi"))),
          [ROLES, OWN + "organisation", "one_administrator"]),
     ]),
+    # What the rules cannot refuse, and a fence of the write gate must (F-18):
+    # these two are accepted here.
+    ("NOT CLOSED BY THE RULES: the organisation's type ended, then founded again", ALONE, [
+        FOUNDED, passkey("sari", 1), *importer("dewi", 2),
+        ("Dewi ends the types of the organisation and the system from 2030", direct(
+            "dewi", at(4), *[{"entity": e, "property": "type", "kind": "ending", "target": f"{e}.type",
+                              "valid": "2030-01-01"} for e in ("nusantara", "the_system")]), []),
+        ("Dewi founds her own from that day", call(
+            "found", "dewi", at(5), valid="2030-01-01",
+            organisation=("second", {"name": text("X"), "time_zone": text("+07:00")}),
+            founder=("dewi_two", {"founder_name": text("Dewi")}), invitation="inv_two", system="sys_two",
+            shell=("shell_two", {"shell": text("x")})), []),
+    ]),
     ("Founding is done once", ALONE, [
         FOUNDED, passkey("sari", 1), *member("rina", 2),
         ("Rina founds it again", call(

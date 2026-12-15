@@ -13,7 +13,8 @@ Run by hand when a base module changes, never in CI (D-370):
 Each story starts at the founding of Nusantara by Sari and goes on step by
 step; a step accepted adds its facts. What is not judged here, since it is
 the write gate's own: its fences (who may repair, who may add facts
-directly, the fit of a call to a kind), and the proof of an approval.
+directly, the fit of a call to a kind), and the proof of an approval. One
+story shows what only a fence can refuse, accepted here (F-18).
 """
 
 from __future__ import annotations
