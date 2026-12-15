@@ -334,7 +334,8 @@ impl Range {
 }
 
 /// The pieces of a range, in order. A failure, of the machine's limit only,
-/// is the last thing given: the pieces before it are not the whole.
+/// is the last thing given: the pieces before it are not the whole, and a
+/// count of them counts the failure too.
 #[derive(Clone, Debug)]
 pub struct Pieces {
     range: Range,
@@ -499,6 +500,9 @@ mod tests {
         let (fine, other) = (part(2, 70_000), part(3, 45_000));
         let at = t(a).shift(&fine).expect("a time");
         assert_eq!(at.shift(&other), Err(Failure::TooLarge));
+        let on_a_date = t("2026-10-06").shift(&fine).expect_err("no whole days");
+        assert_eq!(on_a_date.reason(), Some(Reason::UnitMismatch));
+        assert!(on_a_date.to_string().len() > 70_000);
         let late = Range::new(&at, &t(b), WIB).expect("in order");
         assert_eq!(late.split(&other).err(), Some(Failure::TooLarge));
         // Three parts of 50,000 bits: the first two points hold two of them

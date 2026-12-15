@@ -127,7 +127,8 @@ impl Number {
         }
         let from = self.unit.parts().into_iter();
         let to_turned = to.parts().into_iter().map(|(code, p)| (code, -p));
-        let mut value = self.value.clone();
+        // All the factors first, which stay short, then the number once.
+        let mut factors = Fraction::whole(1);
         for (code, power) in from.chain(to_turned) {
             let (above, below) = UNITS[usize::from(code)].size;
             let (n, d) = if power > 0 {
@@ -137,10 +138,10 @@ impl Number {
             };
             let factor = Fraction::new(n, d).expect("the size of a unit is never zero");
             for _ in 0..power.unsigned_abs() {
-                value = value.mul(&factor);
+                factors = factors.mul(&factor);
             }
         }
-        Number::result(value, to.clone())
+        Number::result(self.value.mul(&factors), to.clone())
     }
 }
 
@@ -212,6 +213,20 @@ mod tests {
         assert_eq!(most.mul(&small), Ok(n("1")));
         assert_eq!(most.sub(&most), Ok(n("0")));
         assert_eq!(most.compare(&small), Ok(Ordering::Greater));
+    }
+
+    /// Every number within the limit can be written, in a reason too.
+    #[test]
+    fn a_number_with_many_decimals_is_written() {
+        for places in [65_534, 65_535, 131_071] {
+            let power = Number::plain(Fraction::whole(-places));
+            let fine = n("2").power(&power).expect("within the limit");
+            let written = fine.value.write().expect("it ends");
+            assert_eq!(written.len(), 2 + places as usize);
+            assert_eq!(Fraction::read(&written).as_ref(), Some(&fine.value));
+            fails(fine.add(&n("1 IDR")), Reason::UnitMismatch);
+            fails(fine.div(&n("0")), Reason::DivisionByZero);
+        }
     }
 
     /// F-19: a value the operation does not take has a reason of its own.
