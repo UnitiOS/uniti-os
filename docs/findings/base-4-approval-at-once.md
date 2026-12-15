@@ -1,6 +1,6 @@
 # Base modules, part 4 — approval at once
 
-*Finding F-11, **approved** by the system's owner on 14 Dec 2026, with form A — the content of the base module Approvals and proposals as far as stage 1 needs it: an agent's writing proposed, and approved at once by its person on the confirmation page; and **where the proposed facts wait**, a form kept for ever (D-392: approved by the system's owner before its code).*
+*Finding F-11, **approved** by the system's owner on 14 Dec 2026, with form A — the content of the base module Approvals and proposals as far as stage 1 needs it: an agent's writing proposed, and approved at once by its person on the confirmation page; and **where the proposed facts wait**, a form kept for ever (D-392: approved by the system's owner before its code). **Amended on 15 Dec 2026** ([F-14](../findings.md)): how a proposal and an approval are guarded.*
 
 **What the specification fixes** ([§2 approval](../../specification/spec/2-architecture.md#approval); [C4 who acts](../../specification/spec/3-components/c4-write-gate.md#who-acts-and-approval); [C7 a person's own door](../../specification/spec/3-components/c7-identity.md#a-persons-own-door); [C2 base modules](../../specification/spec/3-components/c2-model-store/11-base-modules.md#base-modules-the-application-and-the-birth-package)):
 
@@ -68,6 +68,8 @@ After `approve` is recorded, **the write gate records the proposed action**, che
 | `approver_is_a_member` | Constraint | A proposal names a member as its approver. "The approver must be a member." |
 | `approved_by_its_approver` | Constraint | An approval is recorded by the proposal's approver. "Only the approver named may approve this." |
 | `approved_once` | Constraint | A proposal has at most one approval. "This proposal was approved already." |
+| `own_acts_only_proposal` | Constraint | A proposal is recorded only by proposing. After that one thing is added to it, once: that it was carried out — by the approved action, **whatever its kind**, and only after its approval (F-14). "This changes only through its own act." |
+| `own_acts_only_approval` | Constraint | An approval is recorded only by approving. "This changes only through its own act." |
 | `own_proposals` | Read rule | A proposal and its approval — to its approver and to the person of its task |
 | `administrators_see_proposals` | Read rule | Every proposal and approval — who, what kind, the approver, the status — to administrators |
 

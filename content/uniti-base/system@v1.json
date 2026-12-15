@@ -779,187 +779,79 @@
         "type": "text"
       }
     },
+    "one_organisation": {
+      "concept": "System",
+      "definition": {
+        "en": "This kernel has exactly one organisation, for as long as the system entity is there: a second one is refused, and so is ending the only one, by any path."
+      },
+      "form": "constraint",
+      "formula": {
+        "a": {
+          "args": [
+            {
+              "args": [
+                {
+                  "name": "Organisation",
+                  "op": "name"
+                }
+              ],
+              "name": "all",
+              "op": "call"
+            }
+          ],
+          "name": "count",
+          "op": "call"
+        },
+        "b": {
+          "op": "value",
+          "value": {
+            "number": "1"
+          }
+        },
+        "op": "equal"
+      },
+      "label": {
+        "en": "One organisation"
+      },
+      "message": {
+        "en": "This kernel already has its one organisation."
+      }
+    },
     "own_acts_only_agent": {
       "concept": "Agent",
       "definition": {
-        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
+        "en": "An agent is recorded only when a person allows its client, never by a general act or a fact added directly."
       },
       "form": "constraint",
       "formula": {
-        "op": "not",
-        "x": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
           "a": {
-            "args": [
-              {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              }
-            ],
-            "name": "exists",
-            "op": "call"
+            "from": {
+              "op": "this_action"
+            },
+            "name": "kind",
+            "op": "get"
           },
           "b": {
-            "a": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "correct_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "b": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "retract_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "op": "or"
+            "name": "allow_client",
+            "op": "name"
           },
-          "op": "and"
-        }
-      },
-      "label": {
-        "en": "Changed only by its own acts"
-      },
-      "message": {
-        "en": "This changes only through its own act."
-      }
-    },
-    "own_acts_only_client": {
-      "concept": "Client",
-      "definition": {
-        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
-      },
-      "form": "constraint",
-      "formula": {
-        "op": "not",
-        "x": {
-          "a": {
-            "args": [
-              {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              }
-            ],
-            "name": "exists",
-            "op": "call"
-          },
-          "b": {
-            "a": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "correct_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "b": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "retract_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "op": "or"
-          },
-          "op": "and"
-        }
-      },
-      "label": {
-        "en": "Changed only by its own acts"
-      },
-      "message": {
-        "en": "This changes only through its own act."
-      }
-    },
-    "own_acts_only_invitation": {
-      "concept": "Invitation",
-      "definition": {
-        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
-      },
-      "form": "constraint",
-      "formula": {
-        "op": "not",
-        "x": {
-          "a": {
-            "args": [
-              {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              }
-            ],
-            "name": "exists",
-            "op": "call"
-          },
-          "b": {
-            "a": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "correct_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "b": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "retract_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "op": "or"
-          },
-          "op": "and"
-        }
+          "op": "equal"
+        },
+        "op": "and"
       },
       "label": {
         "en": "Changed only by its own acts"
@@ -971,202 +863,58 @@
     "own_acts_only_kernel": {
       "concept": "Kernel",
       "definition": {
-        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
+        "en": "The entity of an example kernel is recorded and changed only by kinds of action of its own, never by a general act or a fact added directly."
       },
       "form": "constraint",
       "formula": {
-        "op": "not",
-        "x": {
-          "a": {
-            "args": [
-              {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              }
-            ],
-            "name": "exists",
-            "op": "call"
-          },
-          "b": {
-            "a": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "this_action"
               },
-              "b": {
-                "name": "correct_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "b": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "retract_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "op": "or"
-          },
-          "op": "and"
-        }
-      },
-      "label": {
-        "en": "Changed only by its own acts"
-      },
-      "message": {
-        "en": "This changes only through its own act."
-      }
-    },
-    "own_acts_only_organisation": {
-      "concept": "Organisation",
-      "definition": {
-        "en": "Correcting or retracting a value never touches the organisation's time zone or installations."
-      },
-      "form": "constraint",
-      "formula": {
-        "condition": {
-          "a": {
-            "args": [
-              {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              }
-            ],
-            "name": "exists",
-            "op": "call"
-          },
-          "b": {
-            "a": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "correct_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "b": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "retract_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "op": "or"
-          },
-          "op": "and"
+              "name": "kind",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
         },
-        "else": {
-          "op": "value",
-          "value": {
-            "yes_no": true
+        "b": {
+          "op": "not",
+          "x": {
+            "a": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "correct_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "retract_value",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "or"
           }
         },
-        "op": "if",
-        "then": {
-          "a": {
-            "a": {
-              "a": {
-                "args": [
-                  {
-                    "from": {
-                      "op": "this"
-                    },
-                    "name": "time_zone",
-                    "op": "get"
-                  }
-                ],
-                "name": "before_action",
-                "op": "call"
-              },
-              "b": {
-                "from": {
-                  "op": "this"
-                },
-                "name": "time_zone",
-                "op": "get"
-              },
-              "op": "equal"
-            },
-            "b": {
-              "a": {
-                "args": [
-                  {
-                    "from": {
-                      "op": "this"
-                    },
-                    "name": "installed_application",
-                    "op": "get"
-                  }
-                ],
-                "name": "before_action",
-                "op": "call"
-              },
-              "b": {
-                "from": {
-                  "op": "this"
-                },
-                "name": "installed_application",
-                "op": "get"
-              },
-              "op": "equal"
-            },
-            "op": "and"
-          },
-          "b": {
-            "a": {
-              "args": [
-                {
-                  "from": {
-                    "op": "this"
-                  },
-                  "name": "installed_set",
-                  "op": "get"
-                }
-              ],
-              "name": "before_action",
-              "op": "call"
-            },
-            "b": {
-              "from": {
-                "op": "this"
-              },
-              "name": "installed_set",
-              "op": "get"
-            },
-            "op": "equal"
-          },
-          "op": "and"
-        }
+        "op": "and"
       },
       "label": {
         "en": "Changed only by its own acts"
@@ -1178,26 +926,26 @@
     "own_acts_only_outsidesystem": {
       "concept": "OutsideSystem",
       "definition": {
-        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
+        "en": "An outside system is recorded and changed only by kinds of action of its own, never by a general act or a fact added directly."
       },
       "form": "constraint",
       "formula": {
-        "op": "not",
-        "x": {
-          "a": {
-            "args": [
-              {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              }
-            ],
-            "name": "exists",
-            "op": "call"
-          },
-          "b": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "op": "not",
+          "x": {
             "a": {
               "a": {
                 "from": {
@@ -1227,9 +975,9 @@
               "op": "equal"
             },
             "op": "or"
-          },
-          "op": "and"
-        }
+          }
+        },
+        "op": "and"
       },
       "label": {
         "en": "Changed only by its own acts"
@@ -1241,121 +989,55 @@
     "own_acts_only_passkey": {
       "concept": "Passkey",
       "definition": {
-        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
+        "en": "A passkey is registered and revoked, never recorded or changed by a general act or a fact added directly: whoever records a passkey for another person logs in as them."
       },
       "form": "constraint",
       "formula": {
-        "op": "not",
-        "x": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
           "a": {
-            "args": [
-              {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              }
-            ],
-            "name": "exists",
-            "op": "call"
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "register_passkey",
+              "op": "name"
+            },
+            "op": "equal"
           },
           "b": {
             "a": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
+              "from": {
+                "op": "this_action"
               },
-              "b": {
-                "name": "correct_value",
-                "op": "name"
-              },
-              "op": "equal"
+              "name": "kind",
+              "op": "get"
             },
             "b": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "retract_value",
-                "op": "name"
-              },
-              "op": "equal"
+              "name": "revoke_passkey",
+              "op": "name"
             },
-            "op": "or"
+            "op": "equal"
           },
-          "op": "and"
-        }
-      },
-      "label": {
-        "en": "Changed only by its own acts"
-      },
-      "message": {
-        "en": "This changes only through its own act."
-      }
-    },
-    "own_acts_only_system": {
-      "concept": "System",
-      "definition": {
-        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
-      },
-      "form": "constraint",
-      "formula": {
-        "op": "not",
-        "x": {
-          "a": {
-            "args": [
-              {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              }
-            ],
-            "name": "exists",
-            "op": "call"
-          },
-          "b": {
-            "a": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "correct_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "b": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "retract_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "op": "or"
-          },
-          "op": "and"
-        }
+          "op": "or"
+        },
+        "op": "and"
       },
       "label": {
         "en": "Changed only by its own acts"
@@ -1367,58 +1049,38 @@
     "own_acts_only_task": {
       "concept": "Task",
       "definition": {
-        "en": "Correcting or retracting a value never touches this record: it changes only through its own kinds of action, which identity and the write gate read."
+        "en": "A chat task is recorded only when a person allows a client, never by a general act or a fact added directly."
       },
       "form": "constraint",
       "formula": {
-        "op": "not",
-        "x": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
           "a": {
-            "args": [
-              {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              }
-            ],
-            "name": "exists",
-            "op": "call"
+            "from": {
+              "op": "this_action"
+            },
+            "name": "kind",
+            "op": "get"
           },
           "b": {
-            "a": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "correct_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "b": {
-              "a": {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              },
-              "b": {
-                "name": "retract_value",
-                "op": "name"
-              },
-              "op": "equal"
-            },
-            "op": "or"
+            "name": "allow_client",
+            "op": "name"
           },
-          "op": "and"
-        }
+          "op": "equal"
+        },
+        "op": "and"
       },
       "label": {
         "en": "Changed only by its own acts"
