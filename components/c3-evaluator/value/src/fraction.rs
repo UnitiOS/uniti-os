@@ -99,8 +99,11 @@ impl Fraction {
         }
         let places = u32::try_from(twos.max(fives)).ok()?;
         let raised = n.magnitude() * BigInt::from(10).pow(places).magnitude();
-        let width = places as usize + 1;
-        let digits = format!("{:0>width$}", (raised / d.magnitude()).to_string());
+        // At least one digit before the point. Not by a width in `format!`,
+        // which stops the program past 65,535.
+        let digits = (raised / d.magnitude()).to_string();
+        let missing = (places as usize + 1).saturating_sub(digits.len());
+        let digits = "0".repeat(missing) + &digits;
         let (whole, rest) = digits.split_at(digits.len() - places as usize);
         let sign = if self.is_negative() { "-" } else { "" };
         let point = if rest.is_empty() { "" } else { "." };
@@ -166,7 +169,7 @@ impl Fraction {
     }
 
     /// `None` if `o` is zero.
-    pub fn div(&self, o: &Fraction) -> Option<Fraction> {
+    pub(crate) fn div(&self, o: &Fraction) -> Option<Fraction> {
         if o.is_zero() {
             return None;
         }

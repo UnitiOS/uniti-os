@@ -30,7 +30,8 @@ fn number(s: &str) -> Number {
     };
     let (n, d) = value.split_once('/').unwrap_or((value, "1"));
     let read = |s| Fraction::read(s).unwrap_or_else(|| panic!("the number {s}"));
-    Number::new(read(n).div(&read(d)).expect("not by zero"), unit)
+    let below = Number::plain(read(d));
+    Number::new(read(n), unit).div(&below).expect("a number")
 }
 
 /// A unit the calculator made, one with nothing above the line included,
@@ -59,17 +60,6 @@ fn write_range(r: &Range) -> String {
 
 fn yes_no(x: bool) -> String {
     if x { "yes" } else { "no" }.into()
-}
-
-/// The last piece of `split` ends with the range, at the range's own offset;
-/// the calculator may write the same moment at the offset of its start.
-fn same_pieces(got: &str, expected: &str) -> bool {
-    match (got.rsplit_once(" .. "), expected.rsplit_once(" .. ")) {
-        (Some((a, x)), Some((b, y))) => {
-            a == b && time(x).compare(&time(y), ZONE) == Ordering::Equal
-        }
-        _ => false,
-    }
 }
 
 /// What the evaluator gives for one case.
@@ -132,8 +122,7 @@ fn every_operation_gives_what_the_reference_calculator_gives() {
         let count = seen.entry(operation).or_default();
         count.0 += 1;
         count.1 += usize::from(expected.starts_with('!'));
-        let same = got == *expected || operation == &"split" && same_pieces(&got, expected);
-        if !same {
+        if got != *expected {
             wrong.push(format!("{line}\n    got {got}"));
         }
     }
