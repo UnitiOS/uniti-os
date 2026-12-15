@@ -45,3 +45,7 @@ all = { level = "deny", priority = -1 }
 codegen-units = 1
 lto = true
 strip = true
+
+# The tests at the limit of size (F-19) compute with very large numbers.
+[profile.dev.package.num-bigint]
+opt-level = 3
