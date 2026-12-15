@@ -65,6 +65,9 @@ pub enum Error {
     },
     /// No kernel was born in this folder.
     NotBorn,
+    /// The kernel in this folder is open already, here or in another
+    /// program: one writer per kernel (F-21).
+    InUse,
     /// The register refuses: born already, or a number of values changed.
     Register(kernel_values::Refused),
     /// A time zone is written as an offset, such as `+07:00`.
@@ -99,6 +102,7 @@ impl fmt::Display for Error {
                 write!(f, "position {position}: no value under {key}")
             }
             Error::NotBorn => write!(f, "no kernel was born here"),
+            Error::InUse => write!(f, "the kernel is open already: one program at a time"),
             Error::Register(r) => write!(f, "the register: {r}"),
             Error::NotAnOffset(z) => write!(f, "{z:?} is not an offset such as +07:00"),
             Error::ZoneFixed => write!(f, "a fact has a date as its valid time: the zone is fixed"),

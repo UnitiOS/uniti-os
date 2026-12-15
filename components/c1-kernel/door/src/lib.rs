@@ -8,7 +8,8 @@
 //! and listed in `component.toml` (D-324, D-394).
 //!
 //! **Opening an organisation's kernel** — [`Kernel::open`] on its folder —
-//! is the program's, when it starts; giving birth to one is door 9.
+//! is the program's, when it starts; giving birth to one is door 9. It is
+//! open once at a time: a second opening is refused (F-21).
 
 pub use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, Value};
 pub use kernel_store::{AsOf, Closed, Error, Holding, Kernel};
