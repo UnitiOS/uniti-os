@@ -54,6 +54,23 @@ pub mod door_2 {
     }
 }
 
+/// **Door 3 — scan one property**: every entity with its facts in force at
+/// *T*, as known at *R*, optionally only those a filter on the value lets
+/// through — equal to one value or one of a set, a range, present, or a
+/// text's match (D-48, D-364; F-16). Called by the evaluator (C3). Several
+/// properties at once and the counted variant come with their stages.
+pub mod door_3 {
+    pub use kernel_store::{Filter, Match, Scan};
+
+    use crate::{Error, Holding, Id, Kernel};
+
+    /// In order of the entities' identifiers; an entity with nothing in
+    /// force, or let through, is left out.
+    pub fn scan(kernel: &Kernel, scan: &Scan) -> Result<Vec<(Id, Vec<Holding>)>, Error> {
+        kernel.with_property(scan)
+    }
+}
+
 /// **Door 4 — history**: what holds for a property of an entity across a
 /// range of valid time, as known at *R* — one period at every change.
 pub mod door_4 {

@@ -4,6 +4,8 @@
 //! functions, no regular expressions; each check has a reading beside it, so
 //! that times can be compared.
 
+use std::cmp::Ordering;
+
 fn all(s: &str, ok: impl Fn(char) -> bool) -> bool {
     s.chars().all(ok)
 }
@@ -27,6 +29,29 @@ pub fn number(s: &str) -> bool {
     let fraction_ok = fraction
         .is_none_or(|f| !f.is_empty() && all(f, |c| c.is_ascii_digit()) && !f.ends_with('0'));
     whole_ok && fraction_ok && s != "-0"
+}
+
+/// Compares two numbers, each in its one writing, exactly; `None` if one is
+/// not a number.
+pub fn compare_numbers(a: &str, b: &str) -> Option<Ordering> {
+    if !number(a) || !number(b) {
+        return None;
+    }
+    fn parts(s: &str) -> (bool, &str, &str) {
+        let body = s.strip_prefix('-').unwrap_or(s);
+        let (whole, fraction) = body.split_once('.').unwrap_or((body, ""));
+        (s.starts_with('-'), whole, fraction)
+    }
+    let ((less_a, whole_a, rest_a), (less_b, whole_b, rest_b)) = (parts(a), parts(b));
+    // No zero to spare: a longer whole part is larger; digits of one length,
+    // and a fraction's digits, compare as text.
+    let size = (whole_a.len(), whole_a, rest_a).cmp(&(whole_b.len(), whole_b, rest_b));
+    Some(match (less_a, less_b) {
+        (false, false) => size,
+        (true, true) => size.reverse(),
+        (true, false) => Ordering::Less,
+        (false, true) => Ordering::Greater,
+    })
 }
 
 fn days_in(year: u32, month: u32) -> u32 {
@@ -126,6 +151,30 @@ mod tests {
         for bad in ["", "-0", "1,500", "1.50", "01", ".5", "1.", "+1", "1e3"] {
             assert!(!number(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn numbers_are_compared_exactly() {
+        let sorted = [
+            "-100",
+            "-12.5",
+            "-12.05",
+            "-1",
+            "0",
+            "0.05",
+            "0.5",
+            "0.51",
+            "9",
+            "10",
+            "10.1",
+            "99999999999999999999.1",
+        ];
+        for (i, a) in sorted.iter().enumerate() {
+            for (j, b) in sorted.iter().enumerate() {
+                assert_eq!(compare_numbers(a, b), Some(i.cmp(&j)), "{a} {b}");
+            }
+        }
+        assert_eq!(compare_numbers("1.50", "1"), None);
     }
 
     #[test]

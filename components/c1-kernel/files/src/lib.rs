@@ -83,6 +83,7 @@ impl Files {
             fs::remove_dir_all(&tmp)?;
         }
         fs::create_dir_all(&tmp)?;
+        sync_dir(dir)?;
         let db = Connection::open(db)?;
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "synchronous", "FULL")?;
@@ -147,7 +148,11 @@ impl Files {
             fs::remove_file(&tmp)?;
         } else {
             let folder = path.parent().unwrap_or(&self.dir);
-            fs::create_dir_all(folder)?;
+            if !folder.is_dir() {
+                fs::create_dir_all(folder)?;
+                // The new folder's own name reaches the disk too.
+                sync_dir(&self.dir)?;
+            }
             fs::rename(&tmp, &path)?;
             sync_dir(folder)?;
         }
@@ -181,7 +186,8 @@ impl Files {
 
     /// Ends the waiting of every upload older than the waiting time at
     /// `now`, and removes each file then held by no one — `named` tells
-    /// whether an action names it. Gives the files removed.
+    /// whether an action names it. Gives the files removed. A note goes only
+    /// after its file: stopped half way, the rest is found the next time.
     pub fn remove_orphans(
         &self,
         now: i64,
@@ -192,34 +198,38 @@ impl Files {
             .prepare("SELECT DISTINCT fingerprint FROM waiting WHERE at < ?1")?
             .query_map(params![now - WAITING], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
-        self.db
-            .execute("DELETE FROM waiting WHERE at < ?1", params![now - WAITING])?;
         let mut removed = Vec::new();
         let mut waiting = self
             .db
-            .prepare("SELECT EXISTS (SELECT 1 FROM waiting WHERE fingerprint = ?1)")?;
+            .prepare("SELECT EXISTS (SELECT 1 FROM waiting WHERE fingerprint = ?1 AND at >= ?2)")?;
+        let mut end = self
+            .db
+            .prepare("DELETE FROM waiting WHERE fingerprint = ?1 AND at < ?2")?;
         for f in expired.iter().filter_map(|f| Fingerprint::parse(f)) {
-            let still_waiting: bool = waiting.query_row(params![f.as_str()], |row| row.get(0))?;
-            if still_waiting || named(&f)? {
-                continue;
+            let still_waiting: bool =
+                waiting.query_row(params![f.as_str(), now - WAITING], |row| row.get(0))?;
+            if !still_waiting && !named(&f)? {
+                match fs::remove_file(self.path(&f)) {
+                    Ok(()) => removed.push(f.clone()),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
+                }
             }
-            match fs::remove_file(self.path(&f)) {
-                Ok(()) => removed.push(f),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e.into()),
-            }
+            end.execute(params![f.as_str(), now - WAITING])?;
         }
         Ok(removed)
     }
 }
 
+/// Forces the names in a folder to the disk: a file made or renamed in it
+/// is otherwise not sure to be found after a crash.
 #[cfg(unix)]
-fn sync_dir(dir: &Path) -> io::Result<()> {
+pub fn sync_dir(dir: &Path) -> io::Result<()> {
     File::open(dir)?.sync_all()
 }
 
 #[cfg(not(unix))]
-fn sync_dir(_: &Path) -> io::Result<()> {
+pub fn sync_dir(_: &Path) -> io::Result<()> {
     Ok(())
 }
 
@@ -283,5 +293,17 @@ mod tests {
         let removed = files.remove_orphans(DAY + 1, is_named).unwrap();
         assert_eq!(removed, std::slice::from_ref(&orphan));
         assert!(!files.has(&orphan) && files.has(&named) && files.has(&fresh));
+    }
+
+    #[test]
+    fn an_orphan_is_found_again_when_removing_was_stopped() {
+        let (_, files) = store("stopped");
+        let orphan = files.store(&b"never attached"[..], &id(1), 0).unwrap();
+        let stopped = files.remove_orphans(DAY + 1, |_| Err(io::Error::other("stopped").into()));
+        assert!(stopped.is_err() && files.has(&orphan));
+        assert_eq!(
+            files.remove_orphans(DAY + 1, |_| Ok(false)).unwrap(),
+            [orphan]
+        );
     }
 }

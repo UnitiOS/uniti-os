@@ -233,7 +233,9 @@ fn searchable_text_is_found_by_exact_word_start_and_part() {
     assert!(!ix.follow(&BTreeSet::new()).unwrap());
     assert!(found(&ix, "budi", Match::Part).is_empty());
     assert!(ix.follow(&marks).unwrap());
-    ix.clear().unwrap();
+    // Emptied in the same step: stopped here, opening finds indexes to be
+    // filled from the journal, never marks whose values are missing.
+    assert_eq!(ix.last().unwrap(), None);
     assert_eq!(ix.searchable(), &marks, "a rebuild keeps the marks");
     ix.add(&[(1, &stated), (2, &touched)]).unwrap();
     assert_eq!(found(&ix, "budi", Match::Part).len(), 3);

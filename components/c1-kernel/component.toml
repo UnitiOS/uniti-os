@@ -20,6 +20,10 @@ door = 2
 name = "Facts that hold"
 
 [[offers]]
+door = 3
+name = "Scan one property"
+
+[[offers]]
 door = 4
 name = "History"
 

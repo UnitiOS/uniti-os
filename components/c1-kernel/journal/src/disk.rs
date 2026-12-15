@@ -15,12 +15,17 @@
 //! write (D-238); a person decides. Reading every segment again, the whole
 //! chain, is [`Journal::scan`].
 //!
+//! **A journal that ends too early is a broken chain too** (F-15): the caller
+//! says which position it knows was confirmed — from the value store and the
+//! indexes —, and a journal that ends before it was lost, cut, or replaced
+//! by an older copy. Nothing is cut then.
+//!
 //! *Stated openly:* the last record is linked to by none, so a change to it
 //! alone that leaves it readable is found only against a copy — the standby,
 //! a backup, an export (D-154, D-58).
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use kernel_form::Action;
@@ -28,8 +33,8 @@ use shared::canonical::sha256;
 
 use crate::record::{self, Record};
 
-/// A segment is closed once it holds this many bytes (F-2): reading the open
-/// segment on start stays well under a second.
+/// A segment is closed once it holds this many bytes (F-2): reading a full
+/// open segment on start takes about a second (F-15).
 pub const SEGMENT_LIMIT: u64 = 64 * 1024 * 1024;
 
 const SUFFIX: &str = ".journal";
@@ -120,6 +125,17 @@ fn lines(bytes: &[u8]) -> Vec<(&[u8], usize)> {
     out
 }
 
+/// A record read on its own, not followed from the one before it: the place
+/// a reading starts from.
+fn alone(line: &[u8]) -> Result<Last, String> {
+    let r = record::read(line).map_err(str::to_owned)?;
+    Ok(Last {
+        position: r.position,
+        fingerprint: sha256(line),
+        group: r.group,
+    })
+}
+
 /// The chain as it is followed: each record checked against the last.
 fn follow(last: Option<&Last>, line: &[u8]) -> Result<(Record, Last), String> {
     let r = record::read(line).map_err(str::to_owned)?;
@@ -149,13 +165,15 @@ fn follow(last: Option<&Last>, line: &[u8]) -> Result<(Record, Last), String> {
 }
 
 impl Journal {
-    /// Opens the journal in `dir`, made if it is not there.
-    pub fn open(dir: &Path) -> io::Result<Journal> {
-        Journal::open_with_limit(dir, SEGMENT_LIMIT)
+    /// Opens the journal in `dir`, made if it is not there. `known` is the
+    /// last position the caller knows was confirmed, 0 if none: a journal
+    /// that ends before it is broken.
+    pub fn open(dir: &Path, known: u64) -> io::Result<Journal> {
+        Journal::open_with_limit(dir, known, SEGMENT_LIMIT)
     }
 
     /// As [`Journal::open`], with another limit of a segment (for tests).
-    pub fn open_with_limit(dir: &Path, limit: u64) -> io::Result<Journal> {
+    pub fn open_with_limit(dir: &Path, known: u64, limit: u64) -> io::Result<Journal> {
         fs::create_dir_all(dir)?;
         let mut segments = Vec::new();
         for entry in fs::read_dir(dir)? {
@@ -177,7 +195,7 @@ impl Journal {
             broken: None,
             failed: false,
         };
-        if let Err(b) = j.check_on_start()? {
+        if let Err(b) = j.check_on_start(known)? {
             j.broken = Some(b);
         }
         Ok(j)
@@ -188,8 +206,14 @@ impl Journal {
     }
 
     /// The closed segments' links, then the open segment whole.
-    fn check_on_start(&mut self) -> io::Result<Result<(), Broken>> {
+    fn check_on_start(&mut self, known: u64) -> io::Result<Result<(), Broken>> {
+        let ends_early = |last: u64| {
+            format!("the journal ends at position {last}, and position {known} was confirmed")
+        };
         let Some((&open, closed)) = self.segments.split_last() else {
+            if known > 0 {
+                return Ok(Err(broken(1, 0, &ends_early(0))));
+            }
             return Ok(Ok(()));
         };
         let mut last: Option<Last> = None;
@@ -233,6 +257,11 @@ impl Journal {
                     return Ok(Err(broken(open, n + 1, &why)));
                 }
             }
+        }
+        let end = confirmed.1.as_ref().map_or(0, |l| l.position);
+        if end < known {
+            self.last = confirmed.1;
+            return Ok(Err(broken(open, 0, &ends_early(end))));
         }
         let file = OpenOptions::new().read(true).append(true).open(&path)?;
         if confirmed.0 < bytes.len() {
@@ -346,32 +375,57 @@ impl Journal {
     }
 
     /// Reads the records from position `from`, in order, until `each`
-    /// answers `false` or the last confirmed record is given. The segments
-    /// wholly before `from` are checked as on start — their links —, every
-    /// segment read is checked whole. A chain broken is reported once the
-    /// records before the break are given.
+    /// answers `false` or the last confirmed record is given. It starts at
+    /// the record before `from`, found by its place in its segment, and
+    /// checks every record it gives against the one before; what lies
+    /// earlier is checked on opening and by [`Journal::scan`]. A chain
+    /// broken is reported once the records before the break are given.
     pub fn read_from(&self, from: u64, mut each: impl FnMut(Record) -> bool) -> Result<(), Fault> {
         let end = self.last();
-        let mut last: Option<Last> = None;
-        for (i, &first) in self.segments.iter().enumerate() {
-            if last.as_ref().map_or(1, |l| l.position + 1) != first {
-                let why = "the segment is not named by its first position";
-                return Err(Fault::Broken(broken(first, 1, why)));
-            }
+        let from = from.max(1);
+        let start = self.segments.partition_point(|&first| first <= from);
+        let start = start.saturating_sub(1);
+        let mut last = match start.checked_sub(1).and_then(|i| self.segments.get(i)) {
+            Some(&before) => Some(self.last_of(before).map_err(|f| self.known(f))?),
+            None => None,
+        };
+        for (i, &first) in self.segments.iter().enumerate().skip(start) {
             if first > end {
                 break;
             }
-            if self.segments.get(i + 1).is_some_and(|&next| next <= from) {
-                last = Some(
-                    self.check_closed(first, last.as_ref())?
-                        .map_err(Fault::Broken)?,
-                );
-                continue;
+            if last.as_ref().map_or(1, |l| l.position + 1) != first {
+                let why = "the segment is not named by its first position";
+                return Err(self.known(Fault::Broken(broken(first, 1, why))));
             }
-            let bytes = fs::read(self.path(first))?;
-            for (n, (line, _)) in lines(&bytes).into_iter().enumerate() {
-                let (r, l) = follow(last.as_ref(), line)
-                    .map_err(|why| Fault::Broken(broken(first, n + 1, &why)))?;
+            let mut file = File::open(self.path(first))?;
+            // Within the first segment, straight to the record before `from`.
+            let at = if i == start && from > first {
+                place_before(&mut file, from - 1)?
+            } else {
+                0
+            };
+            file.seek(SeekFrom::Start(at))?;
+            let mut reader = BufReader::with_capacity(1 << 16, file);
+            let mut line = Vec::new();
+            let (mut n, mut unread) = (0, at > 0);
+            loop {
+                line.clear();
+                reader.read_until(b'\n', &mut line)?;
+                if line.pop() != Some(b'\n') {
+                    break;
+                }
+                n += 1;
+                let fault = |why: &str| {
+                    // Past a jump the line's number is not known.
+                    let line = if at > 0 { 0 } else { n };
+                    self.known(Fault::Broken(broken(first, line, why)))
+                };
+                if unread {
+                    unread = false;
+                    last = Some(alone(&line).map_err(|why| fault(&why))?);
+                    continue;
+                }
+                let (r, l) = follow(last.as_ref(), &line).map_err(|why| fault(&why))?;
                 if r.position > end {
                     break;
                 }
@@ -384,12 +438,66 @@ impl Journal {
         if let Some(b) = &self.broken {
             return Err(Fault::Broken(b.clone()));
         }
-        if last.as_ref().is_some_and(|l| !l.closes()) {
-            let at = self.segments.last().copied().unwrap_or(0);
-            return Err(Fault::Broken(broken(at, 0, "the last group is not closed")));
+        if from <= end
+            && last
+                .as_ref()
+                .is_none_or(|l| l.position < end || !l.closes())
+        {
+            let at = self.segments.last().copied().unwrap_or(1);
+            return Err(Fault::Broken(broken(at, 0, "the journal ends too early")));
         }
         Ok(())
     }
+
+    /// The break found on opening, if any, is the one reported.
+    fn known(&self, f: Fault) -> Fault {
+        match (f, &self.broken) {
+            (Fault::Broken(_), Some(b)) => Fault::Broken(b.clone()),
+            (f, _) => f,
+        }
+    }
+
+    /// The last record of a closed segment.
+    fn last_of(&self, first: u64) -> Result<Last, Fault> {
+        let mut file = File::open(self.path(first))?;
+        last_line(&mut file)?
+            .ok_or_else(|| "a closed segment ends with a whole record".to_owned())
+            .and_then(|line| alone(&line))
+            .map_err(|why| Fault::Broken(broken(first, 0, &why)))
+    }
+}
+
+/// Where the line of position `position`, or one before it, starts in a
+/// segment: halved until little is left to read. A line that cannot be read
+/// gives 0, the segment's start, so that reading meets the damage itself.
+fn place_before(file: &mut File, position: u64) -> io::Result<u64> {
+    const LEFT: u64 = 64 * 1024;
+    let mut low = 0;
+    let mut high = file.metadata()?.len();
+    while high - low > LEFT {
+        let middle = low + (high - low) / 2;
+        // The first line that starts past the middle.
+        file.seek(SeekFrom::Start(middle))?;
+        let mut reader = BufReader::with_capacity(1 << 13, &mut *file);
+        let skipped = reader.read_until(b'\n', &mut Vec::new())?;
+        let start = middle + skipped as u64;
+        if start >= high {
+            high = middle;
+            continue;
+        }
+        let mut line = Vec::new();
+        reader.read_until(b'\n', &mut line)?;
+        if line.pop() != Some(b'\n') {
+            high = middle;
+            continue;
+        }
+        match record::read(&line) {
+            Ok(r) if r.position <= position => low = start,
+            Ok(_) => high = middle,
+            Err(_) => return Ok(0),
+        }
+    }
+    Ok(low)
 }
 
 /// The first line of a file, without its line feed; `None` if it has none.

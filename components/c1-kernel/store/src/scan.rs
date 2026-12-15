@@ -1,0 +1,169 @@
+//! **Door 3 — scan one property** (D-48, D-364; F-16): every entity with
+//! its facts in force for one property at *T*, as known at *R*, optionally
+//! only those whose value a filter lets through. The evaluator's door: the
+//! kernel filters, the evaluator joins and computes (D-155).
+//!
+//! **Values are compared as written, with no conversion**: a number only
+//! with a number of the same unit, a text with its language, an instant by
+//! the moment it names. A redacted value is not known, so no filter lets it
+//! through; with no filter it comes marked redacted.
+
+use std::cmp::Ordering;
+use std::ops::Bound;
+
+use kernel_form::{Id, Time, Value};
+use kernel_index::Match;
+use shared::written;
+
+use crate::reading::Frames;
+use crate::{AsOf, Error, Holding, Kernel};
+
+/// Which values a scan gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Filter {
+    /// Equal to a value.
+    Equal(Value),
+    /// Equal to one of a set.
+    OneOf(Vec<Value>),
+    /// Between two bounds, each with or without its own value, or open on
+    /// one side: numbers in the same unit, dates, or instants.
+    Range(Bound<Value>, Bound<Value>),
+    /// A value is there, whatever it is.
+    Present,
+    /// A text that matches at least as well as this, as search does; the
+    /// property need not be marked `searchable`.
+    Text(String, Match),
+}
+
+/// One scan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scan {
+    pub property: String,
+    pub t: Time,
+    pub r: AsOf,
+    pub filter: Option<Filter>,
+}
+
+/// How two values compare as written; `None` if they are not of one kind
+/// with an order — numbers of one unit, dates, instants.
+fn order(a: &Value, b: &Value) -> Option<Ordering> {
+    match (a, b) {
+        (Value::Number { number: a, unit: u }, Value::Number { number: b, unit: w }) if u == w => {
+            written::compare_numbers(a, b)
+        }
+        (Value::Date(a), Value::Date(b)) => {
+            Some(written::date_days(a)?.cmp(&written::date_days(b)?))
+        }
+        (Value::Instant(a), Value::Instant(b)) => {
+            Some(written::instant_seconds(a)?.cmp(&written::instant_seconds(b)?))
+        }
+        _ => None,
+    }
+}
+
+fn equal(a: &Value, b: &Value) -> bool {
+    a == b || order(a, b) == Some(Ordering::Equal)
+}
+
+impl Filter {
+    /// A filter that can let nothing through by mistake is refused: a range
+    /// with no bound, of values with no order, or of two kinds or units.
+    fn check(&self) -> Result<(), Error> {
+        let Filter::Range(from, to) = self else {
+            return Ok(());
+        };
+        let value = |b: &Bound<Value>| match b {
+            Bound::Included(v) | Bound::Excluded(v) => Some(v.clone()),
+            Bound::Unbounded => None,
+        };
+        let (low, high) = (value(from), value(to));
+        let sound = match (&low, &high) {
+            (Some(a), Some(b)) => order(a, b).is_some(),
+            (Some(v), None) | (None, Some(v)) => order(v, v).is_some(),
+            (None, None) => false,
+        };
+        if sound { Ok(()) } else { Err(Error::NotARange) }
+    }
+
+    fn lets(&self, v: &Value) -> bool {
+        match self {
+            Filter::Equal(x) => equal(v, x),
+            Filter::OneOf(xs) => xs.iter().any(|x| equal(v, x)),
+            Filter::Range(from, to) => {
+                let above = |b: &Value, or_equal: bool| match order(v, b) {
+                    Some(Ordering::Greater) => true,
+                    Some(Ordering::Equal) => or_equal,
+                    _ => false,
+                };
+                let below = |b: &Value, or_equal: bool| match order(v, b) {
+                    Some(Ordering::Less) => true,
+                    Some(Ordering::Equal) => or_equal,
+                    _ => false,
+                };
+                (match from {
+                    Bound::Included(b) => above(b, true),
+                    Bound::Excluded(b) => above(b, false),
+                    Bound::Unbounded => true,
+                }) && match to {
+                    Bound::Included(b) => below(b, true),
+                    Bound::Excluded(b) => below(b, false),
+                    Bound::Unbounded => true,
+                }
+            }
+            Filter::Present => true,
+            Filter::Text(asked, weakest) => match v {
+                Value::Text { text, .. } => {
+                    kernel_index::matches(text, asked).is_some_and(|m| m <= *weakest)
+                }
+                _ => false,
+            },
+        }
+    }
+}
+
+impl Kernel {
+    /// **Door 3.** The entities in order of their identifier, each with its
+    /// facts in force that the filter lets through, with their provenance;
+    /// an entity with none is left out.
+    pub fn with_property(&self, scan: &Scan) -> Result<Vec<(Id, Vec<Holding>)>, Error> {
+        self.ready()?;
+        if let Some(f) = &scan.filter {
+            f.check()?;
+        }
+        let many = self.many(&scan.property)?;
+        let mut frames = Frames::new();
+        let mut out = Vec::new();
+        let mut failed = None;
+        let each = |entity: Id, rows: Vec<kernel_index::Row>| {
+            let mut held = Vec::new();
+            for (i, redacted) in self.in_force(&rows, &scan.t, scan.r, many) {
+                let row = &rows[i];
+                let holding = match &scan.filter {
+                    Some(_) if redacted => continue,
+                    None => self.holding(row, redacted, &mut frames),
+                    // The value first: the provenance only of what is given.
+                    Some(f) => match self.value(row.position, &row.fact.id) {
+                        Ok(v) if !f.lets(&v) => continue,
+                        Ok(_) => self.holding(row, redacted, &mut frames),
+                        Err(e) => Err(e),
+                    },
+                };
+                match holding {
+                    Ok(h) => held.push(h),
+                    Err(e) => {
+                        failed = Some(e);
+                        return false;
+                    }
+                }
+            }
+            if !held.is_empty() {
+                out.push((entity, held));
+            }
+            true
+        };
+        self.index
+            .each_with(&scan.property, each)
+            .map_err(Error::Index)?;
+        failed.map_or(Ok(out), Err)
+    }
+}
