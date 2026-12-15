@@ -271,6 +271,9 @@ mod tests {
         assert_eq!(date_days("1970-01-01"), Some(0));
         assert_eq!(date_days("2000-03-01"), Some(11_017));
         assert_eq!(date_days("1969-12-31"), Some(-1));
+        // The first days of the calendar, each a day after the other.
+        assert_eq!(date_days("0000-02-29"), Some(-719_469));
+        assert_eq!(date_days("0000-03-01"), Some(-719_468));
         assert_eq!(offset_seconds("-05:30"), Some(-19_800));
         assert_eq!(instant_seconds("1970-01-01T07:00:00+07:00"), Some(0));
         assert_eq!(

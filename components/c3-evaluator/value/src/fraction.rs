@@ -17,10 +17,10 @@ use shared::written;
 
 use crate::reason::Failure;
 
-/// The size, in bits, past which a power is not computed: about 39,000
-/// digits. A limit of the machine, not of the meaning: finding the common
-/// factor of two numbers of 100,000 bits takes about 0.06 s, of a million
-/// bits 6 s.
+/// A power is not computed when the bits of the number's larger part, times
+/// the power, pass this: 2 to the 65,536, or 10 to the 32,768. A limit of
+/// the machine, not of the meaning: finding the common factor of two
+/// numbers of 100,000 bits takes about 0.06 s, of a million bits 6 s.
 const MAX_BITS: u64 = 1 << 17;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -338,7 +338,10 @@ mod tests {
         assert_eq!(p("2", "-3"), Some(Ok(f("0.125"))));
         assert_eq!(p("0", "-1"), None);
         assert_eq!(p("0", "0"), Some(Ok(f("1"))));
-        assert_eq!(p("10", "40000"), Some(Err(Failure::TooLarge)));
+        assert!(matches!(p("2", "65536"), Some(Ok(_))));
+        assert_eq!(p("2", "65537"), Some(Err(Failure::TooLarge)));
+        assert!(matches!(p("10", "32768"), Some(Ok(_))));
+        assert_eq!(p("10", "32769"), Some(Err(Failure::TooLarge)));
         assert_eq!(p("-1", "99999999999999999999"), Some(Ok(f("-1"))));
     }
 }

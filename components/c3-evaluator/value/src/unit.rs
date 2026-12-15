@@ -98,24 +98,6 @@ impl Unit {
         }
     }
 
-    /// The quantity it measures, by name and power, in the order of the
-    /// names: `IDR/day` is money per duration. `None`: codes of one quantity
-    /// above and below the line, which cancel only by a conversion —
-    /// `IDR·hour/day` measures nothing (CALC-24).
-    pub fn quantity(&self) -> Option<Vec<(&'static str, i64)>> {
-        let mut out: Vec<(&'static str, i64)> = Vec::new();
-        for (code, p) in self.parts() {
-            let (name, p) = (UNITS[usize::from(code)].quantity(), i64::from(p));
-            match out.iter_mut().find(|q| q.0 == name) {
-                Some(q) if q.1.signum() != p.signum() => return None,
-                Some(q) => q.1 += p,
-                None => out.push((name, p)),
-            }
-        }
-        out.sort_unstable();
-        Some(out)
-    }
-
     /// The groups it measures in, with their powers: two units convert into
     /// one another when these are the same.
     pub(crate) fn groups(&self) -> Vec<(Group, i64)> {
@@ -133,7 +115,7 @@ impl Unit {
     }
 
     /// Reads a unit as it is shown, and only so: `IDR/day`, `cm³/kg`. How a
-    /// fact writes a unit is not decided yet (F-19, point 4).
+    /// fact writes a unit is not decided yet (F-19, point 6).
     pub fn read(s: &str) -> Option<Unit> {
         let mut parts = Vec::new();
         for (i, between) in s.split('/').enumerate() {
@@ -202,12 +184,7 @@ mod tests {
         assert_eq!(u("IDR/day").times(&u("day"), 1), Ok(u("IDR")));
         assert_eq!(u("day").times(&u("day"), -1), Ok(Unit::None));
         let odd = u("IDR/day").times(&u("hour"), 1).expect("a unit");
-        assert_eq!(
-            (odd.to_string().as_str(), odd.quantity()),
-            ("IDR·hour/day", None)
-        );
-        let rate = vec![("duration", -1), ("money", 1)];
-        assert_eq!(u("IDR/day").quantity(), Some(rate));
+        assert_eq!(odd.to_string(), "IDR·hour/day");
         let past = u("cm³").times(&u("cm"), 1).expect_err("past three");
         assert_eq!(past.reason(), Some(Reason::UnitMismatch));
     }

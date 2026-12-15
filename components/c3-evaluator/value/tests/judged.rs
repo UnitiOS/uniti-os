@@ -79,6 +79,8 @@ fn outcome(operation: &str, takes: &[&str]) -> Result<String, Failure> {
         "equal" => yes_no(n(0).compare(&n(1))? == Ordering::Equal),
         "floor_multiple" => n(0).floor_multiple(&n(1))?.to_string(),
         "power" => n(0).power(&n(1))?.to_string(),
+        "negate" => n(0).neg().to_string(),
+        "beside" => n(0).beside(&n(1))?.to_string(),
         "convert" => n(0).convert(&u(1))?.to_string(),
         "shift" => t(0).shift(&n(1))?.to_string(),
         "difference" => t(0).until(&t(1), &u(2), ZONE)?.to_string(),
@@ -130,7 +132,7 @@ fn every_operation_gives_what_the_reference_calculator_gives() {
         wrong[..wrong.len().min(8)].join("\n")
     );
     eprintln!("values: {seen:?} (cases, of them not computable)");
-    assert_eq!(seen.len(), 17, "{seen:?}");
+    assert_eq!(seen.len(), 19, "{seen:?}");
 }
 
 /// The fixed relations are written in our code, the codes in the standard's

@@ -10,7 +10,12 @@ One case a line, its parts apart by tabs: the operation, what it takes, and
 the outcome. A number is a decimal, or `numerator/denominator` where its
 decimals do not end, with a space and its unit if it has one; a time is ISO 8601; a range is its two times with ` .. `
 between. The outcome is a value, `empty`, or `! ` and the kind of reason; a
-list is joined by ` ; `. A case the calculator does not define is left out.
+list is joined by ` ; `.
+
+Where the calculator stops as for a rule written wrongly, because a value is
+not one the operation takes, the outcome is the one of F-19. A time past its
+own calendar, years 1 - 9999, it cannot judge; those cases are counted and
+left out, and tested by hand beside the code.
 """
 
 from __future__ import annotations
@@ -60,11 +65,16 @@ class Draw(random.Random):
     def pair(self) -> tuple[V.Number, V.Number]:
         """Two numbers, more often than not of one unit."""
         a, b = self.number(), self.number()
+        if self.random() < 0.1:
+            zero = V.Number(Fraction(0))
+            return (a, zero) if self.random() < 0.5 else (zero, a)
         return (a, V.Number(b.value, a.unit)) if self.random() < 0.7 else (a, b)
 
     def date(self) -> dt.date:
         day = self.choice([1, 15, 28, 29, 30, 31])
-        year, month = self.randint(1900, 2100), self.randint(1, 12)
+        near = self.random() < 0.8
+        year = self.randint(1900, 2100) if near else self.randint(1, 9999)
+        month = self.randint(1, 12)
         while True:
             try:
                 return dt.date(year, month, day)
@@ -72,11 +82,19 @@ class Draw(random.Random):
                 day -= 1
 
     def time(self) -> dt.date:
-        if self.random() < 0.6:
-            return self.date()
+        return self.date() if self.random() < 0.6 else self.instant(self.date())
+
+    def instant(self, day: dt.date) -> dt.datetime:
         zone = dt.timezone(dt.timedelta(minutes=self.choice([0, 420, 540, 330, -300, -210])))
         at = dt.time(self.randint(0, 23), self.randint(0, 59), self.choice([0, 0, 59]))
-        return dt.datetime.combine(self.date(), at, zone)
+        return dt.datetime.combine(day, at, zone)
+
+    def exponent(self) -> V.Number:
+        """Now and then one that a power does not take."""
+        n = Fraction(self.randint(-4, 4) if self.random() < 0.8 else self.randint(-20, 20))
+        kind = self.random()
+        return V.Number(n + Fraction(1, 2)) if kind < 0.05 else \
+            V.Number(n, V.parse_unit("day")) if kind < 0.1 else V.Number(n)
 
     def length(self) -> V.Number:
         value = self.choice([self.randint(-40, 40), Fraction(self.randint(-40, 40), 2)])
@@ -91,10 +109,9 @@ class Draw(random.Random):
 
     def range(self) -> V.Range:
         a = self.date()
-        b = a + dt.timedelta(days=self.randint(0, 120))
+        b = a + dt.timedelta(days=self.randint(0, 120) if a.year < 9999 else 0)
         if self.random() < 0.4:
-            at = dt.time(self.randint(0, 23), tzinfo=ZONE)
-            a, b = dt.datetime.combine(a, at), dt.datetime.combine(b, dt.time(23, tzinfo=ZONE))
+            a, b = sorted([self.instant(a), self.instant(b)])
         return V.Range(a, b)
 
 
@@ -130,7 +147,9 @@ def cases(draw: Draw):
         yield "less", lambda a, b: O.compare("<", a, b, ZONE), (a, b)
         yield "equal", lambda a, b: O.equals(a, b, ZONE), (a, b)
         yield "floor_multiple", O.floor_multiple, (a, b)
-        yield "power", O.power, (a, V.Number(Fraction(draw.randint(-4, 4))))
+        yield "power", O.power, (a, draw.exponent())
+        yield "negate", O.negate, (a,)
+        yield "beside", lambda a, b: O._unify(a, b, "beside")[0], (a, b)
         yield "convert", O.convert, (a, draw.choice([b.unit, draw.unit()]))
     for _ in range(4000):
         a, b, n = draw.time(), draw.time(), draw.length()
@@ -148,18 +167,35 @@ def cases(draw: Draw):
         yield "split", lambda r, n: O.split(r, n, ZONE), (r, draw.step())
 
 
+def not_taken(name: str, takes: tuple) -> str:
+    """What F-19 says where the calculator takes the rule for wrong: the
+    unit is judged first (CALC-53), then the value."""
+    if name == "split":
+        r, step = takes
+        try:
+            O.shift(r.start, step, 1)
+        except V.NotComputable as why:
+            return f"! {why.kind}"
+    if name in ("split", "floor_multiple", "power"):
+        return "! outside the domain of the function"
+    raise AssertionError(f"{name} {takes}: a case drawn wrongly")
+
+
 def main() -> int:
-    lines = []
+    lines, past = [], 0
     for name, operation, takes in cases(Draw(20261215)):
         try:
             outcome = write(operation(*takes))
         except V.NotComputable as why:
             outcome = f"! {why.kind}"
-        except (V.NotationError, V.NotDefined, OverflowError):
+        except V.NotationError:
+            outcome = not_taken(name, takes)
+        except (OverflowError, ValueError):
+            past += 1
             continue
         lines.append("\t".join([name, *map(write, takes), outcome]))
     Path(sys.argv[1]).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-    print(f"values: {len(lines)} operations in {sys.argv[1]}")
+    print(f"values: {len(lines)} operations in {sys.argv[1]}; {past} left out, past the calendar")
     return 0
 
 

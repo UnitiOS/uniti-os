@@ -74,15 +74,17 @@ impl Instant {
         })
     }
 
-    /// Its one writing; `None` if it lies between two seconds, which a value
-    /// cannot say.
+    /// Its one writing; `None` if a value cannot say it: between two seconds,
+    /// or past the calendar at its offset.
     pub fn write(&self) -> Option<String> {
         written::write_instant(self.seconds.as_whole()?, self.offset)
     }
 
+    /// Whether some offset can write it. Not whether its own can: two equal
+    /// instants must not differ in what can be computed from them.
     fn in_calendar(&self) -> bool {
-        let second = self.seconds.floor().as_whole();
-        second.is_some_and(|s| written::write_instant(s, self.offset).is_some())
+        let (first, past) = ((DAYS.0 - 1) * DAY, (DAYS.1 + 2) * DAY);
+        self.seconds >= Fraction::whole(first) && self.seconds < Fraction::whole(past)
     }
 }
 
@@ -206,7 +208,8 @@ impl Time {
 }
 
 /// For a person: as it is written, and between two seconds with the part
-/// of a second: `09:00:00.5`. Every time here lies in the calendar.
+/// of a second: `09:00:00.5`. An instant its own offset cannot write is
+/// given in seconds.
 impl fmt::Display for Time {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let i = match self {
@@ -219,7 +222,9 @@ impl fmt::Display for Time {
             seconds: second,
             offset: i.offset,
         };
-        let whole = whole.write().unwrap_or_default();
+        let Some(whole) = whole.write() else {
+            return write!(f, "{} s since 1970-01-01T00:00:00Z", i.seconds);
+        };
         // After the second, before the offset.
         let (time, offset) = whole.split_at_checked(19).unwrap_or((&whole, ""));
         match part.write() {
@@ -297,23 +302,26 @@ impl Range {
     /// with the range. Given one at a time: a hundred years in minutes are
     /// many.
     pub fn split(&self, step: &Number) -> Result<Pieces, Failure> {
-        if step.value.is_zero() || step.value.is_negative() {
-            let detail = format!("a step of {step}, which is not more than zero");
-            return Err(Failure::new(Reason::OutsideDomain, detail));
-        }
         let pieces = Pieces {
             range: self.clone(),
             step: step.clone(),
             next: 0,
         };
-        // Whether the step fits these times shows in its first two points,
-        // and a point past the calendar is past the end.
-        for k in [0, 1] {
-            match pieces.point(k) {
+        let forward = !step.value.is_zero() && !step.value.is_negative();
+        // The unit is judged first, as everywhere (CALC-53): whether it
+        // fits these times shows in the first two points. A point past the
+        // calendar is past the end, and an empty range asks for no second.
+        let empty = self.start.compare(&self.end, 0) == Ordering::Equal;
+        let points: &[i64] = if empty && forward { &[0] } else { &[0, 1] };
+        for k in points {
+            match pieces.point(*k) {
                 Err(why) if why.reason() != Some(Reason::OutsideDomain) => return Err(why),
-                Ok(at) if at == self.end => break,
                 _ => {}
             }
+        }
+        if !forward {
+            let detail = format!("a step of {step}, which is not more than zero");
+            return Err(Failure::new(Reason::OutsideDomain, detail));
         }
         Ok(pieces)
     }
@@ -337,11 +345,13 @@ impl Pieces {
             .shift(&Number::new(by, self.step.unit.clone()))
     }
 
-    /// The point, if it lies before the end of the range: both are dates,
-    /// or both instants, so no zone is asked for.
-    fn before_end(&self, k: i64) -> Option<Time> {
+    /// The point, and where it lies beside the end of the range: both are
+    /// dates, or both instants, so no zone is asked for. The end is in the
+    /// calendar, so a point that is not lies past it.
+    fn beside_end(&self, k: i64) -> Option<(Time, Ordering)> {
         let at = self.point(k).ok()?;
-        (at.compare(&self.range.end, 0) == Ordering::Less).then_some(at)
+        let order = at.compare(&self.range.end, 0);
+        Some((at, order))
     }
 }
 
@@ -349,13 +359,15 @@ impl Iterator for Pieces {
     type Item = Range;
 
     fn next(&mut self) -> Option<Range> {
-        let start = self.before_end(self.next)?;
+        let (start, Ordering::Less) = self.beside_end(self.next)? else {
+            return None;
+        };
         self.next += 1;
-        let end = self.before_end(self.next);
-        Some(Range {
-            start,
-            end: end.unwrap_or_else(|| self.range.end.clone()),
-        })
+        let end = match self.beside_end(self.next) {
+            Some((at, Ordering::Less | Ordering::Equal)) => at,
+            _ => self.range.end.clone(),
+        };
+        Some(Range { start, end })
     }
 }
 
@@ -446,9 +458,30 @@ mod tests {
         let why = |step| r.split(&step).expect_err("no step").reason();
         assert_eq!(why(by("12", "hour")), Some(Reason::UnitMismatch));
         assert_eq!(why(by("0", "day")), Some(Reason::OutsideDomain));
+        // The unit is judged before the size of the step.
+        assert_eq!(why(by("-12", "hour")), Some(Reason::UnitMismatch));
+        assert_eq!(why(by("-1", "kg")), Some(Reason::UnitMismatch));
         // A piece reaching past the calendar ends with the range.
         let late = range("9998-06-01", "9999-12-31");
         let pieces = late.split(&by("1", "year")).expect("a step");
         assert_eq!(pieces.count(), 2);
+    }
+
+    /// Where the calendar ends does not depend on the offset an instant is
+    /// written with.
+    #[test]
+    fn equal_instants_have_one_end_of_the_calendar() {
+        let last = range("9999-12-31T22:00:00+07:00", "9999-12-31T22:00:00-05:00");
+        let pieces = last.split(&by("1", "hour")).expect("a step");
+        let hours: Vec<Number> = pieces
+            .map(|p| p.span(&Unit::code("hour").expect("a unit"), WIB))
+            .collect::<Result<_, _>>()
+            .expect("spans");
+        assert_eq!(hours, vec![by("1", "hour"); 12]);
+        for at in ["9999-12-31T22:00:00+07:00", "9999-12-31T10:00:00-05:00"] {
+            assert!(t(at).shift(&by("12", "hour")).is_ok(), "{at}");
+            let far = t(at).shift(&by("3", "day")).expect_err("past");
+            assert_eq!(far.reason(), Some(Reason::OutsideDomain), "{at}");
+        }
     }
 }
