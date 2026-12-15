@@ -49,7 +49,8 @@ pub struct Found {
 impl Kernel {
     /// **Door 11.** The entities in order of their best match: exact, then
     /// the start of a word, then a part; then by the value written. Refused
-    /// while a value of one of the properties cannot be read (F-21).
+    /// while a value in force of one of the properties cannot be read, or a
+    /// value found is not what the search index took (F-21).
     pub fn search(&self, s: &Search) -> Result<Vec<Found>, Error> {
         self.ready()?;
         if let Some(p) = s
@@ -59,7 +60,6 @@ impl Kernel {
         {
             return Err(Error::NotSearchable(p.clone()));
         }
-        self.every_value_read(Some(&s.properties))?;
         let mut out: Vec<Found> = Vec::new();
         if s.limit == 0 {
             return Ok(out);
@@ -69,6 +69,7 @@ impl Kernel {
             .search(&s.text, s.matching, &s.properties)
             .map_err(Error::Index)?;
         let r = AsOf::Position(self.last());
+        self.every_value_read(&s.t, r, Some(&s.properties))?;
         let mut frames = Frames::new();
         let mut of_concept: HashMap<Id, bool> = HashMap::new();
         for c in candidates {
@@ -99,6 +100,10 @@ impl Kernel {
                 continue;
             };
             let holding = self.holding(&rows[i], false, &mut frames)?;
+            if !matches!(&holding.fact.value, Some(Value::Text { text, .. }) if *text == c.written)
+            {
+                return Err(crate::damaged(holding.position, &c.fact));
+            }
             match placed {
                 Some(at) => out[at].matched.push((c.property, holding)),
                 None => out.push(Found {

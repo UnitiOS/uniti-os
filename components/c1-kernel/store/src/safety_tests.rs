@@ -1,12 +1,13 @@
 //! F-21: a kernel is open once at a time, so that no opening takes a group
 //! being stored for one a crash left; and a value that cannot be read is
-//! never passed over, also once the indexes are built again without it.
+//! never passed over, also once the indexes are built again without it —
+//! and closes nothing but the answers that rest on it.
 
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use kernel_form::{Fact, FactKind, Id, Time, Value};
+use kernel_form::{Action, Fact, FactKind, Id, Time, Value};
 use kernel_values::{Entry, Values};
 
 use crate::tests::{action, born, folder, id};
@@ -217,4 +218,195 @@ fn a_redacted_value_is_not_missing() {
     let k = Kernel::open(&dir).unwrap();
     assert!(k.index.unread().unwrap().is_empty());
     assert_eq!(referring(&k, None).unwrap(), 0);
+}
+
+/// Every place of `old` in the value store's file written over, as a disk
+/// that lost some bytes leaves it.
+fn write_over(dir: &Path, old: &[u8], new: &[u8]) {
+    assert_eq!(old.len(), new.len());
+    let path = dir.join("values.sqlite");
+    let mut bytes = fs::read(&path).unwrap();
+    let places: Vec<usize> = (0..bytes.len() - old.len())
+        .filter(|&i| bytes[i..].starts_with(old))
+        .collect();
+    assert!(!places.is_empty());
+    for i in places {
+        bytes[i..i + old.len()].copy_from_slice(new);
+    }
+    fs::write(&path, bytes).unwrap();
+}
+
+/// Action `n`, renting to customer `customer`.
+fn rented(n: u64, customer: u64) -> Action {
+    let mut a = action(n);
+    a.facts[1].property = CUSTOMER.into();
+    a.facts[1].value = Some(Value::Reference(id(customer)));
+    a
+}
+
+fn renting(name: &str) -> (std::path::PathBuf, Kernel) {
+    let dir = folder(name);
+    let mut k = born(&dir);
+    k.register(&[Property::new(CUSTOMER, false, false)])
+        .unwrap();
+    k.add(0, &[action(1)]).unwrap();
+    k.add(1, &[rented(2, 777)]).unwrap();
+    (dir, k)
+}
+
+/// Bytes that are no text are one damaged value, not a store that fails:
+/// the kernel opens, writes, and follows a new mark.
+#[test]
+fn bytes_that_are_no_text_close_no_kernel() {
+    let (dir, k) = renting("bytes");
+    drop(k);
+    write_over(&dir, id(777).as_str().as_bytes(), &[0xff; 36]);
+    lose_the_indexes(&dir);
+    let mut k = Kernel::open(&dir).unwrap();
+    let customer = rented(2, 777).facts[1].id.clone();
+    assert!(missing(referring(&k, None), &customer));
+    k.register(&[Property::new(NAME, false, true)]).unwrap();
+    assert_eq!(search(&k, NAME).unwrap(), 2);
+    assert_eq!(k.add(2, &[action(3)]), Ok(3));
+    drop(k);
+    assert!(Kernel::open(&dir).unwrap().closed().is_none());
+}
+
+/// Touches the customer of rental 2: a correction, a retraction, or a
+/// redaction, in action 3.
+fn touched(kind: FactKind, value: Option<Value>) -> Action {
+    let target = rented(2, 777).facts[1].clone();
+    Action {
+        facts: vec![Fact {
+            id: id(9000),
+            value,
+            kind,
+            target: Some(target.id.clone()),
+            ..target
+        }],
+        ..action(3)
+    }
+}
+
+/// A value lost for good refuses only the times at which its fact holds.
+#[test]
+fn a_fact_that_no_longer_holds_refuses_nothing() {
+    for (name, touch, before) in [
+        ("retracted", touched(FactKind::Retraction, None), true),
+        (
+            "corrected",
+            touched(FactKind::Correction, Some(Value::Reference(id(778)))),
+            true,
+        ),
+        // Redacted at every time it was known (D-231).
+        ("redacted", touched(FactKind::Redaction, None), false),
+    ] {
+        let (dir, k) = renting(name);
+        drop(k);
+        write_over(&dir, id(777).as_str().as_bytes(), &[0xff; 36]);
+        lose_the_indexes(&dir);
+        let mut k = Kernel::open(&dir).unwrap();
+        let ask = |k: &Kernel, t: &str, r: u64| {
+            k.referring(
+                &[id(777)],
+                &Time::parse(t).unwrap(),
+                AsOf::Position(r),
+                None,
+            )
+            .map(|found| found[0].len())
+        };
+        let lost = rented(2, 777).facts[1].id.clone();
+        assert!(missing(ask(&k, "2026-12-01", 2), &lost), "{name}");
+        // Before it was valid, and before it was known, it answers nothing.
+        assert_eq!(ask(&k, "2026-10-05", 2).unwrap(), 0, "{name}");
+        assert_eq!(ask(&k, "2026-12-01", 1).unwrap(), 0, "{name}");
+        k.add(2, &[touch]).unwrap();
+        for _ in 0..2 {
+            assert_eq!(ask(&k, "2026-12-01", 3).unwrap(), 0, "{name}");
+            assert_eq!(missing(ask(&k, "2026-12-01", 2), &lost), before, "{name}");
+            drop(k);
+            k = Kernel::open(&dir).unwrap();
+        }
+    }
+}
+
+/// A search is at the latest *R*: a lost text that was retracted is out.
+#[test]
+fn a_lost_text_refuses_the_search_until_it_is_retracted() {
+    let (_, mut k, _) = second_without_values("lost-text", |_| None);
+    let lost = k.index.unread().unwrap()[0].clone();
+    assert!(missing(search(&k, "alex/rental/title"), &lost.fact));
+    let mut retraction = touched(FactKind::Retraction, None);
+    retraction.facts[0].entity = lost.entity;
+    retraction.facts[0].property = lost.property;
+    retraction.facts[0].target = Some(lost.fact);
+    k.add(2, &[retraction]).unwrap();
+    assert_eq!(search(&k, "alex/rental/title").unwrap(), 0);
+}
+
+/// Damage that leaves another valid value: the indexes took the true one.
+#[test]
+fn a_value_that_is_not_what_the_indexes_took_is_damaged() {
+    let (dir, mut k) = renting("changed");
+    k.register(&[Property::new(NAME, false, true)]).unwrap();
+    drop(k);
+    write_over(
+        &dir,
+        id(777).as_str().as_bytes(),
+        id(778).as_str().as_bytes(),
+    );
+    write_over(&dir, b"Budi Santoso", b"Budi Santosa");
+    let k = Kernel::open(&dir).unwrap();
+    let customer = rented(2, 777).facts[1].id.clone();
+    assert!(missing(referring(&k, None), &customer));
+    assert!(matches!(search(&k, NAME), Err(Error::ValueMissing { .. })));
+}
+
+/// Opening checks only the links of a closed segment (D-243), so the
+/// damage inside one is met while the indexes are built again: writing
+/// closes, and reading goes on from the indexes as they were (F-4, 12).
+#[test]
+fn indexes_that_cannot_be_built_again_are_kept() {
+    let (dir, mut k) = renting("kept");
+    k.add(2, &[action(3)]).unwrap();
+    k.add(3, &[action(4)]).unwrap();
+    drop(k);
+    let held = |k: &Kernel| {
+        let ask = crate::Ask {
+            entity: id(3003),
+            property: NAME.into(),
+            t: Time::parse("2026-12-01").unwrap(),
+            r: AsOf::Position(4),
+        };
+        k.holds(&[ask]).unwrap()[0].len()
+    };
+    // The value damaged, the indexes built without it, the value put back.
+    let (good, bad) = (id(777), [0xff; 36]);
+    write_over(&dir, good.as_str().as_bytes(), &bad);
+    lose_the_indexes(&dir);
+    drop(Kernel::open(&dir).unwrap());
+    write_over(&dir, &bad, good.as_str().as_bytes());
+    // The first three records in a segment closed, the second damaged.
+    let first = dir.join("journal/000000000001.journal");
+    let text = fs::read_to_string(&first).unwrap();
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let second = lines[1].replacen("\"direct\"", "\"import\"", 1);
+    assert_ne!(second, lines[1]);
+    fs::write(&first, [lines[0], &second, lines[2]].concat()).unwrap();
+    fs::write(dir.join("journal/000000000004.journal"), lines[3]).unwrap();
+    for _ in 0..2 {
+        let mut k = Kernel::open(&dir).unwrap();
+        assert!(k.closed().is_some());
+        assert_eq!(held(&k), 1);
+        // A new mark waits; nothing read is lost.
+        k.register(&[Property::new(NAME, false, true)]).unwrap();
+        assert!(matches!(search(&k, NAME), Err(Error::NotSearchable(_))));
+        assert_eq!(held(&k), 1);
+    }
+    // The journal put back, all of it is taken.
+    fs::write(&first, lines[..3].concat()).unwrap();
+    let k = Kernel::open(&dir).unwrap();
+    assert!(k.closed().is_none());
+    assert_eq!(referring(&k, None).unwrap(), 1);
+    assert_eq!(search(&k, NAME).unwrap(), 4);
 }

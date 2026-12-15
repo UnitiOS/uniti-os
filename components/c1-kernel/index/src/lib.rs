@@ -27,7 +27,9 @@
 //! **It follows the journal**: a group is added once its records are on the
 //! disk, with no wait of its own for the disk (path 1). What it lacks after a
 //! crash is taken again from the journal on opening; a format this code does
-//! not write is dropped and built again.
+//! not write is dropped and built again. Indexes of this format are built
+//! again **beside the old, then swapped** (path 7): in one transaction, so
+//! that one that cannot be finished leaves the old as they were.
 
 mod held;
 mod search;
@@ -90,6 +92,7 @@ const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS indexed_unread (
         fact TEXT PRIMARY KEY NOT NULL,
         position INTEGER NOT NULL,
+        entity TEXT NOT NULL,
         property TEXT NOT NULL
     ) WITHOUT ROWID;";
 
@@ -107,7 +110,22 @@ const DROP: &str = "
 pub struct Unread {
     pub fact: Id,
     pub position: u64,
+    pub entity: Id,
     pub property: String,
+}
+
+/// The indexes being built again beside the ones in use
+/// ([`Index::build_again`]).
+pub struct Building<'a> {
+    tx: &'a Transaction<'a>,
+    searchable: &'a BTreeSet<String>,
+}
+
+impl Building<'_> {
+    /// Takes the next action, as [`Index::add`] does.
+    pub fn take(&self, position: u64, a: &Action) -> Result<(), Error> {
+        add_action(self.tx, self.searchable, position, a)
+    }
 }
 
 /// A fact as the index holds it — its value left out —, with what reading
@@ -138,6 +156,9 @@ pub struct Index {
     /// The addresses the search index follows.
     searchable: BTreeSet<String>,
 }
+
+/// An entity and a property, with its facts that refer to the one asked.
+pub type Referring = (Id, String, Vec<Id>);
 
 fn int(n: u64) -> Result<i64, Error> {
     i64::try_from(n).map_err(|_| Error::IntegralValueOutOfRange(0, i64::MAX))
@@ -182,12 +203,33 @@ impl Index {
         Ok(index)
     }
 
-    /// Empties every table, to be built again from the first action; the
-    /// search index keeps following the same addresses. All or nothing.
-    pub fn clear(&mut self) -> Result<(), Error> {
+    /// Empties every table: what they hold is of another format.
+    fn clear(&mut self) -> Result<(), Error> {
         let tx = self.db.transaction()?;
         make_again(&tx, &self.searchable)?;
         tx.commit()
+    }
+
+    /// Builds every table again, the search index following `searchable`:
+    /// `fill` takes the actions from the first, and answers whether it took
+    /// them all. If it did, the new tables replace the old at once, and this
+    /// gives `true`; if not, or after a crash, the old stay as they were.
+    pub fn build_again(
+        &mut self,
+        searchable: &BTreeSet<String>,
+        fill: impl FnOnce(&Building<'_>) -> bool,
+    ) -> Result<bool, Error> {
+        let tx = self.db.transaction()?;
+        make_again(&tx, searchable)?;
+        let whole = fill(&Building {
+            tx: &tx,
+            searchable,
+        });
+        if whole {
+            tx.commit()?;
+            self.searchable = searchable.clone();
+        }
+        Ok(whole)
     }
 
     fn mark(&self, name: &str) -> Result<Option<String>, Error> {
@@ -281,20 +323,22 @@ impl Index {
             .collect()
     }
 
-    /// The entities and properties of the facts whose value refers to
-    /// `referred` — in force or not: reading decides.
-    pub fn referring(&self, referred: &Id) -> Result<Vec<(Id, String)>, Error> {
+    /// The facts whose value refers to `referred`, by their entity and
+    /// property, in this order — in force or not: reading decides.
+    pub fn referring(&self, referred: &Id) -> Result<Vec<Referring>, Error> {
         let mut q = self.db.prepare(
-            "SELECT DISTINCT entity, property FROM indexed_reference
-             WHERE referred = ?1 ORDER BY entity, property",
+            "SELECT entity, property, fact FROM indexed_reference
+             WHERE referred = ?1 ORDER BY entity, property, fact",
         )?;
-        let pairs = q.query_map(params![referred.as_str()], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
-        let mut out = Vec::new();
-        for p in pairs {
-            let (entity, property) = p?;
-            out.push((id(&entity)?, property));
+        let mut rows = q.query(params![referred.as_str()])?;
+        let mut out: Vec<Referring> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let (entity, property) = (id(row.get_ref(0)?.as_str()?)?, row.get(1)?);
+            let fact = id(row.get_ref(2)?.as_str()?)?;
+            match out.last_mut() {
+                Some((e, p, facts)) if *e == entity && *p == property => facts.push(fact),
+                _ => out.push((entity, property, vec![fact])),
+            }
         }
         Ok(out)
     }
@@ -303,7 +347,8 @@ impl Index {
     /// order of position.
     pub fn unread(&self) -> Result<Vec<Unread>, Error> {
         let mut q = self.db.prepare(
-            "SELECT fact, position, property FROM indexed_unread ORDER BY position, fact",
+            "SELECT fact, position, entity, property FROM indexed_unread
+             ORDER BY position, fact",
         )?;
         let mut rows = q.query([])?;
         let mut out = Vec::new();
@@ -311,7 +356,8 @@ impl Index {
             out.push(Unread {
                 fact: id(row.get_ref(0)?.as_str()?)?,
                 position: uint(row.get(1)?),
-                property: row.get(2)?,
+                entity: id(row.get_ref(2)?.as_str()?)?,
+                property: row.get(3)?,
             });
         }
         Ok(out)
@@ -442,8 +488,9 @@ fn add_action(
          VALUES (?1, ?2, ?3, ?4)",
     )?;
     let mut forget = tx.prepare("DELETE FROM indexed_reference WHERE fact = ?1")?;
-    let mut unread =
-        tx.prepare("INSERT INTO indexed_unread (fact, position, property) VALUES (?1, ?2, ?3)")?;
+    let mut unread = tx.prepare(
+        "INSERT INTO indexed_unread (fact, position, entity, property) VALUES (?1, ?2, ?3, ?4)",
+    )?;
     // Destroyed on purpose, not missing.
     let mut redacted = tx.prepare("DELETE FROM indexed_unread WHERE fact = ?1")?;
     for (place, f) in a.facts.iter().enumerate() {
@@ -468,7 +515,12 @@ fn add_action(
             ])?;
         }
         if f.kind.has_value() && f.value.is_none() {
-            unread.execute(params![f.id.as_str(), int(position)?, f.property])?;
+            unread.execute(params![
+                f.id.as_str(),
+                int(position)?,
+                f.entity.as_str(),
+                f.property
+            ])?;
         }
         if let (FactKind::Redaction, Some(target)) = (f.kind, &f.target) {
             forget.execute(params![target.as_str()])?;

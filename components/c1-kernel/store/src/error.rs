@@ -58,7 +58,8 @@ pub enum Error {
     Files(kernel_files::Error),
     /// The chain does not hold.
     Broken(Broken),
-    /// A record names a value the value store does not hold.
+    /// A record names a value the value store does not hold, or holds
+    /// damaged: no value, or another than the indexes took (F-21).
     ValueMissing {
         position: u64,
         key: String,
@@ -99,7 +100,10 @@ impl fmt::Display for Error {
             Error::Files(e) => write!(f, "the attachment store: {e}"),
             Error::Broken(b) => write!(f, "the chain does not hold: {b}"),
             Error::ValueMissing { position, key } => {
-                write!(f, "position {position}: no value under {key}")
+                write!(
+                    f,
+                    "position {position}: the value under {key} is missing or damaged"
+                )
             }
             Error::NotBorn => write!(f, "no kernel was born here"),
             Error::InUse => write!(f, "the kernel is open already: one program at a time"),

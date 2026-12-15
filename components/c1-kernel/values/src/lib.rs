@@ -93,12 +93,17 @@ impl Values {
         Ok(noted.and_then(|p| p.parse().ok()).unwrap_or(0))
     }
 
-    /// The value kept under a key.
+    /// The value kept under a key; `None` if there is none, or if what is
+    /// kept is not text any more: one value damaged, not the store (F-21).
     pub fn get(&self, key: &str) -> Result<Option<String>, Error> {
-        self.db
+        let text = self
+            .db
             .prepare("SELECT value FROM held_value WHERE key = ?1")?
-            .query_row(params![key], |row| row.get(0))
-            .optional()
+            .query_row(params![key], |row| {
+                Ok(row.get_ref(0)?.as_str().ok().map(str::to_owned))
+            })
+            .optional()?;
+        Ok(text.flatten())
     }
 
     /// Removes the values written by positions past `last`: a group whose
@@ -142,6 +147,18 @@ mod tests {
         assert_eq!(v.confirmed().unwrap(), 1, "noted with no value too");
         assert_eq!(v.get("a").unwrap().as_deref(), Some(r#"{"text":"a"}"#));
         assert_eq!(v.get("c").unwrap(), None);
+    }
+
+    #[test]
+    fn a_value_whose_bytes_are_no_text_is_not_given() {
+        let (_, mut v) = store("bytes");
+        v.put(0, &[entry("a", 1), entry("b", 1)]).unwrap();
+        for damaged in ["CAST(x'22ff22' AS TEXT)", "x'22ff22'"] {
+            let sql = format!("UPDATE held_value SET value = {damaged} WHERE key = 'a'");
+            v.db.execute(&sql, []).unwrap();
+            assert_eq!(v.get("a").unwrap(), None, "{damaged}");
+        }
+        assert!(v.get("b").unwrap().is_some());
     }
 
     #[test]
