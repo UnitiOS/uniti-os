@@ -211,7 +211,12 @@ pub fn card(c: &mut Ctx, x: &Json) -> Option<Card> {
         "constraint" => Body::Constraint(Constraint {
             concept: concept_name(c, "concept"),
             message: p.read(c, "message", |c, v| c.by_language(v)),
-            rule: rule(c),
+            rule: {
+                c.constraint = true;
+                let rule = rule(c);
+                c.constraint = false;
+                rule
+            },
         }),
         "action_kind" => system::action_kind(c, &p),
         "read_rule" => system::read_rule(c, &p),

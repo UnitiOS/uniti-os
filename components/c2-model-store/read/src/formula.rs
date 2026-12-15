@@ -285,6 +285,15 @@ const NAMED: &[&str] = &[
 /// `action_parts`.
 const ACTION_PARTS: &[&str] = &["kind", "task", "on_behalf_of"];
 
+/// The state before the action, and the action itself, are read only in a
+/// constraint (CALC-40): a helper a constraint uses is given them as
+/// arguments.
+fn only_in_a_constraint(c: &mut Ctx, what: &str) {
+    if !c.constraint {
+        c.bad("CALC-40", format!("{what} is written only in a constraint"));
+    }
+}
+
 /// A formula tree. Reading never stops: a node that cannot be read is a
 /// hole, and its finding says why.
 pub fn node(c: &mut Ctx, x: &Json) -> Node {
@@ -346,7 +355,10 @@ pub fn node(c: &mut Ctx, x: &Json) -> Node {
         }
         "this" => simple(c, Node::This),
         "T" => simple(c, Node::T),
-        "this_action" => simple(c, Node::ThisAction),
+        "this_action" => {
+            only_in_a_constraint(c, "this_action");
+            simple(c, Node::ThisAction)
+        }
         "contributions" => simple(c, Node::Contributions),
         "reader" | "question_time" | "subject" | "subject_key" => {
             if !c.own_values.contains(&op) {
@@ -528,6 +540,9 @@ fn call(c: &mut Ctx, x: &Json) -> Node {
     let Some(name) = name else {
         return Node::Hole;
     };
+    if name == "before_action" {
+        only_in_a_constraint(c, "before_action");
+    }
     let Some(form) = call_form(&name) else {
         c.at("name", |c| c.shape(format!("{name:?} is not an operation")));
         return Node::Hole;
