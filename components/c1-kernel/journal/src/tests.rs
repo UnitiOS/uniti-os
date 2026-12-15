@@ -129,13 +129,13 @@ fn only_the_one_writing_is_read() {
 #[test]
 fn groups_take_their_positions_and_come_back_in_order() {
     let dir = folder("groups");
-    let mut j = Journal::open(&dir).unwrap();
+    let mut j = Journal::open(&dir, 0).unwrap();
     assert_eq!(j.last(), 0);
     j.append(&[action(1)]).unwrap();
     j.append(&[action(2), action(3), action(4)]).unwrap();
     assert_eq!(j.last(), 4);
     drop(j);
-    let j = Journal::open(&dir).unwrap();
+    let j = Journal::open(&dir, 0).unwrap();
     assert!(j.broken().is_none());
     let rs = records(&j);
     let shape: Vec<_> = rs.iter().map(|r| (r.position, r.group)).collect();
@@ -147,7 +147,7 @@ fn groups_take_their_positions_and_come_back_in_order() {
 #[test]
 fn segments_close_at_the_limit_and_link() {
     let dir = folder("segments");
-    let mut j = Journal::open_with_limit(&dir, 1).unwrap();
+    let mut j = Journal::open_with_limit(&dir, 0, 1).unwrap();
     for n in 1..=3 {
         j.append(&[action(n)]).unwrap();
     }
@@ -156,7 +156,7 @@ fn segments_close_at_the_limit_and_link() {
     for first in [1, 2, 3, 4] {
         assert!(segment(&dir, first).exists(), "segment {first}");
     }
-    let mut j = Journal::open_with_limit(&dir, 1).unwrap();
+    let mut j = Journal::open_with_limit(&dir, 0, 1).unwrap();
     assert!(j.broken().is_none());
     assert_eq!(j.last(), 5);
     j.append(&[action(6)]).unwrap();
@@ -166,7 +166,7 @@ fn segments_close_at_the_limit_and_link() {
 #[test]
 fn reading_from_a_position_skips_the_segments_before_it() {
     let dir = folder("from");
-    let mut j = Journal::open_with_limit(&dir, 1).unwrap();
+    let mut j = Journal::open_with_limit(&dir, 0, 1).unwrap();
     for n in 1..=3 {
         j.append(&[action(n)]).unwrap();
     }
@@ -178,20 +178,71 @@ fn reading_from_a_position_skips_the_segments_before_it() {
     })
     .unwrap();
     assert_eq!(got, [3, 4]);
-    // A segment skipped is still checked by its links.
-    fs::write(segment(&dir, 2), b"").unwrap();
+    // The segment just before is the one the first record links to.
+    fs::write(segment(&dir, 1), b"").unwrap();
+    assert!(j.read_from(3, |_| true).is_ok());
+    fs::write(segment(&dir, 3), b"").unwrap();
     assert!(matches!(j.read_from(4, |_| true), Err(Fault::Broken(_))));
+}
+
+/// Long enough that a position is found by halving, not by reading all.
+#[test]
+fn every_position_is_found_in_a_long_segment() {
+    let dir = folder("long");
+    let mut j = Journal::open(&dir, 0).unwrap();
+    for n in (1..1000).step_by(2) {
+        j.append(&[action(n), action(n + 1)]).unwrap();
+    }
+    assert!(fs::metadata(segment(&dir, 1)).unwrap().len() > 300_000);
+    for from in (1..=1000).step_by(7).chain([2, 999, 1000]) {
+        let mut got = Vec::new();
+        j.read_from(from, |r| {
+            got.push(r.position);
+            got.len() < 3
+        })
+        .unwrap();
+        let want: Vec<u64> = (from..=1000).take(3).collect();
+        assert_eq!(got, want);
+    }
+    assert!(j.read_from(1001, |_| panic!("past the last")).is_ok());
+}
+
+#[test]
+fn a_journal_that_ends_before_what_was_confirmed_is_broken() {
+    let dir = folder("early");
+    let mut j = Journal::open(&dir, 0).unwrap();
+    for n in 1..=3 {
+        j.append(&[action(n)]).unwrap();
+    }
+    drop(j);
+    assert!(Journal::open(&dir, 3).unwrap().broken().is_none());
+    let path = segment(&dir, 1);
+    let whole = fs::read(&path).unwrap();
+    // The last line cut short: without more, as a crash leaves it; not when
+    // it is known to have been confirmed. Nothing is cut then.
+    let cut = &whole[..whole.len() - 9];
+    fs::write(&path, cut).unwrap();
+    let mut j = Journal::open(&dir, 3).unwrap();
+    assert!(j.broken().is_some_and(|b| b.why.contains("position 3")));
+    assert_eq!(j.last(), 2);
+    assert!(j.append(&[action(3)]).is_err());
+    assert_eq!(fs::read(&path).unwrap(), cut);
+    // The whole journal lost.
+    fs::remove_file(&path).unwrap();
+    let j = Journal::open(&dir, 3).unwrap();
+    assert!(j.broken().is_some());
+    assert_eq!(j.last(), 0);
 }
 
 #[test]
 fn a_line_cut_short_by_a_crash_is_cut() {
     let dir = folder("torn");
-    let mut j = Journal::open(&dir).unwrap();
+    let mut j = Journal::open(&dir, 0).unwrap();
     j.append(&[action(1)]).unwrap();
     drop(j);
     let line = record::write(2, Some("sha256:x"), (2, 2), &action(2));
     append_raw(&segment(&dir, 1), &line[..line.len() / 2]);
-    let mut j = Journal::open(&dir).unwrap();
+    let mut j = Journal::open(&dir, 0).unwrap();
     assert!(j.broken().is_none());
     assert_eq!(j.last(), 1);
     j.append(&[action(2)]).unwrap();
@@ -202,7 +253,7 @@ fn a_line_cut_short_by_a_crash_is_cut() {
 /// line where each record ends.
 fn two_groups() -> Vec<Vec<u8>> {
     let full = folder("full");
-    let mut k = Journal::open(&full).unwrap();
+    let mut k = Journal::open(&full, 0).unwrap();
     k.append(&[action(1)]).unwrap();
     k.append(&[action(2), action(3), action(4)]).unwrap();
     let bytes = fs::read(segment(&full, 1)).unwrap();
@@ -216,12 +267,12 @@ fn two_groups() -> Vec<Vec<u8>> {
 fn a_group_not_finished_is_cut_whole() {
     let lines = two_groups();
     let dir = folder("unfinished");
-    let mut j = Journal::open(&dir).unwrap();
+    let mut j = Journal::open(&dir, 0).unwrap();
     j.append(&[action(1)]).unwrap();
     drop(j);
     // As a crash leaves it: two whole records of the group, the third lost.
     append_raw(&segment(&dir, 1), &[&lines[1][..], &lines[2][..]].concat());
-    let mut j = Journal::open(&dir).unwrap();
+    let mut j = Journal::open(&dir, 0).unwrap();
     assert!(j.broken().is_none(), "{:?}", j.broken());
     assert_eq!(j.last(), 1);
     // Exactly as before the group: the same chain goes on.
@@ -236,7 +287,7 @@ fn a_whole_line_that_cannot_be_read_breaks_the_chain() {
     let dir = folder("unreadable");
     fs::create_dir_all(&dir).unwrap();
     fs::write(segment(&dir, 1), lines.concat()).unwrap();
-    let j = Journal::open(&dir).unwrap();
+    let j = Journal::open(&dir, 0).unwrap();
     assert_eq!(j.broken().map(|b| b.line), Some(3));
     // Nothing was cut: a person decides.
     assert_eq!(fs::read(segment(&dir, 1)).unwrap(), lines.concat());
@@ -245,7 +296,7 @@ fn a_whole_line_that_cannot_be_read_breaks_the_chain() {
 #[test]
 fn a_changed_record_breaks_the_chain_and_closes_writing() {
     let dir = folder("changed");
-    let mut j = Journal::open(&dir).unwrap();
+    let mut j = Journal::open(&dir, 0).unwrap();
     for n in 1..=3 {
         j.append(&[action(n)]).unwrap();
     }
@@ -254,7 +305,7 @@ fn a_changed_record_breaks_the_chain_and_closes_writing() {
     let text = String::from_utf8(fs::read(&path).unwrap()).unwrap();
     let changed = text.replacen("\"source\":\"direct\"", "\"source\":\"import\"", 1);
     fs::write(&path, changed).unwrap();
-    let mut j = Journal::open(&dir).unwrap();
+    let mut j = Journal::open(&dir, 0).unwrap();
     let b = j.broken().cloned().unwrap();
     assert_eq!(b.line, 2, "{b}");
     assert!(j.append(&[action(4)]).is_err());
@@ -266,7 +317,7 @@ fn a_changed_record_breaks_the_chain_and_closes_writing() {
 #[test]
 fn a_changed_closed_segment_is_found_by_its_links() {
     let dir = folder("closed");
-    let mut j = Journal::open_with_limit(&dir, 1).unwrap();
+    let mut j = Journal::open_with_limit(&dir, 0, 1).unwrap();
     for n in 1..=3 {
         j.append(&[action(n)]).unwrap();
     }
@@ -278,7 +329,7 @@ fn a_changed_closed_segment_is_found_by_its_links() {
         text.replace("\"source\":\"direct\"", "\"source\":\"other\""),
     )
     .unwrap();
-    let j = Journal::open_with_limit(&dir, 1).unwrap();
+    let j = Journal::open_with_limit(&dir, 0, 1).unwrap();
     assert_eq!(
         j.broken().map(|b| b.segment.as_str()),
         Some("000000000003.journal")
@@ -288,12 +339,12 @@ fn a_changed_closed_segment_is_found_by_its_links() {
 #[test]
 fn a_missing_segment_breaks_the_chain() {
     let dir = folder("missing");
-    let mut j = Journal::open_with_limit(&dir, 1).unwrap();
+    let mut j = Journal::open_with_limit(&dir, 0, 1).unwrap();
     for n in 1..=3 {
         j.append(&[action(n)]).unwrap();
     }
     drop(j);
     fs::remove_file(segment(&dir, 2)).unwrap();
-    let j = Journal::open_with_limit(&dir, 1).unwrap();
+    let j = Journal::open_with_limit(&dir, 0, 1).unwrap();
     assert!(j.broken().is_some());
 }

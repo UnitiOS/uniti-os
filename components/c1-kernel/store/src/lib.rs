@@ -4,13 +4,13 @@
 //! (door 1), read through the doors that read.
 //!
 //! Specification (v1.0.6): `specification/spec/3-components/c1-kernel/04-doors.md`,
-//! doors 1, 2, 4, 5, 6, 9 (birth, the register), 10, 11, 13, and finding
+//! doors 1, 2, 3, 4, 5, 6, 9 (birth, the register), 10, 11, 13, and finding
 //! an action by its actor and request key (D-28, D-48, D-155, D-364);
 //! `03-content.md`, reading at two times and the relation to the model
 //! (D-45, D-46); `05-physical-form.md`, paths 1, 2, 7 and rows 1 – 3, 10,
 //! 11 (D-117, D-142, D-153, D-238, D-306); door 7, attachments (D-34,
 //! D-196, D-364); search (D-122, D-198); the approved findings F-2, F-4,
-//! F-5, and F-6 (`docs/findings.md`).
+//! F-5, F-6, F-15, and F-16 (`docs/findings.md`).
 //!
 //! | In the folder | Holds | Kind |
 //! |---|---|---|
@@ -27,6 +27,12 @@
 //! disk (D-142): what they lack is taken again from the journal — on
 //! opening, and before the next group.
 //!
+//! **A journal that lost records is not taken for a new one** (F-15): the
+//! value store and the indexes say how far it was confirmed, and one that
+//! ends before that is a broken chain — nothing is cut, forgotten, or
+//! built again. *Stated openly:* the very last group lost, with the indexes
+//! lost too, looks like a crash before it was confirmed.
+//!
 //! **Writing closes** when the chain does not hold (D-238): the kernel stays
 //! readable, every write is refused, and it opens again only when the chain
 //! passes its check again (D-240) — here, when it is opened again and holds.
@@ -34,6 +40,7 @@
 mod attachments;
 mod error;
 mod reading;
+mod scan;
 mod search;
 
 use std::collections::BTreeSet;
@@ -51,6 +58,7 @@ pub use error::{AddError, Closed, Error};
 pub use kernel_read::AsOf;
 pub use kernel_values::{Kind, Property, Refused};
 pub use reading::{Ask, Holding, Period};
+pub use scan::{Filter, Scan};
 pub use search::{Found, Match, Search};
 
 const JOURNAL: &str = "journal";
@@ -110,7 +118,14 @@ impl Kernel {
         }
         std::fs::create_dir_all(folder)?;
         Values::open(&folder.join(VALUES))?.birth(kind, zone)?;
-        Kernel::open(folder)
+        let kernel = Kernel::open(folder)?;
+        // The names of what was made reach the disk too, the folder's own
+        // among them.
+        kernel_files::sync_dir(folder)?;
+        if let Some(parent) = folder.parent().filter(|p| !p.as_os_str().is_empty()) {
+            kernel_files::sync_dir(parent)?;
+        }
+        Ok(kernel)
     }
 
     /// Opens the kernel born in an organisation's folder. A chain that does
@@ -124,18 +139,15 @@ impl Kernel {
             return Err(Error::NotBorn);
         };
         let zone_seconds = offset(&zone)?;
-        let journal = Journal::open(&folder.join(JOURNAL))?;
+        // How far the journal was confirmed, by what followed it: the
+        // indexes take a group only once its records are on the disk.
+        let index = Index::open(&folder.join(INDEX)).map_err(Error::Index)?;
+        let indexed = index.last().map_err(Error::Index)?.map_or(0, |l| l.0);
+        let known = values.confirmed()?.max(indexed);
+        let journal = Journal::open(&folder.join(JOURNAL), known)?;
         let closed = journal.broken().cloned().map(Closed::Chain);
         if closed.is_none() {
             values.forget_after(journal.last())?;
-        }
-        let mut index = Index::open(&folder.join(INDEX)).map_err(Error::Index)?;
-        let mut indexed = index.last().map_err(Error::Index)?.map_or(0, |l| l.0);
-        if indexed > journal.last() && closed.is_none() {
-            // Indexes of another journal: built again. With the chain
-            // broken they are kept as they are: reading goes on (D-238).
-            index.clear().map_err(Error::Index)?;
-            indexed = 0;
         }
         let files = Files::open(&folder.join(ATTACHMENTS), &folder.join(FILES))?;
         let mut kernel = Kernel {
@@ -272,7 +284,7 @@ impl Kernel {
             }
         }
         self.values
-            .put(&entries)
+            .put(follows, &entries)
             .map_err(|e| AddError::Disk(e.to_string()))?;
         if let Err(e) = self.journal.append(actions) {
             let c = Closed::Storing(e.to_string());
@@ -350,7 +362,6 @@ impl Kernel {
             wanted.retain(|a| self.index.searchable().contains(a));
         }
         if self.index.follow(&wanted).map_err(Error::Index)? {
-            self.index.clear().map_err(Error::Index)?;
             self.indexed = 0;
             self.catch_up()?;
         }
@@ -460,6 +471,8 @@ fn flush(
 mod attachment_tests;
 #[cfg(test)]
 mod reading_tests;
+#[cfg(test)]
+mod scan_tests;
 #[cfg(test)]
 mod search_tests;
 #[cfg(test)]

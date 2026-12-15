@@ -93,6 +93,15 @@ fn how(written: &str, asked: &str) -> Option<Match> {
     part.then_some(Match::Part)
 }
 
+/// How a text matches another, letters folded to small; `None` if it does
+/// not. Nothing matches an empty text.
+pub fn matches(written: &str, asked: &str) -> Option<Match> {
+    let asked = fold(asked);
+    (!asked.is_empty())
+        .then(|| how(&fold(written), &asked))
+        .flatten()
+}
+
 fn fold(s: &str) -> String {
     s.to_lowercase()
 }
@@ -105,10 +114,24 @@ impl Index {
 
     /// Follows the register's marks. A mark taken away removes the values
     /// at once. A mark added to a property that has facts needs the values
-    /// of the past: gives `true`, and the caller builds the indexes again
-    /// — after which they follow `wanted`.
+    /// of the past: the indexes are emptied in the same step, following
+    /// `wanted`, and it gives `true` — the caller fills them again from the
+    /// journal. A crash leaves them as they were, or empty and to be filled
+    /// on opening; never following a mark whose values they lack.
     pub fn follow(&mut self, wanted: &BTreeSet<String>) -> Result<bool, Error> {
         let tx = self.db.transaction()?;
+        let mut past = false;
+        for added in wanted.difference(&self.searchable) {
+            past |= tx
+                .prepare("SELECT EXISTS (SELECT 1 FROM indexed_fact WHERE property = ?1)")?
+                .query_row(params![added], |row| row.get::<_, bool>(0))?;
+        }
+        if past {
+            crate::make_again(&tx, wanted)?;
+            tx.commit()?;
+            self.searchable = wanted.clone();
+            return Ok(true);
+        }
         for gone in self.searchable.difference(wanted) {
             tx.execute(
                 "DELETE FROM indexed_text WHERE rowid IN
@@ -120,22 +143,11 @@ impl Index {
                 params![gone],
             )?;
         }
-        let mut past = false;
-        for added in wanted.difference(&self.searchable) {
-            past |= tx
-                .prepare("SELECT EXISTS (SELECT 1 FROM indexed_fact WHERE property = ?1)")?
-                .query_row(params![added], |row| row.get::<_, bool>(0))?;
-        }
         tx.execute("DELETE FROM indexed_searchable", [])?;
-        for address in wanted {
-            tx.execute(
-                "INSERT INTO indexed_searchable (address) VALUES (?1)",
-                params![address],
-            )?;
-        }
+        write_searchable(&tx, wanted)?;
         tx.commit()?;
         self.searchable = wanted.clone();
-        Ok(past)
+        Ok(false)
     }
 
     pub(crate) fn read_searchable(&mut self) -> Result<(), Error> {
@@ -144,16 +156,6 @@ impl Index {
             .prepare("SELECT address FROM indexed_searchable")?
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
-        Ok(())
-    }
-
-    pub(crate) fn write_searchable(&self) -> Result<(), Error> {
-        for address in &self.searchable {
-            self.db.execute(
-                "INSERT OR IGNORE INTO indexed_searchable (address) VALUES (?1)",
-                params![address],
-            )?;
-        }
         Ok(())
     }
 
@@ -218,6 +220,20 @@ impl Index {
         });
         Ok(out)
     }
+}
+
+/// Notes the addresses the search index follows.
+pub(crate) fn write_searchable(
+    tx: &Transaction<'_>,
+    searchable: &BTreeSet<String>,
+) -> Result<(), Error> {
+    for address in searchable {
+        tx.execute(
+            "INSERT OR IGNORE INTO indexed_searchable (address) VALUES (?1)",
+            params![address],
+        )?;
+    }
+    Ok(())
 }
 
 fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<(String, String, String)> {

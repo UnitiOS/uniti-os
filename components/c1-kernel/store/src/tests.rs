@@ -167,11 +167,14 @@ fn values_of_a_group_the_journal_never_took_are_forgotten() {
     // A crash after the values of position 2 were kept, before its record.
     let mut v = Values::open(&dir.join("values.sqlite")).unwrap();
     let key = action(2).facts[0].id.to_string();
-    v.put(&[Entry {
-        key: key.clone(),
-        position: 2,
-        value: r#"{"text":"half"}"#.into(),
-    }])
+    v.put(
+        1,
+        &[Entry {
+            key: key.clone(),
+            position: 2,
+            value: r#"{"text":"half"}"#.into(),
+        }],
+    )
     .unwrap();
     drop(v);
     let mut k = Kernel::open(&dir).unwrap();
@@ -213,6 +216,63 @@ fn a_broken_chain_closes_writing_and_reading_goes_on() {
     // Its values are all still there: nothing was forgotten.
     let v = Values::open(&dir.join("values.sqlite")).unwrap();
     assert!(v.get(action(2).facts[0].id.as_str()).unwrap().is_some());
+}
+
+/// The kernel in `dir` opens closed for writing, and forgets nothing.
+fn closed_with_nothing_forgotten(dir: &std::path::Path) {
+    let mut k = Kernel::open(dir).unwrap();
+    assert!(
+        matches!(k.closed(), Some(Closed::Chain(b)) if b.why.contains("was confirmed")),
+        "{:?}",
+        k.closed()
+    );
+    let last = k.last();
+    assert!(matches!(
+        k.add(last, &[action(9)]),
+        Err(AddError::WritingClosed(_))
+    ));
+    drop(k);
+    let v = Values::open(&dir.join("values.sqlite")).unwrap();
+    for n in 1..=3 {
+        let key = action(n).facts[0].id.clone();
+        assert!(v.get(key.as_str()).unwrap().is_some(), "value of {n}");
+    }
+}
+
+fn three_actions(name: &str) -> PathBuf {
+    let dir = folder(name);
+    let mut k = born(&dir);
+    for n in 1..=3 {
+        k.add(n - 1, &[action(n)]).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn a_journal_lost_closes_writing_and_forgets_nothing() {
+    let dir = three_actions("lost");
+    fs::remove_file(dir.join("journal/000000000001.journal")).unwrap();
+    closed_with_nothing_forgotten(&dir);
+    // The indexes lost too: the value store knows.
+    for file in ["index.sqlite", "index.sqlite-wal", "index.sqlite-shm"] {
+        let _ = fs::remove_file(dir.join(file));
+    }
+    closed_with_nothing_forgotten(&dir);
+}
+
+#[test]
+fn an_older_journal_put_back_closes_writing() {
+    let dir = three_actions("older");
+    let path = dir.join("journal/000000000001.journal");
+    let text = fs::read_to_string(&path).unwrap();
+    let two: String = text.split_inclusive('\n').take(2).collect();
+    fs::write(&path, two).unwrap();
+    closed_with_nothing_forgotten(&dir);
+    // The whole journal put back, the kernel opens and writes again.
+    fs::write(&path, text).unwrap();
+    let mut k = Kernel::open(&dir).unwrap();
+    assert!(k.closed().is_none());
+    assert_eq!(k.add(3, &[action(4)]), Ok(4));
 }
 
 #[test]

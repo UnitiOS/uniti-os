@@ -82,6 +82,9 @@ pub enum Error {
     /// A search asked a property the register does not mark `searchable`
     /// (D-198).
     NotSearchable(String),
+    /// A range has at least one bound, and both are numbers of one unit,
+    /// dates, or instants (D-364).
+    NotARange,
 }
 
 impl fmt::Display for Error {
@@ -102,6 +105,10 @@ impl fmt::Display for Error {
             Error::WritingClosed(c) => write!(f, "writing is closed: {c}"),
             Error::Unregistered(p) => write!(f, "{p} is not in the register"),
             Error::Behind => write!(f, "the indexes are behind the journal"),
+            Error::NotARange => write!(
+                f,
+                "a range is between numbers of one unit, dates, or instants"
+            ),
             Error::NotSearchable(p) => write!(f, "{p} is not marked searchable"),
         }
     }

@@ -4,7 +4,7 @@
 //!
 //! Specification (v1.0.6): `specification/spec/3-components/c1-kernel/05-physical-form.md`,
 //! row 11, paths 1, 2, 7, and "search by written values"; `04-doors.md`,
-//! doors 2, 4, 5, 10, 11, and finding an action by its actor and request key
+//! doors 2, 3, 4, 5, 10, 11, and finding an action by its actor and request key
 //! (D-28, D-48, D-122, D-198, D-364; F-6). In SQLite (D-151), the file
 //! `index.sqlite` of the organisation's folder.
 //!
@@ -12,6 +12,7 @@
 //! |---|---|---|
 //! | `indexed_action` | Action: its position, identifier, actor, request key, recorded time, and its frame — the action without its facts, written as in the journal | Provenance; the guard's knowledge of actions; finding an action by actor and request key |
 //! | `indexed_fact` | Fact, keyed by entity, property, position, place — **the per-entity index** | Doors 2, 4, 5; the guard's knowledge of facts and entities |
+//! | — its index by property | The same, keyed by property, then entity | Door 3 |
 //! | `indexed_reference` | Fact whose value refers to an entity, keyed by the entity referred to | Door 10 |
 //! | `indexed_attachment` | File an action names, with the action's position | Door 7: a file's holders (D-306); keeping a file named |
 //! | `indexed_searchable`, `indexed_searched`, `indexed_text` | Text value of a property marked `searchable` | Door 11 (`search.rs`) |
@@ -38,10 +39,10 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 pub use held::Snapshot;
 pub use rusqlite::Error;
-pub use search::{Candidate, Match};
+pub use search::{Candidate, Match, matches};
 
 /// The version of these tables. Another one is dropped and built again.
-pub const FORMAT: &str = "3";
+pub const FORMAT: &str = "4";
 
 const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS indexed_mark (
@@ -71,6 +72,7 @@ const TABLES: &str = "
         recorded INTEGER NOT NULL,
         PRIMARY KEY (entity, property, position, place)
     ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS indexed_fact_property ON indexed_fact (property);
     CREATE TABLE IF NOT EXISTS indexed_reference (
         referred TEXT NOT NULL,
         entity TEXT NOT NULL,
@@ -165,18 +167,11 @@ impl Index {
     }
 
     /// Empties every table, to be built again from the first action; the
-    /// search index keeps following the same addresses.
+    /// search index keeps following the same addresses. All or nothing.
     pub fn clear(&mut self) -> Result<(), Error> {
-        self.db.execute_batch(DROP)?;
-        self.db.execute_batch(search::DROP)?;
-        self.db.execute_batch(TABLES)?;
-        self.db.execute_batch(search::TABLES)?;
-        self.db.execute(search::SECURE, [])?;
-        self.db.execute(
-            "INSERT INTO indexed_mark (name, value) VALUES ('format', ?1)",
-            params![FORMAT],
-        )?;
-        self.write_searchable()
+        let tx = self.db.transaction()?;
+        make_again(&tx, &self.searchable)?;
+        tx.commit()
     }
 
     fn mark(&self, name: &str) -> Result<Option<String>, Error> {
@@ -213,38 +208,50 @@ impl Index {
              FROM indexed_fact WHERE entity = ?1 AND property = ?2
              ORDER BY position, place",
         )?;
-        let rows = q.query_map(params![entity.as_str(), property], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, Option<String>>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, i64>(5)?,
-                row.get::<_, i64>(6)?,
-                row.get::<_, i64>(7)?,
-            ))
-        })?;
+        let mut rows = q.query(params![entity.as_str(), property])?;
         let mut out = Vec::new();
-        for r in rows {
-            let (fact, kind, valid, target, version, position, place, recorded) = r?;
-            out.push(Row {
-                fact: Fact {
-                    id: id(&fact)?,
-                    entity: entity.clone(),
-                    property: property.to_owned(),
-                    value: None,
-                    valid: Time::parse(&valid).ok_or_else(|| bad(valid.clone()))?,
-                    kind: FactKind::named(&kind).ok_or_else(|| bad(kind.clone()))?,
-                    target: target.as_deref().map(id).transpose()?,
-                    version,
-                },
-                position: uint(position),
-                recorded,
-                place: usize::try_from(place).unwrap_or(0),
-            });
+        while let Some(row) = rows.next()? {
+            out.push(read_row(row, entity, property)?);
         }
         Ok(out)
+    }
+
+    /// Every entity with facts of a property, in order of its identifier,
+    /// each given to `each` with its facts in order of position, until
+    /// `each` answers `false`.
+    pub fn each_with(
+        &self,
+        property: &str,
+        mut each: impl FnMut(Id, Vec<Row>) -> bool,
+    ) -> Result<(), Error> {
+        let mut q = self.db.prepare(
+            "SELECT id, kind, valid, target, version, position, place, recorded, entity
+             FROM indexed_fact WHERE property = ?1
+             ORDER BY entity, position, place",
+        )?;
+        let mut rows = q.query(params![property])?;
+        let mut now: Option<(Id, Vec<Row>)> = None;
+        while let Some(row) = rows.next()? {
+            let entity = row.get_ref(8)?.as_str()?;
+            match &mut now {
+                Some((e, held)) if e.as_str() == entity => {
+                    held.push(read_row(row, e, property)?);
+                }
+                _ => {
+                    let entity = id(entity)?;
+                    let first = read_row(row, &entity, property)?;
+                    if let Some((e, held)) = now.replace((entity, vec![first]))
+                        && !each(e, held)
+                    {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        if let Some((e, held)) = now {
+            each(e, held);
+        }
+        Ok(())
     }
 
     /// The properties an entity has facts of, in order of address.
@@ -327,6 +334,42 @@ impl Index {
             .prepare("SELECT EXISTS (SELECT 1 FROM indexed_fact WHERE instr(valid, 'T') = 0)")?
             .query_row([], |row| row.get(0))
     }
+}
+
+/// A fact from its row: its identifier, kind, valid time, target, version,
+/// position, place, and recorded time, in this order.
+fn read_row(row: &rusqlite::Row<'_>, entity: &Id, property: &str) -> Result<Row, Error> {
+    let (fact, kind, valid): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
+    let target: Option<String> = row.get(3)?;
+    Ok(Row {
+        fact: Fact {
+            id: id(&fact)?,
+            entity: entity.clone(),
+            property: property.to_owned(),
+            value: None,
+            valid: Time::parse(&valid).ok_or_else(|| bad(valid))?,
+            kind: FactKind::named(&kind).ok_or_else(|| bad(kind))?,
+            target: target.as_deref().map(id).transpose()?,
+            version: row.get(4)?,
+        },
+        position: uint(row.get(5)?),
+        recorded: row.get(7)?,
+        place: usize::try_from(row.get::<_, i64>(6)?).unwrap_or(0),
+    })
+}
+
+/// Every table dropped and made again, empty, the search index following
+/// `searchable`.
+pub(crate) fn make_again(tx: &Transaction<'_>, searchable: &BTreeSet<String>) -> Result<(), Error> {
+    for tables in [DROP, search::DROP, TABLES, search::TABLES] {
+        tx.execute_batch(tables)?;
+    }
+    tx.execute(search::SECURE, [])?;
+    tx.execute(
+        "INSERT INTO indexed_mark (name, value) VALUES ('format', ?1)",
+        params![FORMAT],
+    )?;
+    search::write_searchable(tx, searchable)
 }
 
 fn add_action(

@@ -14,6 +14,7 @@
 //! | **What is kept** | The key, the position of the action that wrote it, and the value's writing (`kernel-journal`'s `value`) |
 //! | **Durable** | Every group in one transaction, forced to the disk before the journal's records are written: a value is always there for a confirmed record |
 //! | **A crash between the two** | Values of positions past the journal's last are of a group never confirmed: [`Values::forget_after`] removes them on opening |
+//! | **What was confirmed** | With every group, in the same transaction, the position it follows: a confirmed one, so a journal that ends before it has lost records (F-15) |
 //! | **Destroyed** | `secure_delete` is on: a removed value is overwritten in the file, not only unlinked — the seam for redaction (D-55), built with it |
 //!
 //! **The kernel's register** — its kind, its zone, one value or many per
@@ -28,6 +29,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 pub use register::{Kind, Property, Refused};
 pub use rusqlite::Error;
+
+/// The name in the register's table of the position last known confirmed.
+const CONFIRMED: &str = "confirmed";
 
 /// One organisation's value store.
 #[derive(Debug)]
@@ -66,10 +70,12 @@ impl Values {
         Ok(Values { db })
     }
 
-    /// Keeps the values of one group, all or nothing, durably. A key is
-    /// never kept twice: the identifiers it is made of are used once.
-    pub fn put(&mut self, entries: &[Entry]) -> Result<(), Error> {
+    /// Keeps the values of one group, all or nothing, durably, and with them
+    /// that position `follows`, the one the group follows, was confirmed. A
+    /// key is never kept twice: the identifiers it is made of are used once.
+    pub fn put(&mut self, follows: u64, entries: &[Entry]) -> Result<(), Error> {
         let tx = self.db.transaction()?;
+        register::set(&tx, CONFIRMED, &follows.to_string())?;
         {
             let mut insert =
                 tx.prepare("INSERT INTO held_value (key, position, value) VALUES (?1, ?2, ?3)")?;
@@ -78,6 +84,13 @@ impl Values {
             }
         }
         tx.commit()
+    }
+
+    /// A position known to be confirmed, the last but the group after it; 0
+    /// if none was noted.
+    pub fn confirmed(&self) -> Result<u64, Error> {
+        let noted = self.setting(CONFIRMED)?;
+        Ok(noted.and_then(|p| p.parse().ok()).unwrap_or(0))
     }
 
     /// The value kept under a key.
@@ -122,9 +135,11 @@ mod tests {
     #[test]
     fn values_are_kept_and_found_again() {
         let (path, mut v) = store("kept");
-        v.put(&[entry("a", 1), entry("b", 1)]).unwrap();
+        v.put(0, &[entry("a", 1), entry("b", 1)]).unwrap();
+        v.put(1, &[]).unwrap();
         drop(v);
         let v = Values::open(&path).unwrap();
+        assert_eq!(v.confirmed().unwrap(), 1, "noted with no value too");
         assert_eq!(v.get("a").unwrap().as_deref(), Some(r#"{"text":"a"}"#));
         assert_eq!(v.get("c").unwrap(), None);
     }
@@ -132,16 +147,17 @@ mod tests {
     #[test]
     fn a_group_is_kept_all_or_nothing() {
         let (_, mut v) = store("group");
-        v.put(&[entry("a", 1)]).unwrap();
-        assert!(v.put(&[entry("b", 2), entry("a", 2)]).is_err());
+        v.put(0, &[entry("a", 1)]).unwrap();
+        assert!(v.put(1, &[entry("b", 2), entry("a", 2)]).is_err());
         assert_eq!(v.get("b").unwrap(), None);
+        assert_eq!(v.confirmed().unwrap(), 0);
     }
 
     #[test]
     fn values_of_a_group_never_confirmed_are_forgotten() {
         let (_, mut v) = store("forget");
-        v.put(&[entry("a", 1)]).unwrap();
-        v.put(&[entry("b", 2), entry("c", 3)]).unwrap();
+        v.put(0, &[entry("a", 1)]).unwrap();
+        v.put(1, &[entry("b", 2), entry("c", 3)]).unwrap();
         assert_eq!(v.forget_after(1).unwrap(), 2);
         assert!(v.get("a").unwrap().is_some() && v.get("c").unwrap().is_none());
     }

@@ -7,9 +7,10 @@
 //! | The kind of the kernel (D-40) | Its birth (door 9) | Never |
 //! | The default time zone, an offset such as `+07:00` (VALUE-10) | Its birth; its correction by the write gate (door 9) | Only while no fact has a date as its valid time (D-54) — checked by the kernel's store, which knows the facts |
 //! | One value or many, per property address | The installation path, for every address a module version brings (door 9) | Never: changing it needs a new address (`form/04` §2.9). Written again the same, it is kept; written otherwise, refused |
+//! | The last position known to be confirmed (F-15) | Every group added, with its values | With every group |
 //! | Whether a property is **searchable**, per address (D-198; F-6) | The installation path, with the number of values (door 9) | With any version: the last written holds, and the search index follows it |
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{Error, Values};
 
@@ -102,21 +103,22 @@ pub(crate) const TABLES: &str = "
         searchable INTEGER NOT NULL
     ) WITHOUT ROWID;";
 
+/// Writes one entry of the kernel's own.
+pub(crate) fn set(db: &Connection, name: &str, value: &str) -> Result<(), Error> {
+    db.prepare(
+        "INSERT INTO register_kernel (name, value) VALUES (?1, ?2)
+         ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+    )?
+    .execute(params![name, value])?;
+    Ok(())
+}
+
 impl Values {
-    fn setting(&self, name: &str) -> Result<Option<String>, Error> {
+    pub(crate) fn setting(&self, name: &str) -> Result<Option<String>, Error> {
         self.db
             .prepare("SELECT value FROM register_kernel WHERE name = ?1")?
             .query_row(params![name], |row| row.get(0))
             .optional()
-    }
-
-    fn set(&self, name: &str, value: &str) -> Result<(), Error> {
-        self.db.execute(
-            "INSERT INTO register_kernel (name, value) VALUES (?1, ?2)
-             ON CONFLICT (name) DO UPDATE SET value = excluded.value",
-            params![name, value],
-        )?;
-        Ok(())
     }
 
     /// The kind written at birth; `None` if the kernel was never born. A
@@ -148,7 +150,7 @@ impl Values {
 
     /// Writes a corrected zone; the caller has checked that it may.
     pub fn correct_zone(&mut self, zone: &str) -> Result<(), Error> {
-        self.set("zone", zone)
+        set(&self.db, "zone", zone)
     }
 
     /// Whether an address holds many values; `None` if it was never
