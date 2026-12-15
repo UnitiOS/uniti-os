@@ -93,7 +93,8 @@ A hook ([`.claude/hooks/guard_paths.py`](.claude/hooks/guard_paths.py)) refuses 
 | **The account** | **For now, the system's owner's account** on the repository's host. The host cannot tell the coding agent from the system's owner, so the rules below rest on this file — keep them exactly |
 | **Working branches** | Named `stage-N/<topic>`. The coding agent pushes them and opens requests to merge **without asking each time** |
 | **The main branch** | Protected: a change only through a request to merge, never by a push. **Only the system's owner merges**, from the report. **The coding agent never merges, never approves, never pushes to `main`, never changes a protection** — even though the account could |
-| **A request to merge** | Carries its report: the part of the specification it implements and its version, and the findings it follows; what changed, in the words of the business; the tests run and their results; what was decided alone; the libraries added or updated, with the reviewer's report. **Short and readable without the code** |
+| **A request to merge** | Carries its report: the part of the specification it implements and its version, and the findings it follows; what changed, in the words of the business; **the table of rules checked** (B-3); the tests run and their results; what was decided alone; the libraries added or updated, with the reviewer's report. **Short and readable without the code** |
+| **Before a request to merge** | *(B-3)* **The change is checked against the standard and the specification, rule by rule, from their text and not from memory.** The report carries the table: each rule, whether it is met, and its evidence. **A departure from them, or a choice kept for ever, goes to the system's owner before the request is opened.** What touches data that is kept, security, or the core of calculation is also checked by a separate session ([the reviewer](.claude/agents/conformance-reviewer.md)), and again after a correction it asked for |
 | **Commits** | Small, each with a message that names what it holds; the decisions and findings it follows named by ID. **The author's e-mail is the host's private "noreply" address**, never a personal one (D-387) |
 
 **Never without the system's owner's approval:** making anything public, creating an account or a service, spending money, pushing to `main` of any repository, pushing or tagging the specification, changing the settings of the repository's host.
@@ -153,6 +154,7 @@ In [`.claude/`](.claude/):
 | | Does |
 |---|---|
 | [`library-update-reviewer`](.claude/agents/library-update-reviewer.md) | Reviews an update of a library by a fixed list; its report is attached to the request to merge (D-329) |
+| [`conformance-reviewer`](.claude/agents/conformance-reviewer.md) | Checks a change against the text of the standard and the specification, rule by rule, before its request to merge is opened (B-3) |
 | [`outside-agent-test-runner`](.claude/agents/outside-agent-test-runner.md) | Runs the outside agent's test for a stage's capability (D-326, D-327), **from a folder outside the workspace**, so that no rule of work reaches the agent tested |
 | [`spec-findings-writer`](.claude/agents/spec-findings-writer.md) | Writes a finding into [`docs/findings.md`](docs/findings.md), status proposed — never decides it (D-292, D-399) |
 | [The guard](.claude/hooks/guard_paths.py) — a hook before every edit | Refuses an edit in another repository of the workspace or inside a submodule (§2) |
