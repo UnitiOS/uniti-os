@@ -5,7 +5,7 @@ use std::fmt;
 /// The kinds of reason, a closed list (CALC-28): those of the standard, in
 /// the order of its table (`form/06` §2.9) — the topmost is reported when
 /// members with no order fail for several reasons (CALC-52) —, then the two
-/// of the system's extensions (D-102).
+/// of the system's extensions (D-102), in this order (F-19).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Reason {
     EmptyValue,
