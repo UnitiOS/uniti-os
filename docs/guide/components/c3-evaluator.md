@@ -23,6 +23,14 @@
 
 ## Other notes for building
 
+- **The order of building in stage 1:** the values (done: the crate `evaluator-value`); then formulas and constraints over facts, with doors 3 and 6, held against the standard's conformance cases; then the examples of the birth package and the default read rules. The formulas are read from the graph's intermediate representation; names in them are resolved by the linker first.
+- **The values** — exact fractions, units, dates, instants, ranges — are in `value/`, apart from any fact. A fraction is held in two 64-bit parts and computed in 128 bits, and falls back to large numbers (`num-bigint`) only when it must: 14 million prices times quantities, with their units, summed in a second on one core (the first gate asked for 1 million). 360 steps of interest, reduced at every step, take 16 ms; the note below on reducing once at the end is for level 4, stage 2.
+- *F-19:* **a value an operation does not take** has the reason "outside the domain of the function"; a number too large is never a result; **a unit on a fact has one writing**, read by `Unit::read`.
+- **Held against the reference calculator:** `tools/corpus/values.py` draws about 66,500 operations on numbers, units, and times from a fixed seed, has the standard's calculator do each, and the test `value/tests/judged.rs` compares the results, the reason kinds included, at every check. It caught nothing but a difference of writing; it stays, since every later change of the arithmetic is judged by it.
+- *Known:* only a power has a limit of size. Numbers multiplied again and again may still grow without one, and reducing them grows slow — 6 s at a million bits, measured by the library's reviewer; the counts of work (D-102) are to hold this for free questions, and the load test to look at it for frozen rules.
+- **The units' fixed relations** are in one table, `shared/src/unit.rs`, for every component, since the standard states them in words only; a test holds its codes against the standard's list. A new version of that list needs the table extended.
+- *Open for formulas:* an instant may lie between two seconds inside a rule, and a fact cannot hold it; what a computed property gives then is settled with formulas.
+
 - *From [honest answers](../../../specification/spec/3-components/c3-evaluator.md#honest-answers):* what is cheap, and the number of "too costly", are set in implementation, in the load test (D-91, D-155).
 - *From [what is kept ready](../../../specification/spec/3-components/c3-evaluator.md#what-is-kept-ready) (D-370):* the evaluator of an organisation is **long-lived in memory inside the one program** — not a process of the operating system — while the organisation is awake; its kept values in memory with a limit, on disk past it (D-150), with snapshots for sleep and recovery (D-155).
 
