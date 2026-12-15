@@ -33,3 +33,4 @@ The stages of building that touch the write gate are in the row "Stages" of [the
 ## Other notes for building
 
 - *From [order and actions at the same time](../../../specification/spec/3-components/c4-write-gate.md#order-and-actions-at-the-same-time), point 6, hot items:* when the queue starts is set in implementation, in the load test ([C1 closing](../../../specification/spec/3-components/c1-kernel/06-closing.md#closing), D-155).
+- *From [F-13](../../findings.md), point 9:* stage 3 holds one fence more, built in **1e** with the others — `correct_value` and `retract_value` only when the responsible party holds `may_repair` (`no_right_repair`), and never on a property marked `setting` (`action_not_fitting_kind`). The write gate's manifest declares the three addresses.

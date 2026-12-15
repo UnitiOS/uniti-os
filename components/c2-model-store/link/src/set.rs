@@ -440,7 +440,24 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
                         if let Some(property) =
                             l.resolve(m, &format!("{path}.to.property"), property, Kind::Property)
                         {
-                            set.contributions.entry(property).or_default().push(address);
+                            let (of, short) = property.rsplit_once('/').unwrap_or_default();
+                            let open = l
+                                .members
+                                .get(of)
+                                .and_then(|m| m.cards.as_ref()?.get(short))
+                                .is_some_and(
+                                    |c| matches!(&c.body, Body::Computed(c) if c.open == Some(true)),
+                                );
+                            if open {
+                                set.contributions.entry(property).or_default().push(address);
+                            } else {
+                                l.bad(
+                                    m,
+                                    &format!("{path}.to.property"),
+                                    "CALC-32",
+                                    format!("{property} is not an open computed property: nothing is contributed to it"),
+                                );
+                            }
                         }
                     }
                 }

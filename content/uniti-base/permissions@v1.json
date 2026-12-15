@@ -1329,41 +1329,28 @@
     "may_repair": {
       "concept": "Person",
       "definition": {
-        "en": "May correct or retract a value: administrators; a module may add more."
+        "en": "May correct or retract any value, of any module: the organisation's administrators. A module cannot add more; it lets its own data be repaired by a kind of action of its own."
       },
       "form": "computed",
       "formula": {
         "a": {
-          "from": {
-            "op": "this"
-          },
-          "name": "is_administrator",
-          "op": "get"
+          "op": "this"
         },
         "b": {
-          "args": [
-            {
-              "op": "contributions"
-            },
-            {
-              "bind": [
-                "c"
-              ],
-              "body": {
-                "name": "c",
-                "op": "name"
-              }
-            }
-          ],
-          "name": "any_match",
-          "op": "call"
+          "from": {
+            "args": [],
+            "name": "this_organisation",
+            "op": "helper"
+          },
+          "name": "administrators",
+          "op": "get"
         },
-        "op": "or"
+        "op": "in"
       },
       "label": {
         "en": "May repair"
       },
-      "open": true,
+      "open": false,
       "result": {
         "type": "yes_no"
       }

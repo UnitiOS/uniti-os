@@ -50,20 +50,26 @@ fn every_base_module_reads_with_no_finding() {
     );
 }
 
-#[test]
-fn the_base_modules_link_with_the_standards_party() {
+/// The standard's `uniti/party` from the module corpus; `None` outside CI
+/// where the corpus is not there.
+fn party() -> Option<Module> {
     let Some(corpus) = std::env::var_os("UNITI_CORPUS") else {
         assert!(std::env::var_os("CI").is_none(), "UNITI_CORPUS is not set");
         eprintln!("base modules: UNITI_CORPUS not set; linking skipped (run scripts/ci/check.sh)");
-        return;
+        return None;
     };
-    let party = std::fs::read_dir(Path::new(&corpus).join("standard/party"))
+    let path = std::fs::read_dir(Path::new(&corpus).join("standard/party"))
         .expect("the standard's party module in the corpus")
         .map(|e| e.expect("an entry").path())
         .find(|p| p.extension().is_some_and(|x| x == "json"))
         .expect("uniti/party");
-    let (party, _) = model_store_read::read_text(&std::fs::read_to_string(party).expect("party"))
-        .expect("party");
+    let text = std::fs::read_to_string(path).expect("party");
+    Some(model_store_read::read_text(&text).expect("party").0)
+}
+
+#[test]
+fn the_base_modules_link_with_the_standards_party() {
+    let Some(party) = party() else { return };
     let modules = base_modules();
     let mut store: Vec<&Module> = modules.iter().collect();
     store.push(&party);
@@ -76,4 +82,30 @@ fn the_base_modules_link_with_the_standards_party() {
     assert!(findings.is_empty(), "{findings:#?}");
     assert_eq!(set.modules.len(), 4);
     assert!(set.action_kinds.len() >= 20, "{}", set.action_kinds.len());
+}
+
+/// No module gives more people the right to repair any value of any module
+/// (F-13, point 9); another right stays open to it (F-9).
+#[test]
+fn no_module_widens_the_right_to_repair() {
+    let Some(party) = party() else { return };
+    let modules = base_modules();
+    for (right, refused) in [("may_repair", true), ("may_freeze", false)] {
+        let text = format!(
+            r#"{{"module":"a/shop","version":"v1",
+            "forms":{{"module":"1","contribution":"1","formula":"1"}},
+            "uses":{{"uniti-base/permissions":"v1","uniti-base/system":"v1","uniti/party":"v1"}},
+            "content":{{"cashiers":{{"form":"contribution",
+                "to":{{"concept":"Person","property":"{right}"}},
+                "formula":{{"op":"value","value":{{"yes_no":true}}}}}}}}}}"#
+        );
+        let (shop, findings) = model_store_read::read_text(&text).expect("a document");
+        assert!(findings.is_empty(), "{findings:?}");
+        let mut store: Vec<&Module> = modules.iter().collect();
+        store.extend([&party, &shop]);
+        let set = model_store_link::link(&[("a/shop", "v1")], &store);
+        let checks: Vec<&str> = set.findings.iter().map(|f| f.check).collect();
+        let expected: &[&str] = if refused { &["CALC-32"] } else { &[] };
+        assert_eq!(checks, expected, "{right}: {:?}", set.findings);
+    }
 }
