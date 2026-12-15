@@ -80,7 +80,8 @@ impl Instant {
         written::write_instant(self.seconds.as_whole()?, self.offset)
     }
 
-    /// Whether some offset can write it. Not whether its own can: two equal
+    /// Up to one day of UTC past each end of the calendar, which covers every
+    /// offset (F-19). Not whether its own offset can write it: two equal
     /// instants must not differ in what can be computed from them.
     fn in_calendar(&self) -> bool {
         let (first, past) = ((DAYS.0 - 1) * DAY, (DAYS.1 + 2) * DAY);
@@ -364,7 +365,8 @@ impl Iterator for Pieces {
         };
         self.next += 1;
         let end = match self.beside_end(self.next) {
-            Some((at, Ordering::Less | Ordering::Equal)) => at,
+            Some((at, Ordering::Less)) => at,
+            // The end as the range has it, at its own offset.
             _ => self.range.end.clone(),
         };
         Some(Range { start, end })
@@ -478,6 +480,8 @@ mod tests {
             .collect::<Result<_, _>>()
             .expect("spans");
         assert_eq!(hours, vec![by("1", "hour"); 12]);
+        let pieces = last.split(&by("6", "hour")).expect("a step");
+        assert_eq!(pieces.last().expect("a piece").end(), last.end());
         for at in ["9999-12-31T22:00:00+07:00", "9999-12-31T10:00:00-05:00"] {
             assert!(t(at).shift(&by("12", "hour")).is_ok(), "{at}");
             let far = t(at).shift(&by("3", "day")).expect_err("past");
