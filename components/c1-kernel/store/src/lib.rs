@@ -10,7 +10,7 @@
 //! (D-45, D-46); `05-physical-form.md`, paths 1, 2, 7 and rows 1 – 3, 10,
 //! 11 (D-117, D-142, D-153, D-238, D-306); door 7, attachments (D-34,
 //! D-196, D-364); search (D-122, D-198); the approved findings F-2, F-4,
-//! F-5, F-6, F-15, and F-16 (`docs/findings.md`).
+//! F-5, F-6, F-15, F-16, and F-21 (`docs/findings.md`).
 //!
 //! | In the folder | Holds | Kind |
 //! |---|---|---|
@@ -18,6 +18,12 @@
 //! | `values.sqlite` | The value store and the register (`kernel-values`) | Truth |
 //! | `attachments/`, `files.sqlite` | The attachment store and its waiting room (`kernel-files`) | Truth |
 //! | `index.sqlite` | The per-entity index, the references, the actions, the files they name, the search index (`kernel-index`) | Derived |
+//! | `kernel.lock` | Nothing: held while the kernel is open | Neither |
+//!
+//! **One at a time** (F-21): a kernel is opened once, by one program; a
+//! second opening is refused before it reads or changes anything. Opening
+//! forgets the values of a group whose records are not in the journal — a
+//! group another program is just storing looks the same.
 //!
 //! **Adding a group** holds three steps in order (D-97): the guard — still
 //! valid? —, numbering, durable storing — the values first, then the
@@ -33,6 +39,11 @@
 //! built again. *Stated openly:* the very last group lost, with the indexes
 //! lost too, looks like a crash before it was confirmed.
 //!
+//! **A value that cannot be read is never passed over** (F-21): a value the
+//! store lacks, or holds damaged, is refused where it is asked; the indexes,
+//! built without it, note its fact, and the doors that find facts by their
+//! value — 10, 11 — are refused while it could be among the answers.
+//!
 //! **Writing closes** when the chain does not hold (D-238): the kernel stays
 //! readable, every write is refused, and it opens again only when the chain
 //! passes its check again (D-240) — here, when it is opened again and holds.
@@ -44,6 +55,7 @@ mod scan;
 mod search;
 
 use std::collections::BTreeSet;
+use std::fs::{File, TryLockError};
 use std::path::Path;
 
 use kernel_files::Files;
@@ -66,6 +78,7 @@ const VALUES: &str = "values.sqlite";
 const INDEX: &str = "index.sqlite";
 const ATTACHMENTS: &str = "attachments";
 const FILES: &str = "files.sqlite";
+const LOCK: &str = "kernel.lock";
 
 /// The indexes take this many actions in one transaction when catching up.
 const BATCH: usize = 1000;
@@ -97,6 +110,23 @@ pub struct Kernel {
     /// The last position the indexes hold.
     indexed: u64,
     closed: Option<Closed>,
+    /// Held until the kernel is dropped, after everything else it holds;
+    /// the system lets it go if the program stops.
+    _lock: File,
+}
+
+/// Takes the folder for this kernel alone (F-21).
+fn lock(folder: &Path) -> Result<File, Error> {
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(folder.join(LOCK))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(Error::InUse),
+        Err(TryLockError::Error(e)) => Err(Error::Io(e)),
+    }
 }
 
 fn offset(zone: &str) -> Result<i64, Error> {
@@ -110,15 +140,16 @@ impl Kernel {
     /// starting facts — is added through door 1.
     pub fn birth(folder: &Path, kind: Kind, zone: &str) -> Result<Kernel, Error> {
         offset(zone)?;
+        std::fs::create_dir_all(folder)?;
+        let held = lock(folder)?;
         let journal = folder.join(JOURNAL);
         let born =
             folder.join(VALUES).is_file() && Values::open(&folder.join(VALUES))?.kind()?.is_some();
         if born || journal.read_dir().is_ok_and(|mut d| d.next().is_some()) {
             return Err(Error::Register(Refused::Born));
         }
-        std::fs::create_dir_all(folder)?;
         Values::open(&folder.join(VALUES))?.birth(kind, zone)?;
-        let kernel = Kernel::open(folder)?;
+        let kernel = Kernel::open_held(folder, held)?;
         // The names of what was made reach the disk too, the folder's own
         // among them.
         kernel_files::sync_dir(folder)?;
@@ -128,12 +159,18 @@ impl Kernel {
         Ok(kernel)
     }
 
-    /// Opens the kernel born in an organisation's folder. A chain that does
-    /// not hold opens it closed for writing.
+    /// Opens the kernel born in an organisation's folder, for this caller
+    /// alone until it is dropped. A chain that does not hold opens it closed
+    /// for writing.
     pub fn open(folder: &Path) -> Result<Kernel, Error> {
         if !folder.join(VALUES).is_file() {
             return Err(Error::NotBorn);
         }
+        let held = lock(folder)?;
+        Kernel::open_held(folder, held)
+    }
+
+    fn open_held(folder: &Path, held: File) -> Result<Kernel, Error> {
         let mut values = Values::open(&folder.join(VALUES))?;
         let (Some(kind), Some(zone)) = (values.kind()?, values.zone()?) else {
             return Err(Error::NotBorn);
@@ -160,7 +197,9 @@ impl Kernel {
             zone_seconds,
             indexed,
             closed,
+            _lock: held,
         };
+        kernel.take_values_put_back()?;
         kernel.follow_marks()?;
         kernel.catch_up()?;
         Ok(kernel)
@@ -186,6 +225,39 @@ impl Kernel {
         }
     }
 
+    /// The indexes are emptied, to be built again, when a value they lacked
+    /// can be read now: it was put back (F-21). Past a broken chain they are
+    /// kept as they are (F-4, 12).
+    fn take_values_put_back(&mut self) -> Result<(), Error> {
+        if self.closed.is_some() {
+            return Ok(());
+        }
+        for u in self.index.unread().map_err(Error::Index)? {
+            if value_of(&self.values, &u.fact)?.is_some() {
+                self.index.clear().map_err(Error::Index)?;
+                self.indexed = 0;
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuses, naming the value, when the indexes were built without a
+    /// value of one of `properties` — of any, if none is named: what is
+    /// found by its value may lack an answer (F-21).
+    fn every_value_read(&self, properties: Option<&[String]>) -> Result<(), Error> {
+        let unread = self.index.unread().map_err(Error::Index)?;
+        let one = unread
+            .into_iter()
+            .find(|u| properties.is_none_or(|ps| ps.contains(&u.property)));
+        one.map_or(Ok(()), |u| {
+            Err(Error::ValueMissing {
+                position: u.position,
+                key: kernel_journal::value_key(&u.fact),
+            })
+        })
+    }
+
     /// The indexes take what the journal holds past them. A chain that
     /// breaks on the way closes writing; the indexes keep what they took.
     fn catch_up(&mut self) -> Result<(), Error> {
@@ -203,7 +275,14 @@ impl Kernel {
         let mut batch: Vec<(u64, Action)> = Vec::new();
         let mut failed = None;
         let read = journal.read_from(*indexed + 1, |r| {
-            batch.push((r.position, with_values_found(values, r)));
+            let position = r.position;
+            match with_values_found(values, r) {
+                Ok(a) => batch.push((position, a)),
+                Err(e) => {
+                    failed = Some(e);
+                    return false;
+                }
+            }
             if batch.len() >= BATCH
                 && let Err(e) = flush(index, &mut batch, indexed)
             {
@@ -419,9 +498,10 @@ impl Kernel {
     }
 
     fn value(&self, position: u64, fact: &Id) -> Result<kernel_form::Value, Error> {
-        let key = kernel_journal::value_key(fact);
-        let json = self.json(position, key.clone())?;
-        value::read(&json).ok_or(Error::ValueMissing { position, key })
+        value_of(&self.values, fact)?.ok_or_else(|| Error::ValueMissing {
+            position,
+            key: kernel_journal::value_key(fact),
+        })
     }
 
     fn json(&self, position: u64, key: String) -> Result<Json, Error> {
@@ -434,22 +514,25 @@ impl Kernel {
     }
 }
 
+/// The value of a fact; `None` if the store lacks it, or holds what is no
+/// value. A store that cannot be read is an error, never a missing value.
+fn value_of(values: &Values, fact: &Id) -> Result<Option<kernel_form::Value>, Error> {
+    let text = values.get(&kernel_journal::value_key(fact))?;
+    Ok(text
+        .and_then(|t| shared::json::read(&t).ok())
+        .and_then(|j| value::read(&j)))
+}
+
 /// A record with the values of its facts that the value store holds — what
-/// the indexes need, never failing on a value destroyed.
-fn with_values_found(values: &Values, r: Record) -> Action {
+/// the indexes need: one redacted is gone, one missing the indexes note.
+fn with_values_found(values: &Values, r: Record) -> Result<Action, Error> {
     let mut a = r.action;
     for f in &mut a.facts {
         if f.kind.has_value() {
-            let key = kernel_journal::value_key(&f.id);
-            f.value = values
-                .get(&key)
-                .ok()
-                .flatten()
-                .and_then(|t| shared::json::read(&t).ok())
-                .and_then(|j| value::read(&j));
+            f.value = value_of(values, &f.id)?;
         }
     }
-    a
+    Ok(a)
 }
 
 fn flush(
@@ -471,6 +554,8 @@ fn flush(
 mod attachment_tests;
 #[cfg(test)]
 mod reading_tests;
+#[cfg(test)]
+mod safety_tests;
 #[cfg(test)]
 mod scan_tests;
 #[cfg(test)]

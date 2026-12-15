@@ -16,6 +16,7 @@
 //! | `indexed_reference` | Fact whose value refers to an entity, keyed by the entity referred to | Door 10 |
 //! | `indexed_attachment` | File an action names, with the action's position | Door 7: a file's holders (D-306); keeping a file named |
 //! | `indexed_searchable`, `indexed_searched`, `indexed_text` | Text value of a property marked `searchable` | Door 11 (`search.rs`) |
+//! | `indexed_unread` | Fact whose value the value store did not give, unless redacted | Doors 10 and 11 refuse rather than leave it out in silence (F-21) |
 //! | `indexed_mark` | The format of these tables, and the last position taken | Catching up, rebuilding |
 //!
 //! **No value is kept here** but the identifier a reference names and the
@@ -42,7 +43,7 @@ pub use rusqlite::Error;
 pub use search::{Candidate, Match, matches};
 
 /// The version of these tables. Another one is dropped and built again.
-pub const FORMAT: &str = "4";
+pub const FORMAT: &str = "5";
 
 const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS indexed_mark (
@@ -85,6 +86,11 @@ const TABLES: &str = "
         fingerprint TEXT NOT NULL,
         position INTEGER NOT NULL,
         PRIMARY KEY (fingerprint, position)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS indexed_unread (
+        fact TEXT PRIMARY KEY NOT NULL,
+        position INTEGER NOT NULL,
+        property TEXT NOT NULL
     ) WITHOUT ROWID;";
 
 const DROP: &str = "
@@ -92,7 +98,17 @@ const DROP: &str = "
     DROP TABLE IF EXISTS indexed_action;
     DROP TABLE IF EXISTS indexed_fact;
     DROP TABLE IF EXISTS indexed_reference;
-    DROP TABLE IF EXISTS indexed_attachment;";
+    DROP TABLE IF EXISTS indexed_attachment;
+    DROP TABLE IF EXISTS indexed_unread;";
+
+/// A fact taken without its value, and not redacted: what its value refers
+/// to, or says, the indexes do not know (F-21).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unread {
+    pub fact: Id,
+    pub position: u64,
+    pub property: String,
+}
 
 /// A fact as the index holds it — its value left out —, with what reading
 /// needs of its action.
@@ -191,8 +207,9 @@ impl Index {
             .optional()
     }
 
-    /// Takes actions in order of position, each with the values it states
-    /// — a value missing only leaves its reference out. In one transaction.
+    /// Takes actions in order of position, each with the values it states;
+    /// a fact whose value is missing is noted ([`Index::unread`]). In one
+    /// transaction.
     pub fn add(&mut self, actions: &[(u64, &Action)]) -> Result<(), Error> {
         let tx = self.db.transaction()?;
         for (position, a) in actions {
@@ -278,6 +295,24 @@ impl Index {
         for p in pairs {
             let (entity, property) = p?;
             out.push((id(&entity)?, property));
+        }
+        Ok(out)
+    }
+
+    /// The facts taken without their value, and not redacted since, in
+    /// order of position.
+    pub fn unread(&self) -> Result<Vec<Unread>, Error> {
+        let mut q = self.db.prepare(
+            "SELECT fact, position, property FROM indexed_unread ORDER BY position, fact",
+        )?;
+        let mut rows = q.query([])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push(Unread {
+                fact: id(row.get_ref(0)?.as_str()?)?,
+                position: uint(row.get(1)?),
+                property: row.get(2)?,
+            });
         }
         Ok(out)
     }
@@ -407,6 +442,10 @@ fn add_action(
          VALUES (?1, ?2, ?3, ?4)",
     )?;
     let mut forget = tx.prepare("DELETE FROM indexed_reference WHERE fact = ?1")?;
+    let mut unread =
+        tx.prepare("INSERT INTO indexed_unread (fact, position, property) VALUES (?1, ?2, ?3)")?;
+    // Destroyed on purpose, not missing.
+    let mut redacted = tx.prepare("DELETE FROM indexed_unread WHERE fact = ?1")?;
     for (place, f) in a.facts.iter().enumerate() {
         fact.execute(params![
             f.entity.as_str(),
@@ -428,8 +467,12 @@ fn add_action(
                 f.id.as_str()
             ])?;
         }
+        if f.kind.has_value() && f.value.is_none() {
+            unread.execute(params![f.id.as_str(), int(position)?, f.property])?;
+        }
         if let (FactKind::Redaction, Some(target)) = (f.kind, &f.target) {
             forget.execute(params![target.as_str()])?;
+            redacted.execute(params![target.as_str()])?;
         }
         search::add_fact(tx, searchable, f)?;
     }

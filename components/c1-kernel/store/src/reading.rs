@@ -240,7 +240,9 @@ impl Kernel {
 
     /// **Door 10 — who refers to these entities**: for each, every fact in
     /// force at `t` as known at `r` whose value refers to it, optionally
-    /// only of some properties (D-56). A redacted value refers to no one.
+    /// only of some properties (D-56). A redacted value refers to no one;
+    /// one that cannot be read may refer to any, so the question is refused
+    /// (F-21).
     pub fn referring(
         &self,
         referred: &[Id],
@@ -249,6 +251,7 @@ impl Kernel {
         properties: Option<&[String]>,
     ) -> Result<Vec<Vec<Holding>>, Error> {
         self.ready()?;
+        self.every_value_read(properties)?;
         let mut frames = Frames::new();
         let mut out = Vec::new();
         for target in referred {

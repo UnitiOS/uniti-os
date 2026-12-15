@@ -65,6 +65,7 @@ name = "The kernel's state"
 files = [
     "the organisation's folder: the journal's segments (journal/)",
     "the organisation's folder: the attachment store (attachments/)",
+    "the organisation's folder: the lock held while the kernel is open (kernel.lock)",
 ]
 tables = [
     "the value store and the register, SQLite (values.sqlite)",

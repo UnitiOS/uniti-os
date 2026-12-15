@@ -48,7 +48,8 @@ pub struct Found {
 
 impl Kernel {
     /// **Door 11.** The entities in order of their best match: exact, then
-    /// the start of a word, then a part; then by the value written.
+    /// the start of a word, then a part; then by the value written. Refused
+    /// while a value of one of the properties cannot be read (F-21).
     pub fn search(&self, s: &Search) -> Result<Vec<Found>, Error> {
         self.ready()?;
         if let Some(p) = s
@@ -58,6 +59,7 @@ impl Kernel {
         {
             return Err(Error::NotSearchable(p.clone()));
         }
+        self.every_value_read(Some(&s.properties))?;
         let mut out: Vec<Found> = Vec::new();
         if s.limit == 0 {
             return Ok(out);
