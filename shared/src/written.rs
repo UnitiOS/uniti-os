@@ -65,6 +65,78 @@ fn days_in(year: u32, month: u32) -> u32 {
     }
 }
 
+/// The first and the last day a date can be written for: 0000-01-01 and
+/// 9999-12-31.
+pub const DAYS: (i64, i64) = (-719_528, 2_932_896);
+
+/// The days since 1970-01-01 of a day of the calendar, years 0 – 9999 (the
+/// civil calendar, H. Hinnant).
+pub fn civil_days(year: i64, month: u32, day: u32) -> Option<i64> {
+    let y = u32::try_from(year).ok().filter(|y| *y <= 9999)?;
+    if !(1..=12).contains(&month) || day < 1 || day > days_in(y, month) {
+        return None;
+    }
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let year_of_era = y.rem_euclid(400);
+    let month_from_march = i64::from((month + 9) % 12);
+    let day_of_year = (153 * month_from_march + 2) / 5 + i64::from(day) - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    Some(era * 146_097 + day_of_era - 719_468)
+}
+
+/// The year, month, and day of a day counted since 1970-01-01.
+pub fn civil(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let day_of_era = z.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_from_march = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
+    let month = (month_from_march + 2) % 12 + 1;
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    (year, month as u32, day as u32)
+}
+
+/// The number of days of a month.
+pub fn month_length(year: i64, month: u32) -> Option<u32> {
+    let year = u32::try_from(year).ok()?;
+    (1..=12).contains(&month).then(|| days_in(year, month))
+}
+
+/// The one writing of a day counted since 1970-01-01; `None` outside the
+/// four digits of a year.
+pub fn write_date(days: i64) -> Option<String> {
+    if !(DAYS.0..=DAYS.1).contains(&days) {
+        return None;
+    }
+    let (y, m, d) = civil(days);
+    Some(format!("{y:04}-{m:02}-{d:02}"))
+}
+
+/// The one writing of an offset, in seconds east of UTC, of whole minutes.
+pub fn write_offset(seconds: i64) -> String {
+    let (sign, s) = (if seconds < 0 { '-' } else { '+' }, seconds.abs());
+    format!("{sign}{:02}:{:02}", s / 3600, s % 3600 / 60)
+}
+
+/// The one writing of an instant, seconds since 1970-01-01T00:00:00Z, read
+/// at an offset; `None` outside the four digits of a year.
+pub fn write_instant(seconds: i64, offset: i64) -> Option<String> {
+    let local = seconds.checked_add(offset)?;
+    let (day, time) = (local.div_euclid(86_400), local.rem_euclid(86_400));
+    Some(format!(
+        "{}T{:02}:{:02}:{:02}{}",
+        write_date(day)?,
+        time / 3600,
+        time % 3600 / 60,
+        time % 60,
+        write_offset(offset)
+    ))
+}
+
 /// The days of a date since 1970-01-01, if it is written as ISO 8601:
 /// `2026-10-06`.
 pub fn date_days(s: &str) -> Option<i64> {
@@ -73,17 +145,7 @@ pub fn date_days(s: &str) -> Option<i64> {
         return None;
     };
     let (y, m, d) = (digits(y, 4)?, digits(m, 2)?, digits(d, 2)?);
-    if !(1..=12).contains(&m) || d < 1 || d > days_in(y, m) {
-        return None;
-    }
-    // The days from the civil calendar (H. Hinnant), for years 0 – 9999.
-    let y = i64::from(y) - i64::from(m <= 2);
-    let era = y / 400;
-    let year_of_era = y - era * 400;
-    let month_from_march = i64::from((m + 9) % 12);
-    let day_of_year = (153 * month_from_march + 2) / 5 + i64::from(d) - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    Some(era * 146_097 + day_of_era - 719_468)
+    civil_days(i64::from(y), m, d)
 }
 
 /// ISO 8601: `2026-10-06`, a day of the calendar.
@@ -183,6 +245,25 @@ mod tests {
         assert!(instant("2026-10-06T09:00:00+07:00"));
         assert!(!instant("2026-10-06T12:00:00") && !instant("2026-10-06T24:00:00+00:00"));
         assert!(!instant("2026-10-06T09:00:0é+07:00"));
+    }
+
+    #[test]
+    fn times_are_written_back() {
+        for days in (DAYS.0..=DAYS.1).step_by(97).chain([DAYS.1]) {
+            let written = write_date(days).expect("a year of four digits");
+            assert_eq!(date_days(&written), Some(days), "{written}");
+        }
+        assert_eq!(write_date(DAYS.0).as_deref(), Some("0000-01-01"));
+        assert_eq!(write_date(DAYS.1).as_deref(), Some("9999-12-31"));
+        assert_eq!(
+            (write_date(DAYS.0 - 1), write_date(DAYS.1 + 1)),
+            (None, None)
+        );
+        for t in ["2026-10-06T09:00:00+07:00", "1969-12-31T23:59:59-05:30"] {
+            let (at, zone) = (instant_seconds(t), offset_seconds(&t[19..]));
+            let written = write_instant(at.expect(t), zone.expect(t));
+            assert_eq!(written.as_deref(), Some(t));
+        }
     }
 
     #[test]
