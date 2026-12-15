@@ -5,6 +5,8 @@
 //! that no two disagree. The list itself is content; the fixed relations are
 //! stated there in words only, so they are written here, and a test holds
 //! the codes against the list.
+//! A new unit needs a change here, until the form of a list of units is
+//! decided (F-20).
 
 /// Units that convert into one another by a fixed factor. A currency is a
 /// group of its own: an exchange rate is a fact (CALC-25). Calendar months

@@ -21,7 +21,8 @@ pub enum Reason {
     Redacted,
     DeclaredByRule,
     LimitOfSteps,
-    /// A value the operation does not take (F-19).
+    /// A value the operation does not take. For the core operations a
+    /// departure from the standard, whose list does not hold it (F-19).
     OutsideDomain,
 }
 

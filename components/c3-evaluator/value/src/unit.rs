@@ -132,8 +132,8 @@ impl Unit {
         out
     }
 
-    /// Reads the one writing of a unit on a fact (F-19), as it is shown:
-    /// `IDR/day`, `cm³/kg`.
+    /// Reads a unit as it is shown, and only so: `IDR/day`, `cm³/kg`. How a
+    /// fact writes a unit is not decided yet (F-19, point 4).
     pub fn read(s: &str) -> Option<Unit> {
         let mut parts = Vec::new();
         for (i, between) in s.split('/').enumerate() {
@@ -175,7 +175,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_unit_has_one_writing() {
+    fn a_unit_is_read_as_it_is_shown() {
         for s in ["IDR", "day", "IDR/day", "cm³/kg", "cm²·kg/day²/m"] {
             assert_eq!(Unit::read(s).expect(s).to_string(), s);
         }
