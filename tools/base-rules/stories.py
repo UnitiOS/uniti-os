@@ -467,8 +467,8 @@ STORIES = [
         ("Rina sees of the proposal to Sari", sees("rina", "one", at(5)), []),
         ("Sari sees of it", sees("sari", "one", at(5)), ["there", "approver", "task", "carried_out", "status"]),
     ]),
-    # What the rules cannot refuse, and a fence of the write gate must (F-27,
-    # proposed): said to have been something else before, accepted here.
+    # What the rules cannot refuse, and a fence of the write gate must (F-27):
+    # said to have been something else before, accepted here.
     ("NOT CLOSED BY THE RULES: something else before it was what it is", WITH_THE_CLUB, [
         FOUNDED, passkey("sari", 1), *importer("dewi", 2),
         ("Dewi says Sari was a club in 2020, with an e-mail", direct(
