@@ -193,8 +193,8 @@ class Judge:
 
     def sees(self, rows: list[dict], reader: str, entity: str, when: str) -> set[str]:
         """What the reader sees of an entity: "there", and the properties with
-        a rule that opens them. No organisation's closing is among the base
-        modules."""
+        a rule that opens them. A closing, the organisation's own, is not known
+        here and is refused; a rule for a concept above the entity's is not followed."""
         doc = {"module": "a/story", "version": "v1", "uses": self.uses, "content": {"step": {
             "form": "example", "kind": "compute", "title": "A step", "explanation": "A step",
             "zone": ZONE, "facts": {"recorded": "2020-01-01", "rows": rows}}}}
@@ -218,7 +218,11 @@ class Judge:
         for module, doc in self.docs.items():
             known = self.known_to(module)
             for name, card in doc["content"].items():
-                if card["form"] != "read_rule" or not opens(module, name):
+                if card["form"] != "read_rule":
+                    continue
+                if card.get("closes"):
+                    raise ValueError(f"{name}: a rule that closes is not run here")
+                if not opens(module, name):
                     continue
                 named = card["applies_to"].get("properties")
                 if named is not None:

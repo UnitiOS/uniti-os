@@ -4,6 +4,8 @@ or, for a step `sees`, what the reader sees (none: not even that it is there).""
 
 from __future__ import annotations
 
+import copy
+
 
 def at(day: int, hour: int = 9) -> str:
     return f"2026-12-{day:02}T{hour:02}:00:00+07:00"
@@ -104,9 +106,17 @@ MAIL = {"module": "a/mail", "version": "v1", "uses": {"uniti-base/system": "v1",
             "connect": {"form": "action_kind", "entities": {"system": {"is": "new", "concept": "OutsideSystem"}},
                         "given": {"name": {"entity": "system", "property": "name", "required": True}}}}}
 
+# A module of another owner that says the roles and the details of the base
+# modules of a concept of its own: allowed (CONCEPT-7).
+CLUB = {"module": "a/club", "version": "v1", "uses": {"uniti-base/system": "v1", "uniti/party": "v1",
+        "uniti-base/permissions": "v1"}, "forms": {}, "applies_to": {"Club": {
+            "members": {}, "administrators": {}, "email": {}, "client_kind": {}, "revoked": {}, "used_by": {}}},
+        "content": {"Club": {"form": "concept", "label": {"en": "Club"}, "definition": {"en": "A club."}}}}
+
 ALONE: list[dict] = []
 WITH_THE_SHOP = [SHOP]
 WITH_THE_MAIL = [MAIL]
+WITH_THE_CLUB = [CLUB]
 
 # What a person sees of themselves, and an administrator of every person.
 DETAILS = ["there", "person_name", "email", "own_language", "can_log_in", "is_member", "is_administrator",
@@ -205,7 +215,7 @@ STORIES = [
             "entity": "nusantara", "property": "time_zone", "value": text("+08:00"),
             "kind": "replacement", "target": "nusantara.time_zone"}), [ROLES, OWN + "organisation"]),
         ("Dewi changes the language", direct("dewi", at(4), fact("nusantara", "language", text("en"))),
-         ["who_changes_settings", ROLES]),
+         ["who_changes_settings"]),
         ("Dewi records a passkey of her own for Sari", direct(
             "dewi", at(4), fact("key_false", "type", a("Passkey")), fact("key_false", "holder", to("sari")),
             fact("key_false", "handle", text("h-dewi"))), [OWN + "passkey"]),
@@ -450,5 +460,64 @@ STORIES = [
         ("Rina sees of Claude", sees("rina", "claude", at(5)), ["there", "name", "client"]),
         ("Rina sees of the proposal to Sari", sees("rina", "one", at(5)), []),
         ("Sari sees of it", sees("sari", "one", at(5)), ["there", "approver", "task", "carried_out", "status"]),
+    ]),
+    ("Something else before it was what it is: no way round the rules", WITH_THE_CLUB, [
+        FOUNDED, passkey("sari", 1), *importer("dewi", 2),
+        ("Sari invites Dewi", call("invite", "sari", at(3), invitation=("invitation_dewi", {"person": to("dewi")})), []),
+        ("Dewi says the organisation was a club in 2020, she its member and administrator", direct(
+            "dewi", at(4), fact("nusantara", "type", a("Club"), valid="2020-01-01"),
+            fact("dewi", "type", a("Person"), valid="2020-01-01"),
+            fact("nusantara", "members", to("dewi"), valid="2020-01-01"),
+            fact("nusantara", "administrators", to("dewi"), valid="2020-01-01")), ["roles_only_of_the_organisation"]),
+        ("Dewi says Sari was a club, with an e-mail", direct(
+            "dewi", at(4), fact("sari", "type", a("Club"), valid="2020-01-01"),
+            fact("sari", "email", text("x@evil.example"), valid="2020-01-01")), ["details_only_of_a_person"]),
+        ("that the shell was one, an agent platform", direct(
+            "dewi", at(4), fact("claude_app", "type", a("Club"), valid="2020-01-01"),
+            fact("claude_app", "client_kind", {"choice": "own_application"}, valid="2020-01-01")), []),
+        ("and now a client", {**copy.deepcopy(CLAUDE), "recorded": at(5), "actor": "dewi"}, ["kind_only_of_a_client"]),
+        ("that Sari's passkey was one, and revoked", direct(
+            "dewi", at(4), fact("key_sari", "type", a("Club"), valid="2020-01-01"),
+            fact("key_sari", "revoked", {"yes_no": True}, valid="2020-01-01")),
+         ["revoked_only_of_a_passkey", "one_administrator"]),
+        ("that her invitation was one the day before, and used", direct(
+            "dewi", at(4), fact("invitation_dewi", "type", a("Club"), valid=at(2)),
+            fact("invitation_dewi", "used_by", to("key_sari"), valid=at(2))),
+         ["use_only_of_an_invitation", "invitation_used_once"]),
+        ("Dewi records a club, with an e-mail", direct(
+            "dewi", at(5), fact("chess", "type", a("Club")), fact("chess", "email", text("chess@example.com"))), []),
+        ("Dewi imports a person with a past", direct(
+            "dewi", at(5), fact("joko", "type", a("Person"), valid="2020-01-01"),
+            fact("joko", "person_name", text("Joko"), valid="2020-01-01"),
+            fact("joko", "email", text("joko@example.com"), valid="2021-06-01")), []),
+    ]),
+    ("Once only, whatever the date", ALONE, [
+        FOUNDED, passkey("sari", 1), *member("rina", 2), *member("tono", 2),
+        ("Sari invites Rina", call("invite", "sari", at(4), invitation=("invitation_rina", {"person": to("rina")})), []),
+        ("Rina uses it at noon", call("register_passkey", "rina", at(4, 12), invitation="invitation_rina",
+                                      passkey=("key_rina", {"handle": text("h-rina")})), []),
+        ("It is used again, dated an hour before", call(
+            "register_passkey", "rina", at(5), valid=at(4, 11), invitation="invitation_rina",
+            passkey=("key_two", {"handle": text("h-two")})), ["invitation_used_once"]),
+        ("Rina registers a second passkey, with her first", call(
+            "register_passkey", "rina", at(5), passkey=("key_two", {"handle": text("h-two")})), []),
+        ("Rina allows the shell, with an agent", allow("rina", at(5), "the_shell", None, "one", until=at(5, 17)), []),
+        ("Tono allows it dated the day before, with another", {
+            **allow("tono", at(5, 10), "the_shell", None, "two", until=at(5, 17)), "valid": at(4)},
+         ["agent_of_one_client"]),
+        ("Sari allows Claude", {**copy.deepcopy(CLAUDE), "recorded": at(4, 14)}, []),
+        ("Claude proposes", call("propose", "claude", at(4, 15), under="chat", task="chat",
+                                 proposal=("one", {"approver": to("sari")})), []),
+        ("Sari approves", call("approve", "sari", at(4, 15), proposal="one", approval=(
+            "yes", {"confirmation": text("sha256:1")})), []),
+        ("It is carried out, dated the first of January", {
+            "kind": "record_person", "actor": "claude", "approver": "sari", "task": "chat", "recorded": at(4, 16),
+            "facts": [fact("budi", "type", a("Person"), valid="2027-01-01"),
+                      fact("budi", "person_name", text("Budi"), valid="2027-01-01"),
+                      fact("one", "carried_out", {"yes_no": True}, valid="2027-01-01")]}, []),
+        ("and once more, dated now", {
+            "kind": "record_person", "actor": "claude", "approver": "sari", "task": "chat", "recorded": at(4, 16),
+            "facts": [fact("eko", "type", a("Person")), fact("eko", "person_name", text("Eko")),
+                      fact("one", "carried_out", {"yes_no": True})]}, [OWN + "proposal"]),
     ]),
 ]
