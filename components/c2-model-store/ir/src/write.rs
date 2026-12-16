@@ -200,6 +200,7 @@ fn card(c: &Card) -> Json {
                 o.put("result", value_type(t));
             }
             o.yes_no("open", x.open);
+            o.flag("named_only", x.named_only);
             rule(&mut o, &x.rule);
         }
         Body::Helper(x) => {

@@ -1,17 +1,21 @@
-"""The rules of the base modules, tried on stories (F-13, F-14).
+"""The rules of the base modules, tried on stories (F-13, F-14, F-22 – F-25).
 
 A build tool, never product code. The base modules' constraints say who may
 do what; until the evaluator of v1 runs them (step 1e), this tool runs them
 on the standard's reference calculator, with the stand-ins of the
 specification's check Q-15: the one that turns a call of a kind of action
-into facts, and the one that reads `this_action.kind`.
+into facts, and the one that reads `this_action.kind`; `this_action.recorded`
+(F-22) is added here.
 
 Run by hand when a base module changes, never in CI (D-370):
 
     python3 -B tools/base-rules/check.py [<folder of the base modules>]
 
 Each story starts at the founding of Nusantara by Sari and goes on step by
-step; a step accepted adds its facts. What is not judged here, since it is
+step; a step accepted adds its facts. A step `sees` asks the read rules what
+a reader sees, by the meaning of the read rule in the module text format:
+whether an entity is there for them, and which of its values are open.
+What is not judged here, since it is
 the write gate's own: its fences (who may repair, who may add facts
 directly, the fit of a call to a kind), and the proof of an approval. One
 story shows what only a fence can refuse, accepted here (F-18).
@@ -33,8 +37,11 @@ import extensions as X                        # noqa: E402
 import from_notation as F                     # noqa: E402
 import system_forms as S                      # noqa: E402
 import to_notation as N                       # noqa: E402
+from calculator import compute as C           # noqa: E402
 from calculator import examples as E          # noqa: E402
+from calculator import values as V            # noqa: E402
 from calculator.module_set import ModuleSet   # noqa: E402
+from calculator.reader import Rule            # noqa: E402
 
 from stories import STORIES                   # noqa: E402
 
@@ -56,25 +63,83 @@ def document(name: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def install_recorded() -> None:
+    """`this_action.recorded`: the time the action being checked is recorded
+    (F-22), beside the parts the stand-in of Q-15 knows."""
+    special = C.Evaluator._special
+
+    def with_recorded(self, n, env):
+        x = special(self, n, env)
+        if n.keyword != "this_action":
+            return x
+        return V.Record({"actor": x.get("actor"), "approver": x.get("approver"), "kind": x.get("kind"),
+                         "task": x.get("task"), "on_behalf_of": x.get("on_behalf_of"),
+                         "recorded": self.action.recorded})
+
+    C.Evaluator._special = with_recorded
+
+
+READER, QUESTION_TIME = "the_reader", "the_question_time"
+
+
+def with_arguments(x):
+    """A condition of a read rule whose two own values are arguments. A plain
+    name "reader" is none of them, and is not found."""
+    if isinstance(x, list):
+        return [with_arguments(y) for y in x]
+    if not isinstance(x, dict):
+        return x
+    if x.get("op") in ("reader", "question_time"):
+        return {"op": "name", "name": "the_" + x["op"]}
+    return {k: with_arguments(v) for k, v in x.items()}
+
+
 def in_the_notation(doc: dict) -> str:
-    """The module with nothing the standard's notation cannot write: the
-    kinds of action, the read rules, the marks of the system."""
+    """The module with nothing the standard's notation cannot write: without
+    the kinds of action and the marks of the system; a read rule becomes a
+    helper that takes the reader and the time of the question."""
     doc = copy.deepcopy(doc)
     content = {}
     for name, card in doc["content"].items():
-        if card["form"] in ("action_kind", "read_rule"):
+        if card["form"] == "action_kind":
             continue
-        for mark in ("setting", "default", "searchable", "title"):
+        if card["form"] == "read_rule":
+            card = {"form": "helper", "concept": card["applies_to"]["concept"],
+                    "parameters": [READER, QUESTION_TIME], "result": {"type": "yes_no"},
+                    "label": card["label"], "definition": card["definition"],
+                    "formula": with_arguments(card["condition"])}
+        for mark in ("setting", "default", "searchable", "title", "named_only"):
             card.pop(mark, None)
         content[name] = card
     return N.module({**doc, "content": content})
 
 
+def without_new_parts(kind: dict, call: dict) -> dict:
+    """The kind as it is for this call: a part `when_new` is given only where
+    its entity is created, which the stand-in of Q-15 does not know."""
+    made = {e for e, d in kind["entities"].items()
+            if d["is"] == "new" or any(one.get("new") for one in call["entities"].get(e, []))}
+    return {**kind, "given": {n: g for n, g in kind.get("given", {}).items()
+                              if not g.get("when_new") or g["entity"] in made}}
+
+
+def target(rows: list[dict], written: str) -> str:
+    """The label of the fact "entity.property", the last one; or
+    "entity.property=value", the last with a value that refers to that."""
+    name, _, value = written.partition("=")
+    return [r["label"] for r in rows if f"{r['entity']}.{r['property']}" == name
+            and (not value or r.get("value") == {"entity": value})][-1]
+
+
 class Judge:
     def __init__(self, docs: list[dict], others: list[dict] = ()):
         X.install()
+        if not getattr(C.Evaluator, "recorded", False):
+            install_recorded()
+            C.Evaluator.recorded = True
         E.check = _checked
         docs = [*docs, *others]
+        self.docs = {d["module"]: d for d in docs}
         self.kinds = {n: c for d in docs for n, c in d["content"].items()
                       if c["form"] == "action_kind"}
         self.merged = {"content": {n: c for d in docs for n, c in d["content"].items()}}
@@ -88,7 +153,7 @@ class Judge:
         facts it records."""
         if "kind" in step and "facts" not in step:
             call = {"valid": step["recorded"], **step}
-            _, facts, wrong = S.expand(self.kinds[step["kind"]], call,
+            _, facts, wrong = S.expand(without_new_parts(self.kinds[step["kind"]], call), call,
                                        S.State(self.merged, {"facts": {"rows": rows}, "zone": ZONE}))
             if wrong:
                 raise ValueError(f"the call does not fit: {wrong}")
@@ -96,7 +161,7 @@ class Judge:
             facts = [{"valid": step["recorded"], **f} for f in step["facts"]]
             for f in facts:   # a target is written "entity.property"
                 if "target" in f:
-                    f["target"] = [r["label"] for r in rows if f"{r['entity']}.{r['property']}" == f["target"]][-1]
+                    f["target"] = target(rows, f["target"])
         fresh = (f"f{n}" for n in itertools.count(len(rows) + 1))
         labels = {f["label"]: next(fresh) for f in facts if "label" in f}
         for f in facts:
@@ -120,6 +185,58 @@ class Judge:
         return refused, [{**f, "recorded": step["recorded"]} for f in facts]
 
 
+    def known_to(self, module: str) -> set[str]:
+        """The module, and those it uses."""
+        doc = self.docs.get(module)
+        uses = doc["uses"] if doc else {}
+        return {module}.union(*(self.known_to(m) for m in uses)) if uses else {module}
+
+    def sees(self, rows: list[dict], reader: str, entity: str, when: str) -> set[str]:
+        """What the reader sees of an entity: "there", and the properties with
+        a rule that opens them. No organisation's closing is among the base
+        modules."""
+        doc = {"module": "a/story", "version": "v1", "uses": self.uses, "content": {"step": {
+            "form": "example", "kind": "compute", "title": "A step", "explanation": "A step",
+            "zone": ZONE, "facts": {"recorded": "2020-01-01", "rows": rows}}}}
+        story = F.read(N.module(doc), markdown=False)
+        module_set = ModuleSet(self.modules + story)
+        run = E._Run(module_set, story[0].content["step"])
+        store = C.FactStore(run.facts(), run.zone)
+        T = run._to_instant(N.time(when, ZONE))
+        ask = C.Evaluator(module_set, run.installed, store, T)
+        one, who = run._entity_named(entity), run._entity_named(reader)
+
+        def opens(module: str, name: str) -> bool:
+            rule = next(m for m in run.installed if m.address == module).content[name]
+            assert isinstance(rule, Rule)
+            try:
+                return ask.compute(rule, one, [who, T], T) is True
+            except V.NotComputable:   # rule 6: an opening that cannot tell does not open
+                return False
+
+        seen: set[str] = set()
+        for module, doc in self.docs.items():
+            known = self.known_to(module)
+            for name, card in doc["content"].items():
+                if card["form"] != "read_rule" or not opens(module, name):
+                    continue
+                named = card["applies_to"].get("properties")
+                if named is not None:
+                    seen.update(named)
+                    continue
+                seen.add("there")
+                concept = card["applies_to"]["concept"]
+                for other in known & set(self.docs):
+                    content = self.docs[other]["content"]
+                    stated = set(self.docs[other]["applies_to"].get(concept, {}))
+                    stated |= {n for n, c in content.items() if c["form"] == "computed" and c["concept"] == concept}
+                    for p in stated:
+                        mark = next(d["content"][p] for d in self.docs.values() if p in d["content"])
+                        if not (mark.get("named_only") or mark.get("personal")):
+                            seen.add(p)
+        return seen if "there" in seen else set()
+
+
 def main() -> int:
     judge_of: dict[int, Judge] = {}
     wrong = steps = 0
@@ -130,6 +247,13 @@ def main() -> int:
         print(title)
         for words, step, expected in story:
             steps += 1
+            if "sees" in step:
+                seen = judge.sees(rows, **step["sees"])
+                ok = seen == set(expected)
+                wrong += not ok
+                print(f"  {'ok   ' if ok else 'WRONG'} {words}: {', '.join(sorted(seen)) or 'nothing'}"
+                      + ("" if ok else f" — expected {', '.join(sorted(expected)) or 'nothing'}"))
+                continue
             refused, facts = judge.step(rows, copy.deepcopy(step))
             ok = refused == set(expected)
             wrong += not ok

@@ -1,6 +1,6 @@
 # Base modules, part 6 — the parts still missing from the cards
 
-*Finding F-17, **approved** by the system's owner on 15 Dec 2026, as proposed — what the standard requires of every card before a module may be frozen, and the five parts before it did not say: whether each value is personal, what each concept includes and excludes, and the definition of two lists. 62 parts in all (D-392: approved by the system's owner before the documents were filled in).*
+*Finding F-17, **approved** by the system's owner on 15 Dec 2026, as proposed — what the standard requires of every card before a module may be frozen, and the five parts before it did not say: whether each value is personal, what each concept includes and excludes, and the definition of two lists. 62 parts in all (D-392: approved by the system's owner before the documents were filled in). **Amended on 16 Dec 2026** ([F-22 – F-25](../findings.md)): the rights, `can_log_in`, `direct_writers`, and `handle` carry `named_only`, so that only a rule that names them opens them.*
 
 **What the standard requires:** every property and every computed property states whether its value is personal (CONCEPT-3, CONCEPT-20, CALC-4); every concept states what it includes and what it does not (CONCEPT-1); every list of choices has a definition (VALUE-19). The graph's compiler checks them as the completeness of a module.
 

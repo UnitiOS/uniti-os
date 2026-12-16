@@ -1,6 +1,6 @@
 # Base modules, part 3 — logins and agents
 
-*Finding F-10, **approved** by the system's owner on 14 Dec 2026 — the kinds of action of identity's acts that stage 1 needs, the client, the chat task, and what they open and refuse (D-392: approved by the system's owner before its code). **Amended on 15 Dec 2026** ([F-14](../findings.md)): an invitation, a passkey, a client, an agent, and a task are recorded only through the acts below, never by a fact added directly or a kind of action of another module.*
+*Finding F-10, **approved** by the system's owner on 14 Dec 2026 — the kinds of action of identity's acts that stage 1 needs, the client, the chat task, and what they open and refuse (D-392: approved by the system's owner before its code). **Amended on 15 Dec 2026** ([F-14](../findings.md)): an invitation, a passkey, a client, an agent, and a task are recorded only through the acts below, never by a fact added directly or a kind of action of another module. **Amended on 16 Dec 2026** ([F-22 – F-25](../findings.md)): one agent per client is a rule; a task's 30 days are kept by the rule; who sees a passkey's handle.*
 
 **What the specification fixes** ([C7](../../specification/spec/3-components/c7-identity.md); [C2 base modules](../../specification/spec/3-components/c2-model-store/11-base-modules.md#base-modules-the-application-and-the-birth-package); [§2 terms](../../specification/spec/2-architecture.md#the-systems-own-terms), "Task"):
 
@@ -33,7 +33,7 @@
 | `invited` | Invited | `Invitation` | Reference to *Person* | Who may use it |
 | `used_by` | Used by | `Invitation` | Reference to `Passkey` | Set when a passkey is registered from it: used once |
 | `holder` | Holder | `Passkey` | Reference to *Person* | Whose key it is |
-| `handle` | Handle | `Passkey` | Text | Opaque, from identity — the way to find the key again, nothing more |
+| `handle` | Handle | `Passkey` | Text | Opaque, from identity — the way to find the key again, nothing more. Opened by no read rule (F-24) |
 | `revoked` | Revoked | `Passkey` | Yes/no | Revoked keys never log in again |
 | `agent` | Agent | `Task` | Reference to `Agent` | Who works under it |
 | `for_person` | For | `Task` | Reference to *Person* | On whose behalf; the agent's rights are that person's |
@@ -61,6 +61,8 @@
 | `invitation_used_once` | Constraint | An invitation is used by one passkey, by the person invited. "This invitation was used already, or is not for you." Its life of 72 hours is kept by identity, which refuses a link past it |
 | `passkey_by_its_holder` | Constraint | A passkey is registered by its holder; revoked by its holder or an administrator. "Only the holder or an administrator may do this." |
 | `allow_for_oneself` | Constraint | A person allows a client only for themselves, and a task lives at most 30 days. "A task can only be for yourself, for at most 30 days." |
+| `agent_of_one_client` | Constraint, in System | An agent stays with its client, and a client has one agent (D-175; F-25). "A client has one agent, and an agent one client." |
+| `client_known_once` | Constraint, in System | No two clients have the same identifier (F-25). "This client is recorded already." |
 | `client_kind_by_administrators` | Constraint | Only an administrator marks a client's kind. "Only an administrator may do this." |
 | `own_acts_only_…` | Constraint, per concept | An invitation changes only by inviting, registering a passkey, or founding; a passkey only by registering and revoking; a client only by allowing it, marking its kind, or founding; an agent and a task only by allowing a client (F-12, F-14). Otherwise one who may import could record a passkey of their own for Sari, and log in as her. "This changes only through its own act." |
 | `own_logins` | Read rule | A person's own invitations, passkeys, and tasks — to that person |

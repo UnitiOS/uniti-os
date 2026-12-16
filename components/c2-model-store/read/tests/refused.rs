@@ -64,6 +64,10 @@ fn not_well_formed() {
         ("a bridge to nowhere", doc(r#""content":{"C":{"form":"concept","bridges":[{"relation":"same_as","target":"Product"}]}}"#), "RELATION-8"),
         ("searchable on a number", r#"{"module":"a/b","version":"v1","forms":{"module":"1","property":"1"},"content":{"price":{"form":"property","type":{"type":"number","direction":"increase"},"searchable":true}}}"#.into(), "property.1"),
         ("ordered on an open list", r#"{"module":"a/b","version":"v1","forms":{"module":"1","choice_list":"1","ordered_choices":"1"},"content":{"S":{"form":"choice_list","kind":"open","choices":["a"],"ordered":true}}}"#.into(), "ordered_choices.1"),
+        ("a title not stated", doc(r#""content":{"C":{"form":"concept","title":"name"}}"#), "module.3"),
+        ("the time an action is recorded, not stated", r#"{"module":"a/b","version":"v1","forms":{"module":"1","constraint":"1","formula":"1"},"content":{"c":{"form":"constraint","formula":{"op":"get","from":{"op":"this_action"},"name":"recorded"}}}}"#.into(), "module.3"),
+        ("the time an action is recorded, outside a constraint", helper(r#"{"op":"get","from":{"op":"this_action"},"name":"recorded"}"#), "CALC-40"),
+        ("'no' written on a computed property opened when named", r#"{"module":"a/b","version":"v1","forms":{"module":"1","computed":"1"},"content":{"c":{"form":"computed","named_only":false}}}"#.into(), "module.5"),
         ("a setting not stated", doc(r#""content":{"limit":{"form":"property","type":{"type":"text"},"setting":true}}"#), "module.3"),
     ];
     let mut wrong = Vec::new();

@@ -282,8 +282,8 @@ const NAMED: &[&str] = &[
 ];
 
 /// The parts of the action read on `this_action` that need the form
-/// `action_parts`.
-const ACTION_PARTS: &[&str] = &["kind", "task", "on_behalf_of"];
+/// `action_parts`; `recorded`, the time the action is recorded, is F-22.
+const ACTION_PARTS: &[&str] = &["kind", "task", "on_behalf_of", "recorded"];
 
 /// The state before the action, and the action itself, are read only in a
 /// constraint (CALC-40): a helper a constraint uses is given them as

@@ -83,6 +83,61 @@ fn only_a_persons_own_details_are_personal() {
     assert_eq!(personal, ["email", "own_language", "person_name"]);
 }
 
+/// A rule that opens a concept opens every property of it that is neither
+/// personal nor marked `named_only` (D-181): of a person, nothing is left to
+/// open so, and a member sees a colleague's name, no more (F-9, F-24).
+#[test]
+fn nothing_of_a_person_is_opened_unnamed() {
+    let modules = base_modules();
+    let mut open: Vec<&str> = Vec::new();
+    for m in &modules {
+        for (name, card) in m.cards.iter().flatten() {
+            let Body::Computed(c) = &card.body else {
+                continue;
+            };
+            if c.concept.as_deref() == Some("Person") && !c.named_only {
+                open.push(name);
+            }
+        }
+        for (concept, properties) in m.applies_to.iter().flatten() {
+            if concept != "Person" {
+                continue;
+            }
+            for name in properties.keys() {
+                let closed = modules
+                    .iter()
+                    .flat_map(|m| m.cards.iter().flatten())
+                    .any(|(n, c)| {
+                        n == name
+                            && matches!(&c.body, Body::Property(p)
+                                if p.named_only || p.personal == Some(true))
+                    });
+                if !closed {
+                    open.push(name);
+                }
+            }
+        }
+    }
+    assert_eq!(open, Vec::<&str>::new());
+}
+
+/// Every read rule of the base modules reads who asks: the value `reader` of
+/// the read rule, not a name spelt the same, which is nothing (F-24).
+#[test]
+fn every_read_rule_reads_the_reader() {
+    let modules = base_modules();
+    let mut rules = 0;
+    for (name, card) in modules.iter().flat_map(|m| m.cards.iter().flatten()) {
+        if let Body::ReadRule(r) = &card.body {
+            rules += 1;
+            let condition = format!("{:?}", r.condition);
+            assert!(condition.contains("Reader"), "{name}: {condition}");
+            assert!(!condition.contains("Name(\"reader\")"), "{name}");
+        }
+    }
+    assert!(rules >= 22, "{rules}");
+}
+
 /// The standard's `uniti/party` from the module corpus; `None` outside CI
 /// where the corpus is not there.
 fn party() -> Option<Module> {
