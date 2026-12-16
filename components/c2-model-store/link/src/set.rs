@@ -389,7 +389,7 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
                             computed: true,
                             value_type,
                             personal: c.rule.personal,
-                            named_only: false,
+                            named_only: c.named_only,
                             setting: false,
                         },
                     );

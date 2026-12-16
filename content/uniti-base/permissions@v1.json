@@ -36,81 +36,52 @@
         "en": "Make a person a member"
       }
     },
-    "administrator_still": {
+    "administrator_at": {
       "definition": {
-        "en": "The party is an administrator at the time asked, and that has not ended since: an act given an earlier date does not bring back a right already lost. Read before the action, so that no one gives themselves the right they use."
+        "en": "The party is an administrator at the time given. A rule asks it at the time the action is recorded, as it stood before the action: so an earlier or a later date written on an act gives no right, a right holds until its end comes, and no one gives themselves the right they use."
       },
       "form": "helper",
       "formula": {
-        "a": {
-          "a": {
-            "args": [
-              {
-                "from": {
-                  "name": "who",
-                  "op": "name"
-                },
-                "name": "is_administrator",
-                "op": "get"
-              }
-            ],
-            "name": "exists",
-            "op": "call"
+        "args": [
+          {
+            "name": "when",
+            "op": "name"
           },
-          "b": {
-            "from": {
-              "name": "who",
-              "op": "name"
+          {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "name": "who",
+                    "op": "name"
+                  },
+                  "name": "is_administrator",
+                  "op": "get"
+                }
+              ],
+              "name": "exists",
+              "op": "call"
             },
-            "name": "is_administrator",
-            "op": "get"
-          },
-          "op": "and"
-        },
-        "b": {
-          "args": [
-            {
-              "op": "value",
-              "value": {
-                "date": "9999-12-31"
-              }
+            "b": {
+              "from": {
+                "name": "who",
+                "op": "name"
+              },
+              "name": "is_administrator",
+              "op": "get"
             },
-            {
-              "a": {
-                "args": [
-                  {
-                    "from": {
-                      "name": "who",
-                      "op": "name"
-                    },
-                    "name": "is_administrator",
-                    "op": "get"
-                  }
-                ],
-                "name": "exists",
-                "op": "call"
-              },
-              "b": {
-                "from": {
-                  "name": "who",
-                  "op": "name"
-                },
-                "name": "is_administrator",
-                "op": "get"
-              },
-              "op": "and"
-            }
-          ],
-          "name": "at",
-          "op": "call"
-        },
-        "op": "and"
+            "op": "and"
+          }
+        ],
+        "name": "at",
+        "op": "call"
       },
       "label": {
-        "en": "Still an administrator"
+        "en": "Is an administrator at a time"
       },
       "parameters": [
-        "who"
+        "who",
+        "when"
       ],
       "result": {
         "type": "yes_no"
@@ -182,7 +153,17 @@
         "properties": [
           "person_name",
           "email",
-          "own_language"
+          "own_language",
+          "can_log_in",
+          "is_member",
+          "is_administrator",
+          "may_install",
+          "may_draft",
+          "may_freeze",
+          "may_invite",
+          "may_add_facts_directly",
+          "may_allow_client",
+          "may_repair"
         ]
       },
       "condition": {
@@ -190,8 +171,7 @@
           "args": [
             {
               "from": {
-                "name": "reader",
-                "op": "name"
+                "op": "reader"
               },
               "name": "is_administrator",
               "op": "get"
@@ -202,8 +182,7 @@
         },
         "b": {
           "from": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "name": "is_administrator",
           "op": "get"
@@ -211,11 +190,49 @@
         "op": "and"
       },
       "definition": {
-        "en": "Every person's name, e-mail, and language, to administrators."
+        "en": "Every person's name, e-mail, language, rights, and whether they can log in, to administrators."
       },
       "form": "read_rule",
       "label": {
-        "en": "Administrators see details"
+        "en": "Administrators see details and rights"
+      }
+    },
+    "administrators_see_direct_writers": {
+      "applies_to": {
+        "concept": "Organisation",
+        "properties": [
+          "direct_writers"
+        ]
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "reader"
+              },
+              "name": "is_administrator",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "op": "reader"
+          },
+          "name": "is_administrator",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Who may add facts directly, to administrators."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Administrators see who may add facts directly"
       }
     },
     "administrators_see_logins": {
@@ -227,8 +244,7 @@
           "args": [
             {
               "from": {
-                "name": "reader",
-                "op": "name"
+                "op": "reader"
               },
               "name": "is_administrator",
               "op": "get"
@@ -239,8 +255,7 @@
         },
         "b": {
           "from": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "name": "is_administrator",
           "op": "get"
@@ -264,8 +279,7 @@
           "args": [
             {
               "from": {
-                "name": "reader",
-                "op": "name"
+                "op": "reader"
               },
               "name": "is_administrator",
               "op": "get"
@@ -276,8 +290,7 @@
         },
         "b": {
           "from": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "name": "is_administrator",
           "op": "get"
@@ -301,8 +314,7 @@
           "args": [
             {
               "from": {
-                "name": "reader",
-                "op": "name"
+                "op": "reader"
               },
               "name": "is_administrator",
               "op": "get"
@@ -313,8 +325,7 @@
         },
         "b": {
           "from": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "name": "is_administrator",
           "op": "get"
@@ -338,8 +349,7 @@
           "args": [
             {
               "from": {
-                "name": "reader",
-                "op": "name"
+                "op": "reader"
               },
               "name": "is_administrator",
               "op": "get"
@@ -350,8 +360,7 @@
         },
         "b": {
           "from": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "name": "is_administrator",
           "op": "get"
@@ -398,7 +407,7 @@
     "allow_for_oneself": {
       "concept": "Task",
       "definition": {
-        "en": "A person allows a client only for themselves, as a member, and a task lives at most 30 days."
+        "en": "A person allows a client only for themselves, as a member, and a task lives at most 30 days from when it is recorded."
       },
       "form": "constraint",
       "formula": {
@@ -442,39 +451,78 @@
         "then": {
           "a": {
             "a": {
+              "a": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "for_person",
+                "op": "get"
+              },
+              "b": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "actor",
+                "op": "get"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "args": [
+                {
+                  "args": [
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "actor",
+                      "op": "get"
+                    },
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "recorded",
+                      "op": "get"
+                    }
+                  ],
+                  "name": "may_allow_client_at",
+                  "op": "helper"
+                }
+              ],
+              "name": "before_action",
+              "op": "call"
+            },
+            "op": "and"
+          },
+          "b": {
+            "a": {
               "from": {
                 "op": "this"
               },
-              "name": "for_person",
+              "name": "lives_until",
               "op": "get"
             },
             "b": {
-              "from": {
-                "op": "this_action"
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "recorded",
+                "op": "get"
               },
-              "name": "actor",
-              "op": "get"
-            },
-            "op": "equal"
-          },
-          "b": {
-            "args": [
-              {
-                "args": [
-                  {
-                    "from": {
-                      "op": "this_action"
-                    },
-                    "name": "actor",
-                    "op": "get"
+              "b": {
+                "op": "value",
+                "value": {
+                  "number": "30",
+                  "unit": {
+                    "day": "1"
                   }
-                ],
-                "name": "may_allow_client_still",
-                "op": "helper"
-              }
-            ],
-            "name": "before_action",
-            "op": "call"
+                }
+              },
+              "op": "add"
+            },
+            "op": "at_most"
           },
           "op": "and"
         }
@@ -695,9 +743,16 @@
                     ],
                     "name": "responsible_party",
                     "op": "helper"
+                  },
+                  {
+                    "from": {
+                      "op": "this_action"
+                    },
+                    "name": "recorded",
+                    "op": "get"
                   }
                 ],
-                "name": "administrator_still",
+                "name": "administrator_at",
                 "op": "helper"
               }
             ],
@@ -735,11 +790,57 @@
       "label": {
         "en": "May add facts directly"
       },
+      "named_only": true,
       "personal": false,
       "type": {
         "many": true,
         "to": "Person",
         "type": "reference"
+      }
+    },
+    "direct_writers_are_members": {
+      "concept": "Organisation",
+      "definition": {
+        "en": "Everyone who may add facts directly is a member: the right is ended before the membership."
+      },
+      "form": "constraint",
+      "formula": {
+        "args": [
+          {
+            "from": {
+              "op": "this"
+            },
+            "name": "direct_writers",
+            "op": "get"
+          },
+          {
+            "bind": [
+              "p"
+            ],
+            "body": {
+              "a": {
+                "name": "p",
+                "op": "name"
+              },
+              "b": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "members",
+                "op": "get"
+              },
+              "op": "in"
+            }
+          }
+        ],
+        "name": "all_match",
+        "op": "call"
+      },
+      "label": {
+        "en": "Those who add facts directly are members"
+      },
+      "message": {
+        "en": "One who may add facts directly must be a member."
       }
     },
     "end_direct_writing": {
@@ -1074,7 +1175,7 @@
     "invite_only_members": {
       "concept": "Invitation",
       "definition": {
-        "en": "An invitation is only for a member, by one who may invite."
+        "en": "An invitation is only for one who is a member when it is made, by one who may invite."
       },
       "form": "constraint",
       "formula": {
@@ -1117,9 +1218,33 @@
         "op": "if",
         "then": {
           "a": {
-            "a": {
-              "args": [
-                {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "recorded",
+                "op": "get"
+              },
+              {
+                "a": {
+                  "args": [
+                    {
+                      "from": {
+                        "from": {
+                          "op": "this"
+                        },
+                        "name": "invited",
+                        "op": "get"
+                      },
+                      "name": "is_member",
+                      "op": "get"
+                    }
+                  ],
+                  "name": "exists",
+                  "op": "call"
+                },
+                "b": {
                   "from": {
                     "from": {
                       "op": "this"
@@ -1129,23 +1254,12 @@
                   },
                   "name": "is_member",
                   "op": "get"
-                }
-              ],
-              "name": "exists",
-              "op": "call"
-            },
-            "b": {
-              "from": {
-                "from": {
-                  "op": "this"
                 },
-                "name": "invited",
-                "op": "get"
-              },
-              "name": "is_member",
-              "op": "get"
-            },
-            "op": "and"
+                "op": "and"
+              }
+            ],
+            "name": "at",
+            "op": "call"
           },
           "b": {
             "args": [
@@ -1170,9 +1284,16 @@
                     ],
                     "name": "responsible_party",
                     "op": "helper"
+                  },
+                  {
+                    "from": {
+                      "op": "this_action"
+                    },
+                    "name": "recorded",
+                    "op": "get"
                   }
                 ],
-                "name": "may_invite_still",
+                "name": "may_invite_at",
                 "op": "helper"
               }
             ],
@@ -1234,6 +1355,7 @@
       "label": {
         "en": "Is an administrator"
       },
+      "named_only": true,
       "open": true,
       "personal": false,
       "result": {
@@ -1285,8 +1407,73 @@
       "label": {
         "en": "Is a member"
       },
+      "named_only": true,
       "open": true,
       "personal": false,
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "known_person": {
+      "definition": {
+        "en": "The entity is a person at the time asked or later. Read before the action, it tells a person already recorded from a new one."
+      },
+      "form": "helper",
+      "formula": {
+        "a": {
+          "a": {
+            "name": "who",
+            "op": "name"
+          },
+          "b": {
+            "args": [
+              {
+                "name": "Person",
+                "op": "name"
+              }
+            ],
+            "name": "all",
+            "op": "call"
+          },
+          "op": "in"
+        },
+        "b": {
+          "args": [
+            {
+              "op": "value",
+              "value": {
+                "date": "9999-12-31"
+              }
+            },
+            {
+              "a": {
+                "name": "who",
+                "op": "name"
+              },
+              "b": {
+                "args": [
+                  {
+                    "name": "Person",
+                    "op": "name"
+                  }
+                ],
+                "name": "all",
+                "op": "call"
+              },
+              "op": "in"
+            }
+          ],
+          "name": "at",
+          "op": "call"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "A person already there"
+      },
+      "parameters": [
+        "who"
+      ],
       "result": {
         "type": "yes_no"
       }
@@ -1384,6 +1571,7 @@
       "label": {
         "en": "May add facts directly"
       },
+      "named_only": true,
       "open": true,
       "personal": false,
       "result": {
@@ -1427,87 +1615,59 @@
       "label": {
         "en": "May allow a client"
       },
+      "named_only": true,
       "open": true,
       "personal": false,
       "result": {
         "type": "yes_no"
       }
     },
-    "may_allow_client_still": {
+    "may_allow_client_at": {
       "definition": {
-        "en": "The party is one who may allow a client at the time asked, and that has not ended since: an act given an earlier date does not bring back a right already lost. Read before the action, so that no one gives themselves the right they use."
+        "en": "The party is one who may allow a client at the time given. A rule asks it at the time the action is recorded, as it stood before the action: so an earlier or a later date written on an act gives no right, a right holds until its end comes, and no one gives themselves the right they use."
       },
       "form": "helper",
       "formula": {
-        "a": {
-          "a": {
-            "args": [
-              {
-                "from": {
-                  "name": "who",
-                  "op": "name"
-                },
-                "name": "may_allow_client",
-                "op": "get"
-              }
-            ],
-            "name": "exists",
-            "op": "call"
+        "args": [
+          {
+            "name": "when",
+            "op": "name"
           },
-          "b": {
-            "from": {
-              "name": "who",
-              "op": "name"
+          {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "name": "who",
+                    "op": "name"
+                  },
+                  "name": "may_allow_client",
+                  "op": "get"
+                }
+              ],
+              "name": "exists",
+              "op": "call"
             },
-            "name": "may_allow_client",
-            "op": "get"
-          },
-          "op": "and"
-        },
-        "b": {
-          "args": [
-            {
-              "op": "value",
-              "value": {
-                "date": "9999-12-31"
-              }
+            "b": {
+              "from": {
+                "name": "who",
+                "op": "name"
+              },
+              "name": "may_allow_client",
+              "op": "get"
             },
-            {
-              "a": {
-                "args": [
-                  {
-                    "from": {
-                      "name": "who",
-                      "op": "name"
-                    },
-                    "name": "may_allow_client",
-                    "op": "get"
-                  }
-                ],
-                "name": "exists",
-                "op": "call"
-              },
-              "b": {
-                "from": {
-                  "name": "who",
-                  "op": "name"
-                },
-                "name": "may_allow_client",
-                "op": "get"
-              },
-              "op": "and"
-            }
-          ],
-          "name": "at",
-          "op": "call"
-        },
-        "op": "and"
+            "op": "and"
+          }
+        ],
+        "name": "at",
+        "op": "call"
       },
       "label": {
-        "en": "Still may allow a client"
+        "en": "May allow a client at a time"
       },
       "parameters": [
-        "who"
+        "who",
+        "when"
       ],
       "result": {
         "type": "yes_no"
@@ -1550,6 +1710,7 @@
       "label": {
         "en": "May draft the organisation's modules"
       },
+      "named_only": true,
       "open": true,
       "personal": false,
       "result": {
@@ -1593,6 +1754,7 @@
       "label": {
         "en": "May freeze the organisation's modules"
       },
+      "named_only": true,
       "open": true,
       "personal": false,
       "result": {
@@ -1636,6 +1798,7 @@
       "label": {
         "en": "May install"
       },
+      "named_only": true,
       "open": true,
       "personal": false,
       "result": {
@@ -1679,87 +1842,59 @@
       "label": {
         "en": "May invite"
       },
+      "named_only": true,
       "open": true,
       "personal": false,
       "result": {
         "type": "yes_no"
       }
     },
-    "may_invite_still": {
+    "may_invite_at": {
       "definition": {
-        "en": "The party is one who may invite at the time asked, and that has not ended since: an act given an earlier date does not bring back a right already lost. Read before the action, so that no one gives themselves the right they use."
+        "en": "The party is one who may invite at the time given. A rule asks it at the time the action is recorded, as it stood before the action: so an earlier or a later date written on an act gives no right, a right holds until its end comes, and no one gives themselves the right they use."
       },
       "form": "helper",
       "formula": {
-        "a": {
-          "a": {
-            "args": [
-              {
-                "from": {
-                  "name": "who",
-                  "op": "name"
-                },
-                "name": "may_invite",
-                "op": "get"
-              }
-            ],
-            "name": "exists",
-            "op": "call"
+        "args": [
+          {
+            "name": "when",
+            "op": "name"
           },
-          "b": {
-            "from": {
-              "name": "who",
-              "op": "name"
+          {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "name": "who",
+                    "op": "name"
+                  },
+                  "name": "may_invite",
+                  "op": "get"
+                }
+              ],
+              "name": "exists",
+              "op": "call"
             },
-            "name": "may_invite",
-            "op": "get"
-          },
-          "op": "and"
-        },
-        "b": {
-          "args": [
-            {
-              "op": "value",
-              "value": {
-                "date": "9999-12-31"
-              }
+            "b": {
+              "from": {
+                "name": "who",
+                "op": "name"
+              },
+              "name": "may_invite",
+              "op": "get"
             },
-            {
-              "a": {
-                "args": [
-                  {
-                    "from": {
-                      "name": "who",
-                      "op": "name"
-                    },
-                    "name": "may_invite",
-                    "op": "get"
-                  }
-                ],
-                "name": "exists",
-                "op": "call"
-              },
-              "b": {
-                "from": {
-                  "name": "who",
-                  "op": "name"
-                },
-                "name": "may_invite",
-                "op": "get"
-              },
-              "op": "and"
-            }
-          ],
-          "name": "at",
-          "op": "call"
-        },
-        "op": "and"
+            "op": "and"
+          }
+        ],
+        "name": "at",
+        "op": "call"
       },
       "label": {
-        "en": "Still may invite"
+        "en": "May invite at a time"
       },
       "parameters": [
-        "who"
+        "who",
+        "when"
       ],
       "result": {
         "type": "yes_no"
@@ -1789,6 +1924,7 @@
       "label": {
         "en": "May repair"
       },
+      "named_only": true,
       "open": false,
       "personal": false,
       "result": {
@@ -1819,8 +1955,7 @@
           "args": [
             {
               "from": {
-                "name": "reader",
-                "op": "name"
+                "op": "reader"
               },
               "name": "is_member",
               "op": "get"
@@ -1831,8 +1966,7 @@
         },
         "b": {
           "from": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "name": "is_member",
           "op": "get"
@@ -1856,8 +1990,7 @@
           "args": [
             {
               "from": {
-                "name": "reader",
-                "op": "name"
+                "op": "reader"
               },
               "name": "is_member",
               "op": "get"
@@ -1868,8 +2001,7 @@
         },
         "b": {
           "from": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "name": "is_member",
           "op": "get"
@@ -1898,8 +2030,7 @@
               "args": [
                 {
                   "from": {
-                    "name": "reader",
-                    "op": "name"
+                    "op": "reader"
                   },
                   "name": "is_member",
                   "op": "get"
@@ -1910,8 +2041,7 @@
             },
             "b": {
               "from": {
-                "name": "reader",
-                "op": "name"
+                "op": "reader"
               },
               "name": "is_member",
               "op": "get"
@@ -1959,8 +2089,7 @@
           "args": [
             {
               "from": {
-                "name": "reader",
-                "op": "name"
+                "op": "reader"
               },
               "name": "is_member",
               "op": "get"
@@ -1971,8 +2100,7 @@
         },
         "b": {
           "from": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "name": "is_member",
           "op": "get"
@@ -1998,8 +2126,7 @@
               "args": [
                 {
                   "from": {
-                    "name": "reader",
-                    "op": "name"
+                    "op": "reader"
                   },
                   "name": "is_member",
                   "op": "get"
@@ -2010,8 +2137,7 @@
             },
             "b": {
               "from": {
-                "name": "reader",
-                "op": "name"
+                "op": "reader"
               },
               "name": "is_member",
               "op": "get"
@@ -2059,8 +2185,7 @@
           "args": [
             {
               "from": {
-                "name": "reader",
-                "op": "name"
+                "op": "reader"
               },
               "name": "is_member",
               "op": "get"
@@ -2071,8 +2196,7 @@
         },
         "b": {
           "from": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "name": "is_member",
           "op": "get"
@@ -2096,8 +2220,7 @@
           "args": [
             {
               "from": {
-                "name": "reader",
-                "op": "name"
+                "op": "reader"
               },
               "name": "is_member",
               "op": "get"
@@ -2108,8 +2231,7 @@
         },
         "b": {
           "from": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "name": "is_member",
           "op": "get"
@@ -2863,13 +2985,22 @@
         "properties": [
           "person_name",
           "email",
-          "own_language"
+          "own_language",
+          "can_log_in",
+          "is_member",
+          "is_administrator",
+          "may_install",
+          "may_draft",
+          "may_freeze",
+          "may_invite",
+          "may_add_facts_directly",
+          "may_allow_client",
+          "may_repair"
         ]
       },
       "condition": {
         "a": {
-          "name": "reader",
-          "op": "name"
+          "op": "reader"
         },
         "b": {
           "op": "this"
@@ -2877,11 +3008,11 @@
         "op": "equal"
       },
       "definition": {
-        "en": "A person's own name, e-mail, and language, to the person."
+        "en": "A person's own name, e-mail, language, rights, and whether they can log in, to the person."
       },
       "form": "read_rule",
       "label": {
-        "en": "Own details"
+        "en": "Own details and rights"
       }
     },
     "own_details_there": {
@@ -2890,8 +3021,7 @@
       },
       "condition": {
         "a": {
-          "name": "reader",
-          "op": "name"
+          "op": "reader"
         },
         "b": {
           "op": "this"
@@ -2919,8 +3049,7 @@
           "op": "get"
         },
         "b": {
-          "name": "reader",
-          "op": "name"
+          "op": "reader"
         },
         "op": "equal"
       },
@@ -2945,8 +3074,7 @@
           "op": "get"
         },
         "b": {
-          "name": "reader",
-          "op": "name"
+          "op": "reader"
         },
         "op": "equal"
       },
@@ -2971,8 +3099,7 @@
           "op": "get"
         },
         "b": {
-          "name": "reader",
-          "op": "name"
+          "op": "reader"
         },
         "op": "equal"
       },
@@ -3113,9 +3240,16 @@
                       ],
                       "name": "responsible_party",
                       "op": "helper"
+                    },
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "recorded",
+                      "op": "get"
                     }
                   ],
-                  "name": "administrator_still",
+                  "name": "administrator_at",
                   "op": "helper"
                 }
               ],
@@ -3365,107 +3499,432 @@
     "who_changes_a_person": {
       "concept": "Person",
       "definition": {
-        "en": "A person's details are changed by an administrator, or by the person themselves."
+        "en": "The name, e-mail, and language of a person already recorded are changed only by an administrator, or by the person themselves, by whatever path: an act of its own, a fact added directly, a kind of action of another module. A new person may be recorded with them."
       },
       "form": "constraint",
       "formula": {
         "condition": {
-          "a": {
-            "args": [
-              {
-                "from": {
-                  "op": "this_action"
-                },
-                "name": "kind",
-                "op": "get"
-              }
-            ],
-            "name": "exists",
-            "op": "call"
-          },
-          "b": {
-            "a": {
-              "from": {
-                "op": "this_action"
-              },
-              "name": "kind",
-              "op": "get"
-            },
-            "b": {
-              "name": "change_person",
-              "op": "name"
-            },
-            "op": "equal"
-          },
-          "op": "and"
-        },
-        "else": {
-          "op": "value",
-          "value": {
-            "yes_no": true
-          }
-        },
-        "op": "if",
-        "then": {
-          "a": {
-            "a": {
-              "args": [
-                {
-                  "from": {
-                    "op": "this_action"
-                  },
-                  "name": "actor",
-                  "op": "get"
-                },
-                {
-                  "from": {
-                    "op": "this_action"
-                  },
-                  "name": "approver",
-                  "op": "get"
-                }
-              ],
-              "name": "responsible_party",
-              "op": "helper"
-            },
-            "b": {
-              "op": "this"
-            },
-            "op": "equal"
-          },
-          "b": {
+          "op": "not",
+          "x": {
             "args": [
               {
                 "args": [
                   {
-                    "args": [
-                      {
-                        "from": {
-                          "op": "this_action"
-                        },
-                        "name": "actor",
-                        "op": "get"
-                      },
-                      {
-                        "from": {
-                          "op": "this_action"
-                        },
-                        "name": "approver",
-                        "op": "get"
-                      }
-                    ],
-                    "name": "responsible_party",
-                    "op": "helper"
+                    "op": "this"
                   }
                 ],
-                "name": "administrator_still",
+                "name": "known_person",
                 "op": "helper"
               }
             ],
             "name": "before_action",
             "op": "call"
+          }
+        },
+        "else": {
+          "condition": {
+            "a": {
+              "a": {
+                "a": {
+                  "a": {
+                    "op": "not",
+                    "x": {
+                      "args": [
+                        {
+                          "from": {
+                            "op": "this"
+                          },
+                          "name": "person_name",
+                          "op": "get"
+                        }
+                      ],
+                      "name": "exists",
+                      "op": "call"
+                    }
+                  },
+                  "b": {
+                    "op": "not",
+                    "x": {
+                      "args": [
+                        {
+                          "args": [
+                            {
+                              "from": {
+                                "op": "this"
+                              },
+                              "name": "person_name",
+                              "op": "get"
+                            }
+                          ],
+                          "name": "before_action",
+                          "op": "call"
+                        }
+                      ],
+                      "name": "exists",
+                      "op": "call"
+                    }
+                  },
+                  "op": "and"
+                },
+                "b": {
+                  "a": {
+                    "a": {
+                      "args": [
+                        {
+                          "from": {
+                            "op": "this"
+                          },
+                          "name": "person_name",
+                          "op": "get"
+                        }
+                      ],
+                      "name": "exists",
+                      "op": "call"
+                    },
+                    "b": {
+                      "args": [
+                        {
+                          "args": [
+                            {
+                              "from": {
+                                "op": "this"
+                              },
+                              "name": "person_name",
+                              "op": "get"
+                            }
+                          ],
+                          "name": "before_action",
+                          "op": "call"
+                        }
+                      ],
+                      "name": "exists",
+                      "op": "call"
+                    },
+                    "op": "and"
+                  },
+                  "b": {
+                    "a": {
+                      "from": {
+                        "op": "this"
+                      },
+                      "name": "person_name",
+                      "op": "get"
+                    },
+                    "b": {
+                      "args": [
+                        {
+                          "from": {
+                            "op": "this"
+                          },
+                          "name": "person_name",
+                          "op": "get"
+                        }
+                      ],
+                      "name": "before_action",
+                      "op": "call"
+                    },
+                    "op": "equal"
+                  },
+                  "op": "and"
+                },
+                "op": "or"
+              },
+              "b": {
+                "a": {
+                  "a": {
+                    "op": "not",
+                    "x": {
+                      "args": [
+                        {
+                          "from": {
+                            "op": "this"
+                          },
+                          "name": "email",
+                          "op": "get"
+                        }
+                      ],
+                      "name": "exists",
+                      "op": "call"
+                    }
+                  },
+                  "b": {
+                    "op": "not",
+                    "x": {
+                      "args": [
+                        {
+                          "args": [
+                            {
+                              "from": {
+                                "op": "this"
+                              },
+                              "name": "email",
+                              "op": "get"
+                            }
+                          ],
+                          "name": "before_action",
+                          "op": "call"
+                        }
+                      ],
+                      "name": "exists",
+                      "op": "call"
+                    }
+                  },
+                  "op": "and"
+                },
+                "b": {
+                  "a": {
+                    "a": {
+                      "args": [
+                        {
+                          "from": {
+                            "op": "this"
+                          },
+                          "name": "email",
+                          "op": "get"
+                        }
+                      ],
+                      "name": "exists",
+                      "op": "call"
+                    },
+                    "b": {
+                      "args": [
+                        {
+                          "args": [
+                            {
+                              "from": {
+                                "op": "this"
+                              },
+                              "name": "email",
+                              "op": "get"
+                            }
+                          ],
+                          "name": "before_action",
+                          "op": "call"
+                        }
+                      ],
+                      "name": "exists",
+                      "op": "call"
+                    },
+                    "op": "and"
+                  },
+                  "b": {
+                    "a": {
+                      "from": {
+                        "op": "this"
+                      },
+                      "name": "email",
+                      "op": "get"
+                    },
+                    "b": {
+                      "args": [
+                        {
+                          "from": {
+                            "op": "this"
+                          },
+                          "name": "email",
+                          "op": "get"
+                        }
+                      ],
+                      "name": "before_action",
+                      "op": "call"
+                    },
+                    "op": "equal"
+                  },
+                  "op": "and"
+                },
+                "op": "or"
+              },
+              "op": "and"
+            },
+            "b": {
+              "a": {
+                "a": {
+                  "op": "not",
+                  "x": {
+                    "args": [
+                      {
+                        "from": {
+                          "op": "this"
+                        },
+                        "name": "own_language",
+                        "op": "get"
+                      }
+                    ],
+                    "name": "exists",
+                    "op": "call"
+                  }
+                },
+                "b": {
+                  "op": "not",
+                  "x": {
+                    "args": [
+                      {
+                        "args": [
+                          {
+                            "from": {
+                              "op": "this"
+                            },
+                            "name": "own_language",
+                            "op": "get"
+                          }
+                        ],
+                        "name": "before_action",
+                        "op": "call"
+                      }
+                    ],
+                    "name": "exists",
+                    "op": "call"
+                  }
+                },
+                "op": "and"
+              },
+              "b": {
+                "a": {
+                  "a": {
+                    "args": [
+                      {
+                        "from": {
+                          "op": "this"
+                        },
+                        "name": "own_language",
+                        "op": "get"
+                      }
+                    ],
+                    "name": "exists",
+                    "op": "call"
+                  },
+                  "b": {
+                    "args": [
+                      {
+                        "args": [
+                          {
+                            "from": {
+                              "op": "this"
+                            },
+                            "name": "own_language",
+                            "op": "get"
+                          }
+                        ],
+                        "name": "before_action",
+                        "op": "call"
+                      }
+                    ],
+                    "name": "exists",
+                    "op": "call"
+                  },
+                  "op": "and"
+                },
+                "b": {
+                  "a": {
+                    "from": {
+                      "op": "this"
+                    },
+                    "name": "own_language",
+                    "op": "get"
+                  },
+                  "b": {
+                    "args": [
+                      {
+                        "from": {
+                          "op": "this"
+                        },
+                        "name": "own_language",
+                        "op": "get"
+                      }
+                    ],
+                    "name": "before_action",
+                    "op": "call"
+                  },
+                  "op": "equal"
+                },
+                "op": "and"
+              },
+              "op": "or"
+            },
+            "op": "and"
           },
-          "op": "or"
+          "else": {
+            "a": {
+              "a": {
+                "args": [
+                  {
+                    "from": {
+                      "op": "this_action"
+                    },
+                    "name": "actor",
+                    "op": "get"
+                  },
+                  {
+                    "from": {
+                      "op": "this_action"
+                    },
+                    "name": "approver",
+                    "op": "get"
+                  }
+                ],
+                "name": "responsible_party",
+                "op": "helper"
+              },
+              "b": {
+                "op": "this"
+              },
+              "op": "equal"
+            },
+            "b": {
+              "args": [
+                {
+                  "args": [
+                    {
+                      "args": [
+                        {
+                          "from": {
+                            "op": "this_action"
+                          },
+                          "name": "actor",
+                          "op": "get"
+                        },
+                        {
+                          "from": {
+                            "op": "this_action"
+                          },
+                          "name": "approver",
+                          "op": "get"
+                        }
+                      ],
+                      "name": "responsible_party",
+                      "op": "helper"
+                    },
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "recorded",
+                      "op": "get"
+                    }
+                  ],
+                  "name": "administrator_at",
+                  "op": "helper"
+                }
+              ],
+              "name": "before_action",
+              "op": "call"
+            },
+            "op": "or"
+          },
+          "op": "if",
+          "then": {
+            "op": "value",
+            "value": {
+              "yes_no": true
+            }
+          }
+        },
+        "op": "if",
+        "then": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
         }
       },
       "label": {
@@ -3478,7 +3937,7 @@
     "who_changes_settings": {
       "concept": "Organisation",
       "definition": {
-        "en": "The organisation's settings, its language among them, change only when the responsible party is an administrator already before the action, by whatever path."
+        "en": "The organisation's settings, its language among them, change only when the responsible party is an administrator when the action is recorded, already before it, by whatever path."
       },
       "form": "constraint",
       "formula": {
@@ -3691,9 +4150,16 @@
                     ],
                     "name": "responsible_party",
                     "op": "helper"
+                  },
+                  {
+                    "from": {
+                      "op": "this_action"
+                    },
+                    "name": "recorded",
+                    "op": "get"
                   }
                 ],
-                "name": "administrator_still",
+                "name": "administrator_at",
                 "op": "helper"
               }
             ],
@@ -3726,7 +4192,7 @@
     "who_changes_the_organisation": {
       "concept": "Organisation",
       "definition": {
-        "en": "Members, administrators, who may add facts directly, and the time zone change only when the responsible party is an administrator already before the action — by whatever path: an act of its own, a fact added directly, a kind of action of another module. Founding is the one exception."
+        "en": "Members, administrators, who may add facts directly, and the time zone change only when the responsible party is an administrator when the action is recorded, already before it, by whatever path: an act of its own, a kind of action of another module. A fact about the organisation added directly needs an administrator, whatever it says. The roles are compared at the time the action is valid, when it is recorded, and at the end of time. Founding is the one exception."
       },
       "form": "constraint",
       "formula": {
@@ -3780,30 +4246,335 @@
               "a": {
                 "a": {
                   "a": {
+                    "a": {
+                      "a": {
+                        "a": {
+                          "a": {
+                            "a": {
+                              "a": {
+                                "args": [
+                                  {
+                                    "from": {
+                                      "op": "this_action"
+                                    },
+                                    "name": "kind",
+                                    "op": "get"
+                                  }
+                                ],
+                                "name": "exists",
+                                "op": "call"
+                              },
+                              "b": {
+                                "a": {
+                                  "args": [
+                                    {
+                                      "from": {
+                                        "op": "this"
+                                      },
+                                      "name": "members",
+                                      "op": "get"
+                                    }
+                                  ],
+                                  "name": "before_action",
+                                  "op": "call"
+                                },
+                                "b": {
+                                  "from": {
+                                    "op": "this"
+                                  },
+                                  "name": "members",
+                                  "op": "get"
+                                },
+                                "op": "equal"
+                              },
+                              "op": "and"
+                            },
+                            "b": {
+                              "a": {
+                                "args": [
+                                  {
+                                    "from": {
+                                      "op": "this"
+                                    },
+                                    "name": "administrators",
+                                    "op": "get"
+                                  }
+                                ],
+                                "name": "before_action",
+                                "op": "call"
+                              },
+                              "b": {
+                                "from": {
+                                  "op": "this"
+                                },
+                                "name": "administrators",
+                                "op": "get"
+                              },
+                              "op": "equal"
+                            },
+                            "op": "and"
+                          },
+                          "b": {
+                            "a": {
+                              "args": [
+                                {
+                                  "from": {
+                                    "op": "this"
+                                  },
+                                  "name": "direct_writers",
+                                  "op": "get"
+                                }
+                              ],
+                              "name": "before_action",
+                              "op": "call"
+                            },
+                            "b": {
+                              "from": {
+                                "op": "this"
+                              },
+                              "name": "direct_writers",
+                              "op": "get"
+                            },
+                            "op": "equal"
+                          },
+                          "op": "and"
+                        },
+                        "b": {
+                          "a": {
+                            "args": [
+                              {
+                                "args": [
+                                  {
+                                    "from": {
+                                      "op": "this_action"
+                                    },
+                                    "name": "recorded",
+                                    "op": "get"
+                                  },
+                                  {
+                                    "from": {
+                                      "op": "this"
+                                    },
+                                    "name": "members",
+                                    "op": "get"
+                                  }
+                                ],
+                                "name": "at",
+                                "op": "call"
+                              }
+                            ],
+                            "name": "before_action",
+                            "op": "call"
+                          },
+                          "b": {
+                            "args": [
+                              {
+                                "from": {
+                                  "op": "this_action"
+                                },
+                                "name": "recorded",
+                                "op": "get"
+                              },
+                              {
+                                "from": {
+                                  "op": "this"
+                                },
+                                "name": "members",
+                                "op": "get"
+                              }
+                            ],
+                            "name": "at",
+                            "op": "call"
+                          },
+                          "op": "equal"
+                        },
+                        "op": "and"
+                      },
+                      "b": {
+                        "a": {
+                          "args": [
+                            {
+                              "args": [
+                                {
+                                  "from": {
+                                    "op": "this_action"
+                                  },
+                                  "name": "recorded",
+                                  "op": "get"
+                                },
+                                {
+                                  "from": {
+                                    "op": "this"
+                                  },
+                                  "name": "administrators",
+                                  "op": "get"
+                                }
+                              ],
+                              "name": "at",
+                              "op": "call"
+                            }
+                          ],
+                          "name": "before_action",
+                          "op": "call"
+                        },
+                        "b": {
+                          "args": [
+                            {
+                              "from": {
+                                "op": "this_action"
+                              },
+                              "name": "recorded",
+                              "op": "get"
+                            },
+                            {
+                              "from": {
+                                "op": "this"
+                              },
+                              "name": "administrators",
+                              "op": "get"
+                            }
+                          ],
+                          "name": "at",
+                          "op": "call"
+                        },
+                        "op": "equal"
+                      },
+                      "op": "and"
+                    },
+                    "b": {
+                      "a": {
+                        "args": [
+                          {
+                            "args": [
+                              {
+                                "from": {
+                                  "op": "this_action"
+                                },
+                                "name": "recorded",
+                                "op": "get"
+                              },
+                              {
+                                "from": {
+                                  "op": "this"
+                                },
+                                "name": "direct_writers",
+                                "op": "get"
+                              }
+                            ],
+                            "name": "at",
+                            "op": "call"
+                          }
+                        ],
+                        "name": "before_action",
+                        "op": "call"
+                      },
+                      "b": {
+                        "args": [
+                          {
+                            "from": {
+                              "op": "this_action"
+                            },
+                            "name": "recorded",
+                            "op": "get"
+                          },
+                          {
+                            "from": {
+                              "op": "this"
+                            },
+                            "name": "direct_writers",
+                            "op": "get"
+                          }
+                        ],
+                        "name": "at",
+                        "op": "call"
+                      },
+                      "op": "equal"
+                    },
+                    "op": "and"
+                  },
+                  "b": {
+                    "a": {
+                      "args": [
+                        {
+                          "args": [
+                            {
+                              "op": "value",
+                              "value": {
+                                "date": "9999-12-31"
+                              }
+                            },
+                            {
+                              "from": {
+                                "op": "this"
+                              },
+                              "name": "members",
+                              "op": "get"
+                            }
+                          ],
+                          "name": "at",
+                          "op": "call"
+                        }
+                      ],
+                      "name": "before_action",
+                      "op": "call"
+                    },
+                    "b": {
+                      "args": [
+                        {
+                          "op": "value",
+                          "value": {
+                            "date": "9999-12-31"
+                          }
+                        },
+                        {
+                          "from": {
+                            "op": "this"
+                          },
+                          "name": "members",
+                          "op": "get"
+                        }
+                      ],
+                      "name": "at",
+                      "op": "call"
+                    },
+                    "op": "equal"
+                  },
+                  "op": "and"
+                },
+                "b": {
+                  "a": {
                     "args": [
                       {
-                        "from": {
-                          "op": "this"
-                        },
-                        "name": "members",
-                        "op": "get"
+                        "args": [
+                          {
+                            "op": "value",
+                            "value": {
+                              "date": "9999-12-31"
+                            }
+                          },
+                          {
+                            "from": {
+                              "op": "this"
+                            },
+                            "name": "administrators",
+                            "op": "get"
+                          }
+                        ],
+                        "name": "at",
+                        "op": "call"
                       }
                     ],
                     "name": "before_action",
                     "op": "call"
                   },
                   "b": {
-                    "from": {
-                      "op": "this"
-                    },
-                    "name": "members",
-                    "op": "get"
-                  },
-                  "op": "equal"
-                },
-                "b": {
-                  "a": {
                     "args": [
+                      {
+                        "op": "value",
+                        "value": {
+                          "date": "9999-12-31"
+                        }
+                      },
                       {
                         "from": {
                           "op": "this"
@@ -3812,15 +4583,8 @@
                         "op": "get"
                       }
                     ],
-                    "name": "before_action",
+                    "name": "at",
                     "op": "call"
-                  },
-                  "b": {
-                    "from": {
-                      "op": "this"
-                    },
-                    "name": "administrators",
-                    "op": "get"
                   },
                   "op": "equal"
                 },
@@ -3830,6 +4594,37 @@
                 "a": {
                   "args": [
                     {
+                      "args": [
+                        {
+                          "op": "value",
+                          "value": {
+                            "date": "9999-12-31"
+                          }
+                        },
+                        {
+                          "from": {
+                            "op": "this"
+                          },
+                          "name": "direct_writers",
+                          "op": "get"
+                        }
+                      ],
+                      "name": "at",
+                      "op": "call"
+                    }
+                  ],
+                  "name": "before_action",
+                  "op": "call"
+                },
+                "b": {
+                  "args": [
+                    {
+                      "op": "value",
+                      "value": {
+                        "date": "9999-12-31"
+                      }
+                    },
+                    {
                       "from": {
                         "op": "this"
                       },
@@ -3837,15 +4632,8 @@
                       "op": "get"
                     }
                   ],
-                  "name": "before_action",
+                  "name": "at",
                   "op": "call"
-                },
-                "b": {
-                  "from": {
-                    "op": "this"
-                  },
-                  "name": "direct_writers",
-                  "op": "get"
                 },
                 "op": "equal"
               },
@@ -3981,9 +4769,16 @@
                     ],
                     "name": "responsible_party",
                     "op": "helper"
+                  },
+                  {
+                    "from": {
+                      "op": "this_action"
+                    },
+                    "name": "recorded",
+                    "op": "get"
                   }
                 ],
-                "name": "administrator_still",
+                "name": "administrator_at",
                 "op": "helper"
               }
             ],
@@ -4080,9 +4875,16 @@
                   ],
                   "name": "responsible_party",
                   "op": "helper"
+                },
+                {
+                  "from": {
+                    "op": "this_action"
+                  },
+                  "name": "recorded",
+                  "op": "get"
                 }
               ],
-              "name": "administrator_still",
+              "name": "administrator_at",
               "op": "helper"
             }
           ],

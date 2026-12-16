@@ -98,6 +98,7 @@ pub fn card(c: &mut Ctx, x: &Json) -> Option<Card> {
             "result",
             "open",
             "personal",
+            "named_only",
             "formula",
         ],
         "helper" => &["concept", "parameters", "result", "personal", "formula"],
@@ -141,10 +142,16 @@ pub fn card(c: &mut Ctx, x: &Json) -> Option<Card> {
         })
     };
     let body = match form {
-        "concept" => Body::Concept {
-            parent: concept_name(c, "parent"),
-            title: p.text(c, "title"),
-        },
+        "concept" => {
+            let title = p.text(c, "title");
+            if title.is_some() {
+                c.used.insert("title");
+            }
+            Body::Concept {
+                parent: concept_name(c, "parent"),
+                title,
+            }
+        }
         "property" => {
             let value_type = p.read(c, "type", |c, v| formula::value_type(c, v, false));
             let property = Property {
@@ -200,6 +207,7 @@ pub fn card(c: &mut Ctx, x: &Json) -> Option<Card> {
             parameters: parameters(c),
             result: p.read(c, "result", |c, v| formula::value_type(c, v, false)),
             open: p.read(c, "open", |c, v| c.yes_no(v)),
+            named_only: p.flag(c, "named_only"),
             rule: rule(c),
         }),
         "helper" => Body::Helper(Helper {

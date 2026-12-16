@@ -82,8 +82,7 @@
           "args": [
             {
               "from": {
-                "name": "reader",
-                "op": "name"
+                "op": "reader"
               },
               "name": "is_administrator",
               "op": "get"
@@ -94,8 +93,7 @@
         },
         "b": {
           "from": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "name": "is_administrator",
           "op": "get"
@@ -119,8 +117,7 @@
           "args": [
             {
               "from": {
-                "name": "reader",
-                "op": "name"
+                "op": "reader"
               },
               "name": "is_administrator",
               "op": "get"
@@ -131,8 +128,7 @@
         },
         "b": {
           "from": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "name": "is_administrator",
           "op": "get"
@@ -227,35 +223,82 @@
     "approved_by_its_approver": {
       "concept": "Approval",
       "definition": {
-        "en": "An approval is recorded by the proposal's approver."
+        "en": "An approval is recorded by the proposal's approver, a member when they approve."
       },
       "form": "constraint",
       "formula": {
         "a": {
-          "from": {
-            "op": "this_action"
-          },
-          "name": "actor",
-          "op": "get"
-        },
-        "b": {
-          "from": {
+          "a": {
             "from": {
-              "op": "this"
+              "op": "this_action"
             },
-            "name": "approves",
+            "name": "actor",
             "op": "get"
           },
-          "name": "approver",
-          "op": "get"
+          "b": {
+            "from": {
+              "from": {
+                "op": "this"
+              },
+              "name": "approves",
+              "op": "get"
+            },
+            "name": "approver",
+            "op": "get"
+          },
+          "op": "equal"
         },
-        "op": "equal"
+        "b": {
+          "args": [
+            {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "recorded",
+              "op": "get"
+            },
+            {
+              "a": {
+                "args": [
+                  {
+                    "from": {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "actor",
+                      "op": "get"
+                    },
+                    "name": "is_member",
+                    "op": "get"
+                  }
+                ],
+                "name": "exists",
+                "op": "call"
+              },
+              "b": {
+                "from": {
+                  "from": {
+                    "op": "this_action"
+                  },
+                  "name": "actor",
+                  "op": "get"
+                },
+                "name": "is_member",
+                "op": "get"
+              },
+              "op": "and"
+            }
+          ],
+          "name": "at",
+          "op": "call"
+        },
+        "op": "and"
       },
       "label": {
         "en": "Approved by its approver"
       },
       "message": {
-        "en": "Only the approver named may approve this."
+        "en": "Only the approver named may approve this, as a member."
       }
     },
     "approved_once": {
@@ -310,39 +353,91 @@
     "approver_is_a_member": {
       "concept": "Proposal",
       "definition": {
-        "en": "A proposal names a member as its approver."
+        "en": "A proposal names as its approver one who is a member when it is made. One who leaves later leaves the proposals of the past as they are."
       },
       "form": "constraint",
       "formula": {
-        "a": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "propose",
+              "op": "name"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
           "args": [
             {
               "from": {
+                "op": "this_action"
+              },
+              "name": "recorded",
+              "op": "get"
+            },
+            {
+              "a": {
+                "args": [
+                  {
+                    "from": {
+                      "from": {
+                        "op": "this"
+                      },
+                      "name": "approver",
+                      "op": "get"
+                    },
+                    "name": "is_member",
+                    "op": "get"
+                  }
+                ],
+                "name": "exists",
+                "op": "call"
+              },
+              "b": {
                 "from": {
-                  "op": "this"
+                  "from": {
+                    "op": "this"
+                  },
+                  "name": "approver",
+                  "op": "get"
                 },
-                "name": "approver",
+                "name": "is_member",
                 "op": "get"
               },
-              "name": "is_member",
-              "op": "get"
+              "op": "and"
             }
           ],
-          "name": "exists",
+          "name": "at",
           "op": "call"
-        },
-        "b": {
-          "from": {
-            "from": {
-              "op": "this"
-            },
-            "name": "approver",
-            "op": "get"
-          },
-          "name": "is_member",
-          "op": "get"
-        },
-        "op": "and"
+        }
       },
       "label": {
         "en": "The approver is a member"
@@ -437,7 +532,7 @@
     "own_acts_only_proposal": {
       "concept": "Proposal",
       "definition": {
-        "en": "A proposal is recorded only by proposing. After that one thing is added to it, once: that it was carried out, by the approved action, whatever its kind, and only after its approval."
+        "en": "A proposal is recorded only by proposing. After that one thing is added to it, once: that it was carried out, by the approved action, whatever its kind, and only once its approval is there, at the time the action is recorded."
       },
       "form": "constraint",
       "formula": {
@@ -727,26 +822,39 @@
             "op": "and"
           },
           "b": {
-            "a": {
-              "args": [
-                {
-                  "from": {
-                    "op": "this"
-                  },
-                  "name": "approval_of",
-                  "op": "get"
-                }
-              ],
-              "name": "count",
-              "op": "call"
-            },
-            "b": {
-              "op": "value",
-              "value": {
-                "number": "0"
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "recorded",
+                "op": "get"
+              },
+              {
+                "a": {
+                  "args": [
+                    {
+                      "from": {
+                        "op": "this"
+                      },
+                      "name": "approval_of",
+                      "op": "get"
+                    }
+                  ],
+                  "name": "count",
+                  "op": "call"
+                },
+                "b": {
+                  "op": "value",
+                  "value": {
+                    "number": "0"
+                  }
+                },
+                "op": "greater"
               }
-            },
-            "op": "greater"
+            ],
+            "name": "at",
+            "op": "call"
           },
           "op": "and"
         },
@@ -793,8 +901,7 @@
             "op": "get"
           },
           "b": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "op": "equal"
         },
@@ -815,8 +922,7 @@
             "op": "get"
           },
           "b": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "op": "equal"
         },
@@ -844,8 +950,7 @@
             "op": "get"
           },
           "b": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "op": "equal"
         },
@@ -862,8 +967,7 @@
             "op": "get"
           },
           "b": {
-            "name": "reader",
-            "op": "name"
+            "op": "reader"
           },
           "op": "equal"
         },
@@ -910,6 +1014,145 @@
       },
       "label": {
         "en": "Propose"
+      }
+    },
+    "proposed_in_its_task": {
+      "concept": "Proposal",
+      "definition": {
+        "en": "The task of a proposal is the task of the action that proposes."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "propose",
+              "op": "name"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "a": {
+            "a": {
+              "op": "not",
+              "x": {
+                "args": [
+                  {
+                    "from": {
+                      "op": "this"
+                    },
+                    "name": "task",
+                    "op": "get"
+                  }
+                ],
+                "name": "exists",
+                "op": "call"
+              }
+            },
+            "b": {
+              "op": "not",
+              "x": {
+                "args": [
+                  {
+                    "from": {
+                      "op": "this_action"
+                    },
+                    "name": "task",
+                    "op": "get"
+                  }
+                ],
+                "name": "exists",
+                "op": "call"
+              }
+            },
+            "op": "and"
+          },
+          "b": {
+            "a": {
+              "a": {
+                "args": [
+                  {
+                    "from": {
+                      "op": "this"
+                    },
+                    "name": "task",
+                    "op": "get"
+                  }
+                ],
+                "name": "exists",
+                "op": "call"
+              },
+              "b": {
+                "args": [
+                  {
+                    "from": {
+                      "op": "this_action"
+                    },
+                    "name": "task",
+                    "op": "get"
+                  }
+                ],
+                "name": "exists",
+                "op": "call"
+              },
+              "op": "and"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "task",
+                "op": "get"
+              },
+              "b": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "task",
+                "op": "get"
+              },
+              "op": "equal"
+            },
+            "op": "and"
+          },
+          "op": "or"
+        }
+      },
+      "label": {
+        "en": "Proposed in its own task"
+      },
+      "message": {
+        "en": "A proposal belongs to the task it is made in."
       }
     },
     "status": {

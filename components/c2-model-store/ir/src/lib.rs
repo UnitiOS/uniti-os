@@ -192,6 +192,8 @@ pub struct Computed {
     pub parameters: Option<Vec<String>>,
     pub result: Option<ValueType>,
     pub open: Option<bool>,
+    /// Opened only by a read rule that names it (D-181, D-186).
+    pub named_only: bool,
     pub rule: Rule,
 }
 
