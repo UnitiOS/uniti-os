@@ -125,7 +125,10 @@ def without_new_parts(kind: dict, call: dict) -> dict:
 
 def target(rows: list[dict], written: str) -> str:
     """The label of the fact "entity.property", the last one; or
-    "entity.property=value", the last with a value that refers to that."""
+    "entity.property=value", the last with a value that refers to that; or
+    "entity.property!", the last that states a value."""
+    if written.endswith("!"):
+        return [r["label"] for r in rows if f"{r['entity']}.{r['property']}!" == written and "value" in r][-1]
     name, _, value = written.partition("=")
     return [r["label"] for r in rows if f"{r['entity']}.{r['property']}" == name
             and (not value or r.get("value") == {"entity": value})][-1]

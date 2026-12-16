@@ -59,7 +59,6 @@ Each is **open**: another module, or the organisation's own, may add a contribut
 | `administrators_are_members` | Every administrator is a member | "An administrator must be a member." |
 | `who_changes_the_organisation` | **The members, the administrators, who may add facts directly, and the time zone change only when the responsible party is an administrator — by whatever path**: an act of its own, a fact added directly, a kind of action of another module (F-14). Compared over their whole history, past and planned (F-22). Founding is the one exception | "Only an administrator may do this." |
 | `who_records_people` | Recording a person: only when the responsible party is an administrator. An import of people, through the general door, is for those who may add facts directly | "Only an administrator may do this." |
-| `roles_only_of_the_organisation` | A role holds only from the founding; in System, rules of the same shape for what is said of a person, a client, an invitation, a passkey, a task, an outside system (F-22) | "This is dated before it was the organisation." |
 | `direct_writers_are_members` | Everyone who may add facts directly is a member: the right is ended before the membership | "One who may add facts directly must be a member." |
 | `who_changes_a_person` | The details of a person already recorded are changed by an administrator, or by the person themselves, **by whatever path**; a new person may be recorded with them (F-23) | "Only an administrator or the person may change these details." |
 | `who_changes_settings` | A setting of this organisation — its language among them — is changed only by an administrator (D-79), by whatever path | "Only an administrator may change this setting." |
@@ -87,8 +86,8 @@ Each is **open**: another module, or the organisation's own, may add a contribut
 | `members_see_names` | The name of every member — personal, so named | Members |
 | `members_see_actors` | Agents, outside systems, and the system — so that "who did this" can be shown | Members |
 | `own_details` | A person's own name, e-mail, language, rights, and whether they can log in | The person themselves |
-| `administrators_see_details` | Every person's name, e-mail, language, rights, and whether they can log in | Administrators |
-| `administrators_see_direct_writers` | Who may add facts directly | Administrators |
+| `administrators_see_details` | Every person's name, e-mail, language, and whether they can log in — *proposed (F-24):* and rights | Administrators |
+| `administrators_see_direct_writers` | *Proposed (F-24):* who may add facts directly | Administrators |
 
 **Everything else stays closed**: a person who is not a member, and an outside system, see nothing of these. An agent reads only what both its person and its workflow allow; a chat with no workflow never reads a personal value (D-26, D-180).
 

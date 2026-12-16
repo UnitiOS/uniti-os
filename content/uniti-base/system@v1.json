@@ -301,72 +301,139 @@
       "form": "constraint",
       "formula": {
         "a": {
-          "args": [
-            {
-              "args": [
-                {
-                  "args": [
-                    {
-                      "from": {
-                        "op": "this"
-                      },
-                      "name": "client",
-                      "op": "get"
-                    }
-                  ],
-                  "name": "history",
-                  "named": {
-                    "in": {
-                      "args": [
-                        {
-                          "op": "value",
-                          "value": {
-                            "date": "1000-01-01"
-                          }
+          "a": {
+            "a": {
+              "op": "not",
+              "x": {
+                "args": [
+                  {
+                    "args": [
+                      {
+                        "from": {
+                          "op": "this"
                         },
-                        {
-                          "op": "value",
-                          "value": {
-                            "date": "9999-12-31"
+                        "name": "client",
+                        "op": "get"
+                      }
+                    ],
+                    "name": "before_action",
+                    "op": "call"
+                  }
+                ],
+                "name": "exists",
+                "op": "call"
+              }
+            },
+            "b": {
+              "a": {
+                "args": [
+                  {
+                    "from": {
+                      "op": "this"
+                    },
+                    "name": "client",
+                    "op": "get"
+                  }
+                ],
+                "name": "before_action",
+                "op": "call"
+              },
+              "b": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "client",
+                "op": "get"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "b": {
+            "a": {
+              "op": "not",
+              "x": {
+                "args": [
+                  {
+                    "args": [
+                      {
+                        "args": [
+                          {
+                            "op": "value",
+                            "value": {
+                              "date": "9999-12-31"
+                            }
+                          },
+                          {
+                            "from": {
+                              "op": "this"
+                            },
+                            "name": "client",
+                            "op": "get"
                           }
+                        ],
+                        "name": "at",
+                        "op": "call"
+                      }
+                    ],
+                    "name": "before_action",
+                    "op": "call"
+                  }
+                ],
+                "name": "exists",
+                "op": "call"
+              }
+            },
+            "b": {
+              "a": {
+                "args": [
+                  {
+                    "args": [
+                      {
+                        "op": "value",
+                        "value": {
+                          "date": "9999-12-31"
                         }
-                      ],
-                      "name": "range",
-                      "op": "call"
+                      },
+                      {
+                        "from": {
+                          "op": "this"
+                        },
+                        "name": "client",
+                        "op": "get"
+                      }
+                    ],
+                    "name": "at",
+                    "op": "call"
+                  }
+                ],
+                "name": "before_action",
+                "op": "call"
+              },
+              "b": {
+                "args": [
+                  {
+                    "op": "value",
+                    "value": {
+                      "date": "9999-12-31"
                     }
                   },
-                  "op": "call"
-                }
-              ],
-              "name": "before_action",
-              "op": "call"
+                  {
+                    "from": {
+                      "op": "this"
+                    },
+                    "name": "client",
+                    "op": "get"
+                  }
+                ],
+                "name": "at",
+                "op": "call"
+              },
+              "op": "equal"
             },
-            {
-              "bind": [
-                "h"
-              ],
-              "body": {
-                "a": {
-                  "from": {
-                    "name": "h",
-                    "op": "name"
-                  },
-                  "name": "value",
-                  "op": "get"
-                },
-                "b": {
-                  "from": {
-                    "op": "this"
-                  },
-                  "name": "client",
-                  "op": "get"
-                },
-                "op": "equal"
-              }
-            }
-          ],
-          "name": "all_match",
-          "op": "call"
+            "op": "or"
+          },
+          "op": "and"
         },
         "b": {
           "args": [
@@ -866,247 +933,6 @@
       },
       "reason_required": true
     },
-    "details_only_of_a_person": {
-      "concept": "Person",
-      "definition": {
-        "en": "What is said of a person holds only from when it is one. Otherwise a fact dated before, when the entity is said to be something else, would pass every rule of a person and hold today."
-      },
-      "form": "constraint",
-      "formula": {
-        "a": {
-          "a": {
-            "args": [
-              {
-                "args": [
-                  {
-                    "from": {
-                      "op": "this"
-                    },
-                    "name": "person_name",
-                    "op": "get"
-                  }
-                ],
-                "name": "history",
-                "named": {
-                  "in": {
-                    "args": [
-                      {
-                        "op": "value",
-                        "value": {
-                          "date": "1000-01-01"
-                        }
-                      },
-                      {
-                        "op": "value",
-                        "value": {
-                          "date": "9999-12-31"
-                        }
-                      }
-                    ],
-                    "name": "range",
-                    "op": "call"
-                  }
-                },
-                "op": "call"
-              },
-              {
-                "bind": [
-                  "h"
-                ],
-                "body": {
-                  "args": [
-                    {
-                      "from": {
-                        "name": "h",
-                        "op": "name"
-                      },
-                      "name": "range",
-                      "op": "get"
-                    },
-                    {
-                      "a": {
-                        "op": "this"
-                      },
-                      "b": {
-                        "args": [
-                          {
-                            "name": "Person",
-                            "op": "name"
-                          }
-                        ],
-                        "name": "all",
-                        "op": "call"
-                      },
-                      "op": "in"
-                    }
-                  ],
-                  "name": "at",
-                  "op": "call"
-                }
-              }
-            ],
-            "name": "all_match",
-            "op": "call"
-          },
-          "b": {
-            "args": [
-              {
-                "args": [
-                  {
-                    "from": {
-                      "op": "this"
-                    },
-                    "name": "email",
-                    "op": "get"
-                  }
-                ],
-                "name": "history",
-                "named": {
-                  "in": {
-                    "args": [
-                      {
-                        "op": "value",
-                        "value": {
-                          "date": "1000-01-01"
-                        }
-                      },
-                      {
-                        "op": "value",
-                        "value": {
-                          "date": "9999-12-31"
-                        }
-                      }
-                    ],
-                    "name": "range",
-                    "op": "call"
-                  }
-                },
-                "op": "call"
-              },
-              {
-                "bind": [
-                  "h"
-                ],
-                "body": {
-                  "args": [
-                    {
-                      "from": {
-                        "name": "h",
-                        "op": "name"
-                      },
-                      "name": "range",
-                      "op": "get"
-                    },
-                    {
-                      "a": {
-                        "op": "this"
-                      },
-                      "b": {
-                        "args": [
-                          {
-                            "name": "Person",
-                            "op": "name"
-                          }
-                        ],
-                        "name": "all",
-                        "op": "call"
-                      },
-                      "op": "in"
-                    }
-                  ],
-                  "name": "at",
-                  "op": "call"
-                }
-              }
-            ],
-            "name": "all_match",
-            "op": "call"
-          },
-          "op": "and"
-        },
-        "b": {
-          "args": [
-            {
-              "args": [
-                {
-                  "from": {
-                    "op": "this"
-                  },
-                  "name": "own_language",
-                  "op": "get"
-                }
-              ],
-              "name": "history",
-              "named": {
-                "in": {
-                  "args": [
-                    {
-                      "op": "value",
-                      "value": {
-                        "date": "1000-01-01"
-                      }
-                    },
-                    {
-                      "op": "value",
-                      "value": {
-                        "date": "9999-12-31"
-                      }
-                    }
-                  ],
-                  "name": "range",
-                  "op": "call"
-                }
-              },
-              "op": "call"
-            },
-            {
-              "bind": [
-                "h"
-              ],
-              "body": {
-                "args": [
-                  {
-                    "from": {
-                      "name": "h",
-                      "op": "name"
-                    },
-                    "name": "range",
-                    "op": "get"
-                  },
-                  {
-                    "a": {
-                      "op": "this"
-                    },
-                    "b": {
-                      "args": [
-                        {
-                          "name": "Person",
-                          "op": "name"
-                        }
-                      ],
-                      "name": "all",
-                      "op": "call"
-                    },
-                    "op": "in"
-                  }
-                ],
-                "name": "at",
-                "op": "call"
-              }
-            }
-          ],
-          "name": "all_match",
-          "op": "call"
-        },
-        "op": "and"
-      },
-      "label": {
-        "en": "Details only of a person"
-      },
-      "message": {
-        "en": "This is dated before it was a person."
-      }
-    },
     "email": {
       "definition": {
         "en": "A person's e-mail address."
@@ -1280,93 +1106,6 @@
       "personal": false,
       "result": {
         "type": "yes_no"
-      }
-    },
-    "kind_only_of_a_client": {
-      "concept": "Client",
-      "definition": {
-        "en": "What is said of a client holds only from when it is one. Otherwise a fact dated before, when the entity is said to be something else, would pass every rule of a client and hold today."
-      },
-      "form": "constraint",
-      "formula": {
-        "args": [
-          {
-            "args": [
-              {
-                "from": {
-                  "op": "this"
-                },
-                "name": "client_kind",
-                "op": "get"
-              }
-            ],
-            "name": "history",
-            "named": {
-              "in": {
-                "args": [
-                  {
-                    "op": "value",
-                    "value": {
-                      "date": "1000-01-01"
-                    }
-                  },
-                  {
-                    "op": "value",
-                    "value": {
-                      "date": "9999-12-31"
-                    }
-                  }
-                ],
-                "name": "range",
-                "op": "call"
-              }
-            },
-            "op": "call"
-          },
-          {
-            "bind": [
-              "h"
-            ],
-            "body": {
-              "args": [
-                {
-                  "from": {
-                    "name": "h",
-                    "op": "name"
-                  },
-                  "name": "range",
-                  "op": "get"
-                },
-                {
-                  "a": {
-                    "op": "this"
-                  },
-                  "b": {
-                    "args": [
-                      {
-                        "name": "Client",
-                        "op": "name"
-                      }
-                    ],
-                    "name": "all",
-                    "op": "call"
-                  },
-                  "op": "in"
-                }
-              ],
-              "name": "at",
-              "op": "call"
-            }
-          }
-        ],
-        "name": "all_match",
-        "op": "call"
-      },
-      "label": {
-        "en": "A kind only of a client"
-      },
-      "message": {
-        "en": "This is dated before it was a client."
       }
     },
     "language": {
@@ -1730,93 +1469,6 @@
         "type": "text"
       }
     },
-    "party_only_of_an_outside_system": {
-      "concept": "OutsideSystem",
-      "definition": {
-        "en": "What is said of an outside system holds only from when it is one. Otherwise a fact dated before, when the entity is said to be something else, would pass every rule of an outside system and hold today."
-      },
-      "form": "constraint",
-      "formula": {
-        "args": [
-          {
-            "args": [
-              {
-                "from": {
-                  "op": "this"
-                },
-                "name": "belongs_to",
-                "op": "get"
-              }
-            ],
-            "name": "history",
-            "named": {
-              "in": {
-                "args": [
-                  {
-                    "op": "value",
-                    "value": {
-                      "date": "1000-01-01"
-                    }
-                  },
-                  {
-                    "op": "value",
-                    "value": {
-                      "date": "9999-12-31"
-                    }
-                  }
-                ],
-                "name": "range",
-                "op": "call"
-              }
-            },
-            "op": "call"
-          },
-          {
-            "bind": [
-              "h"
-            ],
-            "body": {
-              "args": [
-                {
-                  "from": {
-                    "name": "h",
-                    "op": "name"
-                  },
-                  "name": "range",
-                  "op": "get"
-                },
-                {
-                  "a": {
-                    "op": "this"
-                  },
-                  "b": {
-                    "args": [
-                      {
-                        "name": "OutsideSystem",
-                        "op": "name"
-                      }
-                    ],
-                    "name": "all",
-                    "op": "call"
-                  },
-                  "op": "in"
-                }
-              ],
-              "name": "at",
-              "op": "call"
-            }
-          }
-        ],
-        "name": "all_match",
-        "op": "call"
-      },
-      "label": {
-        "en": "A party only of an outside system"
-      },
-      "message": {
-        "en": "This is dated before it was an outside system."
-      }
-    },
     "person_name": {
       "definition": {
         "en": "A person's name."
@@ -1961,334 +1613,6 @@
         "type": "yes_no"
       }
     },
-    "revoked_only_of_a_passkey": {
-      "concept": "Passkey",
-      "definition": {
-        "en": "What is said of a passkey holds only from when it is one. Otherwise a fact dated before, when the entity is said to be something else, would pass every rule of a passkey and hold today."
-      },
-      "form": "constraint",
-      "formula": {
-        "args": [
-          {
-            "args": [
-              {
-                "from": {
-                  "op": "this"
-                },
-                "name": "revoked",
-                "op": "get"
-              }
-            ],
-            "name": "history",
-            "named": {
-              "in": {
-                "args": [
-                  {
-                    "op": "value",
-                    "value": {
-                      "date": "1000-01-01"
-                    }
-                  },
-                  {
-                    "op": "value",
-                    "value": {
-                      "date": "9999-12-31"
-                    }
-                  }
-                ],
-                "name": "range",
-                "op": "call"
-              }
-            },
-            "op": "call"
-          },
-          {
-            "bind": [
-              "h"
-            ],
-            "body": {
-              "args": [
-                {
-                  "from": {
-                    "name": "h",
-                    "op": "name"
-                  },
-                  "name": "range",
-                  "op": "get"
-                },
-                {
-                  "a": {
-                    "op": "this"
-                  },
-                  "b": {
-                    "args": [
-                      {
-                        "name": "Passkey",
-                        "op": "name"
-                      }
-                    ],
-                    "name": "all",
-                    "op": "call"
-                  },
-                  "op": "in"
-                }
-              ],
-              "name": "at",
-              "op": "call"
-            }
-          }
-        ],
-        "name": "all_match",
-        "op": "call"
-      },
-      "label": {
-        "en": "Revoked only of a passkey"
-      },
-      "message": {
-        "en": "This is dated before it was a passkey."
-      }
-    },
-    "settings_only_of_the_organisation": {
-      "concept": "Organisation",
-      "definition": {
-        "en": "What is said of the organisation holds only from when it is one. Otherwise a fact dated before, when the entity is said to be something else, would pass every rule of the organisation and hold today."
-      },
-      "form": "constraint",
-      "formula": {
-        "a": {
-          "a": {
-            "args": [
-              {
-                "args": [
-                  {
-                    "from": {
-                      "op": "this"
-                    },
-                    "name": "language",
-                    "op": "get"
-                  }
-                ],
-                "name": "history",
-                "named": {
-                  "in": {
-                    "args": [
-                      {
-                        "op": "value",
-                        "value": {
-                          "date": "1000-01-01"
-                        }
-                      },
-                      {
-                        "op": "value",
-                        "value": {
-                          "date": "9999-12-31"
-                        }
-                      }
-                    ],
-                    "name": "range",
-                    "op": "call"
-                  }
-                },
-                "op": "call"
-              },
-              {
-                "bind": [
-                  "h"
-                ],
-                "body": {
-                  "args": [
-                    {
-                      "from": {
-                        "name": "h",
-                        "op": "name"
-                      },
-                      "name": "range",
-                      "op": "get"
-                    },
-                    {
-                      "a": {
-                        "op": "this"
-                      },
-                      "b": {
-                        "args": [
-                          {
-                            "name": "Organisation",
-                            "op": "name"
-                          }
-                        ],
-                        "name": "all",
-                        "op": "call"
-                      },
-                      "op": "in"
-                    }
-                  ],
-                  "name": "at",
-                  "op": "call"
-                }
-              }
-            ],
-            "name": "all_match",
-            "op": "call"
-          },
-          "b": {
-            "args": [
-              {
-                "args": [
-                  {
-                    "from": {
-                      "op": "this"
-                    },
-                    "name": "installed_application",
-                    "op": "get"
-                  }
-                ],
-                "name": "history",
-                "named": {
-                  "in": {
-                    "args": [
-                      {
-                        "op": "value",
-                        "value": {
-                          "date": "1000-01-01"
-                        }
-                      },
-                      {
-                        "op": "value",
-                        "value": {
-                          "date": "9999-12-31"
-                        }
-                      }
-                    ],
-                    "name": "range",
-                    "op": "call"
-                  }
-                },
-                "op": "call"
-              },
-              {
-                "bind": [
-                  "h"
-                ],
-                "body": {
-                  "args": [
-                    {
-                      "from": {
-                        "name": "h",
-                        "op": "name"
-                      },
-                      "name": "range",
-                      "op": "get"
-                    },
-                    {
-                      "a": {
-                        "op": "this"
-                      },
-                      "b": {
-                        "args": [
-                          {
-                            "name": "Organisation",
-                            "op": "name"
-                          }
-                        ],
-                        "name": "all",
-                        "op": "call"
-                      },
-                      "op": "in"
-                    }
-                  ],
-                  "name": "at",
-                  "op": "call"
-                }
-              }
-            ],
-            "name": "all_match",
-            "op": "call"
-          },
-          "op": "and"
-        },
-        "b": {
-          "args": [
-            {
-              "args": [
-                {
-                  "from": {
-                    "op": "this"
-                  },
-                  "name": "installed_set",
-                  "op": "get"
-                }
-              ],
-              "name": "history",
-              "named": {
-                "in": {
-                  "args": [
-                    {
-                      "op": "value",
-                      "value": {
-                        "date": "1000-01-01"
-                      }
-                    },
-                    {
-                      "op": "value",
-                      "value": {
-                        "date": "9999-12-31"
-                      }
-                    }
-                  ],
-                  "name": "range",
-                  "op": "call"
-                }
-              },
-              "op": "call"
-            },
-            {
-              "bind": [
-                "h"
-              ],
-              "body": {
-                "args": [
-                  {
-                    "from": {
-                      "name": "h",
-                      "op": "name"
-                    },
-                    "name": "range",
-                    "op": "get"
-                  },
-                  {
-                    "a": {
-                      "op": "this"
-                    },
-                    "b": {
-                      "args": [
-                        {
-                          "name": "Organisation",
-                          "op": "name"
-                        }
-                      ],
-                      "name": "all",
-                      "op": "call"
-                    },
-                    "op": "in"
-                  }
-                ],
-                "name": "at",
-                "op": "call"
-              }
-            }
-          ],
-          "name": "all_match",
-          "op": "call"
-        },
-        "op": "and"
-      },
-      "label": {
-        "en": "Language and installations only of the organisation"
-      },
-      "message": {
-        "en": "This is dated before it was the organisation."
-      }
-    },
     "this_organisation": {
       "definition": {
         "en": "The organisation's own entity. Not computable in an example kernel, which has none."
@@ -2331,93 +1655,6 @@
         "type": "text"
       }
     },
-    "use_only_of_an_invitation": {
-      "concept": "Invitation",
-      "definition": {
-        "en": "What is said of an invitation holds only from when it is one. Otherwise a fact dated before, when the entity is said to be something else, would pass every rule of an invitation and hold today."
-      },
-      "form": "constraint",
-      "formula": {
-        "args": [
-          {
-            "args": [
-              {
-                "from": {
-                  "op": "this"
-                },
-                "name": "used_by",
-                "op": "get"
-              }
-            ],
-            "name": "history",
-            "named": {
-              "in": {
-                "args": [
-                  {
-                    "op": "value",
-                    "value": {
-                      "date": "1000-01-01"
-                    }
-                  },
-                  {
-                    "op": "value",
-                    "value": {
-                      "date": "9999-12-31"
-                    }
-                  }
-                ],
-                "name": "range",
-                "op": "call"
-              }
-            },
-            "op": "call"
-          },
-          {
-            "bind": [
-              "h"
-            ],
-            "body": {
-              "args": [
-                {
-                  "from": {
-                    "name": "h",
-                    "op": "name"
-                  },
-                  "name": "range",
-                  "op": "get"
-                },
-                {
-                  "a": {
-                    "op": "this"
-                  },
-                  "b": {
-                    "args": [
-                      {
-                        "name": "Invitation",
-                        "op": "name"
-                      }
-                    ],
-                    "name": "all",
-                    "op": "call"
-                  },
-                  "op": "in"
-                }
-              ],
-              "name": "at",
-              "op": "call"
-            }
-          }
-        ],
-        "name": "all_match",
-        "op": "call"
-      },
-      "label": {
-        "en": "Use only of an invitation"
-      },
-      "message": {
-        "en": "This is dated before it was an invitation."
-      }
-    },
     "used_by": {
       "definition": {
         "en": "The passkey registered with the invitation: it is used once."
@@ -2443,93 +1680,6 @@
       "personal": false,
       "type": {
         "type": "text"
-      }
-    },
-    "workflow_only_of_a_task": {
-      "concept": "Task",
-      "definition": {
-        "en": "What is said of a task holds only from when it is one. Otherwise a fact dated before, when the entity is said to be something else, would pass every rule of a task and hold today."
-      },
-      "form": "constraint",
-      "formula": {
-        "args": [
-          {
-            "args": [
-              {
-                "from": {
-                  "op": "this"
-                },
-                "name": "workflow",
-                "op": "get"
-              }
-            ],
-            "name": "history",
-            "named": {
-              "in": {
-                "args": [
-                  {
-                    "op": "value",
-                    "value": {
-                      "date": "1000-01-01"
-                    }
-                  },
-                  {
-                    "op": "value",
-                    "value": {
-                      "date": "9999-12-31"
-                    }
-                  }
-                ],
-                "name": "range",
-                "op": "call"
-              }
-            },
-            "op": "call"
-          },
-          {
-            "bind": [
-              "h"
-            ],
-            "body": {
-              "args": [
-                {
-                  "from": {
-                    "name": "h",
-                    "op": "name"
-                  },
-                  "name": "range",
-                  "op": "get"
-                },
-                {
-                  "a": {
-                    "op": "this"
-                  },
-                  "b": {
-                    "args": [
-                      {
-                        "name": "Task",
-                        "op": "name"
-                      }
-                    ],
-                    "name": "all",
-                    "op": "call"
-                  },
-                  "op": "in"
-                }
-              ],
-              "name": "at",
-              "op": "call"
-            }
-          }
-        ],
-        "name": "all_match",
-        "op": "call"
-      },
-      "label": {
-        "en": "A workflow only of a task"
-      },
-      "message": {
-        "en": "This is dated before it was a task."
       }
     }
   },
