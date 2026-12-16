@@ -86,8 +86,8 @@ Each is **open**: another module, or the organisation's own, may add a contribut
 | `members_see_names` | The name of every member — personal, so named | Members |
 | `members_see_actors` | Agents, outside systems, and the system — so that "who did this" can be shown | Members |
 | `own_details` | A person's own name, e-mail, language, rights, and whether they can log in | The person themselves |
-| `administrators_see_details` | Every person's name, e-mail, language, and whether they can log in — *proposed (F-24):* and rights | Administrators |
-| `administrators_see_direct_writers` | *Proposed (F-24):* who may add facts directly | Administrators |
+| `administrators_see_details` | Every person's name, e-mail, language, and whether they can log in and their rights (F-24) | Administrators |
+| `administrators_see_direct_writers` | Who may add facts directly (F-24) | Administrators |
 
 **Everything else stays closed**: a person who is not a member, and an outside system, see nothing of these. An agent reads only what both its person and its workflow allow; a chat with no workflow never reads a personal value (D-26, D-180).
 
