@@ -2246,6 +2246,325 @@
         "en": "Members see the system"
       }
     },
+    "no_role_planned_after_its_end": {
+      "concept": "Organisation",
+      "definition": {
+        "en": "A role is not ended or withdrawn while the same person has it again from a later day: it would come back by itself. The later one is withdrawn first. A pause is recorded in order: the end, then the new beginning."
+      },
+      "form": "constraint",
+      "formula": {
+        "a": {
+          "a": {
+            "args": [
+              {
+                "args": [
+                  {
+                    "from": {
+                      "op": "this"
+                    },
+                    "name": "members",
+                    "op": "get"
+                  }
+                ],
+                "name": "before_action",
+                "op": "call"
+              },
+              {
+                "bind": [
+                  "p"
+                ],
+                "body": {
+                  "a": {
+                    "a": {
+                      "name": "p",
+                      "op": "name"
+                    },
+                    "b": {
+                      "from": {
+                        "op": "this"
+                      },
+                      "name": "members",
+                      "op": "get"
+                    },
+                    "op": "in"
+                  },
+                  "b": {
+                    "op": "not",
+                    "x": {
+                      "args": [
+                        {
+                          "args": [
+                            {
+                              "from": {
+                                "op": "this"
+                              },
+                              "name": "members",
+                              "op": "get"
+                            }
+                          ],
+                          "name": "history",
+                          "named": {
+                            "in": {
+                              "args": [
+                                {
+                                  "op": "T"
+                                },
+                                {
+                                  "op": "value",
+                                  "value": {
+                                    "date": "9999-12-31"
+                                  }
+                                }
+                              ],
+                              "name": "range",
+                              "op": "call"
+                            }
+                          },
+                          "op": "call"
+                        },
+                        {
+                          "bind": [
+                            "h"
+                          ],
+                          "body": {
+                            "a": {
+                              "from": {
+                                "name": "h",
+                                "op": "name"
+                              },
+                              "name": "value",
+                              "op": "get"
+                            },
+                            "b": {
+                              "name": "p",
+                              "op": "name"
+                            },
+                            "op": "equal"
+                          }
+                        }
+                      ],
+                      "name": "any_match",
+                      "op": "call"
+                    }
+                  },
+                  "op": "or"
+                }
+              }
+            ],
+            "name": "all_match",
+            "op": "call"
+          },
+          "b": {
+            "args": [
+              {
+                "args": [
+                  {
+                    "from": {
+                      "op": "this"
+                    },
+                    "name": "administrators",
+                    "op": "get"
+                  }
+                ],
+                "name": "before_action",
+                "op": "call"
+              },
+              {
+                "bind": [
+                  "p"
+                ],
+                "body": {
+                  "a": {
+                    "a": {
+                      "name": "p",
+                      "op": "name"
+                    },
+                    "b": {
+                      "from": {
+                        "op": "this"
+                      },
+                      "name": "administrators",
+                      "op": "get"
+                    },
+                    "op": "in"
+                  },
+                  "b": {
+                    "op": "not",
+                    "x": {
+                      "args": [
+                        {
+                          "args": [
+                            {
+                              "from": {
+                                "op": "this"
+                              },
+                              "name": "administrators",
+                              "op": "get"
+                            }
+                          ],
+                          "name": "history",
+                          "named": {
+                            "in": {
+                              "args": [
+                                {
+                                  "op": "T"
+                                },
+                                {
+                                  "op": "value",
+                                  "value": {
+                                    "date": "9999-12-31"
+                                  }
+                                }
+                              ],
+                              "name": "range",
+                              "op": "call"
+                            }
+                          },
+                          "op": "call"
+                        },
+                        {
+                          "bind": [
+                            "h"
+                          ],
+                          "body": {
+                            "a": {
+                              "from": {
+                                "name": "h",
+                                "op": "name"
+                              },
+                              "name": "value",
+                              "op": "get"
+                            },
+                            "b": {
+                              "name": "p",
+                              "op": "name"
+                            },
+                            "op": "equal"
+                          }
+                        }
+                      ],
+                      "name": "any_match",
+                      "op": "call"
+                    }
+                  },
+                  "op": "or"
+                }
+              }
+            ],
+            "name": "all_match",
+            "op": "call"
+          },
+          "op": "and"
+        },
+        "b": {
+          "args": [
+            {
+              "args": [
+                {
+                  "from": {
+                    "op": "this"
+                  },
+                  "name": "direct_writers",
+                  "op": "get"
+                }
+              ],
+              "name": "before_action",
+              "op": "call"
+            },
+            {
+              "bind": [
+                "p"
+              ],
+              "body": {
+                "a": {
+                  "a": {
+                    "name": "p",
+                    "op": "name"
+                  },
+                  "b": {
+                    "from": {
+                      "op": "this"
+                    },
+                    "name": "direct_writers",
+                    "op": "get"
+                  },
+                  "op": "in"
+                },
+                "b": {
+                  "op": "not",
+                  "x": {
+                    "args": [
+                      {
+                        "args": [
+                          {
+                            "from": {
+                              "op": "this"
+                            },
+                            "name": "direct_writers",
+                            "op": "get"
+                          }
+                        ],
+                        "name": "history",
+                        "named": {
+                          "in": {
+                            "args": [
+                              {
+                                "op": "T"
+                              },
+                              {
+                                "op": "value",
+                                "value": {
+                                  "date": "9999-12-31"
+                                }
+                              }
+                            ],
+                            "name": "range",
+                            "op": "call"
+                          }
+                        },
+                        "op": "call"
+                      },
+                      {
+                        "bind": [
+                          "h"
+                        ],
+                        "body": {
+                          "a": {
+                            "from": {
+                              "name": "h",
+                              "op": "name"
+                            },
+                            "name": "value",
+                            "op": "get"
+                          },
+                          "b": {
+                            "name": "p",
+                            "op": "name"
+                          },
+                          "op": "equal"
+                        }
+                      }
+                    ],
+                    "name": "any_match",
+                    "op": "call"
+                  }
+                },
+                "op": "or"
+              }
+            }
+          ],
+          "name": "all_match",
+          "op": "call"
+        },
+        "op": "and"
+      },
+      "label": {
+        "en": "No role planned after its end"
+      },
+      "message": {
+        "en": "This person has this role again from a later day. Withdraw that first."
+      }
+    },
     "not_founded": {
       "definition": {
         "en": "There is no organisation, at the time asked or later. Read before the action, it tells founding from everything after it."
@@ -3350,6 +3669,238 @@
       "result": {
         "to": "Party",
         "type": "reference"
+      }
+    },
+    "role_given_once": {
+      "concept": "Organisation",
+      "definition": {
+        "en": "A person holds a role once at a time. One given for now while one is planned for later would stay after the first is ended."
+      },
+      "form": "constraint",
+      "formula": {
+        "a": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this"
+                },
+                "name": "members",
+                "op": "get"
+              },
+              {
+                "bind": [
+                  "p"
+                ],
+                "body": {
+                  "a": {
+                    "args": [
+                      {
+                        "from": {
+                          "op": "this"
+                        },
+                        "name": "members",
+                        "op": "get"
+                      },
+                      {
+                        "bind": [
+                          "q"
+                        ],
+                        "body": {
+                          "condition": {
+                            "a": {
+                              "name": "q",
+                              "op": "name"
+                            },
+                            "b": {
+                              "name": "p",
+                              "op": "name"
+                            },
+                            "op": "equal"
+                          },
+                          "else": {
+                            "op": "value",
+                            "value": {
+                              "number": "0"
+                            }
+                          },
+                          "op": "if",
+                          "then": {
+                            "op": "value",
+                            "value": {
+                              "number": "1"
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "name": "sum",
+                    "op": "call"
+                  },
+                  "b": {
+                    "op": "value",
+                    "value": {
+                      "number": "1"
+                    }
+                  },
+                  "op": "equal"
+                }
+              }
+            ],
+            "name": "all_match",
+            "op": "call"
+          },
+          "b": {
+            "args": [
+              {
+                "from": {
+                  "op": "this"
+                },
+                "name": "administrators",
+                "op": "get"
+              },
+              {
+                "bind": [
+                  "p"
+                ],
+                "body": {
+                  "a": {
+                    "args": [
+                      {
+                        "from": {
+                          "op": "this"
+                        },
+                        "name": "administrators",
+                        "op": "get"
+                      },
+                      {
+                        "bind": [
+                          "q"
+                        ],
+                        "body": {
+                          "condition": {
+                            "a": {
+                              "name": "q",
+                              "op": "name"
+                            },
+                            "b": {
+                              "name": "p",
+                              "op": "name"
+                            },
+                            "op": "equal"
+                          },
+                          "else": {
+                            "op": "value",
+                            "value": {
+                              "number": "0"
+                            }
+                          },
+                          "op": "if",
+                          "then": {
+                            "op": "value",
+                            "value": {
+                              "number": "1"
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "name": "sum",
+                    "op": "call"
+                  },
+                  "b": {
+                    "op": "value",
+                    "value": {
+                      "number": "1"
+                    }
+                  },
+                  "op": "equal"
+                }
+              }
+            ],
+            "name": "all_match",
+            "op": "call"
+          },
+          "op": "and"
+        },
+        "b": {
+          "args": [
+            {
+              "from": {
+                "op": "this"
+              },
+              "name": "direct_writers",
+              "op": "get"
+            },
+            {
+              "bind": [
+                "p"
+              ],
+              "body": {
+                "a": {
+                  "args": [
+                    {
+                      "from": {
+                        "op": "this"
+                      },
+                      "name": "direct_writers",
+                      "op": "get"
+                    },
+                    {
+                      "bind": [
+                        "q"
+                      ],
+                      "body": {
+                        "condition": {
+                          "a": {
+                            "name": "q",
+                            "op": "name"
+                          },
+                          "b": {
+                            "name": "p",
+                            "op": "name"
+                          },
+                          "op": "equal"
+                        },
+                        "else": {
+                          "op": "value",
+                          "value": {
+                            "number": "0"
+                          }
+                        },
+                        "op": "if",
+                        "then": {
+                          "op": "value",
+                          "value": {
+                            "number": "1"
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "name": "sum",
+                  "op": "call"
+                },
+                "b": {
+                  "op": "value",
+                  "value": {
+                    "number": "1"
+                  }
+                },
+                "op": "equal"
+              }
+            }
+          ],
+          "name": "all_match",
+          "op": "call"
+        },
+        "op": "and"
+      },
+      "label": {
+        "en": "A role is given once"
+      },
+      "message": {
+        "en": "This person already has this role, or it is planned for them."
       }
     },
     "roles_by_their_own_acts": {
@@ -4725,6 +5276,195 @@
       },
       "message": {
         "en": "Only an administrator may do this."
+      }
+    },
+    "withdraw_appointment": {
+      "definition": {
+        "en": "The person does not become an administrator after all: the appointment was planned and has not begun."
+      },
+      "entities": {
+        "organisation": {
+          "concept": "Organisation",
+          "is": "existing"
+        },
+        "person": {
+          "concept": "Person",
+          "is": "existing"
+        }
+      },
+      "fixed": {
+        "organisation": {
+          "administrators": {
+            "mode": "retract",
+            "value": {
+              "entity": "person"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "label": {
+        "en": "Withdraw a planned appointment"
+      },
+      "reason_required": true
+    },
+    "withdraw_direct_writing": {
+      "definition": {
+        "en": "The person may not add facts directly after all: the permission was planned and has not begun."
+      },
+      "entities": {
+        "organisation": {
+          "concept": "Organisation",
+          "is": "existing"
+        },
+        "person": {
+          "concept": "Person",
+          "is": "existing"
+        }
+      },
+      "fixed": {
+        "organisation": {
+          "direct_writers": {
+            "mode": "retract",
+            "value": {
+              "entity": "person"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "label": {
+        "en": "Withdraw a planned permission to add facts directly"
+      },
+      "reason_required": true
+    },
+    "withdraw_membership": {
+      "definition": {
+        "en": "The person does not become a member after all: the membership was planned and has not begun."
+      },
+      "entities": {
+        "organisation": {
+          "concept": "Organisation",
+          "is": "existing"
+        },
+        "person": {
+          "concept": "Person",
+          "is": "existing"
+        }
+      },
+      "fixed": {
+        "organisation": {
+          "members": {
+            "mode": "retract",
+            "value": {
+              "entity": "person"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "label": {
+        "en": "Withdraw a planned membership"
+      },
+      "reason_required": true
+    },
+    "withdrawn_before_it_begins": {
+      "concept": "Organisation",
+      "definition": {
+        "en": "Withdrawing says the role was never held, so it is only for one that has not begun when the action is recorded. One that has begun is ended."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "a": {
+                "a": {
+                  "from": {
+                    "op": "this_action"
+                  },
+                  "name": "kind",
+                  "op": "get"
+                },
+                "b": {
+                  "name": "withdraw_membership",
+                  "op": "name"
+                },
+                "op": "equal"
+              },
+              "b": {
+                "a": {
+                  "from": {
+                    "op": "this_action"
+                  },
+                  "name": "kind",
+                  "op": "get"
+                },
+                "b": {
+                  "name": "withdraw_appointment",
+                  "op": "name"
+                },
+                "op": "equal"
+              },
+              "op": "or"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              },
+              "b": {
+                "name": "withdraw_direct_writing",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "or"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "a": {
+            "op": "T"
+          },
+          "b": {
+            "from": {
+              "op": "this_action"
+            },
+            "name": "recorded",
+            "op": "get"
+          },
+          "op": "greater"
+        }
+      },
+      "label": {
+        "en": "Withdrawn only before it begins"
+      },
+      "message": {
+        "en": "This has begun already. End it instead."
       }
     }
   },
