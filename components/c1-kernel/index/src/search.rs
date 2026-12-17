@@ -17,7 +17,8 @@
 //! `secure_delete`, and the full-text index's own, overwrite it in the file.
 //!
 //! **Matching**, with letters folded to small — `İ` to `i`, and the two small
-//! forms of sigma to one, so that a word is found however it was typed —: **exact** — the whole value;
+//! forms of sigma to one, so that a word is found however it was typed —:
+//! **exact** — the whole value;
 //! **the start of a word** — after the start or a sign that is not a letter
 //! or a digit; **a part of a word** — anywhere. A text of three letters or
 //! more is looked up; a shorter one reads the values of the properties
@@ -53,6 +54,26 @@ pub(crate) const DROP: &str = "
 /// full-text index too.
 pub(crate) const SECURE: &str =
     "INSERT INTO indexed_text (indexed_text, rank) VALUES ('secure-delete', 1)";
+
+/// The search index copied to new tables, the old dropped (`write_anew` of
+/// the indexes).
+pub(crate) fn write_anew(tx: &Transaction<'_>) -> Result<(), Error> {
+    tx.execute_batch(
+        "ALTER TABLE indexed_searched RENAME TO before_searched;
+         DROP INDEX indexed_searched_property;
+         ALTER TABLE indexed_text RENAME TO before_text;",
+    )?;
+    tx.execute_batch(TABLES)?;
+    tx.execute(SECURE, [])?;
+    tx.execute_batch(
+        "INSERT INTO indexed_searched (row, fact, entity, property, written)
+             SELECT row, fact, entity, property, written FROM before_searched ORDER BY row;
+         INSERT INTO indexed_text (rowid, folded)
+             SELECT rowid, folded FROM before_text ORDER BY rowid;
+         DROP TABLE before_searched;
+         DROP TABLE before_text;",
+    )
+}
 
 /// The kind of match (D-122).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

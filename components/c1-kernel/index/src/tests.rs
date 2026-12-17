@@ -2,7 +2,7 @@
 //! follow redaction, the guard's snapshot, another format rebuilt, the
 //! search index.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -263,4 +263,69 @@ fn searchable_text_is_found_by_exact_word_start_and_part() {
     assert!(whole.unwrap());
     assert_eq!(ix.searchable(), &marks);
     assert_eq!(found(&ix, "budi", Match::Part).len(), 3);
+}
+
+/// Twenty-four thousand texts, all but every twelfth redacted: none is left
+/// in the file, and the others are found as before.
+#[test]
+fn a_text_redacted_is_in_no_file() {
+    let p = path("redacted");
+    let marks: BTreeSet<String> = ["alex/rental/name".to_owned()].into();
+    let mut ix = Index::open(&p).unwrap();
+    ix.follow(&marks).unwrap();
+    let mut x = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x
+    };
+    let mut random = || {
+        let (a, b) = (next(), next());
+        let (a, b) = (format!("{a:016x}"), format!("{b:016x}"));
+        let (b, c) = b.split_at(4);
+        let text = format!("{}-{}-4{}-8{}-{c}", &a[..8], &a[8..12], &a[13..], &b[1..]);
+        Id::parse(&text).unwrap()
+    };
+    let (mut gone, mut kept, mut redactions) = (HashSet::new(), Vec::new(), Vec::new());
+    for position in 1..=240 {
+        let mut facts = Vec::new();
+        for n in 0..100_usize {
+            let mark = random().as_str()[..18].to_owned();
+            let text = format!("{mark}{}", "q".repeat(n * 7 % 300));
+            let stated = Fact {
+                id: random(),
+                entity: random(),
+                ..named(1, 1, FactKind::Statement, Some(&text), None)
+            };
+            if n % 12 == 1 {
+                kept.push(mark);
+            } else {
+                redactions.push(Fact {
+                    id: random(),
+                    kind: FactKind::Redaction,
+                    value: None,
+                    target: Some(stated.id.clone()),
+                    ..stated.clone()
+                });
+                gone.insert(mark.into_bytes());
+            }
+            facts.push(stated);
+        }
+        ix.add(&[(position, &action(position, None, facts))])
+            .unwrap();
+    }
+    for (position, some) in (241..).zip(redactions.chunks(2000)) {
+        ix.add(&[(position, &action(position, None, some.to_vec()))])
+            .unwrap();
+    }
+    for entry in std::fs::read_dir(p.parent().unwrap()).unwrap() {
+        let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+        let left = bytes.windows(18).filter(|w| gone.contains(*w)).count();
+        assert_eq!(left, 0);
+    }
+    for mark in kept.iter().step_by(40) {
+        let found = ix.search(mark, Match::Part, &["alex/rental/name".to_owned()]);
+        assert_eq!(found.unwrap().len(), 1);
+    }
 }

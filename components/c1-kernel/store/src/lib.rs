@@ -19,6 +19,7 @@
 //! | `attachments/`, `files.sqlite` | The attachment store and its waiting room (`kernel-files`) | Truth |
 //! | `index.sqlite` | The per-entity index, the references, the actions, the files they name, the search index (`kernel-index`) | Derived |
 //! | `kernel.lock` | Nothing: held while the kernel is open | Neither |
+//! | `chain-broken` | Where the chain was found broken, until it holds again | Neither |
 //!
 //! **One at a time** (F-21): a kernel is opened once, by one program; a
 //! second opening is refused before it reads or changes anything. Opening
@@ -32,9 +33,9 @@
 //! opening forgets. **A group not stored leaves nothing**, and writing goes
 //! on; if the disk does not tell whether it is stored, writing closes, and
 //! opening the kernel again tells: it is recorded exactly if [`Kernel::last`]
-//! reaches it, since no one else writes (F-30). **The indexes follow** with no wait of their own for the
-//! disk (D-142): what they lack is taken again from the journal — on
-//! opening, and before the next group.
+//! reaches it, since no one else writes (F-30). **The indexes follow** with
+//! no wait of their own for the disk (D-142): what they lack is taken again
+//! from the journal — on opening, and before the next group.
 //!
 //! **A journal that lost records is not taken for a new one** (F-15): the
 //! value store and the indexes say how far it was confirmed, and one that
@@ -52,34 +53,37 @@
 //!
 //! **A redaction destroys the value it names** (D-55; physical form, row 4),
 //! once its record is on the disk and before the indexes take it: so a crash
-//! between leaves the indexes behind, and catching up destroys it. The doors
-//! that give whole actions — 6, the holders of 7, the whole reading — give
-//! such a fact with no value (F-30). *Not yet:* the content of a file, the
-//! same value in rejection records, backups.
+//! between leaves the indexes behind, and catching up destroys it. Until
+//! then every door that gives a value waits. The doors that give whole
+//! actions — 6, the holders of 7, the whole reading — give such a fact with
+//! no value (F-30). From the journal, only a record the chain proves
+//! destroys anything. *Not yet:* the content of a file, the same value in
+//! rejection records, backups.
 //!
 //! **Writing closes** when the chain does not hold (D-238), wherever a
 //! reading meets the break: the kernel stays readable, every write is
 //! refused — the register and the files too —, and it opens again only when
-//! the chain passes its check again (D-240). The break is noted beside the
-//! register, so that the next opening checks **the whole chain**, not only
-//! what is checked on every start (D-243; F-30).
+//! the chain passes its check again (D-240). The break is noted on the disk,
+//! so that the next opening checks **the whole chain**, not only what is
+//! checked on every start (D-243; F-30). *Stated openly:* if the disk
+//! refuses the note until the program ends, the next opening does not know.
 
 mod attachments;
 mod error;
 mod reading;
 mod scan;
 mod search;
+mod writing;
 
 use std::collections::BTreeSet;
 use std::fs::{File, TryLockError};
 use std::path::Path;
-use std::sync::OnceLock;
 
 use kernel_files::Files;
 use kernel_form::{Action, FactKind, Guard, Id, KernelError, Time};
 use kernel_index::Index;
-use kernel_journal::{Broken, Failed, Fault, Journal, Record, value};
-use kernel_values::{Entry, REDACTED, Values};
+use kernel_journal::{Failed, Fault, Journal, Record, value};
+use kernel_values::{Entry, Kept, Values};
 use shared::canonical::canonical;
 use shared::json::Json;
 
@@ -89,6 +93,8 @@ pub use kernel_values::{Kind, Property, Refused};
 pub use reading::{Ask, Holding, Period};
 pub use scan::{Filter, Scan};
 pub use search::{Found, Match, Search};
+
+use writing::Writing;
 
 const JOURNAL: &str = "journal";
 const VALUES: &str = "values.sqlite";
@@ -126,8 +132,7 @@ pub struct Kernel {
     zone_seconds: i64,
     /// The last position the indexes hold.
     indexed: u64,
-    /// Set once: only opening the kernel again opens writing again.
-    closed: OnceLock<Closed>,
+    writing: Writing,
     /// Held until the kernel is dropped, after everything else it holds;
     /// the system lets it go if the program stops.
     _lock: File,
@@ -145,13 +150,6 @@ fn lock(folder: &Path) -> Result<File, Error> {
         Err(TryLockError::WouldBlock) => Err(Error::InUse),
         Err(TryLockError::Error(e)) => Err(Error::Io(e)),
     }
-}
-
-/// Closes writing at a break of the chain, and notes it for the next
-/// opening. If it cannot be noted, writing is closed all the same.
-fn close(closed: &OnceLock<Closed>, values: &Values, b: &Broken) {
-    let _ = values.note_broken(&b.to_string());
-    let _ = closed.set(Closed::Chain(b.clone()));
 }
 
 fn offset(zone: &str) -> Result<i64, Error> {
@@ -208,17 +206,17 @@ impl Kernel {
         let known = values.confirmed()?.max(indexed);
         let journal = Journal::open(&folder.join(JOURNAL), known)?;
         let mut broken = journal.broken().cloned();
-        if broken.is_none() && values.was_broken()? {
+        let writing = Writing::open(folder);
+        if broken.is_none() && writing.was_broken() {
             // Met once, perhaps where opening does not look.
             match journal.scan(|_| {}) {
-                Ok(()) => values.note_whole()?,
+                Ok(()) => writing.whole(),
                 Err(Fault::Broken(b)) => broken = Some(b),
                 Err(Fault::Io(e)) => return Err(Error::Io(e)),
             }
         }
-        let closed = OnceLock::new();
         match &broken {
-            Some(b) => close(&closed, &values, b),
+            Some(b) => writing.broken(b),
             None => {
                 values.forget_after(journal.last())?;
             }
@@ -233,7 +231,7 @@ impl Kernel {
             zone,
             zone_seconds,
             indexed,
-            closed,
+            writing,
             _lock: held,
         };
         kernel.take_values_put_back()?;
@@ -249,12 +247,12 @@ impl Kernel {
 
     /// Why writing is closed, if it is.
     pub fn closed(&self) -> Option<&Closed> {
-        self.closed.get()
+        self.writing.closed()
     }
 
     /// Refuses when writing is closed.
     fn writable(&self) -> Result<(), Error> {
-        match self.closed.get() {
+        match self.closed() {
             Some(c) => Err(Error::WritingClosed(c.clone())),
             None => Ok(()),
         }
@@ -263,7 +261,7 @@ impl Kernel {
     /// What a reading of the journal met: a break closes writing (D-238).
     fn met(&self, f: Fault) -> Error {
         if let Fault::Broken(b) = &f {
-            close(&self.closed, &self.values, b);
+            self.writing.broken(b);
         }
         Error::from(f)
     }
@@ -272,7 +270,7 @@ impl Kernel {
     pub fn state(&self) -> State {
         State {
             kind: self.kind,
-            writing_closed: self.closed.get().cloned(),
+            writing_closed: self.closed().cloned(),
             zone: self.zone.clone(),
             last: self.last(),
         }
@@ -282,7 +280,7 @@ impl Kernel {
     /// it was put back (F-21). Past a broken chain they are kept as they are
     /// (F-4, 12).
     fn take_values_put_back(&mut self) -> Result<(), Error> {
-        if self.closed.get().is_some() {
+        if self.closed().is_some() {
             return Ok(());
         }
         for u in self.index.unread().map_err(Error::Index)? {
@@ -304,13 +302,17 @@ impl Kernel {
             values,
             index,
             indexed,
-            closed,
+            writing,
             ..
         } = self;
         let mut failed = None;
+        // What is redacted is destroyed before the new indexes count as
+        // holding it, and once the whole chain proved it.
+        let mut redactions: Vec<(u64, Vec<String>)> = Vec::new();
         let built = index.build_again(searchable, |new| {
             let read = journal.read_from(1, |r| {
                 let position = r.position;
+                redactions.extend(redacted_by(position, &r.action));
                 let taken = with_values_found(values, r)
                     .and_then(|a| new.take(position, &a).map_err(Error::Index));
                 failed = taken.err();
@@ -318,6 +320,9 @@ impl Kernel {
             });
             if failed.is_none() {
                 failed = read.err().map(Error::from);
+            }
+            if failed.is_none() {
+                failed = destroy(values, &redactions).err();
             }
             failed.is_none()
         });
@@ -327,7 +332,7 @@ impl Kernel {
         match failed {
             None => Ok(()),
             Some(Error::Broken(b)) => {
-                close(closed, values, &b);
+                writing.broken(&b);
                 Ok(())
             }
             Some(e) => Err(e),
@@ -372,7 +377,7 @@ impl Kernel {
             values,
             index,
             indexed,
-            closed,
+            writing,
             ..
         } = self;
         let mut batch: Vec<(u64, Action)> = Vec::new();
@@ -387,7 +392,7 @@ impl Kernel {
                 }
             }
             if batch.len() >= BATCH
-                && let Err(e) = flush(index, &mut batch, indexed)
+                && let Err(e) = flush(values, index, &mut batch, indexed)
             {
                 failed = Some(e);
                 return false;
@@ -397,11 +402,11 @@ impl Kernel {
         if let Some(e) = failed {
             return Err(e);
         }
-        flush(index, &mut batch, indexed)?;
+        flush(values, index, &mut batch, indexed)?;
         match read {
             Ok(()) => Ok(()),
             Err(Fault::Broken(b)) => {
-                close(closed, values, &b);
+                writing.broken(&b);
                 Ok(())
             }
             Err(Fault::Io(e)) => Err(Error::Io(e)),
@@ -413,10 +418,10 @@ impl Kernel {
     /// position of its first action; the rest follow one by one.
     pub fn add(&mut self, follows: u64, actions: &[Action]) -> Result<u64, AddError> {
         let disk = |e: Error| AddError::Disk(e.to_string());
-        if self.closed.get().is_none() {
+        if self.closed().is_none() {
             self.catch_up().map_err(disk)?;
         }
-        if let Some(c) = self.closed.get() {
+        if let Some(c) = self.closed() {
             return Err(AddError::WritingClosed(c.clone()));
         }
         let held = self
@@ -487,17 +492,23 @@ impl Kernel {
             Ok(()) => {}
             Err(Failed::NotStored(e)) => return Err(self.not_stored(follows, e.to_string())),
             Err(Failed::Unknown(e)) => {
-                let _ = self.closed.set(Closed::Storing(e.to_string()));
+                self.writing.not_known(e.to_string());
                 return Err(AddError::Unknown(e.to_string()));
+            }
+            Err(Failed::Broken(b)) => {
+                self.writing.broken(&b);
+                self.not_stored(follows, b.to_string());
+                return Err(AddError::WritingClosed(Closed::Chain(b)));
             }
         }
         // Confirmed. What it redacts is destroyed, then the indexes follow;
         // if either cannot, they catch up later and reading waits for them.
         let group: Vec<(u64, &Action)> = (first..).zip(actions).collect();
-        let destroyed = group
+        let redactions: Vec<_> = group
             .iter()
-            .try_for_each(|(p, a)| destroy_redacted(&self.values, *p, a));
-        if destroyed.is_ok() && self.index.add(&group).is_ok() {
+            .filter_map(|(p, a)| redacted_by(*p, a))
+            .collect();
+        if destroy(&self.values, &redactions).is_ok() && self.index.add(&group).is_ok() {
             self.indexed = self.journal.last();
         }
         Ok(first)
@@ -508,7 +519,7 @@ impl Kernel {
     /// closes, and opening the kernel again forgets them.
     fn not_stored(&mut self, follows: u64, why: String) -> AddError {
         if let Err(e) = self.values.forget_after(follows) {
-            let _ = self.closed.set(Closed::Storing(e.to_string()));
+            self.writing.not_known(e.to_string());
         }
         AddError::Disk(why)
     }
@@ -523,14 +534,16 @@ impl Kernel {
 
     /// **Door 6 — the stream of changes**: up to `most` actions from
     /// position `from`, in order, each whole — its facts, values, and
-    /// words (D-48, D-109); a value redacted is left out. Where the chain is
-    /// broken it gives what comes before the break, and refuses past it.
+    /// words (D-48, D-109); a value redacted is left out. Where it meets a
+    /// break of the chain it gives the records before the break, or, asked
+    /// from the break on, refuses.
     pub fn changes(&self, from: u64, most: usize) -> Result<Vec<(u64, Action)>, Error> {
         let mut out = Vec::new();
         let mut failed = None;
         if most == 0 {
             return Ok(out);
         }
+        self.ready()?;
         let read = self.journal.read_from(from.max(1), |r| {
             match self.whole(r) {
                 Ok(pa) => out.push(pa),
@@ -551,6 +564,7 @@ impl Kernel {
     /// Reads every action from the first, with its values and words, the
     /// whole chain checked, in order of position.
     pub fn scan(&self, mut each: impl FnMut(u64, Action)) -> Result<(), Error> {
+        self.ready()?;
         let mut failed = None;
         let read = self.journal.scan(|r| {
             if failed.is_none() {
@@ -581,7 +595,7 @@ impl Kernel {
     /// waits, unsearched, until the kernel is opened again and holds.
     fn follow_marks(&mut self) -> Result<(), Error> {
         let mut wanted: BTreeSet<String> = self.values.searchable()?.into_iter().collect();
-        if self.closed.get().is_some() {
+        if self.closed().is_some() {
             wanted.retain(|a| self.index.searchable().contains(a));
         }
         if self.index.follow(&wanted).map_err(Error::Index)? {
@@ -605,7 +619,8 @@ impl Kernel {
         Ok(())
     }
 
-    /// Reading waits for the indexes to hold every confirmed action.
+    /// Reading waits for the indexes to hold every confirmed action, and so
+    /// for every value redacted to be destroyed.
     fn ready(&self) -> Result<(), Error> {
         if self.indexed < self.journal.last() {
             return Err(Error::Behind);
@@ -627,7 +642,7 @@ impl Kernel {
         for f in &mut a.facts {
             if f.kind.has_value() {
                 f.value = match self.values.get(&kernel_journal::value_key(&f.id))? {
-                    Some(kept) if kept == REDACTED => None,
+                    Some(Kept::Redacted) => None,
                     _ => Some(self.value(position, &f.id)?),
                 };
             }
@@ -651,8 +666,10 @@ impl Kernel {
             position,
             key: key.clone(),
         };
-        let text = self.values.get(&key)?.ok_or_else(missing)?;
-        shared::json::read(&text).map_err(|_| missing())
+        match self.values.get(&key)? {
+            Some(Kept::Value(text)) => shared::json::read(&text).map_err(|_| missing()),
+            _ => Err(missing()),
+        }
     }
 }
 
@@ -667,18 +684,16 @@ fn damaged(position: u64, fact: &Id) -> Error {
 /// The value of a fact; `None` if the store lacks it, or holds what is no
 /// value. A store that cannot be read is an error, never a missing value.
 fn value_of(values: &Values, fact: &Id) -> Result<Option<kernel_form::Value>, Error> {
-    let text = values.get(&kernel_journal::value_key(fact))?;
-    Ok(text
-        .and_then(|t| shared::json::read(&t).ok())
-        .and_then(|j| value::read(&j)))
+    let Some(Kept::Value(text)) = values.get(&kernel_journal::value_key(fact))? else {
+        return Ok(None);
+    };
+    Ok(shared::json::read(&text).ok().and_then(|j| value::read(&j)))
 }
 
 /// A record with the values of its facts that the value store holds — what
 /// the indexes need: one redacted is gone, one missing the indexes note.
-/// What the record redacts is destroyed first, if a crash came before.
 fn with_values_found(values: &Values, r: Record) -> Result<Action, Error> {
     let mut a = r.action;
-    destroy_redacted(values, r.position, &a)?;
     for f in &mut a.facts {
         if f.kind.has_value() {
             f.value = value_of(values, &f.id)?;
@@ -687,22 +702,29 @@ fn with_values_found(values: &Values, r: Record) -> Result<Action, Error> {
     Ok(a)
 }
 
-/// Destroys the values the action at `position` redacts (D-55).
-fn destroy_redacted(values: &Values, position: u64, a: &Action) -> Result<(), Error> {
+/// The keys of the values the action at `position` redacts, if it does.
+fn redacted_by(position: u64, a: &Action) -> Option<(u64, Vec<String>)> {
     let keys: Vec<String> = a
         .facts
         .iter()
         .filter(|f| f.kind == FactKind::Redaction)
         .filter_map(|f| f.target.as_ref().map(kernel_journal::value_key))
         .collect();
-    if !keys.is_empty() {
+    (!keys.is_empty()).then_some((position, keys))
+}
+
+/// Destroys the values redacted (D-55).
+fn destroy(values: &Values, redactions: &[(u64, Vec<String>)]) -> Result<(), Error> {
+    for (position, keys) in redactions {
         let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
-        values.destroy(&keys, position)?;
+        values.destroy(&keys, *position)?;
     }
     Ok(())
 }
 
+/// The indexes take a batch, what it redacts destroyed before.
 fn flush(
+    values: &Values,
     index: &mut Index,
     batch: &mut Vec<(u64, Action)>,
     indexed: &mut u64,
@@ -710,6 +732,11 @@ fn flush(
     let Some(&(last, _)) = batch.last() else {
         return Ok(());
     };
+    let redactions: Vec<_> = batch
+        .iter()
+        .filter_map(|(p, a)| redacted_by(*p, a))
+        .collect();
+    destroy(values, &redactions)?;
     let group: Vec<(u64, &Action)> = batch.iter().map(|(p, a)| (*p, a)).collect();
     index.add(&group).map_err(Error::Index)?;
     *indexed = last;

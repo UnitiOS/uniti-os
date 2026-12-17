@@ -8,7 +8,6 @@
 //! | The default time zone, an offset such as `+07:00` (VALUE-10) | Its birth; its correction by the write gate (door 9) | Only while no fact has a date as its valid time (D-54) — checked by the kernel's store, which knows the facts |
 //! | One value or many, per property address | The installation path, for every address a module version brings (door 9); the property *type*, which no module brings, at birth: many (`form/04` §2.5; F-30) | Never: changing it needs a new address (`form/04` §2.9). Written again the same, it is kept; written otherwise, refused |
 //! | The last position known to be confirmed (F-15) | Every group added, with its values | With every group |
-//! | Where the chain was found broken (D-240; F-30) | The kernel's store, when it meets a break | Removed once the whole chain holds again |
 //! | Whether a property is **searchable**, per address (D-198; F-6) | The installation path, with the number of values (door 9) | With any version: the last written holds, and the search index follows it |
 
 use std::collections::HashMap;

@@ -24,7 +24,12 @@
 //! text of a searchable property: the rest stays in the value store (D-42).
 //! A redaction removes the reference and the text of the fact it redacts,
 //! overwritten in the file (`secure_delete`), and empties the file's log,
-//! which held them too (D-55; F-30).
+//! which held them too (D-55). **The tables that held them are then written
+//! anew** (physical form, row 4; F-30): SQLite moves the rows of a page as
+//! others come and go, and may leave a copy behind that `secure_delete` does
+//! not reach — 35 of 55,000 texts were found again —; a table dropped is
+//! overwritten whole. This takes time with the
+//! number of texts and references held, at every group that redacts.
 //!
 //! **It follows the journal**: a group is added once its records are on the
 //! disk, with no wait of its own for the disk (path 1). What it lacks after a
@@ -36,6 +41,7 @@
 mod held;
 mod search;
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -125,11 +131,13 @@ pub struct Unread {
 pub struct Building<'a> {
     tx: &'a Transaction<'a>,
     searchable: &'a BTreeSet<String>,
+    redacts: Cell<bool>,
 }
 
 impl Building<'_> {
     /// Takes the next action, as [`Index::add`] does.
     pub fn take(&self, position: u64, a: &Action) -> Result<(), Error> {
+        self.redacts.set(self.redacts.get() || redacts(a));
         add_action(self.tx, self.searchable, position, a)
     }
 }
@@ -246,11 +254,16 @@ impl Index {
     ) -> Result<bool, Error> {
         let tx = self.db.transaction()?;
         make_again(&tx, searchable)?;
-        let whole = fill(&Building {
+        let building = Building {
             tx: &tx,
             searchable,
-        });
+            redacts: Cell::new(false),
+        };
+        let whole = fill(&building);
         if whole {
+            if building.redacts.get() {
+                write_anew(&tx)?;
+            }
             tx.commit()?;
             self.searchable = searchable.clone();
             self.unwiped = true;
@@ -284,10 +297,12 @@ impl Index {
         for (position, a) in actions {
             add_action(&tx, &self.searchable, *position, a)?;
         }
+        let redacted = actions.iter().any(|(_, a)| redacts(a));
+        if redacted {
+            write_anew(&tx)?;
+        }
         tx.commit()?;
-        self.unwiped |= actions
-            .iter()
-            .any(|(_, a)| a.facts.iter().any(|f| f.kind == FactKind::Redaction));
+        self.unwiped |= redacted;
         self.wipe();
         Ok(())
     }
@@ -483,6 +498,27 @@ pub(crate) fn make_again(tx: &Transaction<'_>, searchable: &BTreeSet<String>) ->
         params![FORMAT],
     )?;
     search::write_searchable(tx, searchable)
+}
+
+fn redacts(a: &Action) -> bool {
+    a.facts.iter().any(|f| f.kind == FactKind::Redaction)
+}
+
+/// The tables that hold what a fact says — its reference, its text — copied
+/// to new ones, the old dropped: what was taken out of them is nowhere.
+fn write_anew(tx: &Transaction<'_>) -> Result<(), Error> {
+    tx.execute_batch(
+        "ALTER TABLE indexed_reference RENAME TO before_reference;
+         DROP INDEX indexed_reference_fact;",
+    )?;
+    tx.execute_batch(TABLES)?;
+    tx.execute_batch(
+        "INSERT INTO indexed_reference (referred, entity, property, fact)
+             SELECT referred, entity, property, fact FROM before_reference
+             ORDER BY referred, entity, property, fact;
+         DROP TABLE before_reference;",
+    )?;
+    search::write_anew(tx)
 }
 
 fn add_action(
