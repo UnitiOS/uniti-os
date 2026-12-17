@@ -133,22 +133,30 @@ fn a_segment_gone_closes_writing() {
 /// into a file without a name.
 #[test]
 fn the_open_segment_gone_takes_no_group() {
-    for gone in [true, false] {
+    for how in ["gone", "cut", "another"] {
         let dir = folder("open-gone");
         let mut k = born(&dir);
         k.add(0, &[action(1)]).unwrap();
         let open = dir.join("journal/000000000001.journal");
-        if gone {
-            fs::remove_file(&open).unwrap();
-        } else {
-            fs::write(&open, "").unwrap();
+        match how {
+            "gone" => fs::remove_file(&open).unwrap(),
+            "cut" => fs::write(&open, "").unwrap(),
+            // A copy in its place: what is written would be in the other.
+            _ => {
+                let away = dir.join("away");
+                fs::rename(&open, &away).unwrap();
+                fs::copy(&away, &open).unwrap();
+            }
         }
         assert!(matches!(
             k.add(1, &[action(2)]),
             Err(AddError::WritingClosed(Closed::Chain(_)))
         ));
         drop(k);
-        assert!(chain_broken(&Kernel::open(&dir).unwrap()));
+        // The whole chain is checked; a true copy passes.
+        let k = Kernel::open(&dir).unwrap();
+        assert_eq!(chain_broken(&k), how != "another");
+        assert_eq!(k.last(), u64::from(how == "another"));
     }
 }
 
@@ -204,6 +212,17 @@ fn redaction() -> Action {
     }
 }
 
+/// The same, recorded after a few other actions.
+fn later_redaction() -> Action {
+    Action {
+        id: id(9001),
+        recorded: "2026-12-13T09:01:00+07:00".into(),
+        name: None,
+        reason: None,
+        ..redaction()
+    }
+}
+
 fn anywhere(dir: &Path, text: &[u8]) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for entry in fs::read_dir(dir).unwrap() {
@@ -227,6 +246,11 @@ fn given_as_redacted(k: &Kernel) {
     let mut read = Vec::new();
     k.scan(|_, a| read.push(a)).unwrap();
     assert_eq!(read[0], all[0].1);
+    held_as_redacted(k);
+}
+
+/// The same of door 2.
+fn held_as_redacted(k: &Kernel) {
     let ask = Ask {
         entity: id(3001),
         property: NAME.into(),
@@ -277,19 +301,207 @@ fn a_redaction_stopped_half_way_is_finished_on_opening() {
     given_as_redacted(&k);
 }
 
-/// Until the value is destroyed, no door gives it.
+/// The value store refuses to destroy, the journal holding the redaction:
+/// no door gives the value, and the next group destroys it.
 #[test]
-fn a_value_redacted_and_not_yet_destroyed_waits() {
-    let dir = folder("waits");
+fn a_value_redacted_and_not_destroyed_is_withheld() {
+    let dir = folder("withheld");
     let mut k = born(&dir);
     k.add(0, &[named("Siti Rahmawati")]).unwrap();
-    let mut redaction = redaction();
-    (redaction.name, redaction.reason) = (None, None);
-    k.journal.append(&[redaction]).unwrap();
-    assert!(matches!(k.changes(1, 9), Err(Error::Behind)));
-    assert!(matches!(k.scan(|_, _| {}), Err(Error::Behind)));
-    k.add(2, &[action(3)]).unwrap();
+    let other = rusqlite::Connection::open(dir.join("values.sqlite")).unwrap();
+    other
+        .execute_batch(
+            "CREATE TRIGGER refuses BEFORE UPDATE ON held_key
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+        .unwrap();
+    assert_eq!(k.add(1, &[redaction()]), Ok(2));
+    assert!(!anywhere(&dir, b"Rahmawati").is_empty());
+    let all = k.changes(1, 9).unwrap();
+    assert!(all.len() == 2 && all[0].1.facts[0].value.is_none());
+    k.scan(|p, a| assert!(p != 1 || a.facts[0].value.is_none()))
+        .unwrap();
+    let t = Time::parse("2026-12-01").unwrap();
+    let entity = k.entity(&id(3001), &t, AsOf::Position(2));
+    assert!(matches!(entity, Err(Error::Behind)));
+    other.execute_batch("DROP TRIGGER refuses").unwrap();
+    drop(other);
+    assert_eq!(k.add(2, &[action(3)]), Ok(3));
     given_as_redacted(&k);
+    assert_eq!(anywhere(&dir, b"Rahmawati"), Vec::<PathBuf>::new());
+}
+
+fn lose_the_indexes(dir: &Path) {
+    for file in ["index.sqlite", "index.sqlite-wal", "index.sqlite-shm"] {
+        let _ = fs::remove_file(dir.join(file));
+    }
+}
+
+/// The indexes lost with the chain broken, as after a restore: reading goes
+/// on as far as they can be built again (D-238), and what a redaction past
+/// the break names is withheld.
+#[test]
+fn past_a_break_reading_goes_as_far_as_it_can() {
+    let dir = folder("as-far");
+    let mut k = born(&dir);
+    k.add(0, &[named("Siti Rahmawati")]).unwrap();
+    k.add(1, &[action(2), action(3), action(4)]).unwrap();
+    drop(k);
+    // A redaction in the journal that the value store never took.
+    let mut j = Journal::open(&dir.join("journal"), 4).unwrap();
+    j.append(&[later_redaction()]).unwrap();
+    drop(j);
+    change(&dir.join("journal/000000000001.journal"), 2);
+    lose_the_indexes(&dir);
+    for _ in 0..2 {
+        let k = Kernel::open(&dir).unwrap();
+        assert!(chain_broken(&k));
+        // Records 2 to 4 are one group, and 3 is changed: the first is the
+        // last group whole before the break.
+        assert_eq!((k.last(), k.state().last), (1, 1));
+        let first = k.changes(1, 9).unwrap();
+        assert_eq!(first.len(), 1);
+        assert!(first[0].1.facts[0].value.is_none(), "withheld");
+        held_as_redacted(&k);
+        // "Never used" would not be known.
+        assert!(matches!(
+            k.by_request_key(&id(1), "r"),
+            Err(Error::WritingClosed(_))
+        ));
+    }
+    // Withheld, not destroyed.
+    assert!(!anywhere(&dir, b"Rahmawati").is_empty());
+}
+
+/// The redaction's own record cannot be read, its value destroyed before:
+/// the fact is given as redacted, not as damaged.
+#[test]
+fn a_value_destroyed_stays_redacted_past_a_break() {
+    let dir = folder("destroyed-past");
+    let mut k = born(&dir);
+    k.add(0, &[named("Siti Rahmawati")]).unwrap();
+    k.add(1, &[action(2)]).unwrap();
+    k.add(2, &[later_redaction()]).unwrap();
+    drop(k);
+    let segment = dir.join("journal/000000000001.journal");
+    write_into(&segment, 2, "{", "[");
+    lose_the_indexes(&dir);
+    let k = Kernel::open(&dir).unwrap();
+    assert!(chain_broken(&k));
+    assert_eq!(k.last(), 1);
+    assert!(k.changes(1, 9).unwrap()[0].1.facts[0].value.is_none());
+    held_as_redacted(&k);
+}
+
+/// The indexes cannot take the redaction, and then the chain is found
+/// broken: reading goes on without them, the value given as redacted.
+#[test]
+fn a_redaction_the_indexes_lack_is_kept_to_past_a_break() {
+    let dir = folder("lacking");
+    let mut k = born(&dir);
+    k.add(0, &[named("Siti Rahmawati")]).unwrap();
+    let other = rusqlite::Connection::open(dir.join("index.sqlite")).unwrap();
+    let refuses = "CREATE TRIGGER refuses BEFORE INSERT ON indexed_fact
+                   BEGIN SELECT RAISE(ABORT, 'refused'); END;";
+    other.execute_batch(refuses).unwrap();
+    assert_eq!(k.add(1, &[redaction()]), Ok(2));
+    k.writing.broken(&kernel_journal::Broken {
+        segment: "000000000001.journal".into(),
+        line: 1,
+        why: "a test".into(),
+    });
+    assert_eq!(k.last(), 1);
+    given_as_redacted(&k);
+}
+
+/// The same, the break inside a closed segment, where opening does not look:
+/// building the indexes again meets it.
+#[test]
+fn past_a_break_in_a_closed_segment_reading_goes_on() {
+    let (dir, segment) = two_segments("as-far-closed");
+    change_the_second(&segment);
+    lose_the_indexes(&dir);
+    let k = Kernel::open(&dir).unwrap();
+    assert!(chain_broken(&k));
+    assert_eq!((k.last(), k.state().last), (1, 1));
+    let t = Time::parse("2026-12-01").unwrap();
+    let first = k.entity(&id(3001), &t, AsOf::Position(1)).unwrap();
+    assert!(!first.is_empty());
+    assert_eq!(k.changes(1, 9).unwrap(), [(1, action(1))]);
+}
+
+/// The last record of a closed segment changed: the first link of the next
+/// shows it, so it is not given, and destroys nothing.
+#[test]
+fn the_record_before_a_break_is_not_given() {
+    let dir = folder("before-a-break");
+    let mut k = born(&dir);
+    let mut retraction = redaction();
+    retraction.id = id(9001);
+    retraction.recorded = action(4).recorded;
+    retraction.facts[0].kind = FactKind::Retraction;
+    let group = [named("Siti Rahmawati"), action(2), action(3), retraction];
+    k.add(0, &group).unwrap();
+    k.add(4, &[action(5)]).unwrap();
+    drop(k);
+    let journal = dir.join("journal");
+    fs::remove_dir_all(&journal).unwrap();
+    let mut j = Journal::open_with_limit(&journal, 0, 1).unwrap();
+    j.append(&group).unwrap();
+    j.append(&[action(5)]).unwrap();
+    drop(j);
+    let segment = journal.join("000000000001.journal");
+    let good = write_into(&segment, 3, "\"retraction\"", "\"redaction\"");
+    for lost in [false, true] {
+        if lost {
+            lose_the_indexes(&dir);
+        }
+        let k = Kernel::open(&dir).unwrap();
+        assert!(chain_broken(&k));
+        assert_eq!(k.changes(1, 9).unwrap().len(), 3);
+        assert!(matches!(k.changes(4, 1), Err(Error::Broken(_))));
+    }
+    fs::write(&segment, good).unwrap();
+    lose_the_indexes(&dir);
+    let k = Kernel::open(&dir).unwrap();
+    assert!(k.closed().is_none());
+    assert_eq!(k.changes(1, 1).unwrap()[0].1, named("Siti Rahmawati"));
+}
+
+/// While it is not known whether a group was stored, a request key is never
+/// answered "not used" (F-30, 4).
+#[test]
+fn a_key_is_not_called_unused_while_that_is_not_known() {
+    let dir = folder("keys");
+    let mut k = born(&dir);
+    let keyed = Action {
+        request_key: Some("r-1".into()),
+        ..action(1)
+    };
+    k.add(0, &[keyed]).unwrap();
+    assert_eq!(k.by_request_key(&id(1), "r-2").unwrap(), None);
+    k.writing.not_known("the disk does not answer".into());
+    assert!(matches!(
+        k.by_request_key(&id(1), "r-2"),
+        Err(Error::WritingClosed(Closed::Storing(_)))
+    ));
+    let found = k.by_request_key(&id(1), "r-1").unwrap();
+    assert_eq!(found, Some((1, id(1001))));
+}
+
+#[test]
+fn a_value_store_of_another_format_is_refused() {
+    let dir = folder("format");
+    drop(born(&dir));
+    let db = rusqlite::Connection::open(dir.join("values.sqlite")).unwrap();
+    for change in [
+        "UPDATE register_kernel SET value = '0'",
+        "DELETE FROM register_kernel",
+    ] {
+        let sql = format!("{change} WHERE name = 'format'");
+        db.execute(&sql, []).unwrap();
+        assert!(matches!(Kernel::open(&dir), Err(Error::OtherFormat(_))));
+    }
 }
 
 /// The same, when the indexes are built again before they catch up.
@@ -327,9 +539,7 @@ fn a_changed_record_destroys_no_value() {
         drop(k);
         let segment = dir.join("journal/000000000001.journal");
         let good = write_into(&segment, 1, "\"retraction\"", "\"redaction\"");
-        for file in ["index.sqlite", "index.sqlite-wal", "index.sqlite-shm"] {
-            let _ = fs::remove_file(dir.join(file));
-        }
+        lose_the_indexes(&dir);
         assert!(chain_broken(&Kernel::open(&dir).unwrap()));
         fs::write(&segment, good).unwrap();
         let k = Kernel::open(&dir).unwrap();

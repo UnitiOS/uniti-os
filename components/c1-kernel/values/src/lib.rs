@@ -53,6 +53,9 @@ const TABLES: &str = "
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS held_key_position ON held_key (position);";
 
+/// The version of these tables, written at birth.
+pub const FORMAT: &str = "1";
+
 /// What is kept under a key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kept {
@@ -99,6 +102,8 @@ impl Values {
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "synchronous", "FULL")?;
         db.pragma_update(None, "secure_delete", "ON")?;
+        // No value is written to a temporary file outside the folder.
+        db.pragma_update(None, "temp_store", "MEMORY")?;
         db.execute_batch(TABLES)?;
         db.execute_batch(register::TABLES)?;
         // A crash may have come between destroying and emptying the log.
@@ -133,6 +138,14 @@ impl Values {
     pub fn confirmed(&self) -> Result<u64, Error> {
         let noted = self.setting(CONFIRMED)?;
         Ok(noted.and_then(|p| p.parse().ok()).unwrap_or(0))
+    }
+
+    /// The keys of every value destroyed.
+    pub fn destroyed(&self) -> Result<Vec<String>, Error> {
+        self.db
+            .prepare("SELECT key FROM held_key WHERE redacted = 1")?
+            .query_map([], |row| row.get(0))?
+            .collect()
     }
 
     /// What is kept under a key; `None` if there is nothing, or if it is not
@@ -187,6 +200,10 @@ impl Values {
             self.unwiped.set(true);
         }
         tx.commit()?;
+        self.wipe()
+    }
+
+    fn wipe(&self) -> Result<(), Error> {
         if self.unwiped.get() {
             wipe(&self.db)?;
             self.unwiped.set(false);
@@ -208,6 +225,10 @@ impl Values {
         }
         tx.execute("DELETE FROM held_key WHERE position > ?1", params![last])?;
         tx.commit()?;
+        // They are forgotten already: if the log cannot be emptied now, it is
+        // with the next value destroyed, or on opening.
+        self.unwiped.set(!rows.is_empty() || self.unwiped.get());
+        let _ = self.wipe();
         Ok(rows.len())
     }
 }
@@ -353,10 +374,14 @@ mod tests {
 
     #[test]
     fn values_of_a_group_never_confirmed_are_forgotten() {
-        let (_, mut v) = store("forget");
+        let (path, mut v) = store("forget");
         v.put(0, &[entry("a", 1)]).unwrap();
         v.put(1, &[entry("b", 2), entry("c", 3)]).unwrap();
         assert_eq!(v.forget_after(1).unwrap(), 2);
+        for file in std::fs::read_dir(path.parent().unwrap()).unwrap() {
+            let bytes = std::fs::read(file.unwrap().path()).unwrap();
+            assert!(!bytes.windows(10).any(|w| w == br#"{"text":"c"#));
+        }
         assert!(v.get("a").unwrap().is_some() && v.get("c").unwrap().is_none());
     }
 }

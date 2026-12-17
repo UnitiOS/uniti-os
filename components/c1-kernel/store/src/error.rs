@@ -77,6 +77,8 @@ pub enum Error {
     },
     /// No kernel was born in this folder.
     NotBorn,
+    /// The value store is of another format than this code reads.
+    OtherFormat(String),
     /// The kernel in this folder is open already, here or in another
     /// program: one writer per kernel (F-21).
     InUse,
@@ -91,8 +93,8 @@ pub enum Error {
     /// Reading needs to know whether the property holds one value or many,
     /// and the register does not know it (D-46).
     Unregistered(String),
-    /// The indexes are behind the journal and could not catch up; reading
-    /// waits until they do.
+    /// The indexes are behind the journal: they could not take a group, and
+    /// catch up before the next, or on opening; reading waits until then.
     Behind,
     /// A search asked a property the register does not mark `searchable`
     /// (D-198).
@@ -120,6 +122,9 @@ impl fmt::Display for Error {
                 )
             }
             Error::NotBorn => write!(f, "no kernel was born here"),
+            Error::OtherFormat(found) => {
+                write!(f, "the value store is of format {found:?}, not read here")
+            }
             Error::InUse => write!(f, "the kernel is open already: one program at a time"),
             Error::Register(r) => write!(f, "the register: {r}"),
             Error::NotAnOffset(z) => write!(f, "{z:?} is not an offset such as +07:00"),

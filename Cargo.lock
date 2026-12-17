@@ -175,6 +175,7 @@ dependencies = [
  "kernel-journal",
  "kernel-read",
  "kernel-values",
+ "rusqlite",
  "shared",
 ]
 

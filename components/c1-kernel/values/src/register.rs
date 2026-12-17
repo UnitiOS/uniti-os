@@ -132,6 +132,11 @@ impl Values {
         Ok(self.setting("kind")?.as_deref().and_then(Kind::parse))
     }
 
+    /// The version of the value store's tables; `None` if none was written.
+    pub fn format(&self) -> Result<Option<String>, Error> {
+        self.setting("format")
+    }
+
     /// The default time zone, as an offset.
     pub fn zone(&self) -> Result<Option<String>, Error> {
         self.setting("zone")
@@ -143,7 +148,12 @@ impl Values {
             return Err(Refused::Born);
         }
         let tx = self.db.transaction().map_err(Refused::Store)?;
-        for (name, value) in [("kind", kind.as_str()), ("zone", zone)] {
+        let entries = [
+            ("format", crate::FORMAT),
+            ("kind", kind.as_str()),
+            ("zone", zone),
+        ];
+        for (name, value) in entries {
             tx.execute(
                 "INSERT INTO register_kernel (name, value) VALUES (?1, ?2)",
                 params![name, value],

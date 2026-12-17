@@ -17,3 +17,6 @@ kernel-journal = { path = "../journal" }
 kernel-read = { path = "../read" }
 kernel-values = { path = "../values" }
 shared = { path = "../../../shared" }
+
+[dev-dependencies]
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled"] }

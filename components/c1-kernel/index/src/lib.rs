@@ -28,8 +28,9 @@
 //! anew** (physical form, row 4; F-30): SQLite moves the rows of a page as
 //! others come and go, and may leave a copy behind that `secure_delete` does
 //! not reach — 35 of 55,000 texts were found again —; a table dropped is
-//! overwritten whole. This takes time with the
-//! number of texts and references held, at every group that redacts.
+//! overwritten whole. This takes time with the number of texts held, at every
+//! group that redacts, and with the number of references when one of them was
+//! redacted; once for all the groups taken in catching up ([`Index::finish`]).
 //!
 //! **It follows the journal**: a group is added once its records are on the
 //! disk, with no wait of its own for the disk (path 1). What it lacks after a
@@ -54,6 +55,18 @@ pub use search::{Candidate, Match, matches};
 
 /// The version of these tables. Another one is dropped and built again.
 pub const FORMAT: &str = "7";
+
+/// The mark of what is still to be written anew.
+const ANEW: &str = "anew";
+
+const REFERENCES: &str = "
+    CREATE TABLE IF NOT EXISTS indexed_reference (
+        referred TEXT NOT NULL,
+        entity TEXT NOT NULL,
+        property TEXT NOT NULL,
+        fact TEXT NOT NULL,
+        PRIMARY KEY (referred, entity, property, fact)
+    ) WITHOUT ROWID;";
 
 const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS indexed_mark (
@@ -84,13 +97,6 @@ const TABLES: &str = "
         PRIMARY KEY (entity, property, position, place)
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS indexed_fact_property ON indexed_fact (property);
-    CREATE TABLE IF NOT EXISTS indexed_reference (
-        referred TEXT NOT NULL,
-        entity TEXT NOT NULL,
-        property TEXT NOT NULL,
-        fact TEXT NOT NULL,
-        PRIMARY KEY (referred, entity, property, fact)
-    ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS indexed_reference_fact ON indexed_reference (fact);
     CREATE TABLE IF NOT EXISTS indexed_named (
         entity TEXT PRIMARY KEY NOT NULL
@@ -131,14 +137,33 @@ pub struct Unread {
 pub struct Building<'a> {
     tx: &'a Transaction<'a>,
     searchable: &'a BTreeSet<String>,
-    redacts: Cell<bool>,
+    anew: Cell<Option<Anew>>,
+}
+
+/// What was redacted, so what is to be written anew: the texts — one taken
+/// out before, by a correction, may have left a copy too —, or the
+/// references with them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Anew {
+    Texts,
+    All,
+}
+
+impl Anew {
+    fn name(self) -> &'static str {
+        match self {
+            Anew::Texts => "texts",
+            Anew::All => "all",
+        }
+    }
 }
 
 impl Building<'_> {
     /// Takes the next action, as [`Index::add`] does.
     pub fn take(&self, position: u64, a: &Action) -> Result<(), Error> {
-        self.redacts.set(self.redacts.get() || redacts(a));
-        add_action(self.tx, self.searchable, position, a)
+        let anew = add_action(self.tx, self.searchable, position, a)?;
+        self.anew.set(self.anew.get().max(anew));
+        Ok(())
     }
 }
 
@@ -171,6 +196,9 @@ pub struct Index {
     searchable: BTreeSet<String>,
     /// The file's log may still hold a text or a reference redacted.
     unwiped: bool,
+    /// Redacted while catching up, and not yet written anew; noted in the
+    /// indexes too, so that a crash does not lose it.
+    due: Option<Anew>,
 }
 
 /// An entity and a property, with its facts that refer to the one asked.
@@ -206,18 +234,26 @@ impl Index {
         db.pragma_update(None, "synchronous", "NORMAL")?;
         // A searchable text redacted is overwritten, not only unlinked.
         db.pragma_update(None, "secure_delete", "ON")?;
-        db.execute_batch(TABLES)?;
-        db.execute_batch(search::TABLES)?;
+        db.pragma_update(None, "temp_store", "MEMORY")?;
+        for tables in [REFERENCES, TABLES, search::TABLES] {
+            db.execute_batch(tables)?;
+        }
         let mut index = Index {
             db,
             searchable: BTreeSet::new(),
             // A crash may have come before the log was emptied.
             unwiped: true,
+            due: None,
         };
         if index.mark("format")?.as_deref() != Some(FORMAT) {
             index.clear()?;
         }
         index.read_searchable()?;
+        index.due = match index.mark(ANEW)?.as_deref() {
+            None => None,
+            Some("texts") => Some(Anew::Texts),
+            Some(_) => Some(Anew::All),
+        };
         index.wipe();
         Ok(index)
     }
@@ -257,15 +293,14 @@ impl Index {
         let building = Building {
             tx: &tx,
             searchable,
-            redacts: Cell::new(false),
+            anew: Cell::new(None),
         };
         let whole = fill(&building);
         if whole {
-            if building.redacts.get() {
-                write_anew(&tx)?;
-            }
+            write_anew(&tx, building.anew.get())?;
             tx.commit()?;
             self.searchable = searchable.clone();
+            self.due = None;
             self.unwiped = true;
             self.wipe();
         }
@@ -293,16 +328,48 @@ impl Index {
     /// a fact whose value is missing is noted ([`Index::unread`]). In one
     /// transaction.
     pub fn add(&mut self, actions: &[(u64, &Action)]) -> Result<(), Error> {
+        self.take(actions, true)
+    }
+
+    /// Takes actions as [`Index::add`] does, one batch of many: what they
+    /// redact is out of the answers, and leaves the file with
+    /// [`Index::finish`], once for all of them.
+    pub fn add_batch(&mut self, actions: &[(u64, &Action)]) -> Result<(), Error> {
+        self.take(actions, false)
+    }
+
+    fn take(&mut self, actions: &[(u64, &Action)], whole: bool) -> Result<(), Error> {
         let tx = self.db.transaction()?;
+        let mut anew = None;
         for (position, a) in actions {
-            add_action(&tx, &self.searchable, *position, a)?;
+            anew = anew.max(add_action(&tx, &self.searchable, *position, a)?);
         }
-        let redacted = actions.iter().any(|(_, a)| redacts(a));
-        if redacted {
-            write_anew(&tx)?;
+        let mut due = self.due;
+        if whole {
+            write_anew(&tx, anew)?;
+        } else if let Some(more) = anew.max(due) {
+            set_mark(&tx, ANEW, more.name())?;
+            due = Some(more);
         }
         tx.commit()?;
-        self.unwiped |= redacted;
+        self.due = due;
+        self.unwiped |= anew.is_some();
+        if whole {
+            self.wipe();
+        }
+        Ok(())
+    }
+
+    /// Writes anew what the batches redacted, if they did.
+    pub fn finish(&mut self) -> Result<(), Error> {
+        if self.due.is_some() {
+            let tx = self.db.transaction()?;
+            write_anew(&tx, self.due)?;
+            tx.execute("DELETE FROM indexed_mark WHERE name = ?1", params![ANEW])?;
+            tx.commit()?;
+            self.due = None;
+            self.unwiped = true;
+        }
         self.wipe();
         Ok(())
     }
@@ -489,45 +556,56 @@ fn read_row(row: &rusqlite::Row<'_>, entity: &Id, property: &str) -> Result<Row,
 /// Every table dropped and made again, empty, the search index following
 /// `searchable`.
 pub(crate) fn make_again(tx: &Transaction<'_>, searchable: &BTreeSet<String>) -> Result<(), Error> {
-    for tables in [DROP, search::DROP, TABLES, search::TABLES] {
+    for tables in [DROP, search::DROP, REFERENCES, TABLES, search::TABLES] {
         tx.execute_batch(tables)?;
     }
     tx.execute(search::SECURE, [])?;
-    tx.execute(
-        "INSERT INTO indexed_mark (name, value) VALUES ('format', ?1)",
-        params![FORMAT],
-    )?;
+    set_mark(tx, "format", FORMAT)?;
     search::write_searchable(tx, searchable)
 }
 
-fn redacts(a: &Action) -> bool {
-    a.facts.iter().any(|f| f.kind == FactKind::Redaction)
+fn set_mark(tx: &Transaction<'_>, name: &str, value: &str) -> Result<(), Error> {
+    tx.execute(
+        "INSERT INTO indexed_mark (name, value) VALUES (?1, ?2)
+         ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+        params![name, value],
+    )?;
+    Ok(())
 }
 
-/// The tables that hold what a fact says — its reference, its text — copied
+/// The tables that hold what a fact says — its text, its reference — copied
 /// to new ones, the old dropped: what was taken out of them is nowhere.
-fn write_anew(tx: &Transaction<'_>) -> Result<(), Error> {
-    tx.execute_batch(
-        "ALTER TABLE indexed_reference RENAME TO before_reference;
-         DROP INDEX indexed_reference_fact;",
-    )?;
-    tx.execute_batch(TABLES)?;
-    tx.execute_batch(
-        "INSERT INTO indexed_reference (referred, entity, property, fact)
-             SELECT referred, entity, property, fact FROM before_reference
-             ORDER BY referred, entity, property, fact;
-         DROP TABLE before_reference;",
-    )?;
-    search::write_anew(tx)
+fn write_anew(tx: &Transaction<'_>, what: Option<Anew>) -> Result<(), Error> {
+    if what == Some(Anew::All) {
+        tx.execute_batch(
+            "ALTER TABLE indexed_reference RENAME TO before_reference;
+             DROP INDEX indexed_reference_fact;",
+        )?;
+        tx.execute_batch(REFERENCES)?;
+        tx.execute_batch(
+            "INSERT INTO indexed_reference (referred, entity, property, fact)
+                 SELECT referred, entity, property, fact FROM before_reference
+                 ORDER BY referred, entity, property, fact;
+             DROP TABLE before_reference;",
+        )?;
+        // Its index, made once it is full.
+        tx.execute_batch(TABLES)?;
+    }
+    if what.is_some() {
+        search::write_anew(tx)?;
+    }
+    Ok(())
 }
 
+/// Takes one action; gives what it redacted.
 fn add_action(
     tx: &Transaction<'_>,
     searchable: &BTreeSet<String>,
     position: u64,
     a: &Action,
-) -> Result<(), Error> {
+) -> Result<Option<Anew>, Error> {
     let recorded = seconds(&a.recorded);
+    let mut anew = None;
     tx.execute(
         "INSERT INTO indexed_action (position, id, actor, request_key, recorded, frame)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -595,12 +673,13 @@ fn add_action(
             ])?;
         }
         if let (FactKind::Redaction, Some(target)) = (f.kind, &f.target) {
-            forget.execute(params![target.as_str()])?;
+            let referred = forget.execute(params![target.as_str()])? > 0;
+            anew = anew.max(Some(if referred { Anew::All } else { Anew::Texts }));
             redacted.execute(params![target.as_str()])?;
         }
         search::add_fact(tx, searchable, f)?;
     }
-    Ok(())
+    Ok(anew)
 }
 
 #[cfg(test)]

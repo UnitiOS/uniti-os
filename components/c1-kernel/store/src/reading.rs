@@ -63,7 +63,8 @@ impl Kernel {
         self.index.facts(entity, property).map_err(Error::Index)
     }
 
-    /// The standard's steps over the rows of one entity and property.
+    /// The standard's steps over the rows of one entity and property; a value
+    /// withheld is given as redacted.
     pub(crate) fn in_force(&self, rows: &[Row], t: &Time, r: AsOf, many: bool) -> InForce {
         let entries: Vec<Entry<'_>> = rows
             .iter()
@@ -89,7 +90,8 @@ impl Kernel {
             .iter()
             .filter_map(|h| {
                 let i = place.get(&(h.entry.position, h.entry.index))?;
-                Some((*i, h.redacted))
+                let redacted = h.redacted || self.withheld(&rows[*i].fact.id);
+                Some((*i, redacted))
             })
             .collect()
     }

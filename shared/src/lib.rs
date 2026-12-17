@@ -4,6 +4,7 @@
 //! and it uses no component. Checked by `tools/manifest-check`.
 
 pub mod canonical;
+pub mod failure;
 pub mod json;
 pub mod unit;
 pub mod written;
