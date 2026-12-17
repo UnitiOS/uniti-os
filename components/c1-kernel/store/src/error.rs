@@ -96,6 +96,11 @@ pub enum Error {
     /// The indexes are behind the journal: they could not take a group, and
     /// catch up before the next, or on opening; reading waits until then.
     Behind,
+    /// The chain is broken, and reading reaches only this position: a
+    /// question as known later is refused, since what came after is not known.
+    PastTheBreak {
+        last: u64,
+    },
     /// A search asked a property the register does not mark `searchable`
     /// (D-198).
     NotSearchable(String),
@@ -132,6 +137,10 @@ impl fmt::Display for Error {
             Error::WritingClosed(c) => write!(f, "writing is closed: {c}"),
             Error::Unregistered(p) => write!(f, "{p} is not in the register"),
             Error::Behind => write!(f, "the indexes are behind the journal"),
+            Error::PastTheBreak { last } => write!(
+                f,
+                "the chain is broken: what is known is read up to position {last} only"
+            ),
             Error::NotARange => write!(
                 f,
                 "a range is between numbers of one unit, dates, or instants"

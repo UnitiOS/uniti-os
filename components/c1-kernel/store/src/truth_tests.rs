@@ -9,7 +9,7 @@ use kernel_form::{Action, Fact, FactKind, KernelError, TYPE_PROPERTY, Time, Valu
 use kernel_journal::Journal;
 
 use crate::tests::{action, born, folder, id};
-use crate::{AddError, AsOf, Ask, Closed, Error, Kernel, Match, Property, Search};
+use crate::{AddError, AsOf, Ask, Closed, Error, Kernel, Match, Property, Scan, Search};
 
 /// Five actions in two segments: the first, closed, holds 1 – 4. Opening
 /// looks at its first and last records only.
@@ -152,11 +152,14 @@ fn the_open_segment_gone_takes_no_group() {
             k.add(1, &[action(2)]),
             Err(AddError::WritingClosed(Closed::Chain(_)))
         ));
+        if how == "another" {
+            assert_eq!(k.changes(1, 9).unwrap().len(), 1, "still proved");
+        }
         drop(k);
         // The whole chain is checked; a true copy passes.
         let k = Kernel::open(&dir).unwrap();
         assert_eq!(chain_broken(&k), how != "another");
-        assert_eq!(k.last(), u64::from(how == "another"));
+        assert_eq!(k.last(), 1, "the indexes hold it");
     }
 }
 
@@ -419,6 +422,18 @@ fn a_redaction_the_indexes_lack_is_kept_to_past_a_break() {
 #[test]
 fn past_a_break_in_a_closed_segment_reading_goes_on() {
     let (dir, segment) = two_segments("as-far-closed");
+    // The first segment again, in two groups: 1, then 2 – 4.
+    let journal = dir.join("journal");
+    let mut limit = 1;
+    for _ in 0..2 {
+        fs::remove_dir_all(&journal).unwrap();
+        let mut j = Journal::open_with_limit(&journal, 0, limit).unwrap();
+        j.append(&[action(1)]).unwrap();
+        limit = fs::metadata(&segment).unwrap().len() + 1;
+        j.append(&[action(2), action(3), action(4)]).unwrap();
+        j.append(&[action(5)]).unwrap();
+    }
+    assert!(journal.join("000000000005.journal").exists());
     change_the_second(&segment);
     lose_the_indexes(&dir);
     let k = Kernel::open(&dir).unwrap();
@@ -428,6 +443,181 @@ fn past_a_break_in_a_closed_segment_reading_goes_on() {
     let first = k.entity(&id(3001), &t, AsOf::Position(1)).unwrap();
     assert!(!first.is_empty());
     assert_eq!(k.changes(1, 9).unwrap(), [(1, action(1))]);
+}
+
+/// The name of action 1 corrected, by an action at the place of the fourth.
+fn corrected() -> Action {
+    let mut a = later_redaction();
+    a.facts[0].kind = FactKind::Correction;
+    a.facts[0].value = Some(Value::Text {
+        text: "Siti Aminah".into(),
+        lang: None,
+    });
+    a
+}
+
+fn the_name(k: &Kernel, r: AsOf) -> Result<Vec<Option<Value>>, Error> {
+    let ask = Ask {
+        entity: id(3001),
+        property: NAME.into(),
+        t: Time::parse("2026-12-01").unwrap(),
+        r,
+    };
+    let held = k.holds(&[ask])?.remove(0);
+    Ok(held.into_iter().map(|h| h.fact.value).collect())
+}
+
+fn sought(k: &Kernel, text: &str) -> usize {
+    let search = Search {
+        text: text.into(),
+        matching: Match::Part,
+        properties: vec![NAME.into()],
+        concepts: None,
+        t: Time::parse("2026-12-01").unwrap(),
+        limit: 9,
+    };
+    k.search(&search).unwrap().len()
+}
+
+/// A name corrected past a break. The indexes kept, reading goes on to the
+/// last action; lost, what held before is never given as known later, and
+/// search follows the register's marks.
+#[test]
+fn past_a_break_nothing_old_is_given_as_known_later() {
+    let dir = folder("told");
+    let mut k = born(&dir);
+    k.register(&[Property::new(NAME, false, true)]).unwrap();
+    let new = corrected().facts[0].value.clone();
+    for (i, a) in [named("Siti Rahmawati"), action(2), action(3), corrected()]
+        .iter()
+        .enumerate()
+    {
+        k.add(i as u64, std::slice::from_ref(a)).unwrap();
+    }
+    drop(k);
+    write_into(&dir.join("journal/000000000001.journal"), 2, "{", "[");
+    let k = Kernel::open(&dir).unwrap();
+    assert!(chain_broken(&k));
+    assert_eq!(k.last(), 4);
+    for r in [
+        AsOf::Position(4),
+        AsOf::Position(9),
+        AsOf::Instant(i64::MAX),
+    ] {
+        assert_eq!(the_name(&k, r).unwrap(), std::slice::from_ref(&new));
+    }
+    assert_eq!((sought(&k, "Aminah"), sought(&k, "Rahmawati")), (1, 0));
+    drop(k);
+
+    lose_the_indexes(&dir);
+    let k = Kernel::open(&dir).unwrap();
+    assert_eq!(k.last(), 1);
+    let before = named("Siti Rahmawati");
+    let first = before.facts[0].value.clone();
+    assert_eq!(the_name(&k, AsOf::Position(1)).unwrap(), [first]);
+    let recorded = shared::written::instant_seconds(&before.recorded).unwrap();
+    assert!(
+        the_name(&k, AsOf::Instant(recorded - 1))
+            .unwrap()
+            .is_empty()
+    );
+    let t = Time::parse("2026-12-01").unwrap();
+    let late = |e: Option<Error>| matches!(e, Some(Error::PastTheBreak { last: 1 }));
+    for r in [
+        AsOf::Position(2),
+        AsOf::Instant(recorded),
+        AsOf::Instant(i64::MAX),
+    ] {
+        assert!(late(the_name(&k, r).err()));
+        assert!(late(k.entity(&id(3001), &t, r).err()));
+        assert!(late(k.history(&id(3001), NAME, &t, &t, r).err()));
+        assert!(late(k.referring(&[id(3001)], &t, r, None).err()));
+        let scan = Scan {
+            property: NAME.into(),
+            t: t.clone(),
+            r,
+            filter: None,
+        };
+        assert!(late(k.with_property(&scan).err()));
+    }
+    // As known at the last position.
+    assert_eq!(sought(&k, "Rahmawati"), 1);
+    drop(k);
+
+    // The first record itself: nothing is known, which is not "nothing held".
+    write_into(&dir.join("journal/000000000001.journal"), 0, "{", "[");
+    lose_the_indexes(&dir);
+    let k = Kernel::open(&dir).unwrap();
+    assert_eq!(k.last(), 0);
+    assert!(matches!(
+        the_name(&k, AsOf::Instant(i64::MAX)),
+        Err(Error::PastTheBreak { last: 0 })
+    ));
+}
+
+/// A group is all or nothing, also where a break cuts it.
+#[test]
+fn a_group_cut_by_a_break_is_not_read_in_part() {
+    let dir = folder("cut-group");
+    let mut k = born(&dir);
+    k.add(0, &[action(1)]).unwrap();
+    k.add(1, &[action(2), action(3), action(4)]).unwrap();
+    k.add(4, &[action(5)]).unwrap();
+    drop(k);
+    write_into(&dir.join("journal/000000000001.journal"), 4, "{", "[");
+    lose_the_indexes(&dir);
+    // The fourth is proved by nothing, so its group is not whole.
+    assert_eq!(Kernel::open(&dir).unwrap().last(), 1);
+}
+
+/// The same past the first batch taken in catching up.
+#[test]
+fn a_group_cut_after_a_batch_is_not_read_in_part() {
+    let dir = folder("cut-after-a-batch");
+    let mut k = born(&dir);
+    let batch = crate::BATCH as u64;
+    let empty = |n: u64| Action {
+        id: id(500_000 + n),
+        recorded: action(1).recorded,
+        facts: Vec::new(),
+        ..action(1)
+    };
+    let many: Vec<Action> = (1..=batch).map(empty).collect();
+    k.add(0, &many).unwrap();
+    let cut: Vec<Action> = (batch + 1..=batch + 4).map(empty).collect();
+    k.add(batch, &cut).unwrap();
+    k.add(batch + 4, &[empty(batch + 5)]).unwrap();
+    drop(k);
+    // The one after the group: nothing proves the group's last.
+    let line = crate::BATCH + 4;
+    write_into(&dir.join("journal/000000000001.journal"), line, "{", "[");
+    lose_the_indexes(&dir);
+    assert_eq!(Kernel::open(&dir).unwrap().last(), batch);
+}
+
+#[test]
+fn past_a_break_the_holders_that_can_be_proved_are_given() {
+    let dir = folder("holders");
+    let mut k = born(&dir);
+    let mut files = Vec::new();
+    for content in [b"both", b"late"] {
+        files.push(k.store_file(&content[..], &id(1), 0).unwrap());
+    }
+    for n in 1..=5 {
+        let mut a = action(n);
+        a.attachments = match n {
+            2 => vec![files[0].clone()],
+            5 => files.clone(),
+            _ => Vec::new(),
+        };
+        k.add(n - 1, &[a]).unwrap();
+    }
+    drop(k);
+    write_into(&dir.join("journal/000000000001.journal"), 3, "{", "[");
+    let k = Kernel::open(&dir).unwrap();
+    let both = k.file_holders(&files[0]).unwrap();
+    assert!(both.len() == 1 && both[0].0 == 2);
+    assert!(matches!(k.file_holders(&files[1]), Err(Error::Broken(_))));
 }
 
 /// The last record of a closed segment changed: the first link of the next
@@ -502,6 +692,10 @@ fn a_value_store_of_another_format_is_refused() {
         db.execute(&sql, []).unwrap();
         assert!(matches!(Kernel::open(&dir), Err(Error::OtherFormat(_))));
     }
+    // And left as it is: its own tables are not added to.
+    db.execute_batch("DROP TABLE held_value").unwrap();
+    assert!(matches!(Kernel::open(&dir), Err(Error::OtherFormat(_))));
+    assert!(db.prepare("SELECT * FROM held_value").is_err());
 }
 
 /// The same, when the indexes are built again before they catch up.

@@ -120,8 +120,9 @@ pub struct Journal {
     open: Option<(File, u64)>,
     last: Option<Last>,
     broken: Option<Broken>,
-    /// A write failed half way: nothing more until the journal is opened
-    /// again, which cuts what was not confirmed.
+    /// A write failed half way, or the open segment is not as it was left:
+    /// nothing more until the journal is opened again, which cuts what was
+    /// not confirmed, or finds the break.
     failed: bool,
     /// For tests: how many of the next times the disk is forced fail.
     #[cfg(test)]
@@ -401,9 +402,10 @@ impl Journal {
         if let (Some((file, len)), Some(&at)) = (&self.open, self.segments.last())
             && changed(&self.path(at), file, *len).map_err(Failed::NotStored)?
         {
-            let b = broken(at, 0, "the open segment is gone, or not as it was left");
-            self.broken = Some(b.clone());
-            return Err(Failed::Broken(b));
+            // What is in memory of the last record still proves it.
+            self.failed = true;
+            let why = "the open segment is gone, or not as it was left";
+            return Err(Failed::Broken(broken(at, 0, why)));
         }
         let first = self.last() + 1;
         let full = self
@@ -589,16 +591,22 @@ impl Journal {
 
     /// Gives every record that can be read, whatever the chain says of it:
     /// what cannot be read is passed over. Never the truth — it tells, past
-    /// a break, what is better withheld.
-    pub fn readable(&self, mut each: impl FnMut(Record)) {
+    /// a break, what is better withheld. Gives how far the segments seem to
+    /// reach, the lines that cannot be read counted.
+    pub fn readable(&self, mut each: impl FnMut(Record)) -> u64 {
+        let mut reach = 0;
         for &first in &self.segments {
             let bytes = fs::read(self.path(first)).unwrap_or_default();
-            for (line, _) in lines(&bytes) {
+            let lines = lines(&bytes);
+            reach = reach.max(first.saturating_add(lines.len() as u64).saturating_sub(1));
+            for (line, _) in lines {
                 if let Ok(r) = record::read(line) {
+                    reach = reach.max(r.position);
                     each(r);
                 }
             }
         }
+        reach
     }
 
     /// The break found on opening, if any, is the one reported.

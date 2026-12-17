@@ -160,7 +160,9 @@ impl Kernel {
     /// **Door 2 — facts that hold**, for many questions at once: one answer
     /// per question, in the same order (D-45, D-48).
     pub fn holds(&self, asks: &[Ask]) -> Result<Vec<Vec<Holding>>, Error> {
-        self.ready()?;
+        for a in asks {
+            self.ready_at(a.r)?;
+        }
         let mut frames = Frames::new();
         asks.iter()
             .map(|a| {
@@ -179,7 +181,7 @@ impl Kernel {
         t: &Time,
         r: AsOf,
     ) -> Result<Vec<(String, Vec<Holding>)>, Error> {
-        self.ready()?;
+        self.ready_at(r)?;
         let mut frames = Frames::new();
         let mut out = Vec::new();
         for property in self.index.properties(entity).map_err(Error::Index)? {
@@ -205,7 +207,7 @@ impl Kernel {
         until: &Time,
         r: AsOf,
     ) -> Result<Vec<Period>, Error> {
-        self.ready()?;
+        self.ready_at(r)?;
         let many = self.many(property)?;
         let rows = self.rows(entity, property)?;
         let seconds = |t: &Time| t.seconds(self.zone_seconds).unwrap_or(i64::MIN);
@@ -253,7 +255,7 @@ impl Kernel {
         r: AsOf,
         properties: Option<&[String]>,
     ) -> Result<Vec<Vec<Holding>>, Error> {
-        self.ready()?;
+        self.ready_at(r)?;
         self.every_value_read(t, r, properties)?;
         let mut frames = Frames::new();
         let mut out = Vec::new();

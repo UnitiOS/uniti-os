@@ -126,7 +126,7 @@ impl Kernel {
     /// facts in force that the filter lets through, with their provenance;
     /// an entity with none is left out.
     pub fn with_property(&self, scan: &Scan) -> Result<Vec<(Id, Vec<Holding>)>, Error> {
-        self.ready()?;
+        self.ready_at(scan.r)?;
         if let Some(f) = &scan.filter {
             f.check()?;
         }
