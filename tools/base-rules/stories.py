@@ -188,7 +188,7 @@ STORIES = [
         ("Sari appoints Budi", role("appoint_administrator", "sari", at(3), "budi"), []),
         ("Sari removes Budi", role("remove_administrator", "sari", at(10), "budi"), []),
         ("Budi appoints himself, dated the day he was one",
-         role("appoint_administrator", "budi", at(12), "budi", valid=at(5)), [ROLES]),
+         role("appoint_administrator", "budi", at(12), "budi", valid=at(5)), [ROLES, "role_given_once"]),
         ("Budi invites himself anew, dated that day",
          call("invite", "budi", at(12), valid=at(5), invitation=("again", {"person": to("budi")})),
          ["invite_only_members"]),
@@ -216,7 +216,7 @@ STORIES = [
                 fact("dewi", "person_name", text("Dewi"), valid="2020-01-01"),
                 fact("nusantara", "administrators", to("dewi"), valid="2020-01-01"),
                 fact("nusantara", "members", to("dewi"), valid="2020-01-01")),
-         [ROLES, OWN + "organisation", "one_administrator"]),
+         [ROLES, OWN + "organisation", "one_administrator", "role_given_once"]),
         ("Dewi changes the time zone", direct("dewi", at(4), {
             "entity": "nusantara", "property": "time_zone", "value": text("+08:00"),
             "kind": "replacement", "target": "nusantara.time_zone"}), [ROLES, OWN + "organisation"]),
@@ -474,12 +474,13 @@ STORIES = [
         ("Dewi says Sari was a club in 2020, with an e-mail", direct(
             "dewi", at(4), fact("sari", "type", a("Club"), valid="2020-01-01"),
             fact("sari", "email", text("x@evil.example"), valid="2020-01-01")), []),
-        ("Dewi says the organisation was one, she its member and administrator", direct(
+        ("Dewi says the organisation was one, a friend of hers its member and administrator", direct(
             "dewi", at(4), fact("nusantara", "type", a("Club"), valid="2020-01-01"),
-            fact("dewi", "type", a("Person"), valid="2020-01-01"),
-            fact("nusantara", "members", to("dewi"), valid="2020-01-01"),
-            fact("nusantara", "administrators", to("dewi"), valid="2020-01-01")), []),
-        ("and records a person", call("record_person", "dewi", at(5), person=("joko", {"name": text("Joko")})), []),
+            fact("eko", "type", a("Person"), valid="2020-01-01"),
+            fact("nusantara", "members", to("eko"), valid="2020-01-01"),
+            fact("nusantara", "administrators", to("eko"), valid="2020-01-01")), []),
+        ("and the friend records a person", call(
+            "record_person", "eko", at(5), person=("joko", {"name": text("Joko")})), []),
     ]),
     ("Erasing a person's details", ALONE, [
         FOUNDED, passkey("sari", 1), *importer("dewi", 2), *member("rina", 2),
@@ -522,5 +523,63 @@ STORIES = [
             "kind": "record_person", "actor": "claude", "approver": "sari", "task": "chat", "recorded": at(4, 16),
             "facts": [fact("eko", "type", a("Person")), fact("eko", "person_name", text("Eko")),
                       fact("one", "carried_out", {"yes_no": True})]}, [OWN + "proposal"]),
+    ]),
+    ("A planned appointment withdrawn", WITH_THE_SHOP, [
+        FOUNDED, passkey("sari", 1), *importer("dewi", 2), *member("budi", 2),
+        ("Sari invites Budi", call("invite", "sari", at(3), invitation=("invitation_budi", {"person": to("budi")})), []),
+        passkey("budi", 3),
+        ("On the 20th Sari appoints Budi from the 25th",
+         role("appoint_administrator", "sari", at(20), "budi", valid=at(25, 0)), []),
+        ("Budi withdraws it himself", role(
+            "withdraw_appointment", "budi", at(21), "budi", valid=at(25, 0), reason="no time"), [ROLES]),
+        ("Sari's Claude withdraws it, Dewi approving", role(
+            "withdraw_appointment", "the_system", at(21), "budi", valid=at(25, 0), approver="dewi", reason="no time"),
+         [ROLES]),
+        ("Dewi retracts it directly", {"actor": "dewi", "recorded": at(21), "reason": "no time", "facts": [
+            {"entity": "nusantara", "property": "administrators", "kind": "retraction", "valid": at(25, 0),
+             "target": "nusantara.administrators=budi"}]}, [ROLES]),
+        ("Sari appoints him from today too", role("appoint_administrator", "sari", at(21), "budi"),
+         ["role_given_once"]),
+        ("Sari greets him, and the module makes him an administrator from today", role("greet", "sari", at(21), "budi"),
+         ["role_given_once"]),
+        ("Sari withdraws the planned one", role(
+            "withdraw_appointment", "sari", at(21, 10), "budi", valid=at(25, 0), reason="sooner"), []),
+        ("and appoints him from today", role("appoint_administrator", "sari", at(21, 11), "budi"), []),
+        ("On the 22nd she withdraws what has begun", role(
+            "withdraw_appointment", "sari", at(22), "budi", reason="a mistake"), ["withdrawn_before_it_begins"]),
+        ("or by naming a later day", role(
+            "withdraw_appointment", "sari", at(22), "budi", valid=at(25, 0), reason="a mistake"),
+         ["withdrawn_before_it_begins"]),
+        ("She removes him", role("remove_administrator", "sari", at(22), "budi"), []),
+        ("On the 26th he may not", call("record_person", "budi", at(26), person=("wati", {"name": text("Wati")})),
+         ["who_records_people"]),
+    ]),
+    ("A pause, and a planned end taken back", ALONE, [
+        FOUNDED, passkey("sari", 1), *member("budi", 2),
+        ("Sari appoints Budi", role("appoint_administrator", "sari", at(4), "budi"), []),
+        ("Away from the 10th: she ends it", role("remove_administrator", "sari", at(5), "budi", valid=at(10)), []),
+        ("and appoints him again from the 25th", role("appoint_administrator", "sari", at(5), "budi", valid=at(25)), []),
+        ("On the 6th she removes him, with the later one standing", role(
+            "remove_administrator", "sari", at(6), "budi"), ["no_role_planned_after_its_end"]),
+        ("She withdraws the later one", role(
+            "withdraw_appointment", "sari", at(6), "budi", valid=at(25), reason="he leaves"), []),
+        ("and now removes him", role("remove_administrator", "sari", at(6, 10), "budi"), []),
+        ("She appoints him anew, to end on the 20th", role("appoint_administrator", "sari", at(7), "budi"), []),
+        ("the end", role("remove_administrator", "sari", at(7, 10), "budi", valid=at(20)), []),
+        ("The end is taken back: he goes on from the 20th", role(
+            "appoint_administrator", "sari", at(8), "budi", valid=at(20)), []),
+    ]),
+    ("A planned membership, and a planned permission, withdrawn", ALONE, [
+        FOUNDED, passkey("sari", 1),
+        ("Sari records Nia", call("record_person", "sari", at(2), person=("nia", {"name": text("Nia")})), []),
+        ("A member from the 25th", role("add_member", "sari", at(3), "nia", valid=at(25)), []),
+        ("who may then add facts directly", role("allow_direct_writing", "sari", at(3), "nia", valid=at(25)), []),
+        ("The membership withdrawn first", role(
+            "withdraw_membership", "sari", at(4), "nia", valid=at(25), reason="she did not come"),
+         ["direct_writers_are_members"]),
+        ("the permission withdrawn", role(
+            "withdraw_direct_writing", "sari", at(4), "nia", valid=at(25), reason="she did not come"), []),
+        ("then the membership", role(
+            "withdraw_membership", "sari", at(4, 10), "nia", valid=at(25), reason="she did not come"), []),
     ]),
 ]

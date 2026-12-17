@@ -1,6 +1,6 @@
 # Base modules, part 2 — rights and roles
 
-*Finding F-9, **approved** by the system's owner on 14 Dec 2026, with both recommendations: a member is given on purpose, apart from a recorded person; no one may add facts directly at birth — the content of the base module Permissions as far as stage 1 needs it: members and administrators, the rights the mechanisms read, "always at least one administrator who can log in", and the default read rules (D-392: approved by the system's owner before its code). **Amended on 15 Dec 2026** ([F-14](../findings.md)): the rules guard the data, not the name of the action. **Amended on 16 Dec 2026** ([F-22 – F-25](../findings.md)): a right is read at the time the action is recorded; a person's details are guarded by whatever path; what the read rules open.*
+*Finding F-9, **approved** by the system's owner on 14 Dec 2026, with both recommendations: a member is given on purpose, apart from a recorded person; no one may add facts directly at birth — the content of the base module Permissions as far as stage 1 needs it: members and administrators, the rights the mechanisms read, "always at least one administrator who can log in", and the default read rules (D-392: approved by the system's owner before its code). **Amended on 15 Dec 2026** ([F-14](../findings.md)): the rules guard the data, not the name of the action. **Amended on 16 Dec 2026** ([F-22 – F-25](../findings.md)): a right is read at the time the action is recorded; a person's details are guarded by whatever path; what the read rules open. **Amended on 17 Dec 2026** ([F-29](../findings.md)): a role planned ahead is withdrawn by an act of its own.*
 
 **What the specification fixes** ([C2 base modules](../../specification/spec/3-components/c2-model-store/11-base-modules.md#base-modules-the-application-and-the-birth-package); [C2 read rules](../../specification/spec/3-components/c2-model-store/09-read-rules.md#read-rules); [C4 who acts](../../specification/spec/3-components/c4-write-gate.md#who-acts-and-approval); [C10](../../specification/spec/3-components/c10-module-lifecycle.md); [C1 content](../../specification/spec/3-components/c1-kernel/03-content.md#relation-to-the-model)):
 
@@ -61,6 +61,9 @@ Each is **open**: another module, or the organisation's own, may add a contribut
 | `who_records_people` | Recording a person: only when the responsible party is an administrator. An import of people, through the general door, is for those who may add facts directly | "Only an administrator may do this." |
 | `direct_writers_are_members` | Everyone who may add facts directly is a member: the right is ended before the membership | "One who may add facts directly must be a member." |
 | `who_changes_a_person` | The details of a person already recorded are changed by an administrator, or by the person themselves, **by whatever path**; a new person may be recorded with them (F-23) | "Only an administrator or the person may change these details." |
+| `role_given_once` | A person holds a role once at a time (F-29) | "This person already has this role, or it is planned for them." |
+| `no_role_planned_after_its_end` | A role is not ended or withdrawn while the same person has it again from a later day (F-29) | "This person has this role again from a later day. Withdraw that first." |
+| `withdrawn_before_it_begins` | Withdrawing is only for a role that has not begun when the act is recorded (F-29) | "This has begun already. End it instead." |
 | `who_changes_settings` | A setting of this organisation — its language among them — is changed only by an administrator (D-79), by whatever path | "Only an administrator may change this setting." |
 
 **How a right is read** (F-14, F-22): **as it stood before the action**, so that no one uses a right the same action gives them; **at the time the action is recorded**, so that no date written on an act brings back a right already lost or one still to come, and a right holds until the end planned for it.
@@ -75,6 +78,7 @@ Each is **open**: another module, or the organisation's own, may add a contribut
 | `remove_administrator` | Remove an administrator | The person | It would leave no administrator who can log in |
 | `allow_direct_writing` | Allow a person to add facts directly | The person, a member | — |
 | `end_direct_writing` | End a person's direct writing | The person | — |
+| `withdraw_membership`, `withdraw_appointment`, `withdraw_direct_writing` | Withdraw a planned membership, appointment, or permission to add facts directly (F-29) | The person, the day it was to begin, a reason | It has begun; for a membership, a later role still rests on it |
 
 **Founding** (part 1) also makes the founder a member and an administrator.
 
@@ -100,6 +104,7 @@ Each is **open**: another module, or the organisation's own, may add a contribut
 5. **A migration.** Sari allows Dewi to add facts directly for an import of last year's sales; Dewi imports through the general door; Sari ends it the next day. Before and after, Dewi's import is refused.
 6. **No way around** (F-14). Rina, a member, appoints herself: refused. Dewi, who may import, writes herself among the administrators: refused; an import by Sari may. A shop module whose "greet" quietly makes a person an administrator: refused for Rina. Budi, an administrator until 10 December, appoints himself on the 12th with the date of the 5th: refused.
 7. **A handover planned ahead** (F-22). On the 20th Sari appoints Budi from the 25th, and ends her own role that day. Until then Sari acts as before and Budi may not, whatever date he writes; from the 25th it is the other way round.
+   **Withdrawn** (F-29). On the 21st Budi says he has no time: Sari withdraws his appointment, with that reason, and on the 26th he may not. Had she appointed him from the 21st too, it is refused until the planned one is withdrawn.
 8. **An import changes no one** (F-23). Dewi, who may import, brings in Pak Joko with his e-mail: accepted. She writes another e-mail for Sari, or later for Pak Joko: refused.
 9. **The language setting.** Rina changes the organisation's language — refused: only an administrator may.
 
