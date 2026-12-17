@@ -10,4 +10,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+kernel-form = { path = "../form" }
 rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled"] }

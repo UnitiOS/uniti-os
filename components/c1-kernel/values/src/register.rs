@@ -6,9 +6,12 @@
 //! |---|---|---|
 //! | The kind of the kernel (D-40) | Its birth (door 9) | Never |
 //! | The default time zone, an offset such as `+07:00` (VALUE-10) | Its birth; its correction by the write gate (door 9) | Only while no fact has a date as its valid time (D-54) — checked by the kernel's store, which knows the facts |
-//! | One value or many, per property address | The installation path, for every address a module version brings (door 9) | Never: changing it needs a new address (`form/04` §2.9). Written again the same, it is kept; written otherwise, refused |
+//! | One value or many, per property address | The installation path, for every address a module version brings (door 9); the property *type*, which no module brings, at birth: many (`form/04` §2.5; F-30) | Never: changing it needs a new address (`form/04` §2.9). Written again the same, it is kept; written otherwise, refused |
 //! | The last position known to be confirmed (F-15) | Every group added, with its values | With every group |
+//! | Where the chain was found broken (D-240; F-30) | The kernel's store, when it meets a break | Removed once the whole chain holds again |
 //! | Whether a property is **searchable**, per address (D-198; F-6) | The installation path, with the number of values (door 9) | With any version: the last written holds, and the search index follows it |
+
+use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -69,6 +72,8 @@ pub enum Refused {
         address: String,
         many: bool,
     },
+    /// One call says both of an address: one value, and many.
+    Twice(String),
     Store(Error),
 }
 
@@ -81,6 +86,7 @@ impl std::fmt::Display for Refused {
                 "{address} holds {} value(s) already; changing it needs a new address",
                 if *many { "many" } else { "one" }
             ),
+            Refused::Twice(address) => write!(f, "{address} is given as one value and as many"),
             Refused::Store(e) => write!(f, "the value store: {e}"),
         }
     }
@@ -144,6 +150,10 @@ impl Values {
                 params![name, value],
             )?;
         }
+        tx.execute(
+            "INSERT INTO register_property (address, many, searchable) VALUES (?1, 1, 0)",
+            params![kernel_form::TYPE_PROPERTY],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -165,7 +175,14 @@ impl Values {
     /// Registers properties, all or nothing: the number of values never
     /// changes; the mark `searchable` takes the value written last.
     pub fn register(&mut self, properties: &[Property]) -> Result<(), Refused> {
+        let mut given: HashMap<&str, bool> = HashMap::new();
         for p in properties {
+            if given
+                .insert(&p.address, p.many)
+                .is_some_and(|m| m != p.many)
+            {
+                return Err(Refused::Twice(p.address.clone()));
+            }
             if self.many(&p.address)?.is_some_and(|held| held != p.many) {
                 return Err(Refused::Changed {
                     address: p.address.clone(),
@@ -231,6 +248,12 @@ mod tests {
         assert!(matches!(changed, Err(Refused::Changed { .. })));
         assert_eq!(v.many(&other.address).unwrap(), None, "all or nothing");
         assert_eq!(v.many(&tags.address).unwrap(), Some(true));
+        let both = v.register(&[
+            Property::new("alex/rental/new", true, false),
+            Property::new("alex/rental/new", false, false),
+        ]);
+        assert!(matches!(both, Err(Refused::Twice(_))));
+        assert_eq!(v.many("alex/rental/new").unwrap(), None);
     }
 
     #[test]

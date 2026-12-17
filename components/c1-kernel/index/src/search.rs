@@ -7,8 +7,8 @@
 //! | Table | Holds |
 //! |---|---|
 //! | `indexed_searchable` | The addresses the index was built for — the register's marks, as last followed |
-//! | `indexed_searched` | One row per text value searched: its fact, entity, property |
-//! | `indexed_text` | The text itself, in SQLite's full-text search with the tokenizer `trigram` — case folded, any three letters in a row found without reading every value |
+//! | `indexed_searched` | One row per text value searched: its fact, entity, property, and the text as written |
+//! | `indexed_text` | The text folded as matching folds it, in SQLite's full-text search with the tokenizer `trigram` — case folded, any three letters in a row found without reading every value |
 //!
 //! **It keeps only what can still hold at the latest *R*.** A correction, a
 //! retraction, or a redaction takes the fact it touches out; a replacement
@@ -16,7 +16,8 @@
 //! reading at *T* decides. A redacted value leaves no trace: SQLite's
 //! `secure_delete`, and the full-text index's own, overwrite it in the file.
 //!
-//! **Matching**, with letters folded to small: **exact** — the whole value;
+//! **Matching**, with letters folded to small — `İ` to `i`, and the two small
+//! forms of sigma to one, so that a word is found however it was typed —: **exact** — the whole value;
 //! **the start of a word** — after the start or a sign that is not a letter
 //! or a digit; **a part of a word** — anywhere. A text of three letters or
 //! more is looked up; a shorter one reads the values of the properties
@@ -37,10 +38,11 @@ pub(crate) const TABLES: &str = "
         row INTEGER PRIMARY KEY,
         fact TEXT NOT NULL UNIQUE,
         entity TEXT NOT NULL,
-        property TEXT NOT NULL
+        property TEXT NOT NULL,
+        written TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS indexed_searched_property ON indexed_searched (property);
-    CREATE VIRTUAL TABLE IF NOT EXISTS indexed_text USING fts5 (written, tokenize = 'trigram');";
+    CREATE VIRTUAL TABLE IF NOT EXISTS indexed_text USING fts5 (folded, tokenize = 'trigram');";
 
 pub(crate) const DROP: &str = "
     DROP TABLE IF EXISTS indexed_searchable;
@@ -103,7 +105,7 @@ pub fn matches(written: &str, asked: &str) -> Option<Match> {
 }
 
 fn fold(s: &str) -> String {
-    s.to_lowercase()
+    s.to_lowercase().replace("i\u{307}", "i").replace('ς', "σ")
 }
 
 impl Index {
@@ -173,16 +175,14 @@ impl Index {
         }
         let looked_up = asked.chars().count() >= 3;
         let sql = if looked_up {
-            "SELECT s.fact, s.entity, t.written
+            "SELECT s.fact, s.entity, s.written
              FROM indexed_text t JOIN indexed_searched s ON s.row = t.rowid
              WHERE indexed_text MATCH ?2 AND s.property = ?1"
         } else {
-            "SELECT s.fact, s.entity, t.written
-             FROM indexed_searched s JOIN indexed_text t ON t.rowid = s.row
-             WHERE s.property = ?1"
+            "SELECT s.fact, s.entity, s.written FROM indexed_searched s WHERE s.property = ?1"
         };
         // One phrase: the trigrams of the whole text, in a row.
-        let phrase = format!("\"{}\"", text.replace('"', "\"\""));
+        let phrase = format!("\"{}\"", asked.replace('"', "\"\""));
         let mut q = self.db.prepare(sql)?;
         let mut out = Vec::new();
         for property in properties {
@@ -261,10 +261,13 @@ pub(crate) fn add_fact(
     if let Some(Value::Text { text, .. }) = &f.value
         && searchable.contains(&f.property)
     {
-        tx.prepare("INSERT INTO indexed_searched (fact, entity, property) VALUES (?1, ?2, ?3)")?
-            .execute(params![f.id.as_str(), f.entity.as_str(), f.property])?;
-        tx.prepare("INSERT INTO indexed_text (rowid, written) VALUES (?1, ?2)")?
-            .execute(params![tx.last_insert_rowid(), text])?;
+        tx.prepare(
+            "INSERT INTO indexed_searched (fact, entity, property, written)
+             VALUES (?1, ?2, ?3, ?4)",
+        )?
+        .execute(params![f.id.as_str(), f.entity.as_str(), f.property, text])?;
+        tx.prepare("INSERT INTO indexed_text (rowid, folded) VALUES (?1, ?2)")?
+            .execute(params![tx.last_insert_rowid(), fold(text)])?;
     }
     Ok(())
 }
@@ -272,6 +275,13 @@ pub(crate) fn add_fact(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn letters_with_two_small_forms_are_one() {
+        assert_eq!(matches("İstanbul", "istanbul"), Some(Match::Exact));
+        assert_eq!(matches("ΟΔΟΣ ΑΒ", "οδος"), Some(Match::WordStart));
+        assert_eq!(matches("οδος", "ΔΟΣ"), Some(Match::Part));
+    }
 
     #[test]
     fn words_start_after_a_sign() {

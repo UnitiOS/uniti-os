@@ -4,13 +4,19 @@
 //! when the next group begins, and never changed again.
 //!
 //! **Durable storing.** A group is written at once and forced to the disk
-//! before it is confirmed — one wait per group (the guide's path 1).
+//! before it is confirmed — one wait per group (the guide's path 1). If that
+//! fails, what was written is cut again, and the group is **not stored**; if
+//! the cut cannot be forced either, whether it is stored is **not known**,
+//! until the journal is opened again ([`Failed`]; F-30).
 //!
 //! **Opening** checks what physical form row 2 asks on start (D-243): the
 //! open segment, every record, and the links between segments — each closed
 //! segment's first and last records. What a crash leaves past the last
 //! confirmed group — a line cut short, or whole records of a group not
-//! closed — was never confirmed, so it is cut. **Anything else that does not
+//! closed — was never confirmed, so it is cut. What is kept is **forced to the
+//! disk again** before anyone rests on it: a program stopped between writing
+//! and forcing leaves a group whole that a power cut could still take (F-30).
+//! **Anything else that does not
 //! hold is a broken chain**: the journal stays readable and refuses every
 //! write (D-238); a person decides. Reading every segment again, the whole
 //! chain, is [`Journal::scan`].
@@ -68,6 +74,16 @@ impl From<io::Error> for Fault {
     }
 }
 
+/// Why a group was not stored.
+#[derive(Debug)]
+pub enum Failed {
+    /// Nothing of it is in the journal, which goes on.
+    NotStored(io::Error),
+    /// It may be in the journal whole: opening it again tells, and nothing
+    /// more is written until then.
+    Unknown(io::Error),
+}
+
 /// The last record held: what the next one links to, and its group.
 #[derive(Clone, Debug)]
 struct Last {
@@ -97,6 +113,14 @@ pub struct Journal {
     /// A write failed half way: nothing more until the journal is opened
     /// again, which cuts what was not confirmed.
     failed: bool,
+    /// For tests: how many of the next times the disk is forced fail.
+    #[cfg(test)]
+    pub(crate) failing: u32,
+}
+
+/// Forces the names in the journal's folder to the disk.
+fn force_names(dir: &Path) -> io::Result<()> {
+    File::open(dir)?.sync_all()
 }
 
 fn name(first: u64) -> String {
@@ -194,6 +218,8 @@ impl Journal {
             last: None,
             broken: None,
             failed: false,
+            #[cfg(test)]
+            failing: 0,
         };
         if let Err(b) = j.check_on_start(known)? {
             j.broken = Some(b);
@@ -267,8 +293,10 @@ impl Journal {
         if confirmed.0 < bytes.len() {
             // Never confirmed: cut.
             file.set_len(confirmed.0 as u64)?;
-            file.sync_all()?;
         }
+        // What is there may have been written and not forced.
+        file.sync_all()?;
+        force_names(&self.dir)?;
         self.last = confirmed.1;
         self.open = Some((file, confirmed.0 as u64));
         Ok(Ok(()))
@@ -316,10 +344,11 @@ impl Journal {
 
     /// Stores a group of actions after the last record, durably: they take
     /// the positions `last + 1`, `last + 2`, …; all or nothing. Refused when
-    /// the chain is broken, or after a write that failed.
-    pub fn append(&mut self, actions: &[Action]) -> io::Result<()> {
+    /// the chain is broken, or after a write whose outcome is not known.
+    pub fn append(&mut self, actions: &[Action]) -> Result<(), Failed> {
         if self.broken.is_some() || self.failed {
-            return Err(io::Error::other("the journal refuses writing"));
+            let why = io::Error::other("the journal refuses writing");
+            return Err(Failed::NotStored(why));
         }
         if actions.is_empty() {
             return Ok(());
@@ -330,12 +359,18 @@ impl Journal {
             .as_ref()
             .is_none_or(|(_, len)| *len >= self.limit && *len > 0);
         if full {
+            let path = self.path(first);
             let file = OpenOptions::new()
                 .read(true)
                 .append(true)
                 .create_new(true)
-                .open(self.path(first))?;
-            File::open(&self.dir)?.sync_all()?;
+                .open(&path)
+                .map_err(Failed::NotStored)?;
+            if let Err(e) = force_names(&self.dir) {
+                // Empty, it holds nothing; left, it would stop the next group.
+                let _ = fs::remove_file(&path);
+                return Err(Failed::NotStored(e));
+            }
             self.segments.push(first);
             self.open = Some((file, 0));
         }
@@ -348,21 +383,53 @@ impl Journal {
             bytes.extend_from_slice(&line);
             bytes.push(b'\n');
         }
-        let Some((file, len)) = self.open.as_mut() else {
-            return Err(io::Error::other("no open segment"));
-        };
-        let stored = file.write_all(&bytes).and_then(|()| file.sync_data());
-        if let Err(e) = stored {
-            self.failed = true;
-            return Err(e);
+        if let Err(e) = self.write(&bytes) {
+            return Err(match self.cut() {
+                Ok(()) => Failed::NotStored(e),
+                Err(_) => {
+                    self.failed = true;
+                    Failed::Unknown(e)
+                }
+            });
         }
-        *len += bytes.len() as u64;
+        if let Some((_, len)) = self.open.as_mut() {
+            *len += bytes.len() as u64;
+        }
         self.last = Some(Last {
             position: group.1,
             fingerprint: previous.unwrap_or_default(),
             group,
         });
         Ok(())
+    }
+
+    /// Writes past the open segment's confirmed part, and forces it.
+    fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let Some((file, _)) = self.open.as_mut() else {
+            return Err(io::Error::other("no open segment"));
+        };
+        file.write_all(bytes)?;
+        self.force()
+    }
+
+    /// Cuts the open segment back to its confirmed part, and forces that.
+    fn cut(&mut self) -> io::Result<()> {
+        if let Some((file, len)) = self.open.as_ref() {
+            file.set_len(*len)?;
+        }
+        self.force()
+    }
+
+    fn force(&mut self) -> io::Result<()> {
+        #[cfg(test)]
+        if self.failing > 0 {
+            self.failing -= 1;
+            return Err(io::Error::other("the disk does not answer"));
+        }
+        match self.open.as_ref() {
+            Some((file, _)) => file.sync_all(),
+            None => Ok(()),
+        }
     }
 
     /// Reads every record from the first, checking the whole chain, and

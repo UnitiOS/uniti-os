@@ -119,7 +119,7 @@ impl Kernel {
     /// — the address of a concept, held as a choice is (`form/03` §2.1).
     fn is_of(&self, entity: &Id, concepts: &[String], t: &Time, r: AsOf) -> Result<bool, Error> {
         let rows = self.rows(entity, TYPE_PROPERTY)?;
-        let many = self.values.many(TYPE_PROPERTY)?.unwrap_or(false);
+        let many = self.many(TYPE_PROPERTY)?;
         for (i, redacted) in self.in_force(&rows, t, r, many) {
             if !redacted
                 && let Value::Choice(concept) = self.value(rows[i].position, &rows[i].fact.id)?

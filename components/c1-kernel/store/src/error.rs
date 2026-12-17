@@ -10,8 +10,8 @@ use kernel_journal::{Broken, Fault};
 pub enum Closed {
     /// The chain does not hold (D-238).
     Chain(Broken),
-    /// Storing a group failed half way: open the kernel again, which cuts
-    /// what was not confirmed.
+    /// Storing a group failed, and what is left of it on the disk is not
+    /// known: open the kernel again, which tells (F-30).
     Storing(String),
 }
 
@@ -34,6 +34,11 @@ pub enum AddError {
     WritingClosed(Closed),
     /// The disk refused; nothing was stored.
     Disk(String),
+    /// The disk did not tell whether the group is stored, and writing is
+    /// closed. Once the kernel is opened again, the group is recorded
+    /// exactly if the last position reaches it: never answered as "not
+    /// recorded" before (F-30).
+    Unknown(String),
 }
 
 impl fmt::Display for AddError {
@@ -42,6 +47,9 @@ impl fmt::Display for AddError {
             AddError::Refused(e) => write!(f, "{e}"),
             AddError::WritingClosed(c) => write!(f, "writing is closed: {c}"),
             AddError::Disk(why) => write!(f, "the disk refused: {why}"),
+            AddError::Unknown(why) => {
+                write!(f, "whether the group is stored is not known: {why}")
+            }
         }
     }
 }
@@ -58,6 +66,9 @@ pub enum Error {
     Files(kernel_files::Error),
     /// The chain does not hold.
     Broken(Broken),
+    /// The content of a file was changed on the disk: never handed out
+    /// (D-34; F-30).
+    FileDamaged(kernel_form::Fingerprint),
     /// A record names a value the value store does not hold, or holds
     /// damaged: no value, or another than the indexes took (F-21).
     ValueMissing {
@@ -99,6 +110,9 @@ impl fmt::Display for Error {
             Error::Index(e) => write!(f, "the indexes: {e}"),
             Error::Files(e) => write!(f, "the attachment store: {e}"),
             Error::Broken(b) => write!(f, "the chain does not hold: {b}"),
+            Error::FileDamaged(file) => {
+                write!(f, "the file {} was changed on the disk", file.as_str())
+            }
             Error::ValueMissing { position, key } => {
                 write!(
                     f,
@@ -140,7 +154,10 @@ impl From<kernel_values::Error> for Error {
 
 impl From<kernel_files::Error> for Error {
     fn from(e: kernel_files::Error) -> Error {
-        Error::Files(e)
+        match e {
+            kernel_files::Error::Damaged(file) => Error::FileDamaged(file),
+            e => Error::Files(e),
+        }
     }
 }
 

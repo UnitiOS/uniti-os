@@ -148,6 +148,15 @@ pub struct Action {
     pub facts: Vec<Fact>,
 }
 
+impl Action {
+    /// The entities the action itself names: who acts, for whom, who
+    /// approved, and the task.
+    pub fn named(&self) -> impl Iterator<Item = &Id> {
+        let others = [&self.on_behalf_of, &self.approver, &self.task];
+        std::iter::once(&self.actor).chain(others.into_iter().flatten())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

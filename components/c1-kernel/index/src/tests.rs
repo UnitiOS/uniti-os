@@ -213,6 +213,19 @@ fn searchable_text_is_found_by_exact_word_start_and_part() {
         "no typing errors"
     );
 
+    let odd = action(
+        110,
+        None,
+        vec![
+            named(210, 34, FactKind::Statement, Some("İx"), None),
+            named(211, 35, FactKind::Statement, Some("Kota İstanbul"), None),
+        ],
+    );
+    ix.add(&[(3, &odd)]).unwrap();
+    assert_eq!(found(&ix, "İx", Match::Exact)[0].0, 210);
+    assert_eq!(found(&ix, "istan", Match::WordStart)[0].0, 211);
+    assert_eq!(found(&ix, "İSTANBUL", Match::Part)[0].0, 211);
+
     // A correction takes its target out; a redaction its own.
     let touched = action(
         101,
@@ -222,7 +235,7 @@ fn searchable_text_is_found_by_exact_word_start_and_part() {
             named(205, 31, FactKind::Redaction, None, Some(201)),
         ],
     );
-    ix.add(&[(2, &touched)]).unwrap();
+    ix.add(&[(4, &touched)]).unwrap();
     let now: Vec<u64> = found(&ix, "budi", Match::Part)
         .iter()
         .map(|f| f.0)
@@ -239,7 +252,7 @@ fn searchable_text_is_found_by_exact_word_start_and_part() {
         false
     });
     assert!(!half.unwrap());
-    assert_eq!(ix.last().unwrap().unwrap().0, 2);
+    assert_eq!(ix.last().unwrap().unwrap().0, 4);
     assert!(ix.searchable().is_empty() && found(&ix, "budi", Match::Part).is_empty());
     // Finished, it takes their place.
     let whole = ix.build_again(&marks, |b| {
