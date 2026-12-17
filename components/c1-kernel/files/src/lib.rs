@@ -35,6 +35,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use kernel_form::{Fingerprint, Id};
 use rusqlite::{Connection, OptionalExtension, params};
 use shared::canonical::Hasher;
+use shared::failure::of_the_moment;
 
 /// The waiting time of an upload, in seconds (D-196).
 pub const WAITING: i64 = 24 * 3600;
@@ -188,14 +189,14 @@ impl Files {
         let mut file = match File::open(self.path(f)) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(e) if unreadable(&e) => return Err(Error::Damaged(f.clone())),
-            Err(e) => return Err(e.into()),
+            Err(e) if of_the_moment(&e) => return Err(e.into()),
+            Err(_) => return Err(Error::Damaged(f.clone())),
         };
         match fingerprint_of(&mut file) {
             Ok(found) if found == f.as_str() => {}
             Ok(_) => return Err(Error::Damaged(f.clone())),
-            Err(e) if unreadable(&e) => return Err(Error::Damaged(f.clone())),
-            Err(e) => return Err(e.into()),
+            Err(e) if of_the_moment(&e) => return Err(e.into()),
+            Err(_) => return Err(Error::Damaged(f.clone())),
         }
         file.seek(SeekFrom::Start(0))?;
         Ok(Some(file))
@@ -256,13 +257,6 @@ fn holds(path: &Path, f: &Fingerprint) -> bool {
     File::open(path).is_ok_and(|mut file| {
         fingerprint_of(&mut file).is_ok_and(|found| found == f.as_str()) && file.sync_all().is_ok()
     })
-}
-
-/// Whether the failure is of the file itself — a damaged disk (`EIO`), rights
-/// taken away —, not of the moment, as too many files open.
-fn unreadable(e: &io::Error) -> bool {
-    const EIO: i32 = 5;
-    e.raw_os_error() == Some(EIO) || e.kind() == io::ErrorKind::PermissionDenied
 }
 
 /// Forces the names in a folder to the disk: a file made or renamed in it

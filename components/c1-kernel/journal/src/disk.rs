@@ -23,8 +23,10 @@
 //! again, the whole chain, is [`Journal::scan`].
 //!
 //! **A record is given only once it is proved** (F-30): by the link of the
-//! next, or, the last of all, by its fingerprint kept in memory. A record
-//! changed on the disk is never given as sound.
+//! next, or, the last of all, by its fingerprint kept in memory. Past a break
+//! found on opening nothing proves the record before it, so it is not given.
+//! *Stated openly:* opening a sound chain, the very last record is taken as
+//! it is found.
 //!
 //! **A journal that ends too early is a broken chain too** (F-15): the caller
 //! says which position it knows was confirmed — from the value store and the
@@ -127,30 +129,35 @@ pub struct Journal {
 }
 
 /// What a failure of reading a segment means: that the segment is gone, or
-/// that the disk cannot read it (`EIO`), is a chain that does not pass its
-/// check; a failure of the moment, as too many files open, is not.
+/// that the disk cannot read it, is a chain that does not pass its check; a
+/// failure of the moment, as too many files open, is not.
 fn reading(segment: u64, e: io::Error) -> Fault {
-    const EIO: i32 = 5;
     if e.kind() == io::ErrorKind::NotFound {
         Fault::Broken(broken(segment, 0, "the segment is gone"))
-    } else if e.raw_os_error() == Some(EIO) || e.kind() == io::ErrorKind::PermissionDenied {
-        Fault::Broken(broken(segment, 0, "the disk cannot read the segment"))
-    } else {
+    } else if shared::failure::of_the_moment(&e) {
         Fault::Io(e)
+    } else {
+        let why = format!("the disk cannot read the segment: {e}");
+        Fault::Broken(broken(segment, 0, &why))
     }
 }
 
 /// Whether the open segment is no longer the file its name leads to, or not
 /// as long as it was left.
 #[cfg(unix)]
-fn changed(file: &File, len: u64) -> io::Result<bool> {
+fn changed(path: &Path, file: &File, len: u64) -> io::Result<bool> {
     use std::os::unix::fs::MetadataExt;
-    let now = file.metadata()?;
-    Ok(now.nlink() == 0 || now.len() != len)
+    let held = file.metadata()?;
+    let named = match fs::metadata(path) {
+        Ok(named) => named,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(true),
+        Err(e) => return Err(e),
+    };
+    Ok((named.dev(), named.ino()) != (held.dev(), held.ino()) || held.len() != len)
 }
 
 #[cfg(not(unix))]
-fn changed(file: &File, len: u64) -> io::Result<bool> {
+fn changed(_: &Path, file: &File, len: u64) -> io::Result<bool> {
     Ok(file.metadata()?.len() != len)
 }
 
@@ -392,7 +399,7 @@ impl Journal {
             return Ok(());
         }
         if let (Some((file, len)), Some(&at)) = (&self.open, self.segments.last())
-            && changed(file, *len).map_err(Failed::NotStored)?
+            && changed(&self.path(at), file, *len).map_err(Failed::NotStored)?
         {
             let b = broken(at, 0, "the open segment is gone, or not as it was left");
             self.broken = Some(b.clone());
@@ -569,14 +576,28 @@ impl Journal {
                 _ => return fault("the journal ends too early"),
             }
         }
-        if let Some(proved) = waiting
-            && !each(proved)
-        {
-            return Ok(());
+        // Past a break found on opening, the fingerprint in memory is of the
+        // record as it was found: it proves nothing.
+        if let Some(b) = &self.broken {
+            return Err(Fault::Broken(b.clone()));
         }
-        match &self.broken {
-            Some(b) => Err(Fault::Broken(b.clone())),
-            None => Ok(()),
+        if let Some(proved) = waiting {
+            each(proved);
+        }
+        Ok(())
+    }
+
+    /// Gives every record that can be read, whatever the chain says of it:
+    /// what cannot be read is passed over. Never the truth — it tells, past
+    /// a break, what is better withheld.
+    pub fn readable(&self, mut each: impl FnMut(Record)) {
+        for &first in &self.segments {
+            let bytes = fs::read(self.path(first)).unwrap_or_default();
+            for (line, _) in lines(&bytes) {
+                if let Ok(r) = record::read(line) {
+                    each(r);
+                }
+            }
         }
     }
 

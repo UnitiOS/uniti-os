@@ -265,7 +265,7 @@ fn searchable_text_is_found_by_exact_word_start_and_part() {
     assert_eq!(found(&ix, "budi", Match::Part).len(), 3);
 }
 
-/// Twenty-four thousand texts, all but every twelfth redacted: none is left
+/// Two thousand texts, all but every twelfth redacted: none is left
 /// in the file, and the others are found as before.
 #[test]
 fn a_text_redacted_is_in_no_file() {
@@ -288,7 +288,7 @@ fn a_text_redacted_is_in_no_file() {
         Id::parse(&text).unwrap()
     };
     let (mut gone, mut kept, mut redactions) = (HashSet::new(), Vec::new(), Vec::new());
-    for position in 1..=240 {
+    for position in 1..=20 {
         let mut facts = Vec::new();
         for n in 0..100_usize {
             let mark = random().as_str()[..18].to_owned();
@@ -315,17 +315,72 @@ fn a_text_redacted_is_in_no_file() {
         ix.add(&[(position, &action(position, None, facts))])
             .unwrap();
     }
-    for (position, some) in (241..).zip(redactions.chunks(2000)) {
-        ix.add(&[(position, &action(position, None, some.to_vec()))])
-            .unwrap();
+    let (batches, alone) = redactions.split_at(1500);
+    for (position, some) in (21..).zip(batches.chunks(500)) {
+        let a = action(position, None, some.to_vec());
+        ix.add_batch(&[(position, &a)]).unwrap();
     }
+    // Stopped before it wrote them anew: the next opening knows.
+    drop(ix);
+    let mut ix = Index::open(&p).unwrap();
+    ix.finish().unwrap();
+    ix.add(&[(24, &action(24, None, alone.to_vec()))]).unwrap();
     for entry in std::fs::read_dir(p.parent().unwrap()).unwrap() {
         let bytes = std::fs::read(entry.unwrap().path()).unwrap();
         let left = bytes.windows(18).filter(|w| gone.contains(*w)).count();
         assert_eq!(left, 0);
     }
-    for mark in kept.iter().step_by(40) {
+    for mark in kept.iter().step_by(3) {
         let found = ix.search(mark, Match::Part, &["alex/rental/name".to_owned()]);
         assert_eq!(found.unwrap().len(), 1);
     }
+}
+
+/// Where the tables that hold texts and references begin in the file: one
+/// written anew begins elsewhere.
+fn roots(ix: &Index) -> [i64; 2] {
+    ["indexed_searched", "indexed_reference"].map(|table| {
+        let sql = "SELECT rootpage FROM sqlite_master WHERE name = ?1";
+        ix.db.query_row(sql, [table], |row| row.get(0)).unwrap()
+    })
+}
+
+/// A copy SQLite leaves when it moves a row is rare — 35 in 55,000 —, so the
+/// way that leaves none is checked itself: the tables are written anew.
+#[test]
+fn what_redacts_writes_the_tables_anew() {
+    let p = path("anew");
+    let mut ix = Index::open(&p).unwrap();
+    let (refers, redact) = two();
+    let text = action(
+        110,
+        None,
+        vec![named(210, 31, FactKind::Statement, Some("Budi"), None)],
+    );
+    let gone = action(
+        111,
+        None,
+        vec![named(211, 31, FactKind::Redaction, None, Some(210))],
+    );
+    ix.add(&[(1, &refers), (2, &text)]).unwrap();
+    let before = roots(&ix);
+    ix.add(&[(3, &action(112, None, Vec::new()))]).unwrap();
+    assert_eq!(roots(&ix), before, "nothing redacted");
+    // A text redacted: the references stay where they are.
+    ix.add(&[(4, &gone)]).unwrap();
+    let texts = roots(&ix);
+    assert!(texts[0] != before[0] && texts[1] == before[1]);
+    // In a batch: with the last of them, also after a crash.
+    ix.add_batch(&[(5, &redact)]).unwrap();
+    ix.add_batch(&[(6, &action(113, None, Vec::new()))])
+        .unwrap();
+    assert_eq!(roots(&ix), texts);
+    drop(ix);
+    let mut ix = Index::open(&p).unwrap();
+    ix.finish().unwrap();
+    let all = roots(&ix);
+    assert!(all[0] != texts[0] && all[1] != texts[1]);
+    ix.finish().unwrap();
+    assert_eq!(roots(&ix), all, "once");
+    assert!(ix.referring(&id(40)).unwrap().is_empty());
 }
