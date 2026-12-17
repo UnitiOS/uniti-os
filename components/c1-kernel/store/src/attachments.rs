@@ -42,8 +42,8 @@ impl Kernel {
 
     /// **Its holders** — every action that names the file, whole, with its
     /// facts: the facts that refer to the file (D-306, D-355). With the chain
-    /// broken, those that can still be proved; refused if there is none of
-    /// them, though the indexes know one.
+    /// broken, those that can still be proved — perhaps not all —; refused if
+    /// there is none of them, though there is, or may be, one past the break.
     pub fn file_holders(&self, file: &Fingerprint) -> Result<Vec<(u64, Action)>, Error> {
         self.ready()?;
         let positions = self.index.holders(file).map_err(Error::Index)?;
@@ -58,6 +58,9 @@ impl Kernel {
         }
         match unproved {
             Some(e) if out.is_empty() => Err(e),
+            None if out.is_empty() && self.falls_short() => {
+                Err(Error::PastTheBreak { last: self.last() })
+            }
             _ => Ok(out),
         }
     }

@@ -699,13 +699,19 @@ impl Kernel {
         Ok(())
     }
 
-    /// The same, for a question as known at `r`. With the chain broken and
+    /// Whether the chain is broken and there is a sign of actions past the
+    /// indexes.
+    fn falls_short(&self) -> bool {
+        self.chain_broken() && self.reach.max(self.journal.last()) > self.indexed
+    }
+
+    /// As `ready`, for a question as known at `r`. With the chain broken and
     /// actions past the indexes, one that could not be answered without them
     /// is refused: what holds at the last position read may have been
     /// corrected since, and is never given as of later.
     fn ready_at(&self, r: AsOf) -> Result<(), Error> {
         self.ready()?;
-        if !self.chain_broken() || self.reach.max(self.journal.last()) <= self.indexed {
+        if !self.falls_short() {
             return Ok(());
         }
         let reached = match r {
