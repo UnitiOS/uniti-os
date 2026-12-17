@@ -618,6 +618,15 @@ fn past_a_break_the_holders_that_can_be_proved_are_given() {
     let both = k.file_holders(&files[0]).unwrap();
     assert!(both.len() == 1 && both[0].0 == 2);
     assert!(matches!(k.file_holders(&files[1]), Err(Error::Broken(_))));
+    drop(k);
+    // With the indexes lost too, "no holder" would not be known.
+    lose_the_indexes(&dir);
+    let k = Kernel::open(&dir).unwrap();
+    assert_eq!(k.file_holders(&files[0]).unwrap().len(), 1);
+    assert!(matches!(
+        k.file_holders(&files[1]),
+        Err(Error::PastTheBreak { last: 2 })
+    ));
 }
 
 /// The last record of a closed segment changed: the first link of the next
