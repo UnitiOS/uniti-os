@@ -182,6 +182,7 @@ dependencies = [
 name = "kernel-values"
 version = "0.0.0"
 dependencies = [
+ "kernel-form",
  "rusqlite",
 ]
 

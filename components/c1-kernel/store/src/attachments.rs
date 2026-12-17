@@ -23,9 +23,7 @@ impl Kernel {
         uploader: &Id,
         at: i64,
     ) -> Result<Fingerprint, Error> {
-        if let Some(c) = &self.closed {
-            return Err(Error::WritingClosed(c.clone()));
-        }
+        self.writable()?;
         Ok(self.files.store(content, uploader, at)?)
     }
 
@@ -36,7 +34,7 @@ impl Kernel {
     }
 
     /// **Fetch** a file whole, to be read; `None` if the store does not
-    /// hold it. For the read gate, which releases it (D-110).
+    /// hold it, refused if it was changed on the disk (D-34; F-30). For the read gate, which releases it (D-110).
     pub fn fetch_file(&self, file: &Fingerprint) -> Result<Option<File>, Error> {
         Ok(self.files.fetch(file)?)
     }
@@ -58,9 +56,7 @@ impl Kernel {
     /// writing is closed: past a broken chain, the indexes may not know
     /// every action that names a file.
     pub fn remove_orphans(&mut self, now: i64) -> Result<Vec<Fingerprint>, Error> {
-        if let Some(c) = &self.closed {
-            return Err(Error::WritingClosed(c.clone()));
-        }
+        self.writable()?;
         self.ready()?;
         let index = &self.index;
         Ok(self.files.remove_orphans(now, |f| {

@@ -66,11 +66,13 @@ pub(crate) fn label(s: &str) -> bool {
 }
 
 /// A language code (BCP 47, its shape only): subtags of one to eight letters
-/// and digits joined by `-`, the first of letters.
+/// and digits joined by `-`, the first of letters — `x-` and `i-`, of one
+/// letter, only with more after them.
 fn language(s: &str) -> bool {
     let mut tags = s.split('-');
     let first = tags.next().unwrap_or("");
-    (2..=8).contains(&first.len())
+    let alone = matches!(first, "x" | "X" | "i" | "I") && s.len() > 2;
+    (alone || (2..=8).contains(&first.len()))
         && first.chars().all(|c| c.is_ascii_alphabetic())
         && tags.all(|t| (1..=8).contains(&t.len()) && t.chars().all(|c| c.is_ascii_alphanumeric()))
 }
@@ -132,7 +134,10 @@ mod tests {
             lang: Some(lang.into()),
         };
         assert!(text("id").check().is_ok() && text("en-GB").check().is_ok());
-        assert!(text("e").check().is_err() && text("en GB").check().is_err());
+        assert!(text("x-pasar").check().is_ok() && text("i-klingon").check().is_ok());
+        for bad in ["e", "en GB", "x", "x-", "a-b"] {
+            assert!(text(bad).check().is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -18,13 +18,17 @@
 //! neither is an orphan, never testimony, and is removed. A file an action
 //! names is never removed.
 //!
+//! **A file is checked against its name whenever it is given** (F-30): one
+//! changed on the disk is never handed out as the one an action named, and
+//! the true one, uploaded again, takes its place.
+//!
 //! **Storing** writes the file under a temporary name, forces it to the
 //! disk, notes the uploader, then gives it its name. A crash leaves at most
 //! a temporary file, removed on opening, or a note with no file, which
 //! expires.
 
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -42,6 +46,8 @@ const TEMPORARY: &str = "tmp";
 pub enum Error {
     Io(io::Error),
     Db(rusqlite::Error),
+    /// The file on the disk is not the one its name says.
+    Damaged(Fingerprint),
 }
 
 impl std::fmt::Display for Error {
@@ -49,6 +55,7 @@ impl std::fmt::Display for Error {
         match self {
             Error::Io(e) => write!(f, "{e}"),
             Error::Db(e) => write!(f, "the waiting room: {e}"),
+            Error::Damaged(file) => write!(f, "the file {} was changed on the disk", file.as_str()),
         }
     }
 }
@@ -144,7 +151,7 @@ impl Files {
             params![fingerprint.as_str(), uploader.as_str(), at],
         )?;
         let path = self.path(&fingerprint);
-        if path.exists() {
+        if holds(&path, &fingerprint)? {
             fs::remove_file(&tmp)?;
         } else {
             let folder = path.parent().unwrap_or(&self.dir);
@@ -159,7 +166,7 @@ impl Files {
         Ok(fingerprint)
     }
 
-    /// Whether the store holds the file.
+    /// Whether the store holds a file of this name.
     pub fn has(&self, f: &Fingerprint) -> bool {
         self.path(f).is_file()
     }
@@ -176,12 +183,18 @@ impl Files {
     }
 
     /// The file whole, to be read; `None` if the store does not hold it.
+    /// Read once here before it is given, so that one changed is refused.
     pub fn fetch(&self, f: &Fingerprint) -> Result<Option<File>, Error> {
-        match File::open(self.path(f)) {
-            Ok(file) => Ok(Some(file)),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.into()),
+        let mut file = match File::open(self.path(f)) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        if fingerprint_of(&mut file)? != f.as_str() {
+            return Err(Error::Damaged(f.clone()));
         }
+        file.seek(SeekFrom::Start(0))?;
+        Ok(Some(file))
     }
 
     /// Ends the waiting of every upload older than the waiting time at
@@ -218,6 +231,27 @@ impl Files {
             end.execute(params![f.as_str(), now - WAITING])?;
         }
         Ok(removed)
+    }
+}
+
+fn fingerprint_of(file: &mut File) -> io::Result<String> {
+    let mut hasher = Hasher::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            return Ok(hasher.finish());
+        }
+        hasher.update(&buf[..n]);
+    }
+}
+
+/// Whether `path` is the file `f` names, unchanged.
+fn holds(path: &Path, f: &Fingerprint) -> io::Result<bool> {
+    match File::open(path) {
+        Ok(mut file) => Ok(fingerprint_of(&mut file)? == f.as_str()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
     }
 }
 
@@ -270,6 +304,19 @@ mod tests {
             .read_to_string(&mut text)
             .unwrap();
         assert_eq!(text, "prescription scan");
+    }
+
+    #[test]
+    fn a_file_changed_on_the_disk_is_refused_and_put_right_by_its_upload() {
+        let (_, files) = store("changed");
+        let f = files.store(&b"invoice 100"[..], &id(1), 1000).unwrap();
+        fs::write(files.path(&f), b"invoice 900").unwrap();
+        assert!(matches!(files.fetch(&f), Err(Error::Damaged(d)) if d == f));
+        assert_eq!(files.store(&b"invoice 100"[..], &id(2), 1000).unwrap(), f);
+        let mut text = String::new();
+        let mut back = files.fetch(&f).unwrap().unwrap();
+        back.read_to_string(&mut text).unwrap();
+        assert_eq!(text, "invoice 100");
     }
 
     #[test]

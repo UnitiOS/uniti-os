@@ -14,6 +14,7 @@
 //! | `indexed_fact` | Fact, keyed by entity, property, position, place — **the per-entity index** | Doors 2, 4, 5; the guard's knowledge of facts and entities |
 //! | — its index by property | The same, keyed by property, then entity | Door 3 |
 //! | `indexed_reference` | Fact whose value refers to an entity, keyed by the entity referred to | Door 10 |
+//! | `indexed_named` | Entity an action names as its actor, its approver, the one acted for, or its task | The guard: one identifier, one thing (F-1, 2) |
 //! | `indexed_attachment` | File an action names, with the action's position | Door 7: a file's holders (D-306); keeping a file named |
 //! | `indexed_searchable`, `indexed_searched`, `indexed_text` | Text value of a property marked `searchable` | Door 11 (`search.rs`) |
 //! | `indexed_unread` | Fact whose value the value store did not give, unless redacted | Doors 10 and 11 refuse rather than leave it out in silence (F-21) |
@@ -22,7 +23,8 @@
 //! **No value is kept here** but the identifier a reference names and the
 //! text of a searchable property: the rest stays in the value store (D-42).
 //! A redaction removes the reference and the text of the fact it redacts,
-//! overwritten in the file (`secure_delete`).
+//! overwritten in the file (`secure_delete`), and empties the file's log,
+//! which held them too (D-55; F-30).
 //!
 //! **It follows the journal**: a group is added once its records are on the
 //! disk, with no wait of its own for the disk (path 1). What it lacks after a
@@ -45,7 +47,7 @@ pub use rusqlite::Error;
 pub use search::{Candidate, Match, matches};
 
 /// The version of these tables. Another one is dropped and built again.
-pub const FORMAT: &str = "6";
+pub const FORMAT: &str = "7";
 
 const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS indexed_mark (
@@ -84,6 +86,9 @@ const TABLES: &str = "
         PRIMARY KEY (referred, entity, property, fact)
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS indexed_reference_fact ON indexed_reference (fact);
+    CREATE TABLE IF NOT EXISTS indexed_named (
+        entity TEXT PRIMARY KEY NOT NULL
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS indexed_attachment (
         fingerprint TEXT NOT NULL,
         position INTEGER NOT NULL,
@@ -101,6 +106,7 @@ const DROP: &str = "
     DROP TABLE IF EXISTS indexed_action;
     DROP TABLE IF EXISTS indexed_fact;
     DROP TABLE IF EXISTS indexed_reference;
+    DROP TABLE IF EXISTS indexed_named;
     DROP TABLE IF EXISTS indexed_attachment;
     DROP TABLE IF EXISTS indexed_unread;";
 
@@ -155,6 +161,8 @@ pub struct Index {
     db: Connection,
     /// The addresses the search index follows.
     searchable: BTreeSet<String>,
+    /// The file's log may still hold a text or a reference redacted.
+    unwiped: bool,
 }
 
 /// An entity and a property, with its facts that refer to the one asked.
@@ -195,12 +203,29 @@ impl Index {
         let mut index = Index {
             db,
             searchable: BTreeSet::new(),
+            // A crash may have come before the log was emptied.
+            unwiped: true,
         };
         if index.mark("format")?.as_deref() != Some(FORMAT) {
             index.clear()?;
         }
         index.read_searchable()?;
+        index.wipe();
         Ok(index)
+    }
+
+    /// Empties the file's log once something was redacted. If that fails —
+    /// what was taken is taken —, it is tried again with the next group, and
+    /// on opening.
+    fn wipe(&mut self) {
+        if self.unwiped {
+            let done = self
+                .db
+                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+                    row.get::<_, bool>(0)
+                });
+            self.unwiped = !matches!(done, Ok(false));
+        }
     }
 
     /// Empties every table: what they hold is of another format.
@@ -228,6 +253,8 @@ impl Index {
         if whole {
             tx.commit()?;
             self.searchable = searchable.clone();
+            self.unwiped = true;
+            self.wipe();
         }
         Ok(whole)
     }
@@ -257,7 +284,12 @@ impl Index {
         for (position, a) in actions {
             add_action(&tx, &self.searchable, *position, a)?;
         }
-        tx.commit()
+        tx.commit()?;
+        self.unwiped |= actions
+            .iter()
+            .any(|(_, a)| a.facts.iter().any(|f| f.kind == FactKind::Redaction));
+        self.wipe();
+        Ok(())
     }
 
     /// The facts of one entity and property, in order of position.
@@ -472,6 +504,10 @@ fn add_action(
             kernel_journal::write_frame(a),
         ],
     )?;
+    let mut named = tx.prepare("INSERT OR IGNORE INTO indexed_named (entity) VALUES (?1)")?;
+    for entity in a.named() {
+        named.execute(params![entity.as_str()])?;
+    }
     let mut file = tx.prepare(
         "INSERT OR IGNORE INTO indexed_attachment (fingerprint, position) VALUES (?1, ?2)",
     )?;

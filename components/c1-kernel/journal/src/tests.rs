@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, Value};
 
 use crate::record;
-use crate::{Fault, Journal, Record};
+use crate::{Failed, Fault, Journal, Record};
 
 /// A folder of its own for one test, emptied first.
 fn folder(name: &str) -> PathBuf {
@@ -347,4 +347,38 @@ fn a_missing_segment_breaks_the_chain() {
     fs::remove_file(segment(&dir, 2)).unwrap();
     let j = Journal::open_with_limit(&dir, 0, 1).unwrap();
     assert!(j.broken().is_some());
+}
+
+/// The disk fails once: what was written is cut, and the same group is
+/// stored next.
+#[test]
+fn a_group_the_disk_refused_leaves_nothing() {
+    let dir = folder("refused");
+    let mut j = Journal::open(&dir, 0).unwrap();
+    j.append(&[action(1)]).unwrap();
+    let before = fs::read(segment(&dir, 1)).unwrap();
+    j.failing = 1;
+    assert!(matches!(j.append(&[action(2)]), Err(Failed::NotStored(_))));
+    assert_eq!(fs::read(segment(&dir, 1)).unwrap(), before);
+    assert_eq!(j.last(), 1);
+    j.append(&[action(2)]).unwrap();
+    drop(j);
+    assert_eq!(records(&Journal::open(&dir, 2).unwrap()).len(), 2);
+}
+
+/// The disk fails for the cut too: nothing is written until the journal is
+/// opened again, which tells what is stored.
+#[test]
+fn a_group_whose_outcome_is_not_known_stops_writing() {
+    let dir = folder("unknown");
+    let mut j = Journal::open(&dir, 0).unwrap();
+    j.append(&[action(1)]).unwrap();
+    j.failing = 2;
+    assert!(matches!(j.append(&[action(2)]), Err(Failed::Unknown(_))));
+    assert!(matches!(j.append(&[action(2)]), Err(Failed::NotStored(_))));
+    drop(j);
+    let mut j = Journal::open(&dir, 1).unwrap();
+    assert!(j.broken().is_none());
+    let next = j.last() + 1;
+    j.append(&[action(next)]).unwrap();
 }

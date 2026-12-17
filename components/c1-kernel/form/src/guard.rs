@@ -5,7 +5,8 @@
 //! - **the order guard**: the group follows the last action held, and its
 //!   recorded times never go back;
 //! - **only ever added** (FACT-3): no identifier of an action or a fact is
-//!   used twice, and none is used for two things (FACT-5);
+//!   used twice, and none is used for two things (FACT-5; F-1, 2) — the
+//!   actor, the approver, the one acted for, and the task are entities;
 //! - **a request key used once per actor** (D-28, D-97), so that finding an
 //!   action by its actor and request key finds one;
 //! - **a value exactly when the kind needs one** (FACT-2);
@@ -167,6 +168,17 @@ impl<'a, H: Held> Guard<'a, H> {
         }
         // The identifiers the action itself uses so far.
         let mut own: HashMap<&Id, Use> = HashMap::new();
+        for named in a.named() {
+            if *named == a.id || matches!(self.use_of(named), Some(Use::Action | Use::Fact)) {
+                return Err(form(
+                    a,
+                    None,
+                    "FACT-5",
+                    "an action names an entity by the identifier of another thing",
+                ));
+            }
+            own.insert(named, Use::Entity);
+        }
         for f in &a.facts {
             self.fact(a, f, &own)?;
             own.insert(&f.id, Use::Fact);
@@ -175,6 +187,9 @@ impl<'a, H: Held> Guard<'a, H> {
         // Only now are its facts held: none of them is a target in the
         // same action (FACT-9).
         self.uses.insert(a.id.clone(), Use::Action);
+        for named in a.named() {
+            self.uses.insert(named.clone(), Use::Entity);
+        }
         if let Some(key) = &a.request_key {
             self.keys.insert((a.actor.clone(), key.clone()));
         }

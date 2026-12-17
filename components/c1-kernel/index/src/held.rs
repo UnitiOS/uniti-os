@@ -28,6 +28,7 @@ impl Index {
         let mut asked: HashSet<&Id> = HashSet::new();
         for a in actions {
             asked.insert(&a.id);
+            asked.extend(a.named());
             for f in &a.facts {
                 asked.extend([&f.id, &f.entity]);
                 if let Some(t) = &f.target {
@@ -49,6 +50,9 @@ impl Index {
         let mut entity = self
             .db
             .prepare("SELECT 1 FROM indexed_fact WHERE entity = ?1 LIMIT 1")?;
+        let mut named = self
+            .db
+            .prepare("SELECT 1 FROM indexed_named WHERE entity = ?1")?;
         for i in asked {
             let key = i.as_str();
             if action.exists(params![key])? {
@@ -61,7 +65,7 @@ impl Index {
             {
                 s.uses.insert(i.clone(), Use::Fact);
                 s.facts.insert(i.clone(), (id(&e)?, p));
-            } else if entity.exists(params![key])? {
+            } else if entity.exists(params![key])? || named.exists(params![key])? {
                 s.uses.insert(i.clone(), Use::Entity);
             }
         }

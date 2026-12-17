@@ -398,16 +398,18 @@ fn indexes_that_cannot_be_built_again_are_kept() {
         let mut k = Kernel::open(&dir).unwrap();
         assert!(k.closed().is_some());
         assert_eq!(held(&k), 1);
-        // A new mark waits; nothing read is lost.
-        k.register(&[Property::new(NAME, false, true)]).unwrap();
+        // A new mark is refused, as every write; nothing read is lost.
+        let marked = k.register(&[Property::new(NAME, false, true)]);
+        assert!(matches!(marked, Err(Error::WritingClosed(_))));
         assert!(matches!(search(&k, NAME), Err(Error::NotSearchable(_))));
         assert_eq!(held(&k), 1);
     }
     // The journal put back, all of it is taken.
     fs::write(&first, lines[..3].concat()).unwrap();
-    let k = Kernel::open(&dir).unwrap();
+    let mut k = Kernel::open(&dir).unwrap();
     assert!(k.closed().is_none());
     assert_eq!(referring(&k, None).unwrap(), 1);
+    k.register(&[Property::new(NAME, false, true)]).unwrap();
     assert_eq!(search(&k, NAME).unwrap(), 4);
 }
 
