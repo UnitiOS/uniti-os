@@ -34,21 +34,32 @@ impl Kernel {
     }
 
     /// **Fetch** a file whole, to be read; `None` if the store does not
-    /// hold it, refused if it was changed on the disk (D-34; F-30). For the read gate, which releases it (D-110).
+    /// hold it, refused if it was changed on the disk (D-34; F-30). For the
+    /// read gate, which releases it (D-110).
     pub fn fetch_file(&self, file: &Fingerprint) -> Result<Option<File>, Error> {
         Ok(self.files.fetch(file)?)
     }
 
     /// **Its holders** — every action that names the file, whole, with its
-    /// facts: the facts that refer to the file (D-306, D-355).
+    /// facts: the facts that refer to the file (D-306, D-355). With the chain
+    /// broken, those that can still be proved; refused if there is none of
+    /// them, though the indexes know one.
     pub fn file_holders(&self, file: &Fingerprint) -> Result<Vec<(u64, Action)>, Error> {
         self.ready()?;
         let positions = self.index.holders(file).map_err(Error::Index)?;
         let mut out = Vec::with_capacity(positions.len());
+        let mut unproved = None;
         for p in positions {
-            out.extend(self.changes(p, 1)?);
+            match self.changes(p, 1) {
+                Ok(held) => out.extend(held),
+                Err(e @ Error::Broken(_)) => unproved = Some(e),
+                Err(e) => return Err(e),
+            }
         }
-        Ok(out)
+        match unproved {
+            Some(e) if out.is_empty() => Err(e),
+            _ => Ok(out),
+        }
     }
 
     /// Removes the files no action names whose waiting time ended before

@@ -62,7 +62,8 @@
 //!
 //! **Writing closes** when the chain does not hold (D-238), wherever a
 //! reading meets the break: the kernel stays readable — as far as the
-//! indexes reach, if they were lost with the chain broken —, every write is
+//! indexes reach; if they were lost with the chain broken, a question as
+//! known later is refused, since the answer may be old —, every write is
 //! refused — the register and the files too —, and it opens again only when
 //! the chain passes its check again (D-240). The break is noted on the disk,
 //! so that the next opening checks **the whole chain**, not only what is
@@ -133,6 +134,9 @@ pub struct Kernel {
     zone_seconds: i64,
     /// The last position the indexes hold.
     indexed: u64,
+    /// With the chain broken on opening: the last position of which there is
+    /// any sign — in the segments, or in the value store.
+    reach: u64,
     writing: Writing,
     /// The keys of values redacted by actions the indexes may not hold: no
     /// door gives them.
@@ -239,6 +243,7 @@ impl Kernel {
             zone,
             zone_seconds,
             indexed,
+            reach: 0,
             writing,
             withheld: HashSet::new(),
             _lock: held,
@@ -251,10 +256,11 @@ impl Kernel {
     }
 
     /// The position of the last action; 0 for an empty kernel. With the
-    /// chain broken, the last one that reading reaches.
+    /// chain broken, the last one the indexes hold — they take only what was
+    /// confirmed —, which reading reaches.
     pub fn last(&self) -> u64 {
         if self.chain_broken() {
-            self.indexed.min(self.journal.last())
+            self.indexed
         } else {
             self.journal.last()
         }
@@ -270,12 +276,15 @@ impl Kernel {
     fn withhold(&mut self) -> Result<(), Error> {
         if self.chain_broken() {
             let mut withheld: HashSet<String> = self.values.destroyed()?.into_iter().collect();
-            self.journal.readable(|r| {
+            let reach = self.journal.readable(|r| {
                 if r.position > self.indexed {
                     withheld.extend(redacted(&r.action));
                 }
             });
             self.withheld = withheld;
+            self.reach = reach
+                .max(self.values.reach()?)
+                .max(self.values.confirmed()?);
         }
         Ok(())
     }
@@ -421,9 +430,12 @@ impl Kernel {
             ..
         } = self;
         let mut batch: Vec<(u64, Action)> = Vec::new();
+        // How many of them are groups whole: a group is all or nothing
+        // (D-364), also where a break cuts it.
+        let mut whole = 0;
         let mut failed = None;
         let read = journal.read_from(*indexed + 1, |r| {
-            let position = r.position;
+            let (position, closes) = (r.position, r.position == r.group.1);
             match with_values_found(values, r) {
                 Ok(a) => batch.push((position, a)),
                 Err(e) => {
@@ -431,17 +443,22 @@ impl Kernel {
                     return false;
                 }
             }
-            if batch.len() >= BATCH
-                && let Err(e) = flush(values, index, &mut batch, indexed)
-            {
-                failed = Some(e);
-                return false;
+            if closes {
+                whole = batch.len();
+            }
+            if closes && batch.len() >= BATCH {
+                if let Err(e) = flush(values, index, &mut batch, indexed) {
+                    failed = Some(e);
+                    return false;
+                }
+                whole = 0;
             }
             true
         });
         if let Some(e) = failed {
             return Err(e);
         }
+        batch.truncate(whole);
         flush(values, index, &mut batch, indexed)?;
         index.finish().map_err(Error::Index)?;
         match read {
@@ -647,7 +664,9 @@ impl Kernel {
     /// waits, unsearched, until the kernel is opened again and holds.
     fn follow_marks(&mut self) -> Result<(), Error> {
         let mut wanted: BTreeSet<String> = self.values.searchable()?.into_iter().collect();
-        if self.closed().is_some() {
+        // Indexes that hold nothing yet, lost with the chain broken, take the
+        // marks before they take the actions.
+        if self.closed().is_some() && self.indexed > 0 {
             wanted.retain(|a| self.index.searchable().contains(a));
         }
         if self.index.follow(&wanted).map_err(Error::Index)? {
@@ -678,6 +697,30 @@ impl Kernel {
             return Err(Error::Behind);
         }
         Ok(())
+    }
+
+    /// The same, for a question as known at `r`. With the chain broken and
+    /// actions past the indexes, one that could not be answered without them
+    /// is refused: what holds at the last position read may have been
+    /// corrected since, and is never given as of later.
+    fn ready_at(&self, r: AsOf) -> Result<(), Error> {
+        self.ready()?;
+        if !self.chain_broken() || self.reach.max(self.journal.last()) <= self.indexed {
+            return Ok(());
+        }
+        let reached = match r {
+            AsOf::Position(p) => p <= self.indexed,
+            // The next may have been recorded in the same second.
+            AsOf::Instant(i) => {
+                let last = self.index.last().map_err(Error::Index)?;
+                last.is_some_and(|(_, recorded)| i < recorded)
+            }
+        };
+        if reached {
+            Ok(())
+        } else {
+            Err(Error::PastTheBreak { last: self.indexed })
+        }
     }
 
     /// A record with its values and words put back; a fact whose value was

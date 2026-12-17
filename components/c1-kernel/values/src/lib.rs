@@ -104,8 +104,17 @@ impl Values {
         db.pragma_update(None, "secure_delete", "ON")?;
         // No value is written to a temporary file outside the folder.
         db.pragma_update(None, "temp_store", "MEMORY")?;
-        db.execute_batch(TABLES)?;
-        db.execute_batch(register::TABLES)?;
+        // Only in a new file: one of another format is left as it is.
+        let made: bool =
+            db.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master)", [], |row| {
+                row.get(0)
+            })?;
+        if !made {
+            let tx = db.unchecked_transaction()?;
+            tx.execute_batch(TABLES)?;
+            tx.execute_batch(register::TABLES)?;
+            tx.commit()?;
+        }
         // A crash may have come between destroying and emptying the log.
         wipe(&db)?;
         Ok(Values {
@@ -138,6 +147,14 @@ impl Values {
     pub fn confirmed(&self) -> Result<u64, Error> {
         let noted = self.setting(CONFIRMED)?;
         Ok(noted.and_then(|p| p.parse().ok()).unwrap_or(0))
+    }
+
+    /// The last position a value was kept for; 0 if none.
+    pub fn reach(&self) -> Result<u64, Error> {
+        let reach: Option<i64> =
+            self.db
+                .query_row("SELECT max(position) FROM held_key", [], |row| row.get(0))?;
+        Ok(reach.and_then(|p| u64::try_from(p).ok()).unwrap_or(0))
     }
 
     /// The keys of every value destroyed.
