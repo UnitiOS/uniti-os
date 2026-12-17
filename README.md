@@ -51,7 +51,7 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 | 1e, beside | **The module lifecycle's part for stage 1**, left out of this list until the review: the set resolver, planning a birth and installing it, the runner of examples, the store of frozen versions (door 49), the model's own view (the meta view) — [the order of building](docs/guide/2-stages.md) | — |
 | 1f | Identity: founding, invitations, passkeys, the confirmation page for one act, agents' login (D-391) | — |
 | 1g | The API and MCP generated | — |
-| 1h | The shell with the generated base; the visual prototype, judged by the system's owner by looking (started early, beside the others) | — |
+| 1h | The shell with the generated base; the visual prototype, judged by the system's owner by looking (started early, beside the others) | Under way — [the visual prototype](prototypes/shell/README.md) made, waiting for the system's owner's judgement by looking |
 | 1i | The example of the capability, the outside agent's test, the report | — |
 
 ### The review of 16 December 2026

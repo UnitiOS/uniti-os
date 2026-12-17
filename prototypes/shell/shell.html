@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en" data-mode="light" data-density="normal" data-size="normal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uniti OS shell, prototype</title>
+<link rel="stylesheet" href="shell.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<div id="band" role="status"></div>
+<header id="top"></header>
+<div id="frame">
+  <nav id="nav" aria-label="Navigation"></nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+<nav id="tabs" aria-label="Main places"></nav>
+<div id="pop" popover></div>
+<dialog id="drawer" aria-labelledby="drawer-title"></dialog>
+<dialog id="finder" aria-label="Search"></dialog>
+<div id="said" role="status" aria-live="polite"></div>
+<script src="data.js"></script>
+<script src="pages.js"></script>
+<script src="shell.js"></script>
+</body>
+</html>
