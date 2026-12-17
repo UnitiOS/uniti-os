@@ -15,8 +15,7 @@
 //! | **Durable** | Every group in one transaction, forced to the disk before the journal's records are written: a value is always there for a confirmed record |
 //! | **A crash between the two** | Values of positions past the journal's last are of a group never confirmed: [`Values::forget_after`] removes them on opening |
 //! | **What was confirmed** | With every group, in the same transaction, the position it follows: a confirmed one, so a journal that ends before it has lost records (F-15) |
-//! | **Destroyed** (D-55; physical form, row 4) | A redacted value is replaced by [`REDACTED`], so that it is told from one missing; the old writing is overwritten in the file (`secure_delete`), and the file's log, where it was written first, emptied at once |
-//! | **A chain found broken** | Noted until the whole chain holds again (D-240; F-30) |
+//! | **Destroyed** (D-55; physical form, row 4) | A redacted value is written over **where it lies**, at its own length, and its key marked, so that it is told from one missing; the file's log, where it was written first, is emptied at once |
 //!
 //! **The kernel's register** — its kind, its zone, one value or many per
 //! address, whether it is searchable — is kept in the same file
@@ -27,7 +26,7 @@ use std::path::Path;
 
 mod register;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 pub use register::{Kind, Property, Refused};
 pub use rusqlite::Error;
@@ -35,12 +34,32 @@ pub use rusqlite::Error;
 /// The name in the register's table of the position last known confirmed.
 const CONFIRMED: &str = "confirmed";
 
-/// The name in the register's table of where the chain was found broken.
-const BROKEN: &str = "chain_broken";
+/// **A value is written once, and stays where it lies.** SQLite moves the
+/// rows of a page when one is taken out, or comes between two others, and
+/// may leave a copy behind that nothing finds again — `secure_delete` does
+/// not reach it. So the values are rows only ever added at the end; one
+/// forgotten or destroyed is written over with as many spaces, never taken
+/// out. The keys, which come in any order, are a table of their own.
+const TABLES: &str = "
+    CREATE TABLE IF NOT EXISTS held_value (
+        row INTEGER PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS held_key (
+        key TEXT PRIMARY KEY NOT NULL,
+        position INTEGER NOT NULL,
+        row INTEGER,
+        redacted INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS held_key_position ON held_key (position);";
 
-/// What is kept in place of a value destroyed by a redaction. No value is
-/// written so.
-pub const REDACTED: &str = r#"{"redacted":true}"#;
+/// What is kept under a key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kept {
+    Value(String),
+    /// Destroyed by a redaction (D-55).
+    Redacted,
+}
 
 /// One organisation's value store.
 #[derive(Debug)]
@@ -80,14 +99,7 @@ impl Values {
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "synchronous", "FULL")?;
         db.pragma_update(None, "secure_delete", "ON")?;
-        db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS held_value (
-                 key TEXT PRIMARY KEY NOT NULL,
-                 position INTEGER NOT NULL,
-                 value TEXT NOT NULL
-             ) WITHOUT ROWID;
-             CREATE INDEX IF NOT EXISTS held_value_position ON held_value (position);",
-        )?;
+        db.execute_batch(TABLES)?;
         db.execute_batch(register::TABLES)?;
         // A crash may have come between destroying and emptying the log.
         wipe(&db)?;
@@ -104,10 +116,13 @@ impl Values {
         let tx = self.db.transaction()?;
         register::set(&tx, CONFIRMED, &follows.to_string())?;
         {
-            let mut insert =
-                tx.prepare("INSERT INTO held_value (key, position, value) VALUES (?1, ?2, ?3)")?;
+            let mut value = tx.prepare("INSERT INTO held_value (value) VALUES (?1)")?;
+            let mut key = tx.prepare(
+                "INSERT INTO held_key (key, position, row, redacted) VALUES (?1, ?2, ?3, 0)",
+            )?;
             for e in entries {
-                insert.execute(params![e.key, position(e.position)?, e.value])?;
+                let row = value.insert(params![e.value])?;
+                key.execute(params![e.key, position(e.position)?, row])?;
             }
         }
         tx.commit()
@@ -120,35 +135,56 @@ impl Values {
         Ok(noted.and_then(|p| p.parse().ok()).unwrap_or(0))
     }
 
-    /// The value kept under a key; `None` if there is none, or if what is
-    /// kept is not text any more: one value damaged, not the store (F-21).
-    pub fn get(&self, key: &str) -> Result<Option<String>, Error> {
-        let text = self
+    /// What is kept under a key; `None` if there is nothing, or if it is not
+    /// text any more: one value damaged, not the store (F-21).
+    pub fn get(&self, key: &str) -> Result<Option<Kept>, Error> {
+        let kept = self
             .db
-            .prepare("SELECT value FROM held_value WHERE key = ?1")?
+            .prepare(
+                "SELECT k.redacted, v.value FROM held_key k
+                 LEFT JOIN held_value v ON v.row = k.row WHERE k.key = ?1",
+            )?
             .query_row(params![key], |row| {
-                Ok(row.get_ref(0)?.as_str().ok().map(str::to_owned))
+                if row.get(0)? {
+                    return Ok(Some(Kept::Redacted));
+                }
+                let text = row.get_ref(1)?.as_str().ok().map(str::to_owned);
+                Ok(text.map(Kept::Value))
             })
             .optional()?;
-        Ok(text.flatten())
+        Ok(kept.flatten())
     }
 
     /// Destroys the values under `keys`, redacted by the action at `by`, for
     /// good (D-55). Asked again, it does nothing more; stopped half way, it
-    /// is asked again.
+    /// is asked again. *Stated openly:* how long a value was can still be
+    /// seen in the file.
     pub fn destroy(&self, keys: &[&str], by: u64) -> Result<(), Error> {
         let tx = self.db.unchecked_transaction()?;
         for key in keys {
-            let changed = tx
-                .prepare(
-                    "INSERT INTO held_value (key, position, value) VALUES (?1, ?2, ?3)
-                     ON CONFLICT (key) DO UPDATE SET value = excluded.value
-                     WHERE value <> excluded.value",
-                )?
-                .execute(params![key, position(by)?, REDACTED])?;
-            if changed > 0 {
-                self.unwiped.set(true);
+            let found: Option<(Option<i64>, bool)> = tx
+                .prepare("SELECT row, redacted FROM held_key WHERE key = ?1")?
+                .query_row(params![key], |row| Ok((row.get(0)?, row.get(1)?)))
+                .optional()?;
+            match found {
+                Some((_, true)) => continue,
+                Some((row, false)) => {
+                    if let Some(row) = row {
+                        write_over(&tx, row)?;
+                    }
+                    tx.prepare("UPDATE held_key SET redacted = 1 WHERE key = ?1")?
+                        .execute(params![key])?;
+                }
+                // Missing, and not to be put back.
+                None => {
+                    tx.prepare(
+                        "INSERT INTO held_key (key, position, row, redacted)
+                         VALUES (?1, ?2, NULL, 1)",
+                    )?
+                    .execute(params![key, position(by)?])?;
+                }
             }
+            self.unwiped.set(true);
         }
         tx.commit()?;
         if self.unwiped.get() {
@@ -158,37 +194,41 @@ impl Values {
         Ok(())
     }
 
-    /// Notes that the chain was found broken, and where.
-    pub fn note_broken(&self, place: &str) -> Result<(), Error> {
-        register::set(&self.db, BROKEN, place)
-    }
-
-    /// Whether the chain was found broken and has not held since.
-    pub fn was_broken(&self) -> Result<bool, Error> {
-        Ok(self.setting(BROKEN)?.is_some())
-    }
-
-    /// The whole chain holds again.
-    pub fn note_whole(&self) -> Result<(), Error> {
-        self.db.execute(
-            "DELETE FROM register_kernel WHERE name = ?1",
-            params![BROKEN],
-        )?;
-        Ok(())
-    }
-
-    /// Removes the values written by positions past `last`: a group whose
-    /// records never reached the journal. Gives how many were removed.
+    /// Forgets the values written by positions past `last`: a group whose
+    /// records never reached the journal. Gives how many were forgotten.
     pub fn forget_after(&mut self, last: u64) -> Result<usize, Error> {
-        self.db.execute(
-            "DELETE FROM held_value WHERE position > ?1",
-            params![position(last)?],
-        )
+        let last = position(last)?;
+        let tx = self.db.transaction()?;
+        let rows: Vec<Option<i64>> = tx
+            .prepare("SELECT row FROM held_key WHERE position > ?1")?
+            .query_map(params![last], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        for row in rows.iter().flatten() {
+            write_over(&tx, *row)?;
+        }
+        tx.execute("DELETE FROM held_key WHERE position > ?1", params![last])?;
+        tx.commit()?;
+        Ok(rows.len())
     }
+}
+
+/// Writes spaces over a value where it lies: as many as it had bytes, so
+/// that its row does not move.
+fn write_over(tx: &Transaction<'_>, row: i64) -> Result<(), Error> {
+    let length: Option<i64> = tx
+        .prepare("SELECT length(CAST(value AS BLOB)) FROM held_value WHERE row = ?1")?
+        .query_row(params![row], |r| r.get(0))
+        .optional()?;
+    let blank = " ".repeat(usize::try_from(length.unwrap_or(0)).unwrap_or(0));
+    tx.prepare("UPDATE held_value SET value = ?1 WHERE row = ?2")?
+        .execute(params![blank, row])?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     fn entry(key: &str, position: u64) -> Entry {
@@ -216,7 +256,10 @@ mod tests {
         drop(v);
         let v = Values::open(&path).unwrap();
         assert_eq!(v.confirmed().unwrap(), 1, "noted with no value too");
-        assert_eq!(v.get("a").unwrap().as_deref(), Some(r#"{"text":"a"}"#));
+        assert_eq!(
+            v.get("a").unwrap(),
+            Some(Kept::Value(r#"{"text":"a"}"#.into()))
+        );
         assert_eq!(v.get("c").unwrap(), None);
     }
 
@@ -225,7 +268,7 @@ mod tests {
         let (_, mut v) = store("bytes");
         v.put(0, &[entry("a", 1), entry("b", 1)]).unwrap();
         for damaged in ["CAST(x'22ff22' AS TEXT)", "x'22ff22'"] {
-            let sql = format!("UPDATE held_value SET value = {damaged} WHERE key = 'a'");
+            let sql = format!("UPDATE held_value SET value = {damaged} WHERE row = 1");
             v.db.execute(&sql, []).unwrap();
             assert_eq!(v.get("a").unwrap(), None, "{damaged}");
         }
@@ -241,24 +284,70 @@ mod tests {
         assert_eq!(v.confirmed().unwrap(), 0);
     }
 
+    /// Twenty thousand values under keys in no order, as real ones are, some
+    /// groups forgotten on the way; then every second one destroyed. Each
+    /// begins with a mark of its own, looked for in every file.
     #[test]
     fn a_value_destroyed_is_in_no_file() {
         let (path, mut v) = store("destroyed");
-        let long = "Siti Rahmawati, ".repeat(2000);
-        let mut entries: Vec<Entry> = (0..200).map(|n| entry(&format!("k{n}"), 1)).collect();
-        entries[7].value = long.clone();
-        entries[8].value = "Siti Rahmawati".into();
-        v.put(0, &entries).unwrap();
-        for _ in 0..2 {
-            v.destroy(&["k7", "k8", "lost"], 2).unwrap();
-            for key in ["k7", "k8", "lost"] {
-                assert_eq!(v.get(key).unwrap().as_deref(), Some(REDACTED));
+        let mut x = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        let (mut kept, mut gone) = (Vec::new(), Vec::new());
+        let mut last = 0;
+        for group in 0..400 {
+            let entries: Vec<Entry> = (0..50)
+                .map(|n| {
+                    let long = if n == 7 { 9000 } else { next() % 300 };
+                    let fill = "z".repeat(usize::try_from(long).unwrap());
+                    Entry {
+                        key: format!("{:016x}", next()),
+                        position: last + 1,
+                        value: format!("{:016x}{fill}", next()),
+                    }
+                })
+                .collect();
+            v.put(last, &entries).unwrap();
+            if group % 10 == 3 {
+                v.forget_after(last).unwrap();
+                gone.extend(entries);
+            } else {
+                last += 1;
+                kept.extend(entries);
             }
         }
-        assert!(v.get("k9").unwrap().unwrap().contains("k9"));
+        let half: Vec<Entry> = kept.iter().step_by(2).cloned().collect();
+        let keys: Vec<&str> = half.iter().map(|e| e.key.as_str()).collect();
+        for some in keys.chunks(30).chain([&["lost"][..], &keys[..9]]) {
+            v.destroy(some, last + 1).unwrap();
+        }
+        // Each lies where it lay, at its own length: no row moves.
+        let spaces: i64 =
+            v.db.query_row(
+                "SELECT sum(length(value)) FROM held_value WHERE trim(value) = ''",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        gone.extend(half.iter().cloned());
+        let length: usize = gone.iter().map(|e| e.value.len()).sum();
+        assert_eq!(usize::try_from(spaces).unwrap(), length);
+        let gone: HashSet<&[u8]> = gone.iter().map(|e| &e.value.as_bytes()[..16]).collect();
         for file in std::fs::read_dir(path.parent().unwrap()).unwrap() {
             let bytes = std::fs::read(file.unwrap().path()).unwrap();
-            assert!(!bytes.windows(9).any(|w| w == b"Rahmawati"));
+            let left = bytes.windows(16).filter(|w| gone.contains(w)).count();
+            assert_eq!(left, 0);
+        }
+        for key in keys.iter().chain(&["lost"]) {
+            assert_eq!(v.get(key).unwrap(), Some(Kept::Redacted));
+        }
+        for e in kept.iter().skip(1).step_by(2) {
+            let value = Some(Kept::Value(e.value.clone()));
+            assert_eq!(v.get(&e.key).unwrap(), value);
         }
     }
 

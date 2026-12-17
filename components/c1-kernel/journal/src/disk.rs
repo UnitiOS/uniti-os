@@ -13,13 +13,18 @@
 //! open segment, every record, and the links between segments — each closed
 //! segment's first and last records. What a crash leaves past the last
 //! confirmed group — a line cut short, or whole records of a group not
-//! closed — was never confirmed, so it is cut. What is kept is **forced to the
-//! disk again** before anyone rests on it: a program stopped between writing
-//! and forcing leaves a group whole that a power cut could still take (F-30).
-//! **Anything else that does not
-//! hold is a broken chain**: the journal stays readable and refuses every
-//! write (D-238); a person decides. Reading every segment again, the whole
-//! chain, is [`Journal::scan`].
+//! closed — was never confirmed, so it is cut. The last group kept is
+//! **written again as it is and forced to the disk** before anyone rests on
+//! it: a program stopped between writing and forcing, or a disk that failed
+//! while forcing, leaves a group whole that a power cut could still take
+//! (F-30). **Anything else that does not hold is a broken chain**, a segment
+//! gone or that the disk cannot read included: the journal stays readable
+//! and refuses every write (D-238); a person decides. Reading every segment
+//! again, the whole chain, is [`Journal::scan`].
+//!
+//! **A record is given only once it is proved** (F-30): by the link of the
+//! next, or, the last of all, by its fingerprint kept in memory. A record
+//! changed on the disk is never given as sound.
 //!
 //! **A journal that ends too early is a broken chain too** (F-15): the caller
 //! says which position it knows was confirmed — from the value store and the
@@ -82,6 +87,9 @@ pub enum Failed {
     /// It may be in the journal whole: opening it again tells, and nothing
     /// more is written until then.
     Unknown(io::Error),
+    /// The open segment is gone, or is not as it was left: nothing of the
+    /// group was written.
+    Broken(Broken),
 }
 
 /// The last record held: what the next one links to, and its group.
@@ -116,6 +124,34 @@ pub struct Journal {
     /// For tests: how many of the next times the disk is forced fail.
     #[cfg(test)]
     pub(crate) failing: u32,
+}
+
+/// What a failure of reading a segment means: that the segment is gone, or
+/// that the disk cannot read it (`EIO`), is a chain that does not pass its
+/// check; a failure of the moment, as too many files open, is not.
+fn reading(segment: u64, e: io::Error) -> Fault {
+    const EIO: i32 = 5;
+    if e.kind() == io::ErrorKind::NotFound {
+        Fault::Broken(broken(segment, 0, "the segment is gone"))
+    } else if e.raw_os_error() == Some(EIO) || e.kind() == io::ErrorKind::PermissionDenied {
+        Fault::Broken(broken(segment, 0, "the disk cannot read the segment"))
+    } else {
+        Fault::Io(e)
+    }
+}
+
+/// Whether the open segment is no longer the file its name leads to, or not
+/// as long as it was left.
+#[cfg(unix)]
+fn changed(file: &File, len: u64) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let now = file.metadata()?;
+    Ok(now.nlink() == 0 || now.len() != len)
+}
+
+#[cfg(not(unix))]
+fn changed(file: &File, len: u64) -> io::Result<bool> {
+    Ok(file.metadata()?.len() != len)
 }
 
 /// Forces the names in the journal's folder to the disk.
@@ -221,8 +257,10 @@ impl Journal {
             #[cfg(test)]
             failing: 0,
         };
-        if let Err(b) = j.check_on_start(known)? {
-            j.broken = Some(b);
+        match j.check_on_start(known) {
+            Ok(()) => {}
+            Err(Fault::Broken(b)) => j.broken = Some(b),
+            Err(Fault::Io(e)) => return Err(e),
         }
         Ok(j)
     }
@@ -232,37 +270,40 @@ impl Journal {
     }
 
     /// The closed segments' links, then the open segment whole.
-    fn check_on_start(&mut self, known: u64) -> io::Result<Result<(), Broken>> {
+    fn check_on_start(&mut self, known: u64) -> Result<(), Fault> {
         let ends_early = |last: u64| {
             format!("the journal ends at position {last}, and position {known} was confirmed")
         };
         let Some((&open, closed)) = self.segments.split_last() else {
             if known > 0 {
-                return Ok(Err(broken(1, 0, &ends_early(0))));
+                return Err(Fault::Broken(broken(1, 0, &ends_early(0))));
             }
-            return Ok(Ok(()));
+            return Ok(());
         };
         let mut last: Option<Last> = None;
         // On a break, the last record is the last confirmed before it: the
         // journal stays readable up to there.
         for &first in closed {
-            match self.check_closed(first, last.as_ref())? {
+            match self.check_closed(first, last.as_ref()) {
                 Ok(l) => last = Some(l),
-                Err(b) => {
+                Err(f) => {
                     self.last = last;
-                    return Ok(Err(b));
+                    return Err(f);
                 }
             }
         }
         let path = self.path(open);
-        let bytes = fs::read(&path)?;
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                self.last = last;
+                return Err(reading(open, e));
+            }
+        };
         if last.as_ref().map_or(1, |l| l.position + 1) != open {
             self.last = last;
-            return Ok(Err(broken(
-                open,
-                1,
-                "the segment is not named by its first position",
-            )));
+            let why = "the segment is not named by its first position";
+            return Err(Fault::Broken(broken(open, 1, why)));
         }
         // The confirmed part: the records that follow the chain, up to the
         // last one that closes a group. A crash leaves past it only a line
@@ -270,65 +311,62 @@ impl Journal {
         // written at once, and a file grows only by what reached the disk.
         // A whole line that does not follow is damage: the chain is broken.
         let mut confirmed = (0, last.clone());
+        let mut group_at = 0;
         for (n, (line, end)) in lines(&bytes).into_iter().enumerate() {
             match follow(last.as_ref(), line) {
                 Ok((_, l)) => {
                     if l.closes() {
+                        group_at = confirmed.0;
                         confirmed = (end, Some(l.clone()));
                     }
                     last = Some(l);
                 }
                 Err(why) => {
                     self.last = confirmed.1;
-                    return Ok(Err(broken(open, n + 1, &why)));
+                    return Err(Fault::Broken(broken(open, n + 1, &why)));
                 }
             }
         }
         let end = confirmed.1.as_ref().map_or(0, |l| l.position);
         if end < known {
             self.last = confirmed.1;
-            return Ok(Err(broken(open, 0, &ends_early(end))));
+            return Err(Fault::Broken(broken(open, 0, &ends_early(end))));
         }
         let file = OpenOptions::new().read(true).append(true).open(&path)?;
         if confirmed.0 < bytes.len() {
             // Never confirmed: cut.
             file.set_len(confirmed.0 as u64)?;
         }
-        // What is there may have been written and not forced.
-        file.sync_all()?;
+        // The last group may have been written and not forced; or forcing it
+        // failed, and the system, asked again, would write nothing. So the
+        // same bytes are written once more where they are.
+        let mut again = OpenOptions::new().write(true).open(&path)?;
+        again.seek(SeekFrom::Start(group_at as u64))?;
+        again.write_all(&bytes[group_at..confirmed.0])?;
+        again.sync_all()?;
         force_names(&self.dir)?;
         self.last = confirmed.1;
         self.open = Some((file, confirmed.0 as u64));
-        Ok(Ok(()))
+        Ok(())
     }
 
     /// A closed segment: its first record links to the last before it, and
     /// its last record closes a group.
-    fn check_closed(&self, first: u64, before: Option<&Last>) -> io::Result<Result<Last, Broken>> {
-        let mut file = File::open(self.path(first))?;
-        let (Some(head), Some(tail)) = (first_line(&mut file)?, last_line(&mut file)?) else {
-            return Ok(Err(broken(
-                first,
-                1,
-                "a closed segment ends with a whole record",
-            )));
+    fn check_closed(&self, first: u64, before: Option<&Last>) -> Result<Last, Fault> {
+        let fault = |line, why: &str| Fault::Broken(broken(first, line, why));
+        let ends = || -> io::Result<_> {
+            let mut file = File::open(self.path(first))?;
+            Ok((first_line(&mut file)?, last_line(&mut file)?))
         };
-        if let Err(why) = follow(before, &head) {
-            return Ok(Err(broken(first, 1, &why)));
+        let (Some(head), Some(tail)) = ends().map_err(|e| reading(first, e))? else {
+            return Err(fault(1, "a closed segment ends with a whole record"));
+        };
+        follow(before, &head).map_err(|why| fault(1, &why))?;
+        let last = alone(&tail).map_err(|why| fault(0, &why))?;
+        if !last.closes() || last.position < first {
+            return Err(fault(0, "a closed segment ends with a group closed"));
         }
-        match record::read(&tail) {
-            Ok(r) if r.position == r.group.1 && r.position >= first => Ok(Ok(Last {
-                position: r.position,
-                fingerprint: sha256(&tail),
-                group: r.group,
-            })),
-            Ok(_) => Ok(Err(broken(
-                first,
-                0,
-                "a closed segment ends with a group closed",
-            ))),
-            Err(why) => Ok(Err(broken(first, 0, why))),
-        }
+        Ok(last)
     }
 
     /// The position of the last confirmed record; 0 for an empty journal.
@@ -352,6 +390,13 @@ impl Journal {
         }
         if actions.is_empty() {
             return Ok(());
+        }
+        if let (Some((file, len)), Some(&at)) = (&self.open, self.segments.last())
+            && changed(file, *len).map_err(Failed::NotStored)?
+        {
+            let b = broken(at, 0, "the open segment is gone, or not as it was left");
+            self.broken = Some(b.clone());
+            return Err(Failed::Broken(b));
         }
         let first = self.last() + 1;
         let full = self
@@ -443,10 +488,11 @@ impl Journal {
 
     /// Reads the records from position `from`, in order, until `each`
     /// answers `false` or the last confirmed record is given. It starts at
-    /// the record before `from`, found by its place in its segment, and
-    /// checks every record it gives against the one before; what lies
-    /// earlier is checked on opening and by [`Journal::scan`]. A chain
-    /// broken is reported once the records before the break are given.
+    /// the record before `from`, found by its place in its segment, checks
+    /// every record against the one before, and gives each once the next
+    /// proves it; what lies earlier is checked on opening and by
+    /// [`Journal::scan`]. A chain broken is reported once the records before
+    /// the break are given.
     pub fn read_from(&self, from: u64, mut each: impl FnMut(Record) -> bool) -> Result<(), Fault> {
         let end = self.last();
         let from = from.max(1);
@@ -456,6 +502,8 @@ impl Journal {
             Some(&before) => Some(self.last_of(before).map_err(|f| self.known(f))?),
             None => None,
         };
+        // Read, and not yet proved by what follows it.
+        let mut waiting: Option<Record> = None;
         for (i, &first) in self.segments.iter().enumerate().skip(start) {
             if first > end {
                 break;
@@ -464,20 +512,21 @@ impl Journal {
                 let why = "the segment is not named by its first position";
                 return Err(self.known(Fault::Broken(broken(first, 1, why))));
             }
-            let mut file = File::open(self.path(first))?;
+            let unread = |e| self.known(reading(first, e));
+            let mut file = File::open(self.path(first)).map_err(unread)?;
             // Within the first segment, straight to the record before `from`.
             let at = if i == start && from > first {
-                place_before(&mut file, from - 1)?
+                place_before(&mut file, from - 1).map_err(unread)?
             } else {
                 0
             };
-            file.seek(SeekFrom::Start(at))?;
+            file.seek(SeekFrom::Start(at)).map_err(unread)?;
             let mut reader = BufReader::with_capacity(1 << 16, file);
             let mut line = Vec::new();
-            let (mut n, mut unread) = (0, at > 0);
+            let (mut n, mut jumped) = (0, at > 0);
             loop {
                 line.clear();
-                reader.read_until(b'\n', &mut line)?;
+                reader.read_until(b'\n', &mut line).map_err(unread)?;
                 if line.pop() != Some(b'\n') {
                     break;
                 }
@@ -487,33 +536,48 @@ impl Journal {
                     let line = if at > 0 { 0 } else { n };
                     self.known(Fault::Broken(broken(first, line, why)))
                 };
-                if unread {
-                    unread = false;
+                if jumped {
+                    jumped = false;
                     last = Some(alone(&line).map_err(|why| fault(&why))?);
                     continue;
                 }
                 let (r, l) = follow(last.as_ref(), &line).map_err(|why| fault(&why))?;
+                if let Some(proved) = waiting.take()
+                    && !each(proved)
+                {
+                    return Ok(());
+                }
                 if r.position > end {
                     break;
                 }
                 last = Some(l);
-                if r.position >= from && !each(r) {
-                    return Ok(());
+                if r.position >= from {
+                    waiting = Some(r);
                 }
             }
         }
-        if let Some(b) = &self.broken {
-            return Err(Fault::Broken(b.clone()));
+        let at = self.segments.last().copied().unwrap_or(1);
+        let fault = |why| Err(self.known(Fault::Broken(broken(at, 0, why))));
+        if from <= end {
+            let held = self.last.as_ref().map(|l| l.fingerprint.as_str());
+            match &last {
+                Some(l) if l.position == end => {
+                    if Some(l.fingerprint.as_str()) != held {
+                        return fault("the last record is not the one written");
+                    }
+                }
+                _ => return fault("the journal ends too early"),
+            }
         }
-        if from <= end
-            && last
-                .as_ref()
-                .is_none_or(|l| l.position < end || !l.closes())
+        if let Some(proved) = waiting
+            && !each(proved)
         {
-            let at = self.segments.last().copied().unwrap_or(1);
-            return Err(Fault::Broken(broken(at, 0, "the journal ends too early")));
+            return Ok(());
         }
-        Ok(())
+        match &self.broken {
+            Some(b) => Err(Fault::Broken(b.clone())),
+            None => Ok(()),
+        }
     }
 
     /// The break found on opening, if any, is the one reported.
@@ -526,8 +590,8 @@ impl Journal {
 
     /// The last record of a closed segment.
     fn last_of(&self, first: u64) -> Result<Last, Fault> {
-        let mut file = File::open(self.path(first))?;
-        last_line(&mut file)?
+        let tail = File::open(self.path(first)).and_then(|mut file| last_line(&mut file));
+        tail.map_err(|e| reading(first, e))?
             .ok_or_else(|| "a closed segment ends with a whole record".to_owned())
             .and_then(|line| alone(&line))
             .map_err(|why| Fault::Broken(broken(first, 0, &why)))

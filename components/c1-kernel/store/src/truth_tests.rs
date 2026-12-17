@@ -30,14 +30,26 @@ fn two_segments(name: &str) -> (PathBuf, PathBuf) {
 
 /// Changes one record, the second, which no opening looks at.
 fn change_the_second(segment: &Path) -> Vec<u8> {
-    let good = fs::read(segment).unwrap();
-    let lines: Vec<&[u8]> = good.split_inclusive(|b| *b == b'\n').collect();
-    let second = String::from_utf8(lines[1].to_vec()).unwrap();
-    let second = second.replace("\"source\":\"direct\"", "\"source\":\"import\"");
-    let bad = [lines[0], second.as_bytes(), lines[2], lines[3]].concat();
-    assert_ne!(bad, good);
-    fs::write(segment, bad).unwrap();
-    good
+    change(segment, 1)
+}
+
+fn change(segment: &Path, line: usize) -> Vec<u8> {
+    write_into(
+        segment,
+        line,
+        "\"source\":\"direct\"",
+        "\"source\":\"import\"",
+    )
+}
+
+/// Writes `new` for `old` in one line of a segment; gives what it was.
+fn write_into(segment: &Path, line: usize, old: &str, new: &str) -> Vec<u8> {
+    let good = fs::read_to_string(segment).unwrap();
+    let mut lines: Vec<String> = good.split_inclusive('\n').map(str::to_owned).collect();
+    lines[line] = lines[line].replace(old, new);
+    assert_ne!(lines.concat(), good);
+    fs::write(segment, lines.concat()).unwrap();
+    good.into_bytes()
 }
 
 fn chain_broken(k: &Kernel) -> bool {
@@ -50,8 +62,8 @@ fn a_break_met_while_running_closes_writing_until_the_whole_chain_holds() {
     let good = change_the_second(&segment);
     let mut k = Kernel::open(&dir).unwrap();
     assert!(k.closed().is_none(), "opening does not look there");
-    // What comes before the break is given; the next reading is refused.
-    assert_eq!(k.changes(1, 10).unwrap().len(), 2);
+    // What comes before the break is given, the changed record never.
+    assert_eq!(k.changes(1, 10).unwrap(), [(1, action(1))]);
     assert!(chain_broken(&k));
     assert!(matches!(
         k.add(5, &[action(6)]),
@@ -72,6 +84,7 @@ fn a_break_met_while_running_closes_writing_until_the_whole_chain_holds() {
     );
     drop(k);
     // Opened again it is still closed: the whole chain is checked now.
+    assert!(dir.join("chain-broken").is_file());
     let k = Kernel::open(&dir).unwrap();
     assert!(chain_broken(&k));
     drop(k);
@@ -80,8 +93,63 @@ fn a_break_met_while_running_closes_writing_until_the_whole_chain_holds() {
         let k = Kernel::open(&dir).unwrap();
         assert!(k.closed().is_none());
     }
+    assert!(!dir.join("chain-broken").exists());
     let mut k = Kernel::open(&dir).unwrap();
     assert_eq!(k.add(5, &[action(6)]), Ok(6));
+}
+
+/// Asked for one record, the one changed: refused, not given as sound.
+#[test]
+fn a_changed_record_asked_alone_is_refused() {
+    let (dir, segment) = two_segments("alone");
+    change_the_second(&segment);
+    let k = Kernel::open(&dir).unwrap();
+    assert!(matches!(k.changes(2, 1), Err(Error::Broken(_))));
+    assert!(chain_broken(&k));
+}
+
+/// The last record is linked to by none, but the kernel knows what it wrote.
+#[test]
+fn the_last_record_changed_while_running_is_refused() {
+    let (dir, _) = two_segments("last");
+    let k = Kernel::open(&dir).unwrap();
+    change(&dir.join("journal/000000000005.journal"), 0);
+    assert!(matches!(k.changes(5, 1), Err(Error::Broken(_))));
+    assert!(chain_broken(&k));
+}
+
+#[test]
+fn a_segment_gone_closes_writing() {
+    let (dir, segment) = two_segments("gone");
+    let k = Kernel::open(&dir).unwrap();
+    fs::remove_file(&segment).unwrap();
+    assert!(matches!(k.changes(1, 10), Err(Error::Broken(_))));
+    assert!(chain_broken(&k));
+    drop(k);
+    assert!(chain_broken(&Kernel::open(&dir).unwrap()));
+}
+
+/// The open segment gone, and no one read: the next group is not written
+/// into a file without a name.
+#[test]
+fn the_open_segment_gone_takes_no_group() {
+    for gone in [true, false] {
+        let dir = folder("open-gone");
+        let mut k = born(&dir);
+        k.add(0, &[action(1)]).unwrap();
+        let open = dir.join("journal/000000000001.journal");
+        if gone {
+            fs::remove_file(&open).unwrap();
+        } else {
+            fs::write(&open, "").unwrap();
+        }
+        assert!(matches!(
+            k.add(1, &[action(2)]),
+            Err(AddError::WritingClosed(Closed::Chain(_)))
+        ));
+        drop(k);
+        assert!(chain_broken(&Kernel::open(&dir).unwrap()));
+    }
 }
 
 #[test]
@@ -207,6 +275,67 @@ fn a_redaction_stopped_half_way_is_finished_on_opening() {
     let k = Kernel::open(&dir).unwrap();
     assert_eq!(anywhere(&dir, b"Rahmawati"), Vec::<PathBuf>::new());
     given_as_redacted(&k);
+}
+
+/// Until the value is destroyed, no door gives it.
+#[test]
+fn a_value_redacted_and_not_yet_destroyed_waits() {
+    let dir = folder("waits");
+    let mut k = born(&dir);
+    k.add(0, &[named("Siti Rahmawati")]).unwrap();
+    let mut redaction = redaction();
+    (redaction.name, redaction.reason) = (None, None);
+    k.journal.append(&[redaction]).unwrap();
+    assert!(matches!(k.changes(1, 9), Err(Error::Behind)));
+    assert!(matches!(k.scan(|_, _| {}), Err(Error::Behind)));
+    k.add(2, &[action(3)]).unwrap();
+    given_as_redacted(&k);
+}
+
+/// The same, when the indexes are built again before they catch up.
+#[test]
+fn building_the_indexes_again_finishes_a_redaction() {
+    let dir = folder("built-again");
+    let mut k = born(&dir);
+    k.add(0, &[named("Siti Rahmawati")]).unwrap();
+    let mut redaction = redaction();
+    (redaction.name, redaction.reason) = (None, None);
+    k.journal.append(&[redaction]).unwrap();
+    k.register(&[Property::new(NAME, false, true)]).unwrap();
+    given_as_redacted(&k);
+    assert_eq!(anywhere(&dir, b"Rahmawati"), Vec::<PathBuf>::new());
+}
+
+/// A retraction that damage turned into a redaction destroys nothing, though
+/// the indexes are built again from the journal.
+#[test]
+fn a_changed_record_destroys_no_value() {
+    for long in [false, true] {
+        let dir = folder("turned");
+        let mut k = born(&dir);
+        let mut retraction = redaction();
+        retraction.facts[0].kind = FactKind::Retraction;
+        let mut group = vec![named("Siti Rahmawati"), retraction];
+        // More than the indexes take at once, or less.
+        group.extend((3..if long { 1200 } else { 5 }).map(|n| Action {
+            id: id(10_000 + n),
+            recorded: "2026-12-14T09:00:00+07:00".into(),
+            facts: Vec::new(),
+            ..action(3)
+        }));
+        k.add(0, &group).unwrap();
+        drop(k);
+        let segment = dir.join("journal/000000000001.journal");
+        let good = write_into(&segment, 1, "\"retraction\"", "\"redaction\"");
+        for file in ["index.sqlite", "index.sqlite-wal", "index.sqlite-shm"] {
+            let _ = fs::remove_file(dir.join(file));
+        }
+        assert!(chain_broken(&Kernel::open(&dir).unwrap()));
+        fs::write(&segment, good).unwrap();
+        let k = Kernel::open(&dir).unwrap();
+        assert!(k.closed().is_none());
+        assert_eq!(k.changes(1, 1).unwrap()[0].1, named("Siti Rahmawati"));
+    }
 }
 
 #[test]

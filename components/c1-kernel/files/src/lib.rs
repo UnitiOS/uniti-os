@@ -151,22 +151,22 @@ impl Files {
             params![fingerprint.as_str(), uploader.as_str(), at],
         )?;
         let path = self.path(&fingerprint);
-        if holds(&path, &fingerprint)? {
+        let folder = path.parent().unwrap_or(&self.dir);
+        if holds(&path, &fingerprint) {
             fs::remove_file(&tmp)?;
         } else {
-            let folder = path.parent().unwrap_or(&self.dir);
-            if !folder.is_dir() {
-                fs::create_dir_all(folder)?;
-                // The new folder's own name reaches the disk too.
-                sync_dir(&self.dir)?;
-            }
+            fs::create_dir_all(folder)?;
             fs::rename(&tmp, &path)?;
-            sync_dir(folder)?;
         }
+        // Its name and its folder's reach the disk, also when they were there
+        // already: an upload before this one may have failed just here.
+        sync_dir(folder)?;
+        sync_dir(&self.dir)?;
         Ok(fingerprint)
     }
 
-    /// Whether the store holds a file of this name.
+    /// Whether the store holds a file of this name. Its content is checked
+    /// when it is stored and when it is given, not here.
     pub fn has(&self, f: &Fingerprint) -> bool {
         self.path(f).is_file()
     }
@@ -188,10 +188,14 @@ impl Files {
         let mut file = match File::open(self.path(f)) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if unreadable(&e) => return Err(Error::Damaged(f.clone())),
             Err(e) => return Err(e.into()),
         };
-        if fingerprint_of(&mut file)? != f.as_str() {
-            return Err(Error::Damaged(f.clone()));
+        match fingerprint_of(&mut file) {
+            Ok(found) if found == f.as_str() => {}
+            Ok(_) => return Err(Error::Damaged(f.clone())),
+            Err(e) if unreadable(&e) => return Err(Error::Damaged(f.clone())),
+            Err(e) => return Err(e.into()),
         }
         file.seek(SeekFrom::Start(0))?;
         Ok(Some(file))
@@ -246,13 +250,19 @@ fn fingerprint_of(file: &mut File) -> io::Result<String> {
     }
 }
 
-/// Whether `path` is the file `f` names, unchanged.
-fn holds(path: &Path, f: &Fingerprint) -> io::Result<bool> {
-    match File::open(path) {
-        Ok(mut file) => Ok(fingerprint_of(&mut file)? == f.as_str()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e),
-    }
+/// Whether `path` is the file `f` names, unchanged, and on the disk. One that
+/// cannot be read is not: the true one takes its place.
+fn holds(path: &Path, f: &Fingerprint) -> bool {
+    File::open(path).is_ok_and(|mut file| {
+        fingerprint_of(&mut file).is_ok_and(|found| found == f.as_str()) && file.sync_all().is_ok()
+    })
+}
+
+/// Whether the failure is of the file itself — a damaged disk (`EIO`), rights
+/// taken away —, not of the moment, as too many files open.
+fn unreadable(e: &io::Error) -> bool {
+    const EIO: i32 = 5;
+    e.raw_os_error() == Some(EIO) || e.kind() == io::ErrorKind::PermissionDenied
 }
 
 /// Forces the names in a folder to the disk: a file made or renamed in it
@@ -317,6 +327,18 @@ mod tests {
         let mut back = files.fetch(&f).unwrap().unwrap();
         back.read_to_string(&mut text).unwrap();
         assert_eq!(text, "invoice 100");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_is_damaged_and_put_right_by_its_upload() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_, files) = store("unreadable");
+        let f = files.store(&b"invoice"[..], &id(1), 1000).unwrap();
+        fs::set_permissions(files.path(&f), fs::Permissions::from_mode(0o0)).unwrap();
+        assert!(matches!(files.fetch(&f), Err(Error::Damaged(_))));
+        files.store(&b"invoice"[..], &id(1), 1000).unwrap();
+        assert!(files.fetch(&f).unwrap().is_some());
     }
 
     #[test]

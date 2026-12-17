@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use kernel_form::{Action, Fact, FactKind, Id, Time, Value};
-use kernel_values::{Entry, Values};
+use kernel_values::{Entry, Kept, Values};
 
 use crate::tests::{action, born, folder, id};
 use crate::{AsOf, Error, Kernel, Kind, Match, Property, Search};
@@ -56,6 +56,13 @@ fn opening_again_and_again_loses_nothing_being_written() {
     assert_eq!(held, 50);
 }
 
+fn text_of(v: &Values, key: &str) -> String {
+    match v.get(key).unwrap() {
+        Some(Kept::Value(text)) => text,
+        other => panic!("{key}: {other:?}"),
+    }
+}
+
 fn lose_the_indexes(dir: &Path) {
     for file in ["index.sqlite", "index.sqlite-wal", "index.sqlite-shm"] {
         let _ = fs::remove_file(dir.join(file));
@@ -99,7 +106,7 @@ fn second_without_values(
         .facts
         .iter()
         .filter_map(|f| {
-            let value = change(&v.get(f.id.as_str()).unwrap().unwrap())?;
+            let value = change(&text_of(&v, f.id.as_str()))?;
             Some(Entry {
                 key: f.id.to_string(),
                 position: 2,
@@ -205,7 +212,7 @@ fn a_redacted_value_is_not_missing() {
     // the actions, which this question does not read.
     let mut v = Values::open(&dir.join("values.sqlite")).unwrap();
     let date = action(1).facts[1].id.clone();
-    let kept = v.get(date.as_str()).unwrap().unwrap();
+    let kept = text_of(&v, date.as_str());
     v.forget_after(0).unwrap();
     let entry = Entry {
         key: date.to_string(),
