@@ -46,7 +46,7 @@ Conventions it reads (CLAUDE.md, section 9):
     may call each is in callers.toml, from the specification;
   - the module `start` of a door crate is the program's alone: opening and
     assembling, never a way to what a door does;
-  - beside them a door crate offers types only;
+  - beside them a door crate offers types and constants only;
   - the shell is the component c14-web-shell, a TypeScript package.
 
 What is only for tests is not the system: it may use any door, and only
@@ -54,6 +54,7 @@ doors, and nothing of it is in a manifest.
 
 It tells an honest author of a mistake. It is no wall against one who hides a
 use on purpose: a name made by a macro, an address put together from pieces.
+Nor does it see a call made through an interface that the program hands over.
 
 Usage: check.py [repository]      (runs `cargo metadata` itself)
        check.py --metadata FILE [repository]
@@ -70,6 +71,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import door_crate
+import handles
 import reach
 import rust_source
 import shell
@@ -152,6 +154,9 @@ class Checker:
         self.shared = Component("shared", "shared", Path("shared"))
         self.program: list[Crate] = []
         self.owner: dict[str, Component] = {}
+        self.types = handles.Types(reaching={lib.replace("-", "_") for lib, kinds in reach.LIBRARIES.items() if kinds})
+        for crate in self.crates:
+            self.types.add(crate.name.replace("-", "_"), list(crate.sources.values()))
 
     def refuse(self, code: str, where: str, why: str) -> None:
         line = f"{code}: {where}: {why}"
@@ -242,7 +247,8 @@ class Checker:
                 w = source.words
                 for i in range(len(w) - 2):
                     if w[i].text == "include" and is_mark(w[i + 1], "!") \
-                            or is_mark(w[i], "[") and w[i + 1].text == "path" and is_mark(w[i + 2], "="):
+                            or w[i].kind == "mark" and w[i].text in "[,(" and w[i + 1].text == "path" \
+                            and is_mark(w[i + 2], "=") and i + 3 < len(w) and w[i + 3].kind == "text":
                         self.refuse("use.not_readable", self.at(path), "takes code from a file named by hand")
                     if w[i].text == "macro_export" and crate.name in self.owner:
                         self.refuse("use.not_readable", self.at(path), "offers a macro, which is in no door")
@@ -255,7 +261,7 @@ class Checker:
             if crate is None or self.owner.get(crate.name) is not comp or not comp.manifest:
                 continue
             lib = self.repo / crate.root / "src" / "lib.rs"
-            offered = door_crate.check(crate.name, lib, crate.sources, self.refuse)
+            offered = door_crate.check(crate.name, lib, crate.sources, self.types, self.refuse)
             listed = {int(o.get("door", -1)): o.get("name", "") for o in comp.manifest.get("offers", [])}
             for n in sorted(offered - listed.keys()):
                 self.refuse("door.offered_not_listed", comp.folder, f"door {n} is in the door crate and not in [[offers]]")
@@ -310,15 +316,10 @@ class Checker:
         if known is None:
             self.refuse("door.not_in_specification", user, f"uses door {n} of {folder}, which the specification does not number")
             return
-        callers = known["callers"]
-        if callers == "all":
-            allowed, whose = number != PROGRAM, "every component"
-        else:
-            callers = callers + known.get("sheet", [])
-            allowed, whose = number in callers, ", ".join(callers) or "none"
-        if not allowed:
+        callers = known["callers"] + known.get("sheet", [])
+        if number not in callers:
             code = "crossing.not_judge" if (folder, n) in CROSSINGS else "use.not_a_caller"
-            self.refuse(code, user, f"uses door {n} of {folder}; its callers in the specification: {whose}")
+            self.refuse(code, user, f"uses door {n} of {folder}; its callers in the specification: {', '.join(callers) or 'none'}")
 
     def uses(self, comp: Component) -> None:
         """What a component uses, against its manifest."""
@@ -348,14 +349,14 @@ class Checker:
     # ---- What is outside -----------------------------------------------------
 
     def addresses(self) -> None:
-        owners = reach.owners_of_content(self.repo)
+        of_content = reach.content(self.repo)
         for comp in [*self.components.values(), self.shared]:
             if comp.folder == SHELL or not comp.manifest:
                 continue
             named: dict[str, str] = {}
             for crate in comp.crates:
                 for path, source in crate.sources.items():
-                    for address in reach.addresses(source, owners):
+                    for address in reach.addresses(source, of_content):
                         named.setdefault(address, self.at(path))
             said = set(comp.manifest.get("addresses", []))
             for address in sorted(named.keys() - said):

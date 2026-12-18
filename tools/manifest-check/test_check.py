@@ -217,14 +217,15 @@ class TestWaysPast(unittest.TestCase):
             self.assertEqual(self.gate("use kernel::door_1; " + code, 1), [], code)
 
     def test_a_use_that_hides_its_door_is_refused(self):
-        for code in ("use kernel as k;", "use kernel::*;", "use kernel::{self as k};", "use kernel;", "extern crate kernel as k; use kernel::{self};",
+        for code in ("use kernel as k;", "use kernel::*;", "use kernel::{self as k};", "use kernel;", "extern crate kernel as k; fn f() { k::door_1::add() }",
+                     "use kernel::{self};",
                      "macro_rules! m { ($d:ident) => { kernel::$d::add() } }", "use kernel::{door_2, *};"):
             self.assertIn("use.not_readable", self.gate(code, 1), code)
         self.assertIn("crate.other_name", self.gate("use other::door_1;", 1, deps=[], renamed=["kernel"]))
         self.assertIn("crate.other_name", self.gate("", lib="kernel_2"))
 
     def test_code_taken_from_elsewhere_is_refused(self):
-        for code in ('include!("../../c1-kernel/x.rs");', '#[path = "../../x.rs"] mod x;'):
+        for code in ('include!("../../c1-kernel/x.rs");', '#[path = "../../x.rs"] mod x;', '#[cfg_attr(unix, path = "../x.rs")] mod x;'):
             self.assertIn("use.not_readable", self.gate("use kernel::door_1;" + code, 1), code)
 
     def test_a_door_is_offered_by_its_own_component(self):
@@ -236,6 +237,21 @@ class TestWaysPast(unittest.TestCase):
         self.ws.component("c13-presentation", "presentation", extra=uses("c1-kernel", 2),
                           deps=["kernel"], lib_rs="use kernel::door_2;\n")
         self.assertEqual(self.ws.codes(), ["use.not_a_caller"])
+
+    def test_the_graph_is_not_for_every_component(self):
+        """All, says the table: those its point 4 names."""
+        self.ws.component("c2-model-store", "model-store", extra='[[offers]]\ndoor = 3\nname = "A record"\n', lib_rs="pub mod door_3 {}\n")
+        self.ws.component("c13-presentation", "presentation", extra=uses("c2-model-store", 3), deps=["model-store"], lib_rs="use model_store::door_3;")
+        self.assertEqual(self.ws.codes(), ["use.not_a_caller"])
+        self.ws.component("c5-reactions-and-clock", "reactions-and-clock", extra=uses("c2-model-store", 3), deps=["model-store"], lib_rs="use model_store::door_3;")
+        self.ws.replace("presentation")
+        self.ws.write("components/c13-presentation/component.toml", manifest("presentation"))
+        self.assertEqual(self.ws.run(), [])
+
+    def test_the_evaluator_called_by_one_that_is_no_judge(self):
+        self.ws.component("c3-evaluator", "evaluator", extra='[[offers]]\ndoor = 1\nname = "Ask"\n', lib_rs="pub mod door_1 {}\n")
+        self.ws.component("c7-identity", "identity", extra=uses("c3-evaluator", 1), deps=["evaluator"], lib_rs="use evaluator::door_1;")
+        self.assertEqual(self.ws.codes(), ["crossing.not_judge"])
 
     def test_the_program_opens_and_crosses_nothing(self):
         self.ws.crate("uniti", "uniti", deps=["kernel"], lib_rs="use kernel::{start, Kernel};")
@@ -253,25 +269,48 @@ class TestWaysPast(unittest.TestCase):
         self.assertEqual(self.ws.codes(), ["crossing.not_judge"])
 
     def test_a_door_crate_offers_nothing_to_call_beside_its_doors(self):
-        right = "pub mod door_1 {}\npub mod door_2 { pub fn holds() {} }\npub struct Kernel(u8);\n"
+        right = "pub mod door_1 {}\npub mod door_2 { pub fn holds() {} }\npub struct Kernel(std::sync::Mutex<u8>);\n"
         for more in ("pub fn add() {}", 'pub unsafe extern "C" fn add() {}', "pub const fn add() {}", "pub mod inner {}", "pub use kernel_store;",
-                     "pub use kernel_store::*;", "pub use kernel_store::add;", "pub trait Adds {}", "impl Kernel { pub fn add(&self) {} }",
-                     "impl std::ops::Deref for Kernel { type Target = u8; }"):
+                     "pub use kernel_store::*;", "pub use kernel_store::add;", "pub trait Adds {}", "impl Kernel { pub fn add(&self) {} }", "impl<'a> Kernel { pub const fn add() {} }",
+                     "impl std::ops::Deref for Kernel { type Target = u8; }", "mod a { impl crate::Kernel { pub fn add(&self) {} } }"):
             self.ws.replace("kernel", lib_rs=right + more)
             self.assertEqual(self.ws.codes(), ["door.outside_a_door"], more)
-        self.ws.replace("kernel", lib_rs=right + "pub(crate) fn a() {} pub use kernel_store::{State, Error}; impl Kernel { fn a() {} } pub const A: u8 = 1;")
+        self.ws.replace("kernel", lib_rs=right + "pub(crate) fn a() {} pub use kernel_store::{State, Error}; impl Kernel { fn a() {} pub(crate) fn b() {} } pub const A: u8 = 1;"
+                        "pub struct Refused(&'static str); impl Refused { pub fn code(&self) -> &str { self.0 } } impl AsRef<str> for Refused {}")
         self.assertEqual(self.ws.run(), [])
 
     def test_a_handle_is_closed(self):
-        door = "pub use kernel_store::Kernel; pub mod door_2 {} pub mod door_1 { pub fn add(kernel: &mut Kernel, a: &[A]) -> u64 "
-        self.ws.replace("kernel", lib_rs=door + "{ kernel.add(a) } }")
-        self.assertEqual(self.ws.codes(), ["door.open_handle"])
-        self.ws.replace("kernel", lib_rs=door + "{ kernel.0.add(a) } }")
+        self.ws.crate("components/c1-kernel/values", "kernel-values", lib_rs="pub struct Values { lock: std::sync::Mutex<u8> }")
+        self.ws.crate("components/c1-kernel/store", "kernel-store", lib_rs="use kernel_values::Values; pub struct Kernel { values: Values }"
+                      " impl Kernel { pub fn add(&self) {} } pub struct State(u8); impl State { pub fn last(&self) {} }"
+                      " pub enum Error { Io(Box<dyn std::error::Error>) } impl std::error::Error for Error {} impl Error { pub fn code(&self) {} }")
+        doors = " pub mod door_2 {} pub mod door_1 { use crate::Kernel; pub fn add(kernel: &mut Kernel, a: &[A]) -> u64 { %s } }"
+        for given, how in (("pub use kernel_store::Kernel;", "kernel.add(a)"), ("pub use kernel_store::Kernel;", "kernel_store::Kernel::add(kernel)"),
+                           ("pub type Kernel = kernel_store::Kernel;", "kernel.add(a)"), ("pub struct Kernel(pub kernel_store::Kernel);", "kernel.0.add(a)"),
+                           ("pub struct Kernel { pub a: u8, pub inner: Vec<kernel_store::Kernel> }", "kernel.inner.add(a)"),
+                           ("use kernel_store as s; pub use s::Kernel;", "kernel.add(a)"),
+                           ("pub struct Kernel(kernel_store::Kernel); pub mod start { pub fn open() -> kernel_store::Kernel {} }", "kernel.0.add(a)")):
+            self.ws.replace("kernel", lib_rs=given + doors % how)
+            self.assertEqual(self.ws.codes(), ["door.open_handle"], given)
+        closed = "pub struct Kernel(kernel_store::Kernel); pub use kernel_store::{State, Error};"
+        self.ws.replace("kernel", lib_rs=closed + doors % "if a.is_empty() { return 0; } let b = a.clone(); kernel.0.add(a)")
         self.assertEqual(self.ws.run(), [])
+
+    def test_what_a_door_only_hands_on_is_the_door(self):
+        """A model only read holds no lock, and its methods pass the door."""
+        self.ws.crate("components/c1-kernel/store", "kernel-store", lib_rs="pub struct Model(u8); impl Model { pub fn card(&self) {} }")
+        for given in ("pub use kernel_store::Model;", "pub struct Model(u8); impl Model { pub fn card(&self) {} }"):
+            lib = given + " pub mod door_2 {} pub mod door_1 { use crate::Model; pub fn card(model: &Model, a: &Id) -> u8 { %s } }"
+            self.ws.replace("kernel", lib_rs=lib % "let a = a.clone(); model.card(a)")
+            self.assertIn(self.ws.codes(), (["door.open_handle"], ["door.outside_a_door"]), given)
+            self.ws.replace("kernel", lib_rs=lib % "if model.card() { return 1; } 2")
+            self.assertEqual(self.ws.run(), [], given)
 
     def test_reach_however_it_is_written(self):
         for code, kind in (("use std::{net};", "network"), ("use std::{fmt, net::{self, TcpStream}};", "network"), ("use std::os::unix::net::UnixStream;", "network"),
                            ("use std::os; type A = os::unix::net::UnixStream;", "network"), ("use std::fs as f;", "files"),
+                           ("use std::path::Path; fn f(p: &Path) -> bool { Path::exists(p) }", "files"), ("use std::net; use net::TcpStream;", "network"),
+                           ("fn f() -> bool { std::env::temp_dir().join(A).exists() }", "files"), ("mod a { use std::net as d; } mod b { use crate::x as d; }", "network"),
                            ("use std::path::Path; fn f(p: &Path) -> bool { p.exists() }", "files")):
             self.ws.replace("write-gate", lib_rs=code)
             said = self.ws.run()
@@ -279,14 +318,18 @@ class TestWaysPast(unittest.TestCase):
             self.assertTrue(said[0].startswith(f"reach.not_declared: c4-write-gate: {kind}"), said)
 
     def test_what_no_manifest_allows(self):
-        for code in ("use std::process::Command;", "use std::process; fn f() { process::Command::new(a) }"):
+        for code in ("use std::process::Command;", "use std::process; use process::Command;", "use std::process; fn f() { process::Command::new(a) }"):
             self.ws.replace("write-gate", lib_rs=code)
             self.assertEqual(self.ws.codes(), ["reach.not_allowed"], code)
-        for code in ("use std::*;", "use std as s;"):
+        for code in ("use std::*;", "use std as s;", "extern crate std as s; fn f() { s::process::Command::new(a) }"):
             self.ws.replace("write-gate", lib_rs=code)
-            self.assertEqual(self.ws.codes(), ["use.not_readable"], code)
+            self.assertIn("use.not_readable", self.ws.codes(), code)
         self.ws.replace("write-gate", lib_rs="use std::process; fn f() { process::exit(1) }", libs=["ureq"])
         self.assertEqual(self.ws.codes(), ["reach.library_not_known"])
+
+    def test_an_address_of_the_network_as_data(self):
+        self.ws.replace("write-gate", lib_rs="fn f(a: &str) -> bool { a.parse::<std::net::IpAddr>().is_ok() } use std::net::{SocketAddr, Ipv4Addr};")
+        self.assertEqual(self.ws.run(), [])
 
     def test_a_reach_declared_and_not_made(self):
         self.ws.write("components/c4-write-gate/component.toml", manifest("gate", "facts-in", files='["a file"]'))
@@ -302,18 +345,28 @@ class TestWaysPast(unittest.TestCase):
     def test_a_content_address_is_declared(self):
         self.ws.write("content/uniti-base/system@v1.json", "{}")
         for code, address in (('const A: &str = "uniti-base/system/person";', "uniti-base/system/person"), ('const A: &str = "uniti-base/system";', "uniti-base/system"),
-                              ('const A: &str = "alex/rental/customer";', "alex/rental/customer"), ('fn f() { g("read uniti-base/system/name of it") }', "uniti-base/system/name")):
+                              ('const A: &str = "uniti/party/name";', "uniti/party/name"), ('fn f() { g("read uniti-base/system/name of it") }', "uniti-base/system/name")):
             self.ws.write("components/c4-write-gate/component.toml", manifest("gate", "facts-in"))
             self.ws.replace("write-gate", lib_rs=code)
             self.assertEqual(self.ws.codes(), ["address.not_declared"], code)
             self.ws.write("components/c4-write-gate/component.toml", manifest("gate", "facts-in", addresses=f'["{address}"]'))
             self.assertEqual(self.ws.run(), [], code)
-        self.ws.replace("write-gate", lib_rs='const A: &str = "standard/type"; const B: &str = "text/html"; // alex/rental/name')
+        self.ws.replace("write-gate", lib_rs='const A: &str = "standard/type"; const B: &str = "text/html"; // uniti-base/system\n'
+                        'const C: &str = "api/v1/actions"; const D: &str = "uniti/preview"; const E: &str = "content/uniti-base/system@v1.json";')
         self.assertEqual(self.ws.codes(), ["address.declared_not_used"])
 
     def test_tests_are_not_the_system(self):
         """They may use any door, and only doors."""
         self.ws.write("components/c4-write-gate/door/src/story.rs", 'use kernel::door_2; const A: &str = "a/b/c";')
+        self.ws.write("components/c4-write-gate/door/src/story/deep.rs", "use std::fs;")
+        self.ws.write("components/c4-write-gate/door/src/whole.rs", "//! Help.\n#![cfg(test)]\nuse std::fs;")
+        for asked in ("all(test, unix)", "all(unix, test)"):
+            self.ws.replace("write-gate", lib_rs=f"#[cfg({asked})] mod tests {{ use std::fs; }}")
+            self.ws.write("components/c4-write-gate/door/src/story.rs", "")
+            self.ws.write("components/c4-write-gate/door/src/story/deep.rs", "")
+            self.assertEqual(self.ws.run(), [], asked)
+        self.ws.write("components/c4-write-gate/door/src/story/deep.rs", "use std::fs;")
+        self.ws.write("components/c4-write-gate/door/src/story.rs", 'use kernel::door_2; mod deep; const A: &str = "uniti-base/b/c";')
         code = "#[cfg(test)] mod story; #[cfg(test)] #[allow(x)] mod tests { use std::net; use kernel::{door_1, door_2}; }"
         self.ws.replace("write-gate", tests=["kernel"], lib_rs=code)
         self.assertEqual(self.ws.run(), [])
@@ -323,11 +376,20 @@ class TestWaysPast(unittest.TestCase):
 
     def test_what_is_not_only_for_tests_is_the_system(self):
         for code in ("#[cfg(test)] use a::{b, c}; use std::fs;", "#[cfg(not(test))] use std::fs;", "#[cfg(test)] fn f<A, B>(a: A) -> B {} use std::fs;",
-                     "#[cfg(test)] const A: [u8; 2] = [1, 2]; use std::fs;", "struct A { #[cfg(test)] a: u8, b: std::fs::File }", "#[cfg(test)] mod a; mod a { use std::fs; }"):
+                     "#[cfg(test)] const A: [u8; 2] = [1, 2]; use std::fs;", "struct A { #[cfg(test)] a: u8, b: std::fs::File }", "#[cfg(test)] mod a; mod a { use std::fs; }",
+                     "#[cfg(test)] const fn a() -> u8 { 1 } fn b() { let a = std::fs::read; }", "#[cfg(test)] pub(crate) const unsafe fn a() {} use std::fs;",
+                     "#[cfg(any(test, unix))] use std::fs;", "#[cfg(all(unix, not(test)))] use std::fs;", "#[cfg(test)] const { assert!(A) } use std::fs;",
+                     "#[cfg(test)] extern \"C\" { fn a(); } use std::fs;", "#[cfg(test)] macro_rules! a { () => {} } use std::fs;",
+                     "fn f() { #[cfg(test)] let a = B { b: 1 }; std::fs::read(a) }", "fn f() { #[cfg(test)] if a { b } std::fs::read(a) }"):
             self.ws.replace("write-gate", lib_rs=code)
             self.assertEqual(self.ws.codes(), ["reach.not_declared"], code)
         self.ws.write("components/c4-write-gate/door/src/a.rs", "use std::fs;")
         self.ws.replace("write-gate", lib_rs="#[cfg(test)] mod a; #[cfg(not(test))] mod a;")
+        self.assertEqual(self.ws.codes(), ["reach.not_declared"])
+        self.ws.write("components/c4-write-gate/door/src/main.rs", "mod a;")
+        self.ws.write("components/c4-write-gate/door/src/a.rs", "mod b;")
+        self.ws.write("components/c4-write-gate/door/src/a/b.rs", "use std::fs;")
+        self.ws.replace("write-gate", lib_rs="#[cfg(test)] mod a;")
         self.assertEqual(self.ws.codes(), ["reach.not_declared"])
 
 
@@ -344,11 +406,12 @@ class TestShell(unittest.TestCase):
         return self.ws.codes()
 
     def test_a_client_like_any_other(self):
-        self.assertEqual(self.said_of("src/a/page.tsx", 'import { b } from "../b"; import React from "react"; // a remark\nfetch("/api/page");\n'
+        self.assertEqual(self.said_of("src/a/page.tsx", 'import { b } from "../b"; import React from "react"; // see "https://example.org"\n/* (//a) */ fetch("/api/page");\n'
                                       'const svg = "http://www.w3.org/2000/svg";'), [])
 
     def test_another_address(self):
-        for text in ('fetch("https://example.org/x")', "new WebSocket(`wss://example.org`)", 'fetch("//example.org")'):
+        for text in ('fetch("https://example.org/x")', "new WebSocket(`wss://example.org`)", 'new WebSocket("ws://" + host)', 'const a = "/* "; fetch("https://example.org"); // */',
+                      'fetch("//example.org")'):
             self.assertEqual(self.said_of("src/a.ts", text), ["shell.other_address"], text)
         self.ws.write("components/c14-web-shell/src/a.ts", "")
         self.assertEqual(self.said_of("src/a.css", "a { background: url(https://example.org/a.png) }"), ["shell.other_address"])

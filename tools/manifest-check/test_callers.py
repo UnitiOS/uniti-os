@@ -36,6 +36,24 @@ NAMES = {
     "c10": "module lifecycle", "c11": "doors out", "c12": "read gate", "c13": "presentation",
     "program": "operator|operations|operator procedures",
 }
+# The components inside that call the graph directly for any of its doors (its
+# point 4); presentation calls door 48 only.
+INSIDE = {"c3", "c4", "c5", "c6", "c7", "c10", "c11", "c12"}
+# Doors a sheet names beside a component, and the caller does not call: a door
+# of a third component in the same words, or what another hands on to it.
+NOT_A_CALL: dict[tuple[str, str], set[str]] = {
+    ("c1-kernel", "1"): {"c5"},                 # the clock's own door 1
+    ("c4-write-gate", "4"): {"c7", "c13"},      # the read gate's door 4, the answer filtered
+    ("c5-reactions-and-clock", "1"): {"c3"},    # the evaluator's own door 1
+    ("c5-reactions-and-clock", "12"): {"c3"},   # its own door 12, called by the clock
+    ("c5-reactions-and-clock", "44"): {"c3"},   # the graph's, asked by the read gate
+    ("c7-identity", "1"): {"c4", "c12"},        # who acts and who reads, carried by the doors in
+    ("c7-identity", "4"): {"c5"},               # asked by the doors out
+    ("c7-identity", "12"): {"c10"},             # a confirmed act, handed to it by identity
+    ("c10-module-lifecycle", "4"): {"c6", "c13"},  # presentation's door 4
+    ("c10-module-lifecycle", "5"): {"c13"},     # presentation's own door 5
+    ("c12-read-gate", "6"): {"c11"},            # the doors out's own door 6
+}
 SHEETS = {p.name.split("-")[0]: p for p in (REPO / "docs" / "guide" / "components").glob("c*.md")}
 
 
@@ -51,6 +69,28 @@ def rows(component: str) -> dict[str, tuple[str, str]]:
             callers_at = next((i for i, c in enumerate(cells) if c in ("Callers", "Caller")), None)
         elif callers_at and re.fullmatch(r"\d+", cells[0]) and len(cells) > callers_at:
             found[cells[0]] = (cells[1], cells[callers_at])
+    return found
+
+
+def sheet(caller: str) -> dict[str, set[str]]:
+    """Of each component the caller's build sheet says it uses, the doors:
+    by their numbers, or by their names."""
+    text = SHEETS[caller].read_text(encoding="utf-8")
+    row = next(line for line in text.splitlines() if "**Doors it uses**" in line)
+    row = re.sub(r"\((?:[^()]*\[[^\]]*\]\([^)]*\))+[^()]*\)|\[[^\]]*\]\([^)]*\)", "", row)
+    found: dict[str, set[str]] = {}
+    parts = re.split(r"\*\*[^*]*\((C\d+)\)[^*]*\*\*", row)
+    for number, said in zip(parts[1::2], parts[2::2]):
+        component = next((c for c in TABLES if c.split("-")[0] == number.lower()), None)
+        if component is None:
+            continue
+        doors = found.setdefault(component, set())
+        for several in re.findall(r"\bdoors? ((?:\d+(?: – \d+)?(?:, and |, | and )?)+)", said):
+            for first, last in re.findall(r"(\d+)(?: – (\d+))?", several):
+                doors |= {str(n) for n in range(int(first), int(last or first) + 1)}
+        for n, (cell, _) in rows(component).items():
+            if (name := re.match(r"\*\*([^*]+)\*\*", cell)) and name[1].lower() in said.lower():
+                doors.add(n)
     return found
 
 
@@ -78,13 +118,17 @@ class TestCallers(unittest.TestCase):
             table = rows(component)
             for n, door in doors.items():
                 said = table[n][1]
-                for caller in door["callers"] if door["callers"] != "all" else []:
+                if re.match(r"(All|Every component)\b", said):
+                    # Those the graph's point 4 names, the caller's own sheet
+                    # naming no door there against it.
+                    self.assertLessEqual(set(door["callers"]), INSIDE, f"{component} {n}")
+                    continue
+                for caller in door["callers"]:
                     self.assertTrue(names(said, caller), f"{component} {n}: {caller} is not in: {said}")
-                if door["callers"] == "all":
-                    self.assertRegex(said, r"^(All|Every component)\b", f"{component} {n}")
                 for caller in door.get("sheet", []):
-                    self.assertFalse(names(said, caller), f"{component} {n}: {caller} is in the table")
-                    self.assertIn("Doors it uses", SHEETS[caller].read_text(encoding="utf-8"))
+                    with self.subTest(door=(component, n), caller=caller):
+                        self.assertFalse(names(said, caller), "it is in the table")
+                        self.assertIn(n, sheet(caller).get(component, set()), "its sheet does not name the door")
 
     def test_no_caller_named_there_is_left_out(self):
         """A component's number in the row that is not in the list. The
@@ -92,14 +136,24 @@ class TestCallers(unittest.TestCase):
         for component, doors in self.callers.items():
             table = rows(component)
             for n, door in doors.items():
-                if door["callers"] == "all":
-                    continue
                 # A link names a source, not a caller.
                 said = re.sub(r"\[[^\]]*\]\([^)]*\)", "", table[n][1])
                 found = {c.lower() for c in re.findall(r"\bC\d+\b", said)}
                 extra = found - set(door["callers"]) - set(door.get("sheet", [])) - {component.split("-")[0]}
                 with self.subTest(door=(component, n)):
                     self.assertEqual(extra, NOT_CALLERS.get((component, n), set()), f"{component} {n}: {said}")
+
+    def test_no_door_a_sheet_names_is_left_out(self):
+        """What the caller's build sheet says it uses, it may."""
+        for caller in SHEETS.keys() - {"c14"}:  # the shell uses them as any client
+            for component, doors in sheet(caller).items():
+                for n in doors:
+                    with self.subTest(caller=caller, door=(component, n)):
+                        # The graph's door 1 is the module lifecycle's to offer.
+                        by = "c10-module-lifecycle" if (component, n) == ("c2-model-store", "1") else component
+                        door = self.callers[by].get(n, {"callers": []})
+                        if caller not in NOT_A_CALL.get((component, n), set()):
+                            self.assertIn(caller, door["callers"] + door.get("sheet", []))
 
 
 if __name__ == "__main__":
