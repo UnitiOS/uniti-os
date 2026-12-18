@@ -129,8 +129,12 @@ A hook ([`.claude/hooks/guard_paths.py`](.claude/hooks/guard_paths.py)) refuses 
 
 - A component is the folder `components/c<N>-<name>/`, named as its file in the specification (`c1-kernel`, `c4-write-gate`, …), with its manifest **`component.toml`** (D-394).
 - **Its door crate is the crate named `<name>`** (folder `door/`); its other crates are named `<name>-<part>`.
-- **A door is a public module `door_<number>`** of the door crate, numbered as in the component's "Its doors"; another component uses it by the path `<name>::door_<number>`, and lists it in `[[uses]]`.
-- The shared folder is `shared/`, with a manifest of its own. **The program** that assembles the components is `uniti/`, and build tools are under `tools/`: neither is a component, and both use only door crates.
+- **A door is a public module `door_<number>`** of the door crate, numbered as in the component's "Its doors"; another component uses it by the path `<name>::door_<number>`, and lists it in `[[uses]]`. **Who may call each door** is in [`callers.toml`](tools/manifest-check/callers.toml), copied from the specification and held against it by a test: a door new in the specification, or a new caller, is added there.
+- *B-4:* **The door crate offers nothing to call outside its doors**: beside them types only, and a handle that the doors take is closed — no method, nothing inside shown. One module more, `start`, opens and assembles; it is the program's alone.
+- *B-4:* **A door is used by its own name**: no other name for the crate, no `*`, no `pub use` of another component's door.
+- The shared folder is `shared/`, with a manifest of its own. **The program** that assembles the components is `uniti/`, and build tools are under `tools/`: neither is a component, and both use only door crates. The shell is `components/c14-web-shell/`, a TypeScript package with a manifest and no crate.
+- **Tests are not the system** (B-4): they may use any door, and only doors; nothing of them is in a manifest.
+- **A library added** says what it reaches outside in [`reach.py`](tools/manifest-check/reach.py), as its review found.
 - A crossing is made only by its judge: the kernel's door 1 by the write gate, the graph's door 49 by the module lifecycle, the evaluator's answering doors never by the doors in, the doors out, or presentation.
 
 ## 10. Practice of coding

@@ -7,12 +7,48 @@
 //! Each door is a public module `door_<number>`, numbered as in that table,
 //! and listed in `component.toml` (D-324, D-394).
 //!
-//! **Opening an organisation's kernel** — [`Kernel::open`] on its folder —
-//! is the program's, when it starts; giving birth to one is door 9. It is
-//! open once at a time: a second opening is refused (F-21).
+//! **What a kernel is given as, [`Kernel`], is closed**: it has no method and
+//! shows nothing of what is inside, so that a kernel is touched only through
+//! a door, and every use names its door (B-4):
+//!
+//! ```
+//! fn position(kernel: &kernel::Kernel) -> u64 {
+//!     kernel::door_13::state(kernel).last
+//! }
+//! ```
+//!
+//! Nothing is added by one that only holds it:
+//!
+//! ```compile_fail
+//! fn past_the_gate(kernel: &mut kernel::Kernel, actions: &[kernel::Action]) {
+//!     let _ = kernel.add(0, actions);
+//! }
+//! ```
+//!
+//! ```compile_fail
+//! fn past_the_gate(kernel: &mut kernel::Kernel, actions: &[kernel::Action]) {
+//!     let _ = kernel.0.add(0, actions);
+//! }
+//! ```
 
 pub use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, Value};
-pub use kernel_store::{AsOf, Closed, Error, Holding, Kernel};
+pub use kernel_store::{AsOf, Closed, Error, Holding};
+
+/// An organisation's kernel, open: given to the doors, and nothing else.
+pub struct Kernel(kernel_store::Kernel);
+
+/// **The program's alone**, when it starts: opening what the doors then
+/// serve. Not a door — the specification numbers none for it —, and no
+/// component uses it (B-4).
+pub mod start {
+    use crate::{Error, Kernel};
+
+    /// The kernel kept in `folder`; giving birth to one is door 9. It is
+    /// open once at a time: a second opening is refused (F-21).
+    pub fn open(folder: &std::path::Path) -> Result<Kernel, Error> {
+        kernel_store::Kernel::open(folder).map(Kernel)
+    }
+}
 
 /// **Door 1 — add an action**, or a group of actions in order, all or
 /// nothing, under the order guard: the group follows position `follows`, or
@@ -28,7 +64,7 @@ pub mod door_1 {
     /// Adds the group; gives the position of its first action — 1 for the
     /// first action of a kernel.
     pub fn add(kernel: &mut Kernel, follows: u64, actions: &[Action]) -> Result<u64, AddError> {
-        kernel.add(follows, actions)
+        kernel.0.add(follows, actions)
     }
 
     /// The action of `actor` that holds the request key `key`: its position
@@ -38,7 +74,7 @@ pub mod door_1 {
         actor: &Id,
         key: &str,
     ) -> Result<Option<(u64, Id)>, Error> {
-        kernel.by_request_key(actor, key)
+        kernel.0.by_request_key(actor, key)
     }
 }
 
@@ -51,7 +87,7 @@ pub mod door_2 {
     use crate::{Error, Holding, Kernel};
 
     pub fn holds(kernel: &Kernel, asks: &[Ask]) -> Result<Vec<Vec<Holding>>, Error> {
-        kernel.holds(asks)
+        kernel.0.holds(asks)
     }
 }
 
@@ -68,7 +104,7 @@ pub mod door_3 {
     /// In order of the entities' identifiers; an entity with nothing in
     /// force, or let through, is left out.
     pub fn scan(kernel: &Kernel, scan: &Scan) -> Result<Vec<(Id, Vec<Holding>)>, Error> {
-        kernel.with_property(scan)
+        kernel.0.with_property(scan)
     }
 }
 
@@ -88,7 +124,7 @@ pub mod door_4 {
         until: &Time,
         r: AsOf,
     ) -> Result<Vec<Period>, Error> {
-        kernel.history(entity, property, from, until, r)
+        kernel.0.history(entity, property, from, until, r)
     }
 }
 
@@ -103,7 +139,7 @@ pub mod door_5 {
         t: &Time,
         r: AsOf,
     ) -> Result<Vec<(String, Vec<Holding>)>, Error> {
-        kernel.entity(entity, t, r)
+        kernel.0.entity(entity, t, r)
     }
 }
 
@@ -115,7 +151,7 @@ pub mod door_6 {
 
     /// Up to `most` actions from position `from`.
     pub fn changes(kernel: &Kernel, from: u64, most: usize) -> Result<Vec<(u64, Action)>, Error> {
-        kernel.changes(from, most)
+        kernel.0.changes(from, most)
     }
 }
 
@@ -136,7 +172,7 @@ pub mod door_7 {
         uploader: &Id,
         at: i64,
     ) -> Result<Fingerprint, Error> {
-        kernel.store_file(content, uploader, at)
+        kernel.0.store_file(content, uploader, at)
     }
 
     /// Whether `actor` uploaded it within the waiting time before `at`.
@@ -146,21 +182,21 @@ pub mod door_7 {
         actor: &Id,
         at: i64,
     ) -> Result<bool, Error> {
-        kernel.held_for(file, actor, at)
+        kernel.0.held_for(file, actor, at)
     }
 
     pub fn fetch(kernel: &Kernel, file: &Fingerprint) -> Result<Option<std::fs::File>, Error> {
-        kernel.fetch_file(file)
+        kernel.0.fetch_file(file)
     }
 
     /// Every action that names it, whole.
     pub fn holders(kernel: &Kernel, file: &Fingerprint) -> Result<Vec<(u64, Action)>, Error> {
-        kernel.file_holders(file)
+        kernel.0.file_holders(file)
     }
 
     /// The files no action names, past their waiting time at `now`.
     pub fn remove_orphans(kernel: &mut Kernel, now: i64) -> Result<Vec<Fingerprint>, Error> {
-        kernel.remove_orphans(now)
+        kernel.0.remove_orphans(now)
     }
 }
 
@@ -176,18 +212,18 @@ pub mod door_9 {
     /// An empty kernel in a folder that holds none; its zone an offset,
     /// such as `+07:00`.
     pub fn birth(folder: &std::path::Path, kind: Kind, zone: &str) -> Result<Kernel, Error> {
-        Kernel::birth(folder, kind, zone)
+        kernel_store::Kernel::birth(folder, kind, zone).map(Kernel)
     }
 
     /// For every property address a module version brings: one value or
     /// many, never changed; whether it is searchable, as the version says.
     pub fn register(kernel: &mut Kernel, properties: &[Property]) -> Result<(), Error> {
-        kernel.register(properties)
+        kernel.0.register(properties)
     }
 
     /// Only while no fact has a date as its valid time.
     pub fn correct_zone(kernel: &mut Kernel, zone: &str) -> Result<(), Error> {
-        kernel.correct_zone(zone)
+        kernel.0.correct_zone(zone)
     }
 }
 
@@ -203,7 +239,7 @@ pub mod door_10 {
         r: AsOf,
         properties: Option<&[String]>,
     ) -> Result<Vec<Vec<Holding>>, Error> {
-        kernel.referring(referred, t, r, properties)
+        kernel.0.referring(referred, t, r, properties)
     }
 }
 
@@ -218,7 +254,7 @@ pub mod door_11 {
     use crate::{Error, Kernel};
 
     pub fn search(kernel: &Kernel, search: &Search) -> Result<Vec<Found>, Error> {
-        kernel.search(search)
+        kernel.0.search(search)
     }
 }
 
@@ -230,6 +266,6 @@ pub mod door_13 {
     use crate::Kernel;
 
     pub fn state(kernel: &Kernel) -> State {
-        kernel.state()
+        kernel.0.state()
     }
 }
