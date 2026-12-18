@@ -26,7 +26,10 @@ pub struct Set {
     pub action_kinds: BTreeMap<Address, crate::LinkedActionKind>,
     /// The read rules, their names resolved (D-82).
     pub read_rules: BTreeMap<Address, crate::LinkedReadRule>,
+    pub helpers: BTreeMap<Address, LinkedHelper>,
     pub findings: Vec<Finding>,
+    /// What an author is told and nothing is refused for.
+    pub warnings: Vec<Finding>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +55,18 @@ pub struct Property {
     pub personal: Option<bool>,
     pub named_only: bool,
     pub setting: bool,
+    /// How many parameters it takes: a computed property only.
+    pub parameters: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkedHelper {
+    pub module: String,
+    pub concept: Option<Address>,
+    /// Its card names a concept, found or not.
+    pub of_a_concept: bool,
+    pub parameters: usize,
+    pub result: Option<LinkedType>,
 }
 
 /// A value type whose `to` is resolved to an address.
@@ -85,18 +100,46 @@ pub struct Applies {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     Concept,
+    /// Recorded.
     Property,
+    Computed,
+    Helper,
     ChoiceList,
     Choice,
     Action,
     Other,
+    /// Only wanted, never what a name is: recorded or computed.
+    AnyProperty,
+}
+
+/// What a name written in a module points to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Found {
+    /// Content of the kind wanted.
+    One(Address, Kind),
+    /// Content of another kind.
+    Other(Address, Kind),
+    /// Content of several modules: their kinds.
+    Many(Vec<Kind>),
+    None,
 }
 
 impl Kind {
-    fn word(self) -> &'static str {
+    /// Whether content of this kind is what is wanted.
+    fn is(self, want: Kind) -> bool {
+        match want {
+            Kind::AnyProperty => matches!(self, Kind::Property | Kind::Computed),
+            want => self == want,
+        }
+    }
+
+    pub(crate) fn word(self) -> &'static str {
         match self {
             Kind::Concept => "a concept",
-            Kind::Property => "a property",
+            Kind::Property => "a recorded property",
+            Kind::Computed => "a computed property",
+            Kind::AnyProperty => "a property",
+            Kind::Helper => "a helper",
             Kind::ChoiceList => "a choice list",
             Kind::Choice => "a choice",
             Kind::Action => "a kind of action",
@@ -111,7 +154,9 @@ fn names(m: &Module) -> BTreeMap<String, Kind> {
     for (name, card) in m.cards.iter().flatten() {
         let kind = match &card.body {
             Body::Concept { .. } => Kind::Concept,
-            Body::Property(_) | Body::Computed(_) => Kind::Property,
+            Body::Property(_) => Kind::Property,
+            Body::Computed(_) => Kind::Computed,
+            Body::Helper(_) => Kind::Helper,
             Body::ChoiceList { choices, .. } => {
                 for c in choices.iter().flatten() {
                     out.insert(c.clone(), Kind::Choice);
@@ -140,12 +185,23 @@ pub(crate) struct Linker<'a> {
 
 impl Linker<'_> {
     pub(crate) fn bad(&mut self, m: &Module, path: &str, check: &'static str, message: String) {
+        let f = self.finding(m, path, check, message);
+        self.findings.push(f);
+    }
+
+    pub(crate) fn finding(
+        &self,
+        m: &Module,
+        path: &str,
+        check: &'static str,
+        message: String,
+    ) -> Finding {
         let at = format!(
             "{}@{}",
             m.address.as_deref().unwrap_or("?"),
             m.version.as_deref().unwrap_or("?")
         );
-        self.findings.push(Finding {
+        Finding {
             check,
             path: if path.is_empty() {
                 at
@@ -153,7 +209,7 @@ impl Linker<'_> {
                 format!("{at}: {path}")
             },
             message,
-        });
+        }
     }
 
     /// The modules a name written in `m` may point to: `m` itself and the
@@ -166,8 +222,37 @@ impl Linker<'_> {
             .collect()
     }
 
+    /// What a name written in `m` points to (appendix A §2.5).
+    pub(crate) fn lookup(&self, m: &Module, writing: &str, want: Kind) -> Found {
+        let mut found: Vec<(Address, Kind)> = Vec::new();
+        for v in self.visible(m) {
+            let name = match writing.rsplit_once('/') {
+                Some((module, name)) if module == v => name,
+                Some(_) => continue,
+                None => writing,
+            };
+            if let Some(k) = self.names[&v].get(name) {
+                found.push((format!("{v}/{name}"), *k));
+            }
+        }
+        match found.as_slice() {
+            [] => Found::None,
+            [(a, k)] if k.is(want) => Found::One(a.clone(), *k),
+            [(a, k)] => Found::Other(a.clone(), *k),
+            many => Found::Many(many.iter().map(|(_, k)| *k).collect()),
+        }
+    }
+
+    /// Whether a module visible from `m` has content of this kind and name.
+    pub(crate) fn sees(&self, m: &Module, name: &str, kind: Kind) -> bool {
+        let visible = self.visible(m);
+        visible
+            .iter()
+            .any(|v| self.names[v].get(name).is_some_and(|k| k.is(kind)))
+    }
+
     /// A name written in `m`, resolved to the address of content of the
-    /// kind wanted (appendix A §2.5).
+    /// kind wanted.
     pub(crate) fn resolve(
         &mut self,
         m: &Module,
@@ -188,65 +273,23 @@ impl Linker<'_> {
         want: Kind,
         check: &'static str,
     ) -> Option<Address> {
-        let visible = self.visible(m);
-        let (module, name) = match writing.rsplit_once('/') {
-            Some((module, name)) => {
-                if !visible.iter().any(|v| v == module) {
-                    self.bad(
-                        m,
-                        path,
-                        check,
-                        format!("{writing}: the module {module} is not this module or one it uses"),
-                    );
-                    return None;
-                }
-                (module.to_string(), name.to_string())
-            }
-            None => {
-                let found: Vec<&String> = visible
-                    .iter()
-                    .filter(|v| self.names[*v].contains_key(writing))
-                    .collect();
-                match found.as_slice() {
-                    [one] => ((*one).clone(), writing.to_string()),
-                    [] => {
-                        self.bad(
-                            m,
-                            path,
-                            check,
-                            format!("{writing} is in neither this module nor one it uses"),
-                        );
-                        return None;
-                    }
-                    _ => {
-                        self.bad(
-                            m,
-                            path,
-                            "NOTATION-9",
-                            format!("{writing} is in more than one module: write its full address"),
-                        );
-                        return None;
-                    }
-                }
-            }
+        let (check, message) = match self.lookup(m, writing, want) {
+            Found::One(a, _) => return Some(a),
+            Found::Other(_, k) => (
+                check,
+                format!("{writing} is {}, not {}", k.word(), want.word()),
+            ),
+            Found::Many(_) => (
+                "NOTATION-9",
+                format!("{writing} is in more than one module: write its full address"),
+            ),
+            Found::None => (
+                check,
+                format!("{writing} is in neither this module nor one it uses"),
+            ),
         };
-        match self.names[&module].get(&name) {
-            Some(k) if *k == want => Some(format!("{module}/{name}")),
-            Some(k) => {
-                let k = *k;
-                self.bad(
-                    m,
-                    path,
-                    check,
-                    format!("{writing} is {}, not {}", k.word(), want.word()),
-                );
-                None
-            }
-            None => {
-                self.bad(m, path, check, format!("{writing}: {module} has no {name}"));
-                None
-            }
-        }
+        self.bad(m, path, check, message);
+        None
     }
 
     pub(crate) fn value_type(&mut self, m: &Module, path: &str, t: &ValueType) -> LinkedType {
@@ -362,6 +405,7 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
                             personal: p.personal,
                             named_only: p.named_only,
                             setting: p.setting,
+                            parameters: 0,
                         },
                     );
                 }
@@ -391,6 +435,7 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
                             personal: c.rule.personal,
                             named_only: c.named_only,
                             setting: false,
+                            parameters: c.parameters.as_ref().map_or(0, Vec::len),
                         },
                     );
                 }
@@ -436,35 +481,28 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
                 }
                 Body::Contribution(c) => {
                     if let Some((concept, property)) = &c.to {
-                        l.resolve(m, &format!("{path}.to.concept"), concept, Kind::Concept);
-                        if let Some(property) =
-                            l.resolve(m, &format!("{path}.to.property"), property, Kind::Property)
-                        {
-                            let (of, short) = property.rsplit_once('/').unwrap_or_default();
-                            let open = l
-                                .members
-                                .get(of)
-                                .and_then(|m| m.cards.as_ref()?.get(short))
-                                .is_some_and(
-                                    |c| matches!(&c.body, Body::Computed(c) if c.open == Some(true)),
-                                );
-                            if open {
-                                set.contributions.entry(property).or_default().push(address);
-                            } else {
-                                l.bad(
-                                    m,
-                                    &format!("{path}.to.property"),
-                                    "CALC-32",
-                                    format!("{property} is not an open computed property: nothing is contributed to it"),
-                                );
-                            }
-                        }
+                        contribution(&mut l, &mut set, m, &path, address, (concept, property));
                     }
                 }
                 Body::Helper(h) => {
-                    if let Some(concept) = &h.concept {
-                        l.resolve(m, &format!("{path}.concept"), concept, Kind::Concept);
-                    }
+                    let concept = h
+                        .concept
+                        .as_ref()
+                        .and_then(|c| l.resolve(m, &format!("{path}.concept"), c, Kind::Concept));
+                    let result = h
+                        .result
+                        .as_ref()
+                        .map(|t| l.value_type(m, &format!("{path}.result"), t));
+                    set.helpers.insert(
+                        address,
+                        LinkedHelper {
+                            module: module.clone(),
+                            concept,
+                            of_a_concept: h.concept.is_some(),
+                            parameters: h.parameters.as_ref().map_or(0, Vec::len),
+                            result,
+                        },
+                    );
                 }
                 Body::Constraint(c) => {
                     if let Some(concept) = &c.concept {
@@ -483,6 +521,8 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
                 continue;
             };
             for (prop, a) in props {
+                // A computed property applies to the concept of its card, and
+                // to no other (CALC-4).
                 let Some(prop_address) =
                     l.resolve(m, &format!("{path}.{prop}"), prop, Kind::Property)
                 else {
@@ -540,7 +580,7 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
             };
             let path = format!("content.{name}.title");
             let concept = format!("{module}/{name}");
-            let found = l.resolve(m, &path, title, Kind::Property);
+            let found = l.resolve(m, &path, title, Kind::AnyProperty);
             let fits = found.as_ref().is_some_and(|p| {
                 let stated = set
                     .applies
@@ -578,6 +618,7 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
     // The system's forms of stage 1, once effective lists and what applies
     // are known.
     crate::system::link(&mut l, &mut set, &members);
+    set.warnings = crate::rules::check(&mut l, &set, &members);
     // Parents: no loop (CONCEPT-10).
     for start in set.concepts.keys() {
         let mut seen = vec![start.clone()];
@@ -605,6 +646,41 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
     set.fingerprint = set_fingerprint(&set.modules);
     set.findings = l.findings;
     set
+}
+
+/// A contribution gathered for the open computed property it names — of the
+/// concept it names, the property's own (CALC-32).
+fn contribution(
+    l: &mut Linker,
+    set: &mut Set,
+    m: &Module,
+    path: &str,
+    address: Address,
+    (concept, property): (&str, &str),
+) {
+    let at = format!("{path}.to.concept");
+    let concept = l.resolve(m, &at, concept, Kind::Concept);
+    let to = format!("{path}.to.property");
+    let Some(property) = l.resolve(m, &to, property, Kind::AnyProperty) else {
+        return;
+    };
+    let (of, short) = property.rsplit_once('/').unwrap_or_default();
+    let card = l.members.get(of).and_then(|m| m.cards.as_ref()?.get(short));
+    if !card.is_some_and(|c| matches!(&c.body, Body::Computed(c) if c.open == Some(true))) {
+        let why =
+            format!("{property} is not an open computed property: nothing is contributed to it");
+        return l.bad(m, &to, "CALC-32", why);
+    }
+    if let Some(concept) = concept {
+        let own = |(c, props): (&Address, &BTreeMap<Address, Applies>)| {
+            *c != concept && props.contains_key(&property)
+        };
+        if set.applies.iter().any(own) {
+            let why = format!("{property} is not a computed property of {concept}");
+            return l.bad(m, &at, "CALC-32", why);
+        }
+    }
+    set.contributions.entry(property).or_default().push(address);
 }
 
 /// A bridge to content of a module in the set: it exists, and is of the

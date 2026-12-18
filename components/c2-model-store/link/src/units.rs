@@ -1,0 +1,107 @@
+//! A unit written in a module, judged against a quantity (VALUE-5, CALC-24,
+//! NOTATION-8), from the one table of units (`shared::unit`, F-20).
+
+use model_store_ir::Powers;
+use shared::unit::{Group, UNITS, place};
+use std::collections::BTreeMap;
+
+/// What a unit measures.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Measures {
+    /// A quantity, `{money: 1, duration: -1}` for IDR/day; empty for none.
+    Quantity(Powers),
+    /// None: different units of one quantity do not cancel each other, as in
+    /// IDR·hour/day (`form/06` §2.8).
+    Nothing,
+}
+
+/// The group of a unit's code; an unknown code is the error.
+pub(crate) fn group(code: &str) -> Result<Group, String> {
+    place(code)
+        .map(|n| UNITS[n].group)
+        .ok_or_else(|| format!("{code:?} is not a unit of the list of units"))
+}
+
+fn quantity(group: Group) -> &'static str {
+    match group {
+        Group::Money(_) => "money",
+        Group::Time | Group::Calendar => "duration",
+        Group::Mass => "mass",
+        Group::Length => "length",
+    }
+}
+
+/// The quantity of a unit, its codes held against the list.
+pub(crate) fn measures(unit: &Powers) -> Result<Measures, String> {
+    let mut out = Powers::new();
+    let mut above: BTreeMap<&str, bool> = BTreeMap::new();
+    let mut nothing = false;
+    for (code, power) in unit {
+        let name = quantity(group(code)?);
+        *out.entry(name.to_string()).or_insert(0) += power;
+        nothing |= *above.entry(name).or_insert(*power > 0) != (*power > 0);
+    }
+    out.retain(|_, p| *p != 0);
+    Ok(if nothing {
+        Measures::Nothing
+    } else {
+        Measures::Quantity(out)
+    })
+}
+
+/// A unit or a quantity as text, for a finding: `IDR/day`, `money/duration`.
+pub(crate) fn written(powers: &Powers) -> String {
+    let side = |above: bool| -> String {
+        powers
+            .iter()
+            .filter(|(_, p)| (**p > 0) == above)
+            .map(|(c, p)| match p.unsigned_abs() {
+                1 => c.clone(),
+                n => format!("{c}^{n}"),
+            })
+            .collect::<Vec<_>>()
+            .join("·")
+    };
+    match (side(true), side(false)) {
+        (a, b) if a.is_empty() && b.is_empty() => "no unit".into(),
+        (a, b) if b.is_empty() => a,
+        (a, b) if a.is_empty() => format!("1/{b}"),
+        (a, b) => format!("{a}/{b}"),
+    }
+}
+
+/// Multiplies two units or two quantities; `times` is -1 to divide.
+pub(crate) fn multiplied(a: &Powers, b: &Powers, times: i64) -> Powers {
+    let mut out = a.clone();
+    for (k, p) in b {
+        *out.entry(k.clone()).or_insert(0) += p * times;
+    }
+    out.retain(|_, p| *p != 0);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn powers(p: &[(&str, i64)]) -> Powers {
+        p.iter().map(|(k, n)| (k.to_string(), *n)).collect()
+    }
+
+    /// As the reference calculator's `quantity_of`.
+    #[test]
+    fn a_unit_measures_its_quantity_or_nothing() {
+        let rate = powers(&[("IDR", 1), ("day", -1)]);
+        assert_eq!(
+            measures(&rate),
+            Ok(Measures::Quantity(powers(&[
+                ("money", 1),
+                ("duration", -1)
+            ])))
+        );
+        let hours = powers(&[("IDR", 1), ("day", -1), ("hour", 1)]);
+        assert_eq!(measures(&hours), Ok(Measures::Nothing));
+        assert!(measures(&powers(&[("days", 1)])).is_err());
+        assert_eq!(written(&rate), "IDR/day");
+    }
+}

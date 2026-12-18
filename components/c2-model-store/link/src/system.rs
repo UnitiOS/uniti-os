@@ -3,14 +3,15 @@
 //! `action_kind.1`, `action_kind.2`, `action_kind.3`, `action_kind.6`,
 //! `read_rule.4`, and `setting.1` for the default of a setting.
 //!
-//! Units are judged against quantities with door 5 (unit → quantity);
-//! until then a number fits a quantity if it has a unit, and a plain
-//! number if it has none. Which modules are the configuration layer
+//! A fact is never stated for a computed property (CALC-5). Which modules are the configuration layer
 //! (`action_kind.4`, `action_kind.5`) and the organisation's own
 //! (`read_rule.5`) is known at installing.
 
-use crate::set::{Address, Kind, Linker, Set};
-use model_store_ir::{Body, EntityIs, FixedValue, ListKind, Mode, Module, TypeKind, Value, Which};
+use crate::set::{Address, Found, Kind, Linker, Set};
+use crate::units::{Measures, measures, written};
+use model_store_ir::{
+    Body, Direction, EntityIs, FixedValue, Mode, Module, Powers, TypeKind, Value, Which,
+};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,20 +82,19 @@ pub(crate) fn link(l: &mut Linker, set: &mut Set, members: &[&Module]) {
                             "read_rule.4",
                         )
                     });
-                    let properties = r.properties.as_ref().map(|ps| {
-                        ps.iter()
-                            .enumerate()
-                            .filter_map(|(n, p)| {
-                                l.resolve_as(
-                                    m,
-                                    &format!("{path}.applies_to.properties.{n}"),
-                                    p,
-                                    Kind::Property,
-                                    "read_rule.4",
-                                )
-                            })
-                            .collect()
-                    });
+                    let mut properties = r.properties.as_ref().map(|_| Vec::new());
+                    for (n, p) in r.properties.iter().flatten().enumerate() {
+                        let at = format!("{path}.applies_to.properties.{n}");
+                        let Some(p) = l.resolve_as(m, &at, p, Kind::AnyProperty, "read_rule.4")
+                        else {
+                            continue;
+                        };
+                        if concept.as_ref().is_some_and(|c| !applies(set, c, &p, true)) {
+                            let why = format!("{p} applies to no entity the rule speaks of");
+                            l.bad(m, &at, "read_rule.4", why);
+                        }
+                        properties.get_or_insert_with(Vec::new).push(p);
+                    }
                     set.read_rules.insert(
                         address,
                         LinkedReadRule {
@@ -126,6 +126,34 @@ pub(crate) fn link(l: &mut Linker, set: &mut Set, members: &[&Module]) {
     }
 }
 
+/// Whether a property applies to a concept — or, where an entity may be of
+/// a narrower one, to one below it.
+fn applies(set: &Set, concept: &str, property: &str, narrower: bool) -> bool {
+    set.applies_to(concept).contains_key(property)
+        || narrower
+            && set
+                .concepts
+                .keys()
+                .any(|c| set.is_a(c, concept) && set.applies_to(c).contains_key(property))
+}
+
+/// The property a fact of a kind of action is for: recorded, since the value
+/// of a computed property is never stated (CALC-5).
+fn recorded(
+    l: &mut Linker,
+    m: &Module,
+    at: &str,
+    name: &str,
+    check: &'static str,
+) -> Option<Address> {
+    if let Found::Other(p, Kind::Computed) = l.lookup(m, name, Kind::Property) {
+        let why = format!("{p} is a computed property: its value is never stated as a fact");
+        l.bad(m, at, "CALC-5", why);
+        return None;
+    }
+    l.resolve_as(m, at, name, Kind::Property, check)
+}
+
 fn action_kind(
     l: &mut Linker,
     set: &Set,
@@ -155,36 +183,21 @@ fn action_kind(
             },
         );
     }
-    // A property applies to the entity's concept — or, where the caller may
-    // name a narrower concept, to one below it.
     let applies = |entity: Option<&String>, property: &str| -> bool {
         let Some(e) = entity.and_then(|e| entities.get(e)) else {
             return true;
         };
-        let Some(concept) = &e.concept else {
-            return true;
-        };
-        if set.applies_to(concept).contains_key(property) {
-            return true;
-        }
-        e.narrower
-            && set
-                .concepts
-                .keys()
-                .any(|c| set.is_a(c, concept) && set.applies_to(c).contains_key(property))
+        e.concept
+            .as_ref()
+            .is_none_or(|c| applies(set, c, property, e.narrower))
     };
     let mut given = BTreeMap::new();
     for (name, g) in k.given.iter().flatten() {
         let at = format!("{path}.given.{name}");
-        let property = g.property.as_ref().and_then(|p| {
-            l.resolve_as(
-                m,
-                &format!("{at}.property"),
-                p,
-                Kind::Property,
-                "action_kind.3",
-            )
-        });
+        let property = g
+            .property
+            .as_ref()
+            .and_then(|p| recorded(l, m, &format!("{at}.property"), p, "action_kind.3"));
         if let Some(p) = &property {
             if !applies(g.entity.as_ref(), p) {
                 l.bad(
@@ -194,7 +207,7 @@ fn action_kind(
                     format!("{p} does not apply to the entity it is given to"),
                 );
             }
-            mode(l, set, m, &at, p, g.mode, g.many);
+            mode(l, set, m, &at, p, g.mode, Enters::Given { many: g.many });
         }
         given.insert(
             name.clone(),
@@ -213,7 +226,7 @@ fn action_kind(
     for (entity, props) in k.fixed.iter().flatten() {
         for (prop, f) in props {
             let at = format!("{path}.fixed.{entity}.{prop}");
-            let Some(p) = l.resolve_as(m, &at, prop, Kind::Property, "action_kind.1") else {
+            let Some(p) = recorded(l, m, &at, prop, "action_kind.1") else {
                 continue;
             };
             if !applies(Some(entity), &p) {
@@ -224,7 +237,8 @@ fn action_kind(
                     format!("{p} does not apply to {entity}"),
                 );
             }
-            mode(l, set, m, &at, &p, f.mode, false);
+            let value = f.value.is_some();
+            mode(l, set, m, &at, &p, f.mode, Enters::Fixed { value });
             let value = match &f.value {
                 Some(FixedValue::Value(Value::Choice(c))) => l
                     .resolve_as(m, &format!("{at}.value"), c, Kind::Choice, "action_kind.2")
@@ -264,16 +278,48 @@ fn action_kind(
     }
 }
 
-/// `action_kind.6`: `add` only on a property with many values, `correct`
-/// only on one with one value, set on many values only with `many`.
-fn mode(l: &mut Linker, set: &Set, m: &Module, at: &str, p: &str, mode: Option<Mode>, many: bool) {
+/// Whether the caller gives the value, or the card has it.
+enum Enters {
+    Given { many: bool },
+    Fixed { value: bool },
+}
+
+/// `action_kind.6`, and the table of *From a call to facts*: how a value may
+/// enter a property of one value, and of many. The value in force of a
+/// property of one value is ended or retracted with no value given; of many,
+/// the value says which.
+fn mode(
+    l: &mut Linker,
+    set: &Set,
+    m: &Module,
+    at: &str,
+    p: &str,
+    mode: Option<Mode>,
+    enters: Enters,
+) {
     let Some(t) = set.properties.get(p).and_then(|p| p.value_type.as_ref()) else {
         return;
     };
-    let wrong = match mode {
-        Some(Mode::Add) if !t.many => Some("`add` only on a property with many values"),
-        Some(Mode::Correct) if t.many => Some("`correct` only on a property with one value"),
-        None if t.many && !many => Some("a property with many values is set only with `many`"),
+    let takes_away = matches!(mode, Some(Mode::End | Mode::Retract));
+    let wrong = match (mode, enters) {
+        (Some(Mode::Add), _) if !t.many => Some("`add` only on a property with many values"),
+        (Some(Mode::Correct), _) if t.many => Some("`correct` only on a property with one value"),
+        (None, Enters::Given { many: false } | Enters::Fixed { .. }) if t.many => {
+            Some("a property with many values is set only with `many`")
+        }
+        (_, Enters::Given { many: true }) if !t.many => {
+            Some("`many` only on a property with many values")
+        }
+        (_, Enters::Given { .. }) if takes_away && !t.many => {
+            Some("the value in force is ended or retracted by a fixed fact: no value is given")
+        }
+        (_, Enters::Fixed { value: true }) if takes_away && !t.many => {
+            Some("the value in force is ended or retracted: no value is written")
+        }
+        (_, Enters::Fixed { value: false }) if takes_away && t.many => {
+            Some("of many values, the value says which is ended or retracted")
+        }
+        (_, Enters::Fixed { value: false }) if !takes_away => Some("a value is missing"),
         _ => None,
     };
     if let Some(why) = wrong {
@@ -333,21 +379,26 @@ fn fits_resolved(set: &Set, p: &str, v: &FixedValue) -> Result<(), String> {
                 let Some(list) = t.to.as_ref().and_then(|to| set.choice_lists.get(to)) else {
                     return Ok(());
                 };
-                if list.choices.contains(c) || list.kind == Some(ListKind::Code) {
+                if list.choices.contains(c) {
                     Ok(())
                 } else {
                     Err(format!("{c} is not in the effective list of {p}"))
                 }
             }
-            Value::Number { unit, .. } => {
+            Value::Number { number, unit } => {
                 kind(TypeKind::Number)?;
-                match (t.quantity.is_some(), unit.is_some()) {
-                    (true, false) => Err(format!("{p} is a quantity: the number has a unit")),
-                    (false, true) => Err(format!("{p} takes a number without a unit")),
-                    _ => Ok(()),
+                quantity(p, t.quantity.as_ref(), unit.as_ref())?;
+                if t.direction == Some(Direction::NoDirection) && number.starts_with('-') {
+                    return Err(format!(
+                        "{p} has no direction: it is never negative (VALUE-18)"
+                    ));
                 }
+                Ok(())
             }
-            Value::Percent(_) => kind(TypeKind::Number),
+            Value::Percent(_) => {
+                kind(TypeKind::Number)?;
+                quantity(p, t.quantity.as_ref(), None)
+            }
             Value::Text { .. } => kind(TypeKind::Text),
             Value::YesNo(_) => kind(TypeKind::YesNo),
             Value::Date(_) => kind(TypeKind::Date),
@@ -355,4 +406,28 @@ fn fits_resolved(set: &Set, p: &str, v: &FixedValue) -> Result<(), String> {
             Value::Entity(_) | Value::Concept(_) => Ok(()),
         },
     }
+}
+
+/// VALUE-5: a number is in a unit of the quantity of its property, and has
+/// none where that has none. A percentage has none.
+fn quantity(p: &str, card: Option<&Powers>, unit: Option<&Powers>) -> Result<(), String> {
+    let card = card.cloned().unwrap_or_default();
+    let none = Powers::new();
+    let unit = unit.unwrap_or(&none);
+    let found = measures(unit)?;
+    if found == Measures::Quantity(card.clone()) {
+        return Ok(());
+    }
+    Err(if card.is_empty() {
+        format!(
+            "{p} takes a number without a unit, not one in {}",
+            written(unit)
+        )
+    } else {
+        format!(
+            "{p} is in {}: the number is in {}",
+            written(&card),
+            written(unit)
+        )
+    })
 }
