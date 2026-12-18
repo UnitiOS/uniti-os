@@ -8,10 +8,15 @@
 use crate::rules::{Env, Rules, UNITS};
 use crate::set::{Found, Kind};
 use crate::units::{group, written};
-use crate::value::{Clock, Dim, Num, Ty, Val};
-use model_store_ir::{Argument, BinaryOp, Direction, Node, Powers, Value};
+use crate::uses::At;
+use crate::value::{Clock, Dim, Num, Slot, Step, Ty, Val};
+use crate::written::{argument_number, written_number};
+use model_store_ir::{Argument, BinaryOp, Direction, Node, Powers};
 use shared::unit::Group;
 use std::collections::BTreeMap;
+
+/// How many steps of a fold are looked ahead, at most.
+const STEPS_AHEAD: usize = 8;
 
 type Named<'a> = Option<&'a BTreeMap<String, Argument>>;
 
@@ -63,10 +68,23 @@ impl<'a> Rules<'_, 'a> {
     fn as_number(&mut self, env: &Env, v: Val, what: &str) -> Num {
         match v.ty {
             Ty::Number(n) => return n,
-            Ty::Unknown | Ty::Never => {}
+            other if other.open() => {}
             other => self.takes(env, what, "a number", &other),
         }
         Num::with(Dim::Unknown)
+    }
+
+    /// A number written that must be more than zero.
+    fn more_than_zero(
+        &mut self,
+        env: &Env,
+        a: Option<&'a Argument>,
+        check: &'static str,
+        what: &str,
+    ) {
+        if argument_number(a).is_some_and(|n| n.zero || n.negative) {
+            self.bad(env, check, format!("{what} is more than zero"));
+        }
     }
 
     /// Two numbers that must have one unit.
@@ -110,11 +128,21 @@ impl<'a> Rules<'_, 'a> {
                 let (times, exact) = if op == O::Multiply {
                     (1, y.exact)
                 } else {
-                    (-1, ends(b))
+                    (-1, written_number(b).is_some_and(|n| n.ends))
                 };
+                let by_zero = op == O::Divide && written_number(b).is_some_and(|n| n.zero);
+                if by_zero {
+                    self.warn(env, "CALC-28", "divided by zero: never computable");
+                }
+                // A zero without a unit stays one, unless it is given a unit.
+                let plain = |n: &Num| n.dim == Dim::plain() || n.dim == Dim::Zero;
+                let bare_zero = !by_zero
+                    && ((x.bare_zero && plain(&y))
+                        || (op == O::Multiply && y.bare_zero && plain(&x)));
                 let dim = self.in_reach(env, x.dim.multiplied(&y.dim, times));
                 return Val::number(Num {
                     exact: x.exact && exact,
+                    bare_zero,
                     ..Num::with(dim)
                 });
             }
@@ -132,7 +160,7 @@ impl<'a> Rules<'_, 'a> {
                     Ty::Range(_) if x.ty.open() || matches!(x.ty, Ty::Time(_)) => {}
                     Ty::Range(_) => self.takes(env, "`in` a range", "a time", &x.ty),
                     Ty::Collection { of, .. } => self.equal(env, &x, of),
-                    Ty::Unknown | Ty::Never => {}
+                    other if other.open() => {}
                     other => self.takes(env, "`in`", "a range or a collection", other),
                 }
             }
@@ -143,6 +171,14 @@ impl<'a> Rules<'_, 'a> {
     fn sum_of_two(&mut self, env: &mut Env<'a>, op: BinaryOp, a: &'a Node, b: &'a Node) -> Val {
         let (x, y) = (self.infer(env, a), self.infer(env, b));
         if let Ty::Time(clock) = x.ty {
+            let part_of_a_day = written_number(b).is_some_and(|n| n.part_of_a_day);
+            if clock == Clock::Date && part_of_a_day {
+                self.warn(
+                    env,
+                    "CALC-53",
+                    "a date moves by whole days only: never computable",
+                );
+            }
             return self.shifted(env, clock, y, op);
         }
         // A parameter may hold a number or a time.
@@ -289,13 +325,13 @@ impl<'a> Rules<'_, 'a> {
 
     fn has_order(&self, t: &Ty) -> bool {
         match t {
-            Ty::Unknown | Ty::Never | Ty::Number(_) | Ty::Time(_) | Ty::Choice(None) => true,
+            Ty::Number(_) | Ty::Time(_) | Ty::Choice(None) => true,
             Ty::Choice(Some(list)) => {
                 let list = self.set.choice_lists.get(list);
                 // A list that is not in the set is known only when computed.
                 list.is_none_or(|l| l.ordered)
             }
-            _ => false,
+            t => t.open(),
         }
     }
 
@@ -322,7 +358,14 @@ impl<'a> Rules<'_, 'a> {
                 Val::of(Ty::YesNo)
             }
             "unit_of" => {
-                self.number_of(env, arg(0), op);
+                let n = self.number_of(env, arg(0), op);
+                if let Dim::Known { quantity, .. } = &n.dim
+                    && !quantity.is_empty()
+                    && !quantity.values().eq([&1])
+                {
+                    let message = format!("{}: not one unit, never computable", written(quantity));
+                    self.warn(env, "CALC-24", message);
+                }
                 Val::of(Ty::Choice(Some(UNITS.into())))
             }
             "before_action" => {
@@ -350,14 +393,11 @@ impl<'a> Rules<'_, 'a> {
             "each_merged" => {
                 let k = self.members(env, arg(0), op);
                 let v = self.bound(env, arg(1), std::slice::from_ref(&k.of));
-                match v.ty {
-                    Ty::Collection { of, .. } => k.with(*of),
-                    Ty::Unknown | Ty::Never => k.with(Val::unknown()),
-                    other => {
-                        self.takes(env, op, "a collection for each member", &other);
-                        Val::unknown()
-                    }
+                if v.ty.open() || matches!(v.ty, Ty::Collection { .. }) {
+                    return k.with(v.step(&Step::Member).unwrap_or_else(Val::unknown));
                 }
+                self.takes(env, op, "a collection for each member", &v.ty);
+                Val::unknown()
             }
             "filter" => {
                 let mut k = self.members(env, arg(0), op);
@@ -375,11 +415,8 @@ impl<'a> Rules<'_, 'a> {
                 let k = self.members(env, arg(0), op);
                 let key = self.bound(env, by_name("by"), std::slice::from_ref(&k.of));
                 let of = k.of.clone();
-                let parts = [
-                    ("key".to_string(), key),
-                    ("members".to_string(), k.with(of)),
-                ];
-                Val::collection(Val::of(Ty::Record(Some(parts.into()))), false)
+                let parts = [("key", key), ("members", k.with(of))];
+                Val::collection(Val::record(parts), false)
             }
             "sum" => {
                 let k = self.combined(env, arg(0), op);
@@ -409,6 +446,7 @@ impl<'a> Rules<'_, 'a> {
             "floor_multiple" => {
                 let a = self.number_of(env, arg(0), op);
                 let b = self.number_of(env, by_name("of"), op);
+                self.more_than_zero(env, by_name("of"), "CALC-56", "the multiple");
                 let dim = self.same_unit(env, &a, &b, op);
                 Val::number(Num {
                     dim,
@@ -420,19 +458,26 @@ impl<'a> Rules<'_, 'a> {
             "range" => {
                 let a = self.time_of(env, arg(0), op);
                 let b = self.time_of(env, arg(1), op);
-                Val::of(Ty::Range(a.or(b)))
+                Val::range(a, b)
             }
+            // The later start, and the earlier end.
             "overlap" => {
-                let a = self.range_of(env, arg(0), op);
-                let b = self.range_of(env, arg(1), op);
-                Val::of(Ty::Range(a.or(b)))
+                let [a, b] = self.range_of(env, arg(0), op);
+                let [c, d] = self.range_of(env, arg(1), op);
+                Val::range(a.or(c), b.or(d))
             }
             "at" => {
                 let t = self.argument(env, arg(0));
                 if !(t.ty.open() || matches!(t.ty, Ty::Time(_) | Ty::Range(_))) {
                     self.takes(env, op, "a time or a range", &t.ty);
                 }
-                let outer = std::mem::replace(&mut env.at, true);
+                let at = match t.same {
+                    Some(Slot::T) => At::Now,
+                    _ if t.ty.open() => At::Given,
+                    _ => At::Other,
+                };
+                let outer = env.at;
+                env.at = outer.max(at);
                 let v = self.argument(env, arg(1));
                 env.at = outer;
                 v
@@ -449,17 +494,22 @@ impl<'a> Rules<'_, 'a> {
             "difference" => {
                 let a = self.time_of(env, arg(0), op);
                 let b = self.time_of(env, arg(1), op);
-                self.length_in(env, a.or(b), arg(2))
+                self.length_in(env, clock_of(&a.or(b)), arg(2))
             }
             "span" => {
-                let clock = self.range_of(env, arg(0), op);
-                self.length_in(env, clock, arg(1))
+                let [a, b] = self.range_of(env, arg(0), op);
+                self.length_in(env, clock_of(&a.or(b)), arg(1))
             }
             "split" => {
-                let clock = self.range_of(env, arg(0), op);
+                let [start, end] = self.range_of(env, arg(0), op);
+                let clock = clock_of(&start.clone().or(end.clone()));
                 let step = self.number_of(env, by_name("step"), op);
                 self.duration(env, clock, &step, "a range is split by a duration");
-                Val::collection(Val::of(Ty::Range(clock)), true)
+                self.more_than_zero(env, by_name("step"), "CALC-9", "the step of split");
+                // The first starts where the range does, the last ends there.
+                let between = Val::time(clock);
+                let one = Val::range(start.or(between.clone()), between.or(end));
+                Val::collection(one, true)
             }
             "history" => self.history(env, arg(0), by_name("in")),
             "convert" => {
@@ -496,10 +546,9 @@ impl<'a> Rules<'_, 'a> {
                 let k = self.members(env, arg(0), op);
                 self.only(env, &k.of, &Ty::Text, op);
                 let between = self.text_of(env, by_name("with"), op);
-                Val {
-                    ty: Ty::Text,
-                    passes: k.of.passes.union(&between.passes).cloned().collect(),
-                }
+                Val::of(Ty::Text)
+                    .passing(&k.of.all_passes())
+                    .passing(&between.all_passes())
             }
             "contains" => {
                 self.text_of(env, arg(0), op);
@@ -510,21 +559,26 @@ impl<'a> Rules<'_, 'a> {
                 let v = self.argument(env, arg(0));
                 match &v.ty {
                     Ty::Number(n) => self.no_unit(env, n, op),
-                    Ty::Unknown | Ty::Never | Ty::Time(_) | Ty::Choice(_) | Ty::YesNo => {}
+                    Ty::Time(_) | Ty::Choice(_) | Ty::YesNo => {}
+                    other if other.open() => {}
                     other => self.takes(env, op, "a number, a time, a choice, or yes or no", other),
                 }
                 if by_name("zone").is_some() {
                     self.text_of(env, by_name("zone"), "the zone of text");
                 }
-                Val {
-                    ty: Ty::Text,
-                    passes: v.passes,
-                }
+                Val::of(Ty::Text).passing(&v.all_passes())
             }
             "root" => {
                 let x = self.number_of(env, arg(0), op);
                 let n = self.number_of(env, arg(1), op);
                 self.no_unit(env, &n, "the degree of root");
+                if argument_number(arg(1)).is_some_and(|n| !n.whole || n.less_than_two) {
+                    self.bad(
+                        env,
+                        "CALC-9",
+                        "the degree of root is a whole number, 2 or more",
+                    );
+                }
                 let to = self.number_of(env, by_name("to"), op);
                 if x.dim == Dim::plain() {
                     self.no_unit(env, &to, "the precision of root");
@@ -581,41 +635,43 @@ impl<'a> Rules<'_, 'a> {
 
     fn members(&mut self, env: &mut Env<'a>, a: Option<&'a Argument>, what: &str) -> Members {
         let v = self.argument(env, a);
-        let mut of = Val::unknown();
-        match v.ty {
-            Ty::Collection {
-                of,
-                ordered,
-                chosen,
-            } => {
-                return Members {
-                    of: *of,
-                    ordered,
-                    chosen,
-                };
-            }
-            Ty::Unknown | Ty::Never => of.passes = v.passes,
-            other => self.takes(env, what, "a collection", &other),
-        }
+        self.members_of(env, &v, what)
+    }
+
+    fn members_of(&mut self, env: &Env, v: &Val, what: &str) -> Members {
         // Nothing is held against what is not known.
+        let (mut ordered, mut chosen) = (true, true);
+        match &v.ty {
+            Ty::Collection {
+                ordered: o,
+                chosen: c,
+                ..
+            } => (ordered, chosen) = (*o, *c),
+            other if other.open() => {}
+            other => self.takes(env, what, "a collection", other),
+        }
         Members {
-            of,
-            ordered: true,
-            chosen: true,
+            of: v.step(&Step::Member).unwrap_or_else(Val::unknown),
+            ordered,
+            chosen,
         }
     }
 
     /// As [`Self::members`], for the five operations that may combine
     /// contributions (CALC-34).
     fn combined(&mut self, env: &mut Env<'a>, a: Option<&'a Argument>, what: &str) -> Members {
-        if let (Some(Argument::Node(Node::Contributions)), Some(one)) = (a, &env.contribution) {
+        let v = match a {
+            Some(Argument::Node(n)) => self.with_contributions(env, n),
+            a => self.argument(env, a),
+        };
+        if let (Ty::Contributions, Some(one)) = (&v.ty, &env.contribution) {
             return Members {
                 of: one.clone(),
                 ordered: false,
                 chosen: true,
             };
         }
-        self.members(env, a, what)
+        self.members_of(env, &v, what)
     }
 
     fn all(&mut self, env: &mut Env<'a>, args: &'a [Argument]) -> Val {
@@ -648,22 +704,32 @@ impl<'a> Rules<'_, 'a> {
         v
     }
 
-    fn time_of(&mut self, env: &mut Env<'a>, a: Option<&'a Argument>, what: &str) -> Clock {
-        match self.argument(env, a).ty {
-            Ty::Time(c) => return c,
-            Ty::Unknown | Ty::Never => {}
-            other => self.takes(env, what, "a date or an instant", &other),
+    fn time_of(&mut self, env: &mut Env<'a>, a: Option<&'a Argument>, what: &str) -> Val {
+        let v = self.argument(env, a);
+        if matches!(v.ty, Ty::Time(_)) {
+            return v;
         }
-        Clock::Either
+        if !v.ty.open() {
+            self.takes(env, what, "a date or an instant", &v.ty);
+        }
+        Val::time(Clock::Either).passing(&v.all_passes())
     }
 
-    fn range_of(&mut self, env: &mut Env<'a>, a: Option<&'a Argument>, what: &str) -> Clock {
-        match self.argument(env, a).ty {
-            Ty::Range(c) => return c,
-            Ty::Unknown | Ty::Never => {}
-            other => self.takes(env, what, "a range", &other),
+    /// The start and the end of a range.
+    fn range_of(&mut self, env: &mut Env<'a>, a: Option<&'a Argument>, what: &str) -> [Val; 2] {
+        let v = self.argument(env, a);
+        if !(v.ty.open() || matches!(v.ty, Ty::Range(_))) {
+            self.takes(env, what, "a range", &v.ty);
         }
-        Clock::Either
+        ["start", "end"].map(|name| {
+            let v = v
+                .step(&Step::Name(name.to_string(), None))
+                .unwrap_or_else(Val::unknown);
+            Val {
+                ty: Ty::Time(clock_of(&v)),
+                ..v
+            }
+        })
     }
 
     /// The length between two times, in the unit written.
@@ -705,6 +771,20 @@ impl<'a> Rules<'_, 'a> {
                 "CALC-24",
                 "convert goes between units of one quantity, and never from one currency to another",
             );
+            return;
+        }
+        let months = |u: &Powers| -> i64 {
+            let of = u
+                .iter()
+                .filter(|(c, _)| matches!(group(c), Ok(Group::Calendar)));
+            of.map(|(_, p)| *p).sum()
+        };
+        if matches!((u, v), (Some(u), Some(v)) if months(u) != months(v)) {
+            self.warn(
+                env,
+                "CALC-53",
+                "a month has no fixed number of days: never computable",
+            );
         }
     }
 
@@ -717,15 +797,15 @@ impl<'a> Rules<'_, 'a> {
         let x = self.number_of(env, a, "power");
         let p = self.number_of(env, n, "power");
         self.no_unit(env, &p, "the exponent of power");
-        let whole = |n: &Node| match n {
-            Node::Value(Value::Number { number, .. }) => number.parse::<i64>().ok(),
-            _ => None,
-        };
-        let times = match n {
-            Some(Argument::Node(Node::Negate(x))) => whole(x).map(|n| -n),
-            Some(Argument::Node(x)) => whole(x),
-            _ => None,
-        };
+        let exponent = argument_number(n);
+        if exponent.as_ref().is_some_and(|n| !n.whole) {
+            self.bad(
+                env,
+                "CALC-9",
+                "the exponent of power is a whole number: a root is written with `root`",
+            );
+        }
+        let times = exponent.and_then(|n| n.value);
         let raised = |p: &Powers, n: i64| -> Powers {
             p.iter()
                 .map(|(k, v)| (k.clone(), v.saturating_mul(n)))
@@ -771,9 +851,14 @@ impl<'a> Rules<'_, 'a> {
             // A zero without a unit takes the unit of the other.
             let bare = |v: &Val| matches!(&v.ty, Ty::Number(n) if n.bare_zero);
             let both = bare(&x) && bare(&y);
+            let dim = match (&x.ty, &y.ty) {
+                (Ty::Number(x), Ty::Number(y)) => x.dim.same(&y.dim),
+                _ => None,
+            };
             let mut v = x.or(y);
             if let Ty::Number(n) = &mut v.ty {
                 n.bare_zero = both;
+                n.dim = dim.unwrap_or(Dim::Unknown);
             }
             return v;
         }
@@ -786,7 +871,7 @@ impl<'a> Rules<'_, 'a> {
             self.no_order(env, op, &v.ty);
             return Val::unknown();
         }
-        worked_out(v)
+        v
     }
 
     /// `history(x.s, in: r)`: of a recorded property only (`form/06` §2.7).
@@ -796,14 +881,16 @@ impl<'a> Rules<'_, 'a> {
         of: Option<&'a Argument>,
         during: Option<&'a Argument>,
     ) -> Val {
-        let clock = self.range_of(env, during, "history");
+        // The range a value holds in is of its own: that asked for is its limit.
+        self.range_of(env, during, "history");
+        let [start, end] = [Val::time(Clock::Either), Val::time(Clock::Either)];
         let Some(Argument::Node(Node::Get { from, name, args })) = of else {
             return Val::unknown();
         };
         let x = self.infer(env, from);
         let concept = match &x.ty {
             Ty::Entity(c) => c.clone(),
-            Ty::Unknown | Ty::Never => None,
+            other if other.open() => None,
             other => {
                 self.takes(env, "history", "a property of an entity", other);
                 return Val::unknown();
@@ -822,38 +909,52 @@ impl<'a> Rules<'_, 'a> {
             );
             return Val::unknown();
         }
-        let v = self.read(env, concept.as_deref(), name, None, &[], false);
-        let (value, ordered) = match v.ty {
-            Ty::Collection { of, .. } => (*of, false),
-            _ => (v, true),
+        let v = self.read(env, &x, concept.as_deref(), name, None, &[]);
+        let many = matches!(v.ty, Ty::Collection { .. });
+        let value = if many {
+            v.step(&Step::Member).unwrap_or_else(Val::unknown)
+        } else {
+            v
         };
-        let parts = [
-            ("value".to_string(), value),
-            ("range".to_string(), Val::of(Ty::Range(clock))),
-        ];
-        Val::collection(Val::of(Ty::Record(Some(parts.into()))), ordered)
+        let parts = [("value", value), ("range", Val::range(start, end))];
+        Val::collection(Val::record(parts), !many)
     }
 
-    /// The state of a fold or an iteration: what the start and a step give,
-    /// found by looking one step ahead.
+    /// The state of a fold or an iteration: what the start and every step
+    /// give, found by looking ahead until a step adds nothing.
     fn state(
         &mut self,
         env: &mut Env<'a>,
         initial: Val,
         mut step: impl FnMut(&mut Self, &mut Env<'a>, &Val) -> Val,
     ) -> Val {
-        let state = if self.ahead {
-            Val::unknown()
+        let mut state = initial;
+        if self.ahead {
+            state = Val::unknown().passing(&state.all_passes());
         } else {
             self.silent += 1;
             self.ahead = true;
-            let next = step(self, env, &initial);
+            for _ in 0..STEPS_AHEAD {
+                let mut next = step(self, env, &state);
+                // A zero without a unit takes that of what is added to it.
+                if let (Ty::Number(a), Ty::Number(b)) = (&mut state.ty, &mut next.ty) {
+                    if a.dim == Dim::Zero {
+                        a.dim = b.dim.clone();
+                    } else if b.dim == Dim::Zero {
+                        b.dim = a.dim.clone();
+                    }
+                }
+                let more = state.clone().or(next).bounded();
+                if more == state {
+                    break;
+                }
+                state = more;
+            }
             self.ahead = false;
             self.silent -= 1;
-            initial.or(next)
-        };
+        }
         let last = step(self, env, &state);
-        worked_out(state.or(last))
+        state.or(last)
     }
 
     fn fold(&mut self, env: &mut Env<'a>, over: Option<&'a Argument>, named: Named<'a>) -> Val {
@@ -881,45 +982,10 @@ impl<'a> Rules<'_, 'a> {
     }
 }
 
-/// Whether 1 ÷ the number written ends as a decimal: it has no prime factor
-/// but 2 and 5.
-fn ends(n: &Node) -> bool {
-    let Node::Value(Value::Number { number, .. } | Value::Percent(number)) = n else {
-        return false;
-    };
-    let digits: String = number.chars().filter(char::is_ascii_digit).collect();
-    let Ok(mut v) = digits.parse::<u128>() else {
-        return false;
-    };
-    if v == 0 {
-        return true;
+/// What is known of a time not known to be a date or an instant.
+fn clock_of(v: &Val) -> Clock {
+    match v.ty {
+        Ty::Time(c) => c,
+        _ => Clock::Either,
     }
-    for p in [2, 5] {
-        while v % p == 0 {
-            v /= p;
-        }
-    }
-    v == 1
-}
-
-/// A value worked out of many, as a sum or a count, passes none of them on
-/// (D-160).
-fn worked_out(mut v: Val) -> Val {
-    v.passes.clear();
-    v.ty = match v.ty {
-        Ty::Collection {
-            of,
-            ordered,
-            chosen,
-        } => Ty::Collection {
-            of: Box::new(worked_out(*of)),
-            ordered,
-            chosen,
-        },
-        Ty::Record(Some(parts)) => Ty::Record(Some(
-            parts.into_iter().map(|(k, v)| (k, worked_out(v))).collect(),
-        )),
-        other => other,
-    };
-    v
 }

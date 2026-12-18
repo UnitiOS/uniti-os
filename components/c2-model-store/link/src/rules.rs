@@ -16,16 +16,14 @@
 use crate::loops::{loops, used_first};
 use crate::set::{Address, Found, Kind, LinkedType, Linker, Set};
 use crate::units::written;
-use crate::value::{Clock, Dim, Num, Pass, Ty, Val};
+use crate::uses::{At, Given, Use, levels, recursion};
+use crate::value::{Clock, Dim, Marks, Num, Passes, Slot, Step, Ty, Val};
 use model_store_ir::{Body, Direction, Module, Node, Powers, TypeKind, Value};
 use model_store_text::Finding;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The code list a unit is a choice of (`content/code-lists` §3).
 pub(crate) const UNITS: &str = "uniti/unit/Unit";
-
-/// How often the helpers of a loop are worked out again, at most.
-const ROUNDS: usize = 16;
 
 /// Where a formula is, and what its names mean there.
 pub(crate) struct Env<'a> {
@@ -34,12 +32,11 @@ pub(crate) struct Env<'a> {
     rule: Address,
     path: String,
     this: This,
-    parameters: Vec<String>,
     pub locals: Vec<(String, Val)>,
     /// In the rule of an open computed property: one contribution.
     pub contribution: Option<Val>,
-    /// Inside `at`, and inside `before_action`.
-    pub at: bool,
+    /// The time it is read at, and whether inside `before_action`.
+    pub at: At,
     pub before: bool,
 }
 
@@ -50,28 +47,17 @@ enum This {
     Of(Option<Address>),
 }
 
-/// One rule used by another.
-struct Use {
-    to: Address,
-    /// Read at another time.
-    at: bool,
-    /// Read on `this`, the same entity.
-    same_entity: bool,
-    /// Given the parameters of the rule that uses it, in their order.
-    same_parameters: bool,
-    path: String,
-    module: String,
-}
-
 pub(crate) struct Rules<'l, 'a> {
     pub l: &'l mut Linker<'a>,
     pub set: &'l Set,
     warnings: Vec<Finding>,
-    /// What each helper gives, its parameters not known.
+    warned: BTreeSet<(String, String)>,
+    /// What the formula of each helper gives, its parameters not known.
     helpers: BTreeMap<Address, Val>,
-    /// What each helper in a loop passes on, as far as found.
-    passed: BTreeMap<Address, BTreeSet<Pass>>,
-    uses: BTreeMap<Address, Vec<Use>>,
+    /// What each helper of the loop being worked out passes on, as far as
+    /// found.
+    passed: BTreeMap<Address, Passes>,
+    uses: Vec<Use>,
     /// Above zero while looking ahead: findings are not kept.
     pub silent: usize,
     /// Looking ahead inside a fold, where one pass over the folds within is
@@ -88,15 +74,21 @@ struct Want<'t> {
     last: bool,
 }
 
-/// Checks every formula of the set; gives the warnings.
-pub(crate) fn check<'a>(l: &mut Linker<'a>, set: &Set, members: &[&'a Module]) -> Vec<Finding> {
+/// Checks every formula of the set; gives the warnings, and the level of
+/// every rule.
+pub(crate) fn check<'a>(
+    l: &mut Linker<'a>,
+    set: &Set,
+    members: &[&'a Module],
+) -> (Vec<Finding>, BTreeMap<Address, u8>) {
     let mut r = Rules {
         l,
         set,
         warnings: Vec::new(),
+        warned: BTreeSet::new(),
         helpers: BTreeMap::new(),
         passed: BTreeMap::new(),
-        uses: BTreeMap::new(),
+        uses: Vec::new(),
         silent: 0,
         ahead: false,
     };
@@ -106,8 +98,9 @@ pub(crate) fn check<'a>(l: &mut Linker<'a>, set: &Set, members: &[&'a Module]) -
             r.card(m, name, &card.body);
         }
     }
-    r.recursion();
-    r.warnings
+    let (warnings, uses) = (r.warnings, r.uses);
+    recursion(l, set, &uses);
+    (warnings, levels(members, &uses))
 }
 
 impl<'a> Rules<'_, 'a> {
@@ -117,10 +110,9 @@ impl<'a> Rules<'_, 'a> {
             rule: format!("{}/{name}", m.address.as_deref().unwrap_or_default()),
             path: format!("content.{name}.{part}"),
             this,
-            parameters: Vec::new(),
             locals: Vec::new(),
             contribution: None,
-            at: false,
+            at: At::Now,
             before: false,
         }
     }
@@ -153,11 +145,13 @@ impl<'a> Rules<'_, 'a> {
                 if c.open == Some(true) {
                     env.contribution = Some(result.map_or_else(Val::unknown, Val::declared));
                     for from in set.contributions.get(&address).into_iter().flatten() {
-                        self.uses.entry(address.clone()).or_default().push(Use {
+                        self.uses.push(Use {
+                            from: address.clone(),
                             to: from.clone(),
-                            at: false,
-                            same_entity: true,
-                            same_parameters: true,
+                            at: At::Now,
+                            on: Some(Slot::This),
+                            on_parameter: None,
+                            given: Vec::new(),
                             path: env.path.clone(),
                             module: m.address.clone().unwrap_or_default(),
                         });
@@ -250,10 +244,7 @@ impl<'a> Rules<'_, 'a> {
 
     fn parameters(&mut self, env: &mut Env<'a>, names: Option<&Vec<String>>) {
         for (n, p) in names.into_iter().flatten().enumerate() {
-            let mut v = Val::unknown();
-            v.passes.insert(Pass::Parameter(n));
-            self.bind(env, p, v);
-            env.parameters.push(p.clone());
+            self.bind(env, p, Val::parameter(n));
         }
     }
 
@@ -268,7 +259,8 @@ impl<'a> Rules<'_, 'a> {
             return;
         }
         let f = self.l.finding(env.m, &env.path, check, message.into());
-        if !self.warnings.contains(&f) {
+        let once = (f.path.clone(), format!("{} {}", f.check, f.message));
+        if self.warned.insert(once) {
             self.warnings.push(f);
         }
     }
@@ -278,20 +270,15 @@ impl<'a> Rules<'_, 'a> {
     /// `computed.1` and `computed.2`: what a computed property passes on
     /// unchanged is no more open than where it is read.
     fn passed_on(&mut self, env: &Env, v: &Val, personal: Option<bool>, named_only: bool) {
-        for p in v.all_passes() {
-            let Pass::Property(p) = p else { continue };
-            let Some(from) = self.set.properties.get(&p) else {
-                continue;
-            };
-            let (is_personal, is_named_only) = (from.personal, from.named_only);
-            if is_personal == Some(true) && personal == Some(false) {
+        for (p, marks) in v.all_passes().opens() {
+            if marks.personal && personal == Some(false) {
                 self.bad(
                     env,
                     "computed.1",
                     format!("it passes on {p}, which is personal, and is marked not personal"),
                 );
             }
-            if is_named_only && !named_only {
+            if marks.named_only && !named_only {
                 self.bad(
                     env,
                     "computed.2",
@@ -321,6 +308,18 @@ impl<'a> Rules<'_, 'a> {
         self.branches(env, n, &mut |r, env, n| {
             let v = r.infer(env, n);
             r.fits(env, &v, want);
+            // Every member written is there: a wrong one is not hidden by a
+            // right one.
+            if let (Node::List(members), Ty::Collection { of, .. }, true) = (n, &v.ty, want.of.many)
+                && matches!(of.ty, Ty::Either(_))
+            {
+                for m in members {
+                    r.silent += 1;
+                    let v = r.infer(env, m);
+                    r.silent -= 1;
+                    r.fits_one(env, &v, want);
+                }
+            }
             v
         })
     }
@@ -345,7 +344,7 @@ impl<'a> Rules<'_, 'a> {
                 a.or(b)
             }
             Node::Let { name, value, body } => {
-                let v = self.infer(env, value);
+                let v = self.with_contributions(env, value);
                 self.bind(env, name, v);
                 let out = self.branches(env, body, f);
                 env.locals.pop();
@@ -380,14 +379,14 @@ impl<'a> Rules<'_, 'a> {
     fn fits_one(&mut self, env: &Env, v: &Val, want: &Want) {
         let t = want.of;
         let ok = match (&v.ty, t.kind) {
-            (Ty::Unknown | Ty::Never, _) => return,
+            (v, _) if v.open() => return,
             (Ty::Number(_), TypeKind::Number)
             | (Ty::Text, TypeKind::Text)
             | (Ty::YesNo, TypeKind::YesNo)
             | (Ty::Choice(_), TypeKind::Choice)
             | (Ty::Entity(_), TypeKind::Reference)
             | (Ty::Collection { .. }, TypeKind::Collection)
-            | (Ty::Record(_), TypeKind::Record)
+            | (Ty::Record { .. }, TypeKind::Record)
             | (Ty::Range(_), TypeKind::Range) => true,
             (Ty::Time(c), TypeKind::Date) => *c != Clock::Instant,
             (Ty::Time(c), TypeKind::Instant) => *c != Clock::Date,
@@ -597,7 +596,25 @@ impl<'a> Rules<'_, 'a> {
 
     /// What is known of the value of a node.
     pub fn infer(&mut self, env: &mut Env<'a>, n: &'a Node) -> Val {
-        self.node(env, n).bounded()
+        let v = self.node(env, n).bounded();
+        if v.ty != Ty::Contributions {
+            return v;
+        }
+        self.bad(
+            env,
+            "CALC-34",
+            "contributions are combined with sum, min, max, all_match, or any_match",
+        );
+        Val::collection(Val::unknown(), false)
+    }
+
+    /// As [`Self::infer`], where `contributions` may stand: combined by one
+    /// of the five, or given a name.
+    pub fn with_contributions(&mut self, env: &mut Env<'a>, n: &'a Node) -> Val {
+        match n {
+            Node::Contributions | Node::Name(_) => self.node(env, n),
+            n => self.infer(env, n),
+        }
     }
 
     fn node(&mut self, env: &mut Env<'a>, n: &'a Node) -> Val {
@@ -605,7 +622,10 @@ impl<'a> Rules<'_, 'a> {
             Node::Value(v) => self.value(env, v),
             Node::Name(name) => self.name(env, name),
             Node::This => match env.this.clone() {
-                This::Of(c) => Val::of(Ty::Entity(c)),
+                This::Of(c) => Val {
+                    same: Some(Slot::This),
+                    ..Val::of(Ty::Entity(c))
+                },
                 This::None => {
                     self.bad(
                         env,
@@ -615,23 +635,21 @@ impl<'a> Rules<'_, 'a> {
                     Val::unknown()
                 }
             },
-            Node::T | Node::QuestionTime => Val::of(Ty::Time(Clock::Either)),
+            Node::T => Val {
+                same: (env.at == At::Now).then_some(Slot::T),
+                ..Val::time(Clock::Either)
+            },
+            Node::QuestionTime => Val::time(Clock::Either),
             Node::ThisAction => Val::of(Ty::Action),
             Node::Contributions => {
-                // The five that combine them take them without coming here.
                 if env.contribution.is_some() {
-                    self.bad(
-                        env,
-                        "CALC-34",
-                        "contributions are combined with sum, min, max, all_match, or any_match",
-                    );
-                } else {
-                    self.bad(
-                        env,
-                        "CALC-49",
-                        "contributions are read only in the rule of an open computed property",
-                    );
+                    return Val::of(Ty::Contributions);
                 }
+                self.bad(
+                    env,
+                    "CALC-49",
+                    "contributions are read only in the rule of an open computed property",
+                );
                 Val::collection(Val::unknown(), false)
             }
             Node::Reader | Node::Subject => Val::of(Ty::Entity(None)),
@@ -664,12 +682,17 @@ impl<'a> Rules<'_, 'a> {
                 let r = self.infer(env, record);
                 let v = self.infer(env, value);
                 match r.ty {
-                    // The reference takes a part the record does not have.
-                    Ty::Record(Some(mut parts)) => {
+                    Ty::Record { mut parts, rest } => {
+                        if rest.is_none() && !parts.contains_key(name) {
+                            self.no_part(env, name, &parts);
+                        }
                         parts.insert(name.clone(), v);
-                        Val::of(Ty::Record(Some(parts)))
+                        Val::of(Ty::Record { parts, rest }).passing(&r.passes)
                     }
-                    Ty::Record(None) | Ty::Unknown | Ty::Never => Val::of(Ty::Record(None)),
+                    ref t if t.open() => Val::of(Ty::Record {
+                        parts: [(name.clone(), v)].into(),
+                        rest: Some(Box::new(r)),
+                    }),
                     other => {
                         self.takes(env, "`with`", "a record", &other);
                         Val::unknown()
@@ -682,7 +705,10 @@ impl<'a> Rules<'_, 'a> {
                     let v = self.infer(env, v);
                     out.insert(name.clone(), v);
                 }
-                Val::of(Ty::Record(Some(out)))
+                Val::of(Ty::Record {
+                    parts: out,
+                    rest: None,
+                })
             }
             Node::List(members) => {
                 let mut of = Val::of(Ty::Never);
@@ -719,32 +745,27 @@ impl<'a> Rules<'_, 'a> {
             return Val::unknown();
         }
         match &base.ty {
-            Ty::Never => base,
             Ty::Entity(concept) => {
-                let same = matches!(from, Node::This);
-                self.read(env, concept.as_deref(), name, args, &given, same)
+                let concept = concept.as_deref();
+                self.read(env, &base, concept, name, args, &given)
             }
-            Ty::Unknown => {
-                // A parameter: an entity, a record, or a range. What it may
-                // pass on is kept; nothing is held against it.
-                let mut v = Val::unknown();
-                v.passes.clone_from(&base.passes);
-                if let Found::One(a, _) = self.l.lookup(env.m, name, Kind::AnyProperty) {
-                    v.passes.insert(Pass::Property(a));
-                }
-                v
+            // A parameter: an entity, a record, or a range. Nothing is held
+            // against it.
+            t if t.open() => {
+                let entity = self.may_read(env, &base, name, &given).map(Box::new);
+                base.step(&Step::Name(name.to_string(), entity))
+                    .unwrap_or_else(Val::unknown)
             }
-            Ty::Record(None) => Val {
-                ty: Ty::Unknown,
-                passes: base.passes.clone(),
-            },
-            Ty::Record(Some(parts)) => parts.get(name).cloned().unwrap_or_else(|| {
-                let has: Vec<&str> = parts.keys().map(String::as_str).collect();
-                let message = format!("the record has no {name}: its parts are {}", has.join(", "));
-                self.bad(env, "CALC-9", message);
-                Val::unknown()
-            }),
-            Ty::Range(clock) if matches!(name, "start" | "end") => Val::of(Ty::Time(*clock)),
+            Ty::Record { parts, .. } => {
+                let part = base.step(&Step::Name(name.to_string(), None));
+                part.unwrap_or_else(|| {
+                    self.no_part(env, name, parts);
+                    Val::unknown()
+                })
+            }
+            Ty::Range(_) if matches!(name, "start" | "end") => base
+                .step(&Step::Name(name.to_string(), None))
+                .unwrap_or_else(Val::unknown),
             Ty::Action if matches!(name, "actor" | "approver" | "task" | "on_behalf_of") => {
                 Val::of(Ty::Entity(None))
             }
@@ -759,16 +780,59 @@ impl<'a> Rules<'_, 'a> {
         }
     }
 
+    fn no_part(&mut self, env: &Env, name: &str, parts: &BTreeMap<String, Val>) {
+        let has: Vec<&str> = parts.keys().map(String::as_str).collect();
+        let message = format!("the record has no {name}: its parts are {}", has.join(", "));
+        self.bad(env, "CALC-9", message);
+    }
+
+    /// What a name gives if what it is read on is an entity, which is not
+    /// known.
+    fn may_read(&mut self, env: &Env, on: &Val, name: &str, given: &[Val]) -> Option<Val> {
+        let (Found::One(a, kind) | Found::Other(a, kind @ Kind::Helper)) =
+            self.l.lookup(env.m, name, Kind::AnyProperty)
+        else {
+            return None;
+        };
+        if self.set.helpers.get(&a).is_some_and(|h| !h.of_a_concept) {
+            return None;
+        }
+        if kind != Kind::Property && on.of_parameter().is_some() {
+            self.used(env, &a, on, given);
+        }
+        Some(self.value_of(env, &a, on, given))
+    }
+
+    /// What a property or a helper read on an entity gives.
+    fn value_of(&mut self, env: &Env, address: &str, on: &Val, given: &[Val]) -> Val {
+        if self.set.helpers.contains_key(address) {
+            return self.given_by(env, address, on, given);
+        }
+        let Some(p) = self.set.properties.get(address) else {
+            return Val::unknown();
+        };
+        let mut v = p
+            .value_type
+            .as_ref()
+            .map_or_else(Val::unknown, Val::declared);
+        let marks = Marks {
+            personal: p.personal == Some(true),
+            named_only: p.named_only,
+        };
+        v.passes.property(address, marks);
+        v
+    }
+
     /// `x.s` for an entity: a property, a computed property, or a helper of
     /// its concept.
     pub fn read(
         &mut self,
         env: &Env,
+        on: &Val,
         concept: Option<&str>,
         name: &str,
         args: Option<&[Node]>,
         given: &[Val],
-        same_entity: bool,
     ) -> Val {
         let set = self.set;
         let (address, kind) = match self.l.lookup(env.m, name, Kind::AnyProperty) {
@@ -811,20 +875,9 @@ impl<'a> Rules<'_, 'a> {
             );
         }
         if kind != Kind::Property {
-            self.used(env, &address, same_entity, args.unwrap_or_default());
+            self.used(env, &address, on, given);
         }
-        if kind == Kind::Helper {
-            return self.given_by(env, &address, given);
-        }
-        let mut v = property
-            .and_then(|p| p.value_type.as_ref())
-            .map_or_else(Val::unknown, Val::declared);
-        let pass = Pass::Property(address);
-        match &mut v.ty {
-            Ty::Collection { of, .. } => of.passes.insert(pass),
-            _ => v.passes.insert(pass),
-        };
-        v
+        self.value_of(env, &address, on, given)
     }
 
     fn gives(&mut self, env: &Env, address: &str, takes: usize, given: usize) {
@@ -846,19 +899,25 @@ impl<'a> Rules<'_, 'a> {
             .is_none_or(|of| self.set.is_a(concept, of) || self.set.is_a(of, concept))
     }
 
-    fn used(&mut self, env: &Env, to: &str, same_entity: bool, args: &[Node]) {
+    fn used(&mut self, env: &Env, to: &str, on: &Val, given: &[Val]) {
         if self.silent > 0 {
             return;
         }
-        let same_parameters = args
+        let given = given
             .iter()
-            .zip(&env.parameters)
-            .all(|(a, p)| matches!(a, Node::Name(n) if n == p));
-        self.uses.entry(env.rule.clone()).or_default().push(Use {
+            .map(|v| Given {
+                same: v.same,
+                entity: matches!(v.ty, Ty::Entity(_)),
+                of_parameter: v.of_parameter(),
+            })
+            .collect();
+        self.uses.push(Use {
+            from: env.rule.clone(),
             to: to.to_string(),
             at: env.at,
-            same_entity,
-            same_parameters,
+            on: on.same,
+            on_parameter: on.of_parameter(),
+            given,
             path: env.path.clone(),
             module: env.m.address.clone().unwrap_or_default(),
         });
@@ -889,37 +948,54 @@ impl<'a> Rules<'_, 'a> {
         if takes != args.len() {
             self.gives(env, &address, takes, args.len());
         }
-        self.used(env, &address, false, args);
-        self.given_by(env, &address, &given)
+        let nothing = Val::of(Ty::Never);
+        self.used(env, &address, &nothing, &given);
+        self.given_by(env, &address, &nothing, &given)
     }
 
     /// What a helper gives a rule of `env`. That a helper of another module
     /// divides and how it rounds is that module's: no warning of it here.
-    fn given_by(&mut self, env: &Env, address: &str, given: &[Val]) -> Val {
-        let mut v = self.helper(address).given(given);
+    ///
+    /// The card has the last word on the kind of its value, the formula on
+    /// the rest: the parts of a record, the members of a collection, what it
+    /// passes on. A helper of the loop being worked out gives what its card
+    /// says, and passes on what was found of it so far.
+    fn given_by(&mut self, env: &Env, address: &str, on: &Val, given: &[Val]) -> Val {
+        let card = self.set.helpers.get(address);
+        let card = card
+            .and_then(|h| h.result.as_ref())
+            .map_or_else(Val::unknown, Val::declared);
+        let now = env.at == At::Now;
+        let mut v = match self.helpers.get(address) {
+            Some(found) => {
+                let v = found.clone().given(on, given, now);
+                let known = |n: &Num| n.dim != Dim::Unknown;
+                let hides = match (&card.ty, &v.ty) {
+                    (Ty::Number(c), Ty::Number(f)) => known(c) && !known(f),
+                    (Ty::Unknown, _) => false,
+                    (c, f) => std::mem::discriminant(c) != std::mem::discriminant(f),
+                };
+                if hides {
+                    let passes = v.all_passes();
+                    Val {
+                        same: v.same,
+                        ..card
+                    }
+                    .passing(&passes)
+                } else {
+                    v
+                }
+            }
+            None => {
+                let passed = self.passed.get(address).cloned().unwrap_or_default();
+                card.passing(&passed).given(on, given, now)
+            }
+        };
         let module = address.rsplit_once('/').map(|(m, _)| m);
         if module != env.m.address.as_deref() {
             v.rounded();
         }
-        v
-    }
-
-    /// What a helper gives, as its card says it.
-    fn card_of(&self, address: &str) -> Val {
-        let card = self.set.helpers.get(address);
-        card.and_then(|h| h.result.as_ref())
-            .map_or_else(Val::unknown, Val::declared)
-    }
-
-    /// What a helper gives. One in a loop with the helper being worked out
-    /// gives what its card says, and passes on what was found of it so far.
-    fn helper(&mut self, address: &str) -> Val {
-        self.helpers.get(address).cloned().unwrap_or_else(|| {
-            let mut v = self.card_of(address);
-            v.passes
-                .extend(self.passed.get(address).into_iter().flatten().cloned());
-            v
-        })
+        v.bounded()
     }
 
     /// Works out what every helper gives, each after those it uses; again
@@ -967,52 +1043,50 @@ impl<'a> Rules<'_, 'a> {
             .collect();
         let order = used_first(&uses);
         let in_loops = loops(&uses);
-        let looped = |n: usize| uses[n].iter().any(|u| in_loops[*u] == in_loops[n]);
-        // Each round follows what is passed on once more around a loop. More
-        // rounds than this only loops within loops within loops would take.
-        for round in 0..=ROUNDS {
-            let mut grown = None;
-            self.helpers.clear();
-            for &n in &order {
-                let (m, name, h) = of[n];
-                let v = self.worked_out(m, name, h, self.card_of(&addresses[n]));
-                if looped(n) {
-                    let passes = v.all_passes();
-                    let known = self.passed.entry(addresses[n].clone()).or_default();
-                    if !passes.is_subset(known) {
-                        known.extend(passes);
-                        grown = Some((m, name));
-                    }
-                }
-                self.helpers.insert(addresses[n].clone(), v);
+        let mut of_loops: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for &n in &order {
+            of_loops.entry(in_loops[n]).or_default().push(n);
+        }
+        // What a loop uses besides is worked out before the last of it.
+        for &n in &order {
+            if of_loops[&in_loops[n]].last() != Some(&n) {
+                continue;
             }
-            match grown {
-                None => return,
-                Some((m, name)) if round == ROUNDS => {
-                    let env = self.env(m, name, "formula", This::None);
-                    self.bad(
-                        &env,
-                        "CALC-12",
-                        "helpers use one another in too many loops to be followed",
-                    );
+            let of_loop = &of_loops[&in_loops[n]];
+            let mut used_by: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+            for &n in of_loop {
+                for u in uses[n].iter().filter(|u| in_loops[**u] == in_loops[n]) {
+                    used_by.entry(*u).or_default().push(n);
                 }
-                Some(_) => {}
+            }
+            // Again while what one passes on grows, for those that use it.
+            // It ends: what can be passed on is bounded, and never shrinks.
+            let mut gives = BTreeMap::new();
+            let mut todo: BTreeSet<usize> = of_loop.iter().copied().collect();
+            while !todo.is_empty() {
+                let now = std::mem::take(&mut todo);
+                for &n in of_loop.iter().filter(|n| now.contains(n)) {
+                    let (m, name, h) = of[n];
+                    let v = self.worked_out(m, name, h);
+                    if let Some(by) = used_by.get(&n) {
+                        let known = self.passed.entry(addresses[n].clone()).or_default();
+                        if known.add(&v.all_passes()) {
+                            todo.extend(by);
+                        }
+                    }
+                    gives.insert(n, v);
+                }
+            }
+            for (n, v) in gives {
+                self.helpers.insert(addresses[n].clone(), v);
             }
         }
     }
 
-    /// What the formula of a helper gives: the card has the last word on its
-    /// kind, the formula on the rest — the parts of a record, the members of
-    /// a collection, what it passes on.
-    fn worked_out(
-        &mut self,
-        m: &'a Module,
-        name: &str,
-        h: &'a model_store_ir::Helper,
-        card: Val,
-    ) -> Val {
+    /// What the formula of a helper gives, its parameters not known.
+    fn worked_out(&mut self, m: &'a Module, name: &str, h: &'a model_store_ir::Helper) -> Val {
         let Some(formula) = &h.rule.formula else {
-            return card;
+            return Val::unknown();
         };
         let this = match &h.concept {
             Some(c) => self.this(m, Some(c)),
@@ -1023,73 +1097,6 @@ impl<'a> Rules<'_, 'a> {
         self.parameters(&mut env, h.parameters.as_ref());
         let found = self.infer(&mut env, formula);
         self.silent -= 1;
-        let known = |n: &Num| n.dim != Dim::Unknown;
-        let mut v = match (&card.ty, &found.ty) {
-            (Ty::Number(c), Ty::Number(f)) if known(c) && !known(f) => card,
-            (Ty::Unknown, _) => found.clone(),
-            (c, f) if std::mem::discriminant(c) == std::mem::discriminant(f) => found.clone(),
-            _ => card,
-        };
-        // Also where its card hides the parts that pass them on.
-        v.passes.extend(found.all_passes());
-        v
-    }
-
-    // How rules use one another.
-
-    /// CALC-12: a rule that uses itself, directly or through others, does so
-    /// for another entity, at the same time, with the same parameters; a
-    /// helper without a concept never does.
-    fn recursion(&mut self) {
-        let mut place: BTreeMap<&str, usize> = BTreeMap::new();
-        for (from, uses) in &self.uses {
-            for a in std::iter::once(from).chain(uses.iter().map(|u| &u.to)) {
-                let next = place.len();
-                place.entry(a).or_insert(next);
-            }
-        }
-        // The loops of any use, and those of the same entity only.
-        let in_loops = |same_entity: bool| {
-            let mut next = vec![Vec::new(); place.len()];
-            for (from, uses) in &self.uses {
-                let uses = uses.iter().filter(|u| u.same_entity || !same_entity);
-                next[place[from.as_str()]].extend(uses.map(|u| place[u.to.as_str()]));
-            }
-            loops(&next)
-        };
-        let (any, same) = (in_loops(false), in_loops(true));
-        let mut found: BTreeSet<(String, String, String)> = BTreeSet::new();
-        for (from, uses) in &self.uses {
-            let no_concept = (self.set.helpers.get(from)).is_some_and(|h| !h.of_a_concept);
-            let at = place[from.as_str()];
-            for u in uses {
-                let to = place[u.to.as_str()];
-                if any[at] != any[to] {
-                    continue;
-                }
-                let directly = u.to == *from;
-                let why = if no_concept {
-                    "a helper without a concept uses itself"
-                } else if u.at {
-                    "a rule uses itself at another time"
-                } else if u.same_entity && same[at] == same[to] {
-                    "a rule uses itself for the same entity"
-                } else if directly && !u.same_parameters {
-                    "a rule uses itself with other parameters"
-                } else {
-                    continue;
-                };
-                let message = if directly {
-                    why.to_string()
-                } else {
-                    format!("{why}, through {}", u.to)
-                };
-                found.insert((u.module.clone(), u.path.clone(), message));
-            }
-        }
-        for (module, path, message) in found {
-            let m = self.l.members[&module];
-            self.l.bad(m, &path, "CALC-12", message);
-        }
+        found
     }
 }

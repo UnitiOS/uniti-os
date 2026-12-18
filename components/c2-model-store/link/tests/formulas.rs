@@ -46,7 +46,7 @@ fn rental(cards: &str) -> Set {
         "item":{{"form":"property","type":{{"type":"reference","to":"Item"}}}},
         "items":{{"form":"property","type":{{"type":"reference","to":"Item","many":true}}}},
         "previous":{{"form":"property","type":{{"type":"reference","to":"Rental"}}}},
-        "price":{money},"weight":{mass},"rate":{rate},"days":{duration},"units":{plain},"moved":{moved},"paid":{paid},
+        "price":{money},"weight":{mass},"rate":{rate},"days":{duration},"len":{length},"units":{plain},"moved":{moved},"paid":{paid},
         "start":{{"form":"property","type":{{"type":"date"}}}},
         "made_at":{{"form":"property","type":{{"type":"instant"}}}},
         "note":{{"form":"property","type":{{"type":"text"}}}},
@@ -65,7 +65,7 @@ fn rental(cards: &str) -> Set {
         "pass_on":{{"form":"helper","parameters":["x"],"formula":{{"op":"name","name":"x"}}}},
         "half_price":{{"form":"helper","concept":"Rental","formula":{{"op":"divide","a":{{"op":"get","from":{{"op":"this"}},"name":"price"}},"b":{{"op":"value","value":{{"number":"2"}}}}}}}}
         {comma}{cards}}},
-        "applies_to":{{"Rental":{{"item":{{}},"items":{{}},"previous":{{}},"price":{{}},"rate":{{}},"days":{{}},"units":{{}},"moved":{{}},"paid":{{}},"start":{{}},
+        "applies_to":{{"Rental":{{"item":{{}},"items":{{}},"previous":{{}},"price":{{}},"rate":{{}},"days":{{}},"len":{{}},"units":{{}},"moved":{{}},"paid":{{}},"start":{{}},
             "made_at":{{}},"note":{{}},"late":{{}},"state":{{}},"grade":{{}},"phone":{{}},"pay":{{}}}},
             "Item":{{"weight":{{}}}},"Tent":{{"colour":{{}}}}}}}}"#,
         money = number(r#""money":"1""#, "increase"),
@@ -74,6 +74,7 @@ fn rental(cards: &str) -> Set {
         mass = number(r#""mass":"1""#, "position"),
         rate = number(r#""money":"1","duration":"-1""#, "increase"),
         duration = number(r#""duration":"1""#, "increase"),
+        length = number(r#""length":"1""#, "position"),
         plain = number("", "increase"),
         comma = if cards.is_empty() { "" } else { "," },
     ));
@@ -207,6 +208,13 @@ fn parse(t: &mut Tokens) -> String {
                 })
                 .collect();
             format!(r#"{{"op":"record","parts":[{}]}}"#, parts.join(","))
+        }
+        "with" => {
+            let name = args[1].split('"').nth(7).expect("a name");
+            format!(
+                r#"{{"op":"with","record":{},"name":"{name}","value":{}}}"#,
+                args[0], args[2]
+            )
         }
         // `(let [x body] value)`
         "let" => {
@@ -346,6 +354,35 @@ fn what_is_right_or_not_known_is_left_alone() {
         ("text", "(text (unit_of this.price))"),
         ("number", "(pi to= 0.01)"),
         ("money", "this.total"),
+        // What a branch gives may hang on the same condition as what it is
+        // used with.
+        (
+            "money",
+            "(let [cap (if this.late (+ cap 5:USD) this.price)] (if this.late this.price 0:IDR))",
+        ),
+        (
+            "money",
+            "(let [cap (if this.late (+ cap 5:USD) this.price)] (if this.late 0 5:IDR))",
+        ),
+        ("length", "(+ (if this.late 5:m this.len) 50:cm)"),
+        ("length", "(+ (single (list 5:m this.len)) 50:cm)"),
+        (
+            "instant",
+            "(+ this.made_at (if this.late this.days 0:month))",
+        ),
+        ("number", "(power this.units 0)"),
+        // A range that ends in an instant starts in one.
+        ("instant", "(let [r r.end] (range T @2026-01-31))"),
+        (
+            "number",
+            "(let [r r.b] (if this.late (record a= 1 b= 2) (record b= 3)))",
+        ),
+        ("number", "(let [r r.a] (with (record a= 1 b= 2) a 5))"),
+        ("money", "(+ (at T this.price) 5:IDR)"),
+        // Recursion on another entity, the same time and parameters by any
+        // name.
+        ("money", "(let [p (+ 0:IDR p.tried)] this.previous)"),
+        ("money", "(at T this.previous.tried)"),
     ] {
         let text = &text.replace("empty_state", "this.state");
         let (findings, warnings) = tried(kind, text);
@@ -558,6 +595,54 @@ fn what_is_certainly_wrong_is_refused() {
             "CALC-12",
         ),
         (
+            "a rule of itself by another name",
+            "money",
+            "(let [me (+ me.tried 5:IDR)] this)",
+            "CALC-12",
+        ),
+        (
+            "a power that is not whole",
+            "number",
+            "(power this.units 0.5)",
+            "CALC-9",
+        ),
+        (
+            "a root of one",
+            "number",
+            "(root this.units 1 to= 0.01)",
+            "CALC-9",
+        ),
+        (
+            "a multiple of zero",
+            "money",
+            "(floor_multiple this.price of= 0:IDR)",
+            "CALC-56",
+        ),
+        (
+            "a multiple below zero",
+            "money",
+            "(floor_multiple this.price of= (negate 1:IDR))",
+            "CALC-56",
+        ),
+        (
+            "a range split by nothing",
+            "number",
+            "(count (split (range this.start T) step= 0:day))",
+            "CALC-9",
+        ),
+        (
+            "a wrong member beside a right one",
+            "texts",
+            "(list this.item this.note)",
+            "CALC-8",
+        ),
+        (
+            "a part the record does not have, replaced",
+            "number",
+            "(let [r r.a] (with (record a= 1) b 5))",
+            "CALC-9",
+        ),
+        (
             "a rule of itself at another time",
             "money",
             "(at this.start this.previous.tried)",
@@ -607,6 +692,31 @@ fn what_an_author_may_do_with_a_reason_is_a_warning() {
             "yes_no",
             "(= this.state low)",
             "VALUE-14",
+        ),
+        (
+            "a zero with no unit, taken twice",
+            "money",
+            "(* (sum (all Rental) [x x.price]) 2)",
+            "CALC-55",
+        ),
+        ("divided by zero", "money", "(/ this.price 0)", "CALC-28"),
+        (
+            "a date moved by hours",
+            "date",
+            "(+ this.start 12:hour)",
+            "CALC-53",
+        ),
+        (
+            "days taken for months",
+            "duration",
+            "(convert 5:day to= :month)",
+            "CALC-53",
+        ),
+        (
+            "the unit of a rate",
+            "yes_no",
+            "(exists (unit_of this.rate))",
+            "CALC-24",
         ),
         (
             "a unit past the power 3",
@@ -711,7 +821,7 @@ fn each_kind_of_rule_gives_what_it_is_for() {
 }
 
 /// `computed.1` and `computed.2`, also through a helper, a branch, and a
-/// text; a value worked out of many passes none of them on.
+/// text; a number worked out of many passes none of them on.
 #[test]
 fn what_is_passed_on_stays_as_closed() {
     let card = |marks: &str, kind: &str, f: &str| {
@@ -841,5 +951,239 @@ fn no_module_costs_more_than_its_size() {
         })
         .collect();
     assert!(found(&line.join(",")).is_empty());
+    // Each helper passes on one personal property more than the last; and a
+    // large record handed on many times.
+    let property = |n: usize| {
+        format!(r#""t{n}":{{"form":"property","personal":true,"type":{{"type":"text"}}}}"#)
+    };
+    let growing: Vec<String> = (0..2000)
+        .flat_map(|n| {
+            let last = if n == 0 {
+                "'z".into()
+            } else {
+                format!("this.h{}", n - 1)
+            };
+            [
+                property(n),
+                helper(
+                    &format!("h{n}"),
+                    &format!("(if this.late {last} this.t{n})"),
+                ),
+            ]
+        })
+        .collect();
+    assert!(found(&growing.join(",")).is_empty());
+    let parts = |of: &str| -> String { (0..100).map(|n| format!(" a{n}= {of}")).collect() };
+    let calls = "(helper pass_on r) ".repeat(2000);
+    let large = helper(
+        "h",
+        &format!("(let [r (list {calls})] (record{}))", parts("this.price")),
+    );
+    assert!(found(&large).is_empty());
     assert!(start.elapsed().as_secs() < 20);
+}
+
+/// Helpers without a concept, each of one parameter `x`, and a computed
+/// property `tried` marked as given.
+fn with_helpers(helpers: &[(&str, &str, &str)], marks: &str, kind: &str, f: &str) -> Set {
+    let mut cards: Vec<String> = helpers
+        .iter()
+        .map(|(name, result, f)| {
+            let (parameters, f) = f.split_once(": ").expect("parameters");
+            let parameters = parameters.replace(',', r#"",""#);
+            let result = match *result {
+                "" => String::new(),
+                kind => format!(r#""result":{},"#, result_of_helper(kind)),
+            };
+            format!(
+                r#""{name}":{{"form":"helper","parameters":["{parameters}"],{result}"formula":{}}}"#,
+                formula(f)
+            )
+        })
+        .collect();
+    cards.push(format!(
+        r#""tried":{{"form":"computed","concept":"Rental","open":false,"result":{},{marks}"formula":{}}}"#,
+        result(kind),
+        formula(f)
+    ));
+    rental(&cards.join(","))
+}
+
+fn result_of_helper(kind: &str) -> String {
+    format!(r#"{{"type":"{kind}"}}"#)
+}
+
+/// `computed.1` through helpers: the part a helper reads, and no other.
+#[test]
+fn only_the_part_read_of_a_parameter_is_passed_on() {
+    let open = r#""personal":false,"#;
+    let helpers = [
+        ("where_of", "", "x: x.where"),
+        ("note_of", "", "x: x.note"),
+        ("phone_of", "", "x: x.phone"),
+        ("last_of", "", "x: (helper phone_of x.previous)"),
+        ("same", "collection", "x: x"),
+        ("set_a", "record", "x,y: (with x a y)"),
+        ("start_of", "", "x: x.start"),
+    ];
+    let checks = |kind: &str, f: &str| -> Vec<&'static str> {
+        let set = with_helpers(&helpers, open, kind, f);
+        set.findings.iter().map(|f| f.check).collect()
+    };
+    for f in [
+        "(helper where_of (record who= this.phone where= this.note))",
+        "(helper note_of this.previous)",
+        "(helper phone_of (record phone= this.note))",
+        "(let [r r.b] (helper set_a (record a= 'none b= this.note) this.phone))",
+        "(let [m m.note] (single (helper same (list (record note= this.note phone= this.phone)))))",
+        "(let [r r.where] (if this.late (record who= this.phone where= 'x) (record where= 'y)))",
+        "(text (let [r r.start] (range this.start T)))",
+        "(text (helper start_of (range this.start T)))",
+    ] {
+        assert_eq!(checks("text", f), Vec::<&str>::new(), "{f}");
+    }
+    for f in [
+        "(helper where_of (record who= this.note where= this.phone))",
+        "(helper phone_of this.previous)",
+        "(helper last_of this)",
+        "(helper phone_of (record phone= this.phone))",
+        "(let [r r.a] (helper set_a (record a= 'none b= this.note) this.phone))",
+        "(let [r r.b] (helper set_a (record a= 'none b= this.phone) this.note))",
+        "(single (helper same (list this.phone)))",
+        "(iterate initial= this.phone step= [x x] until= [x #t] limit= 1)",
+        "(fold (all Rental) order_by= [x x.start] initial= 'none step= [s,x x.phone])",
+        "(max (list T))",
+    ] {
+        let expected: &[&str] = if f == "(max (list T))" {
+            &["CALC-8"]
+        } else {
+            &["computed.1"]
+        };
+        assert_eq!(checks("text", f), expected, "{f}");
+    }
+}
+
+/// CALC-12 through what a helper is given: the entity of the rule itself.
+#[test]
+fn a_rule_that_comes_back_through_a_helper_is_found() {
+    let checks = |f: &str, g: &str| -> Vec<&'static str> {
+        let set = with_helpers(&[("of", "", f)], "", "money", g);
+        set.findings.iter().map(|f| f.check).collect()
+    };
+    // The helper uses itself, for whatever entity.
+    assert_eq!(
+        checks("x: (+ x.tried 5:IDR)", "(helper of this)"),
+        ["CALC-12"]
+    );
+    assert_eq!(
+        checks("x: (+ x.tried 5:IDR)", "(helper of this.previous)"),
+        ["CALC-12"]
+    );
+    // A record with a part of that name is no entity.
+    assert_eq!(
+        checks("x: x.tried", "(helper of (record tried= this.price))"),
+        Vec::<&str>::new()
+    );
+    // What a helper is given is no use of the helper.
+    assert_eq!(
+        checks("x: (* x 2)", "(helper of this.previous.tried)"),
+        Vec::<&str>::new()
+    );
+}
+
+/// CALC-12: the parameters come back as they were, through every rule.
+#[test]
+fn parameters_come_back_in_their_places() {
+    let two = |p: &str, a: &str, q: &str, b: &str| {
+        let card = |name: &str, p: &str, f: &str| {
+            let p = p.replace(',', r#"",""#);
+            format!(
+                r#""{name}":{{"form":"computed","concept":"Rental","open":false,"parameters":["{p}"],"result":{},"formula":{}}}"#,
+                result("number"),
+                formula(f)
+            )
+        };
+        found(&format!("{},{}", card("ca", p, a), card("cb", q, b)))
+    };
+    let none = Vec::<&str>::new();
+    let cb = "(this.previous.ca q)";
+    assert_eq!(two("p", "(this.previous.cb p)", "q", cb), none);
+    assert_eq!(two("p", "(let [r (this.previous.cb r)] p)", "q", cb), none);
+    assert_eq!(two("p", "(this.previous.cb (+ p 1))", "q", cb), ["CALC-12"]);
+    let cb = "(this.previous.ca r q)";
+    assert_eq!(two("p,o", "(this.previous.cb o p)", "q,r", cb), none);
+    assert_eq!(two("p,o", "(this.previous.cb p o)", "q,r", cb), ["CALC-12"]);
+    // A name given to another value is not the parameter.
+    assert_eq!(
+        two(
+            "p",
+            "(single (each (list (+ p 1)) [p (this.previous.ca p)]))",
+            "q",
+            "q"
+        ),
+        ["CALC-12"]
+    );
+}
+
+/// Helpers that each read their neighbours, on another entity: allowed, and
+/// what any of them passes on reaches every one.
+#[test]
+fn a_loop_of_many_helpers_is_followed_to_its_end() {
+    let name = |n: usize| format!("h{n:02}");
+    let mut cards: Vec<String> = (0..40)
+        .map(|n| {
+            let up = if n < 39 {
+                format!("this.previous.{}", name(n + 1))
+            } else {
+                "'z".into()
+            };
+            let down = if n > 0 {
+                format!("this.previous.{}", name(n - 1))
+            } else {
+                "this.phone".into()
+            };
+            helper(&name(n), &format!("(if this.late {up} {down})"))
+        })
+        .collect();
+    assert!(found(&cards.join(",")).is_empty());
+    for n in [0, 20, 39] {
+        let f = formula(&format!("this.{}", name(n)));
+        cards.push(format!(
+            r#""p{n}":{{"form":"computed","concept":"Rental","open":false,"result":{{"type":"text"}},"personal":false,"formula":{f}}}"#
+        ));
+    }
+    assert_eq!(found(&cards.join(",")), ["computed.1"; 3]);
+}
+
+/// CALC-34: contributions may be given a name.
+#[test]
+fn contributions_are_combined_by_any_name() {
+    let open = |f: &str| {
+        found(&format!(
+            r#""o":{{"form":"computed","concept":"Rental","open":true,"result":{},"formula":{}}}"#,
+            result("money"),
+            formula(f)
+        ))
+    };
+    assert!(open("(let [k (max (sum k) 0:IDR)] contributions)").is_empty());
+    assert_eq!(open("(let [k (single k)] contributions)"), ["CALC-34"]);
+}
+
+/// CALC-11.
+#[test]
+fn the_level_of_a_rule_is_of_all_it_uses() {
+    let fold = "(fold (all Rental) order_by= [x x.start] initial= 0:IDR step= [s,x (+ s x.price)])";
+    let again = "(iterate initial= 0:IDR step= [x x] until= [x #t] limit= 3)";
+    let cards = [
+        helper("one", "this.price"),
+        helper("two", fold),
+        helper("uses_two", "(+ this.two this.one)"),
+        helper("three", "(+ this.previous.three this.two)"),
+        helper("four", again),
+        helper("uses_four", "(+ this.three this.four)"),
+    ];
+    let set = rental(&cards.join(","));
+    let level = |name: &str| set.levels[&format!("a/rental/{name}")];
+    let all = ["one", "two", "uses_two", "three", "four", "uses_four"].map(level);
+    assert_eq!(all, [1, 2, 2, 3, 4, 4]);
 }

@@ -38,7 +38,8 @@ pub(crate) fn measures(unit: &Powers) -> Result<Measures, String> {
     let mut nothing = false;
     for (code, power) in unit {
         let name = quantity(group(code)?);
-        *out.entry(name.to_string()).or_insert(0) += power;
+        let sum = out.entry(name.to_string()).or_insert(0);
+        *sum = sum.saturating_add(*power);
         nothing |= *above.entry(name).or_insert(*power > 0) != (*power > 0);
     }
     out.retain(|_, p| *p != 0);
@@ -74,7 +75,8 @@ pub(crate) fn written(powers: &Powers) -> String {
 pub(crate) fn multiplied(a: &Powers, b: &Powers, times: i64) -> Powers {
     let mut out = a.clone();
     for (k, p) in b {
-        *out.entry(k.clone()).or_insert(0) += p * times;
+        let sum = out.entry(k.clone()).or_insert(0);
+        *sum = sum.saturating_add(p.saturating_mul(times));
     }
     out.retain(|_, p| *p != 0);
     out
@@ -103,5 +105,9 @@ mod tests {
         assert_eq!(measures(&hours), Ok(Measures::Nothing));
         assert!(measures(&powers(&[("days", 1)])).is_err());
         assert_eq!(written(&rate), "IDR/day");
+        // A power as large as can be written stays one.
+        let most = powers(&[("IDR", i64::MAX)]);
+        assert_eq!(multiplied(&most, &most, 1), most);
+        assert!(measures(&powers(&[("IDR", i64::MAX), ("USD", 1)])).is_ok());
     }
 }
