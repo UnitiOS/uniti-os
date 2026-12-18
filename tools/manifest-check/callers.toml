@@ -2,7 +2,7 @@
 # (v1.0.6), as a machine can read them. `test_callers.py` holds this file
 # against those tables: every door there, its name, and every caller named.
 #
-#   callers   the components that may call it, by their number; "all"; and
+#   callers   the components that may call it, by their number; and
 #             "program", the program itself: a command of the operator on the
 #             server, or the installation's own operations
 #   sheet     callers the table does not name, and the build sheet of the
@@ -27,11 +27,13 @@
 13 = { name = "The kernel's state", callers = ["c3", "c4", "c5", "c12"] }
 
 [c2-model-store]
-1 = { callers = "all" }
-2 = { callers = "all" }
-3 = { callers = "all" }
-4 = { callers = "all" }
-5 = { callers = "all" }
+# "All" of the table: the components inside that its point 4 names — never the
+# kernel, and presentation for door 48 only.
+1 = { callers = [] }  # offered by the module lifecycle, as its door 1
+2 = { callers = ["c3", "c4", "c5", "c6", "c7", "c10", "c11", "c12"] }
+3 = { callers = ["c3", "c4", "c5", "c6", "c7", "c10", "c11", "c12"] }
+4 = { callers = ["c3", "c4", "c5", "c6", "c7", "c10", "c11", "c12"] }
+5 = { callers = ["c3", "c4", "c5", "c6", "c7", "c10", "c11", "c12"] }
 6 = { callers = ["c4"] }
 7 = { callers = ["c4"] }
 8 = { callers = ["c4"] }
@@ -117,12 +119,16 @@
 9 = { name = 'The page "allow this client"', callers = [], sheet = ["c6"] }
 10 = { name = "Registering a passkey", callers = [], sheet = ["c6"] }
 11 = { name = "A link to confirm", callers = [], sheet = ["c6"] }
+# Not the module lifecycle, whose sheet lists this door: there it is how a
+# confirmed act comes to it, handed on by identity, and no call of its own.
 12 = { name = "The confirmation page", callers = [], sheet = ["c6"] }
 13 = { name = "Found an organisation", callers = ["program"] }
 14 = { name = "A statement of recovery", callers = [] }  # who brings it in: not fixed (D-354)
 
 [c10-module-lifecycle]
-1 = { name = "The set resolver", callers = "all" }
+# "Every component": as for the graph's doors 2 - 5. Not presentation, whose
+# sheet says it never uses the module lifecycle; not the graph, which uses none.
+1 = { name = "The set resolver", callers = ["c3", "c4", "c5", "c6", "c7", "c11", "c12"] }
 2 = { name = "The birth of a kernel", callers = ["c6", "c7"] }
 3 = { name = "Prepare an example's kernel", callers = [] }  # its own
 4 = { name = "Run examples", callers = [] }  # its own

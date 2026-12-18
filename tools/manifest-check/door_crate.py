@@ -1,85 +1,94 @@
 """What a door crate offers: its doors, the module `start` for the program,
-and beside them types only, none of them a way past the doors.
+and beside them types and constants only, none of them a way past the doors.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from rust_source import Source, Token, closing, is_mark, read_use
+from handles import Types, head_of_impl, public_functions, types_in
+from rust_source import Source, Token, closing, is_mark, read_use, written_out
 
 DOOR = re.compile(r"^door_(\d+)$")
 GIVES_THE_INSIDE = {"Deref", "DerefMut", "AsRef", "AsMut", "Borrow", "BorrowMut"}
 
 
-def at_the_root(words: list[Token]) -> list[tuple[int, str]]:
-    """Every public item of a file outside any body: where its keyword
-    stands, and the keyword."""
-    out, depth = [], 0
-    for i, t in enumerate(words):
+def public_items(words: list[Token], root_only: bool) -> Iterator[tuple[int, str]]:
+    """Every public item of a file — outside any body, or anywhere: where
+    its keyword stands, and the keyword."""
+    depth = 0
+    for i, t in enumerate(words[:-2]):
         if t.kind == "mark":
             depth += (t.text == "{") - (t.text == "}")
-        elif depth == 0 and t.text == "pub" and not is_mark(words[i + 1], "("):
+        elif (depth == 0 or not root_only) and t.text == "pub" and t.kind == "word" and not is_mark(words[i + 1], "("):
             at = i + 1
             # `pub const unsafe extern "C" fn` is a function.
             while words[at].kind == "text" or words[at].text in ("const", "unsafe", "async", "extern") and (
                 words[at + 1].kind == "text" or words[at + 1].text in ("fn", "unsafe", "extern", "async", "trait")
             ):
                 at += 1
-            out.append((at, words[at].text))
-    return out
+            yield at, words[at].text
 
 
-def handles_called(words: list[Token], given_out: set[str]) -> set[str]:
-    """The types, among those given out from within, that a function here
-    takes and calls a method of: whoever holds one could call it too."""
-    found: set[str] = set()
-    i = 0
-    while i < len(words):
-        if words[i].text != "fn" or words[i].kind != "word":
-            i += 1
+def signature(words: list[Token], at: int) -> int:
+    """Where the signature of the function whose `fn` is at `at` ends."""
+    while at < len(words) and not (is_mark(words[at], "{") or is_mark(words[at], ";")):
+        at = closing(words, at) if words[at].kind == "mark" and words[at].text in ("(", "[") else at + 1
+    return at
+
+
+def handed_on(words: list[Token], at: int) -> str | None:
+    """The type of what a function is given, where all it does at its end is
+    to call a method of it: that method is then the door, and whoever holds
+    the thing can call it without."""
+    body = signature(words, at)
+    if body >= len(words) or not is_mark(words[body], "{"):
+        return None
+    end = closing(words, body) - 1
+    # The last expression: what follows the last semicolon or block.
+    start, i = body + 1, body + 1
+    while i < end:
+        if words[i].kind == "mark" and words[i].text in ("(", "[", "{"):
+            block, i = words[i].text == "{", closing(words, i)
+            if block:
+                start = i
             continue
-        while i < len(words) and not is_mark(words[i], "("):
-            i += 1
-        end = closing(words, i)
-        takes: dict[str, set[str]] = {}
-        depth = 0
-        for j in range(i, end):
-            t = words[j]
-            if t.kind == "mark":
-                depth += (t.text in "([{<") - (t.text in ")]}>")
-            elif depth == 1 and is_mark(words[j + 1], ":"):
-                kind: set[str] = set()
-                for k in range(j + 2, end):
-                    if is_mark(words[k], ","):
-                        break
-                    kind.add(words[k].text)
-                takes[t.text] = kind
-        while end < len(words) and not (is_mark(words[end], "{") or is_mark(words[end], ";")):
-            end += 1
-        stop = closing(words, end) if end < len(words) and is_mark(words[end], "{") else end
-        for j in range(end, stop - 3):
-            if words[j].text in takes and is_mark(words[j + 1], ".") and words[j + 2].kind == "word" and is_mark(words[j + 3], "("):
-                found |= takes[words[j].text] & given_out
-        i = max(end, i + 1)
-    return found
+        i += 1
+        if is_mark(words[i - 1], ";"):
+            start = i
+    last = words[start:end]
+    if len(last) < 4 or last[0].kind != "word" or not is_mark(last[1], ".") or last[2].kind != "word" or not is_mark(last[3], "("):
+        return None
+    while not is_mark(words[at], "("):
+        at += 1
+    for i in range(at, body):
+        if words[i].text == last[0].text and is_mark(words[i + 1], ":"):
+            i += 2
+            while is_mark(words[i], "&") or words[i].kind == "life" or words[i].text in ("mut", "dyn", "impl"):
+                i += 1
+            return words[i].text
+    return None
 
 
-def check(name: str, lib: Path, sources: dict[Path, Source], refuse: Callable[[str, str, str], None]) -> set[int]:
+def check(name: str, lib: Path, sources: dict[Path, Source], types: Types, refuse: Callable[[str, str, str], None]) -> set[int]:
     """The numbers of the doors it offers."""
     if lib not in sources:
         return set()
-    words = sources[lib].words
+    crate = name.replace("-", "_")
     offered: set[int] = set()
-    own: set[str] = set()         # types of the door crate itself
     given_out: set[str] = set()   # types of the component's other crates
 
     def outside(what: str) -> None:
-        refuse("door.outside_a_door", name, f"offers {what} outside its doors; beside them it offers types only")
+        refuse("door.outside_a_door", name, f"offers {what} outside its doors; beside them it offers types and constants only")
 
-    for at, kind in at_the_root(words):
+    def opened(what: str) -> None:
+        refuse("door.open_handle", name, f"gives out `{what}`, which can be used with no door. Wrap it in a type of the door "
+                                         "crate that shows nothing of what it holds")
+
+    words = sources[lib].words
+    for at, kind in public_items(words, root_only=True):
         called = words[at + 1].text
         if kind == "mod":
             if m := DOOR.match(called):
@@ -95,30 +104,43 @@ def check(name: str, lib: Path, sources: dict[Path, Source], refuse: Callable[[s
                 if not use.name[:1].isupper():
                     outside(f"`{'::'.join(use.path)}`")
                 given_out.add(use.name)
-        elif kind in ("struct", "enum", "union", "type"):
-            own.add(called)
+
+    def is_open(path: tuple[str, ...]) -> bool:
+        found = types.find(crate, path) if path[0] not in ("crate", "self", "super") and len(path) > 1 else None
+        return found is not None and found.crate != crate and types.open(found)
 
     for source in sources.values():
         w = source.words
+        for at, kind in public_items(w, root_only=False):
+            if kind == "use":
+                for use in read_use(w, at + 1, True)[0]:
+                    for path in written_out(use.path, source.named):
+                        if is_open(path):
+                            opened("::".join(path))
+            elif kind == "fn":
+                for path in types_in(w, at + 1, signature(w, at), source):
+                    if is_open(path):
+                        opened("::".join(path))
+                if (kind_of := handed_on(w, at)) in given_out:
+                    opened(kind_of)
+                elif kind_of and (own := types.known.get((crate, kind_of))) and own.methods:
+                    outside(f"a function of `{kind_of}`")
+            elif kind in ("struct", "enum", "union", "type"):
+                own = types.known.get((crate, w[at + 1].text))
+                for path in own.shown if own else []:
+                    if is_open(path):
+                        opened(f"{own.name}, showing {'::'.join(path)}")
         for i, t in enumerate(w):
             if t.text != "impl" or t.kind != "word":
                 continue
-            at = i + 1
-            while at < len(w) and not (is_mark(w[at], "{") or is_mark(w[at], ";")):
-                at += 1
-            head = [x.text for x in w[i + 1:at]]
+            head, body = head_of_impl(w, i)
             of_a_trait = "for" in head
-            on = sorted(set(head[head.index("for") + 1:] if of_a_trait else head) & (own | given_out))
-            if not on:
+            on = next((own for word in (head[head.index("for") + 1:] if of_a_trait else head)
+                       if (own := types.known.get((crate, word)))), None)
+            if on is None or not types.acts(on):
                 continue
-            if of_a_trait:
-                if GIVES_THE_INSIDE & set(head):
-                    outside(f"what is inside `{on[0]}`")
-                continue
-            body = w[at:closing(w, at)]
-            if any(x.text == "pub" and not is_mark(y, "(") for x, y in zip(body, body[1:])):
-                outside(f"a method of `{on[0]}`")
-        for handle in sorted(handles_called(w, given_out)):
-            refuse("door.open_handle", name, f"gives out `{handle}` with its methods, and its doors call them: whoever holds "
-                                             "one passes the doors. Wrap it in a type of the door crate with nothing public")
+            if of_a_trait and GIVES_THE_INSIDE & set(head[:head.index("for")]):
+                outside(f"what is inside `{on.name}`")
+            elif not of_a_trait and public_functions(w, body):
+                outside(f"a function of `{on.name}`")
     return offered

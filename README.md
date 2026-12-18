@@ -71,7 +71,7 @@ Before the shell is built further, four separate sessions checked everything bui
 | **The graph's compiler** | Names, types, and units inside formulas are not checked (*confirmed*). A wrong unit or an unknown choice is accepted for money and settings. A computed property may be stated as a fact. Some sound modules are refused, some names too loose | After the kernel |
 | **The checker of manifests** | It passes every one of fifteen breaches tried — a grouped or renamed import, the program calling the kernel's door 1 (*confirmed*). The rule for the shell is not built | Repaired, 19 December ([B-4](docs/decisions.md)) — **in review**. Which paths are the doors' is added to the shell's rule with them (1g) |
 | **The architecture** | "Every fact of an action refers to its file" (F-5, 4) opens a file to more readers than the specification does. The order of a form's fields is said in two ways by the specification | To decide |
-| | Some components call each other both ways — the write gate and the clock, the evaluator and the clock, the module lifecycle and identity, the module lifecycle and the doors in —, which two Rust crates cannot (found with B-4) | To decide before the first pair is built both ways: in stage 4, the clock calling the write gate |
+| | Components that call each other both ways, which two Rust crates cannot do (found with [B-4](docs/decisions.md)). **In stage 1:** the module lifecycle runs examples through the evaluator, the write gate, and the read gate, and they ask it which module set a kernel uses. Later: the clock with the write gate and with the evaluator; the module lifecycle with identity, with the doors in, and with the doors out | To decide before the set resolver is built (1e, beside) |
 
 ### Stage 0 — preparing (done)
 

@@ -79,13 +79,6 @@ def tokens(source: str) -> list[Token]:
 
 
 OPEN, CLOSE = {"(", "[", "{"}, {")", "]", "}"}
-FOR_TESTS = ["#", "[", "cfg", "(", "test", ")", "]"]
-# An item that may hold a comma before its body.
-WITH_BODY = {"fn", "struct", "enum", "impl", "mod", "trait", "pub", "unsafe", "async", "extern"}
-# An item that ends only at its semicolon.
-TO_SEMICOLON = {"use", "const", "static", "type", "let"}
-
-
 def is_mark(t: Token, text: str) -> bool:
     return t.kind == "mark" and t.text == text
 
@@ -102,33 +95,70 @@ def closing(ts: list[Token], at: int) -> int:
     return at
 
 
+def only_for_tests(ts: list[Token], at: int) -> int:
+    """The place just past `#[cfg(test)]` at `at`, or `#[cfg(all(test, …))]`;
+    0 where there is neither. `any(test, …)` is not only for tests."""
+    if [t.text for t in ts[at:at + 4]] != ["#", "[", "cfg", "("]:
+        return 0
+    end = closing(ts, at + 1)
+    asked = ts[at + 4:end - 2]
+    if [t.text for t in asked] == ["test"]:
+        return end
+    if [t.text for t in asked[:2]] == ["all", "("]:
+        depth = 0
+        for before, t in zip(asked[1:], asked[2:]):
+            depth += (before.text in OPEN) - (before.text in CLOSE)
+            if depth == 1 and t.text == "test" and before.text in ("(", ","):
+                return end
+    return 0
+
+
+def ends_at_semicolon(item: list[Token]) -> bool:
+    """Whether an item ends only at its semicolon, braces or not: `use`,
+    `const A`, `static`, `type`, `let`; not `const fn`, nor `const { … }`."""
+    at = 0
+    if item and item[0].text == "pub":
+        at = closing(item, 1) if len(item) > 1 and is_mark(item[1], "(") else 1
+    word = item[at].text if at < len(item) else ""
+    after = item[at + 1] if at + 1 < len(item) else Token("mark", ";")
+    if word == "const":
+        return not is_mark(after, "{") and after.text not in ("fn", "unsafe", "async", "extern")
+    return word in ("use", "static", "type", "let")
+
+
+# The first word of an item that may hold a comma before its body.
+WITH_BODY = {"fn", "struct", "enum", "union", "impl", "mod", "trait", "pub", "unsafe", "async", "extern", "const"}
+
+
 def without_tests(ts: list[Token]) -> tuple[list[Token], set[str]]:
-    """The words without every item marked `#[cfg(test)]`, and the names of
-    the modules so marked that are files of their own."""
+    """The words without every item marked as only for tests, and the names
+    of the modules so marked that are files of their own."""
     out: list[Token] = []
     modules: set[str] = set()
     at = 0
     while at < len(ts):
-        if [t.text for t in ts[at:at + 7]] != FOR_TESTS:
+        past = only_for_tests(ts, at)
+        if not past:
             out.append(ts[at])
             at += 1
             continue
-        at += 7
+        at = past
         while at + 1 < len(ts) and is_mark(ts[at], "#") and is_mark(ts[at + 1], "["):
             at = closing(ts, at + 1)
         start, first = at, ts[at].text if at < len(ts) else ""
+        to_semicolon = ends_at_semicolon(ts[at:at + 40])
         while at < len(ts):
             t = ts[at]
             if t.kind != "mark":
                 at += 1
-            elif t.text == ";" or t.text == "," and first not in WITH_BODY | TO_SEMICOLON:
+            elif t.text == ";" or t.text == "," and not to_semicolon and first not in WITH_BODY:
                 at += 1
                 break
             elif t.text in CLOSE:
                 break
             elif t.text in OPEN:
                 at = closing(ts, at)
-                if t.text == "{" and first not in TO_SEMICOLON:
+                if t.text == "{" and not to_semicolon:
                     break
             else:
                 at += 1
@@ -190,14 +220,29 @@ class Source:
     words: list[Token]          # without tests
     uses: list[Use]
     paths: list[tuple[str, ...]]  # every path of the code, imports included,
-                                  # an imported name written out in full
+                                  # as written and written out in full
     texts: list[str]
+    named: dict[str, set[tuple[str, ...]]]  # what each imported name stands for
 
     def calls(self) -> set[str]:
         """The names called as a method: `.name(`."""
         w = self.words
         return {w[i + 1].text for i in range(len(w) - 2)
                 if is_mark(w[i], ".") and w[i + 1].kind == "word" and is_mark(w[i + 2], "(")}
+
+
+def written_out(path: tuple[str, ...], named: dict[str, set[tuple[str, ...]]]) -> set[tuple[str, ...]]:
+    """A path with its first name, where an import gave it, written out in
+    full. One file may give one name twice, in two modules: then both."""
+    done, left = {path}, [path]
+    while left:
+        p = left.pop()
+        for whole in named.get(p[0], ()):
+            longer = (*whole, *p[1:])
+            if whole[0] != p[0] and longer not in done and len(longer) < 20:
+                done.add(longer)
+                left.append(longer)
+    return done
 
 
 def read(ts: list[Token]) -> Source:
@@ -214,52 +259,69 @@ def read(ts: list[Token]) -> Source:
             got, at = read_use(ts, at + 1, public)
             uses += got
             continue
-        # A path begins at a word not itself led to by a path: a leading `::`
-        # is led to by none.
-        led = at > 1 and is_mark(ts[at - 1], "::") and (ts[at - 2].kind == "word" or is_mark(ts[at - 2], ">"))
-        path = [t.text]
-        at += 1
-        while at + 1 < len(ts) and is_mark(ts[at], "::"):
-            if ts[at + 1].kind == "word":
-                path.append(ts[at + 1].text)
-                at += 2
-            elif is_mark(ts[at + 1], "$"):
-                path.append("$")
-                at += 3
-            else:
-                break
-        if len(path) > 1 and not led:
-            plain.append(tuple(path))
-    named = {u.name: u.path for u in uses if u.name not in ("*", "_")}
-    paths = [u.path for u in uses]
-    for p in plain:
-        whole = named.get(p[0])
-        paths.append((*whole, *p[1:]) if whole and whole != (p[0],) else p)
-    return Source(ts, uses, paths, [t.text for t in ts if t.kind == "text"])
+        if t.text == "extern" and at + 2 < len(ts) and ts[at + 1].text == "crate":
+            name = ts[at + 2].text
+            alias = ts[at + 4].text if at + 4 < len(ts) and ts[at + 3].text == "as" else name
+            uses.append(Use((name,), alias, at > 0 and ts[at - 1].text == "pub"))
+            at += 3
+            continue
+        path, at = path_at(ts, at)
+        if len(path) > 1:
+            plain.append(path)
+    named: dict[str, set[tuple[str, ...]]] = {}
+    for u in uses:
+        if u.name not in ("*", "_"):
+            named.setdefault(u.name, set()).add(u.path)
+    paths: dict[tuple[str, ...], None] = {}
+    for p in [u.path for u in uses] + plain:
+        for whole in sorted(written_out(p, named)):
+            paths[whole] = None
+    return Source(ts, uses, list(paths), [t.text for t in ts if t.kind == "text"], named)
+
+
+def path_at(ts: list[Token], at: int) -> tuple[tuple[str, ...], int]:
+    """The path whose first word is at `at`, and the place past it; empty
+    where the word is itself led to by a path. A leading `::` is led to by
+    none."""
+    led = at > 1 and is_mark(ts[at - 1], "::") and (ts[at - 2].kind == "word" or is_mark(ts[at - 2], ">"))
+    path = [ts[at].text]
+    at += 1
+    while at + 1 < len(ts) and is_mark(ts[at], "::"):
+        if ts[at + 1].kind == "word":
+            path.append(ts[at + 1].text)
+            at += 2
+        elif is_mark(ts[at + 1], "$"):
+            path.append("$")
+            at += 3
+        else:
+            break
+    return (() if led else tuple(path)), at
 
 
 def module_file(of: Path, name: str) -> list[Path]:
-    """Where the module `name` declared in the file `of` may live."""
+    """The files the module `name`, declared in the file `of`, may be."""
     folder = of.parent if of.name in ("lib.rs", "main.rs", "mod.rs") else of.parent / of.stem
-    return [folder / f"{name}.rs", folder / name]
+    return [folder / f"{name}.rs", folder / name / "mod.rs"]
 
 
 def read_crate(folder: Path) -> dict[Path, Source]:
     """Every file of a crate that is compiled into the system, read. What is
     for tests alone is left out: `tests/`, `benches/`, `examples/`, and what
-    is marked `#[cfg(test)]`, a module in a file of its own included."""
+    is marked `#[cfg(test)]`, a module in a file of its own included — with
+    the modules below it, unless what is in the system declares them too."""
     kept: dict[Path, list[Token]] = {}
-    tests: list[Path] = []
+    tests: set[Path] = set()
     for path in sorted(folder.rglob("*.rs")):
         if path.relative_to(folder).parts[0] in ("tests", "benches", "examples"):
             continue
         ts = tokens(path.read_text(encoding="utf-8"))
-        if [t.text for t in ts[:8]] == ["#", "!", *FOR_TESTS[1:]]:
-            tests.append(path)
-            continue
-        left, modules = without_tests(ts)
-        kept[path] = left
-        for name in modules - declared_modules(left):
-            tests += module_file(path, name)
-    return {p: read(ts) for p, ts in kept.items()
-            if not any(p == t or t in p.parents for t in tests)}
+        kept[path], modules = without_tests(ts)
+        if len(ts) > 1 and is_mark(ts[1], "!") and only_for_tests([ts[0], *ts[2:]], 0):
+            tests.add(path)
+        for name in modules:
+            tests.update(module_file(path, name))
+    below = {p.parent if p.name == "mod.rs" else p.with_suffix("") for p in tests}
+    out = {p for p in kept if p in tests or below & set(p.parents)}
+    while back := {f for p in kept.keys() - out for name in declared_modules(kept[p]) for f in module_file(p, name)} & out:
+        out -= back
+    return {p: read(ts) for p, ts in kept.items() if p not in out}
