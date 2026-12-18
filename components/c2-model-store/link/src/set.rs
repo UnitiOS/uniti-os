@@ -31,6 +31,8 @@ pub struct Set {
     /// The read rules, their names resolved (D-82).
     pub read_rules: BTreeMap<Address, crate::LinkedReadRule>,
     pub helpers: BTreeMap<Address, LinkedHelper>,
+    /// The level of every rule (CALC-11), 4 for bounded iteration (D-74).
+    pub levels: BTreeMap<Address, u8>,
     pub findings: Vec<Finding>,
     /// What an author is told and nothing is refused for.
     pub warnings: Vec<Finding>,
@@ -639,7 +641,7 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
     // are known.
     crate::system::link(&mut l, &mut set, &members);
     crate::examples::check(&mut l, &members);
-    set.warnings = crate::rules::check(&mut l, &set, &members);
+    (set.warnings, set.levels) = crate::rules::check(&mut l, &set, &members);
     parents(&mut l, &set);
     set.fingerprint = set_fingerprint(&set.modules);
     set.findings = l.findings;

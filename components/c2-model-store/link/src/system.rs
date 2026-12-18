@@ -172,13 +172,15 @@ fn action_kind(
             },
         );
     }
+    // An entity that exists may be of a concept below (CONCEPT-12), as may
+    // one created where the card says so.
     let applies = |entity: Option<&String>, property: &str| -> bool {
         let Some(e) = entity.and_then(|e| entities.get(e)) else {
             return true;
         };
         e.concept
             .as_ref()
-            .is_none_or(|c| set.may_have(c, property, e.narrower))
+            .is_none_or(|c| set.may_have(c, property, e.narrower || e.is != Some(EntityIs::New)))
     };
     let mut given = BTreeMap::new();
     for (name, g) in k.given.iter().flatten() {
@@ -276,7 +278,8 @@ enum Enters {
 /// `action_kind.6`, and the table of *From a call to facts*: how a value may
 /// enter a property of one value, and of many. The value in force of a
 /// property of one value is ended or retracted with no value given; of many,
-/// the value says which.
+/// the value says which, and a fixed fact without one means every value in
+/// force.
 fn mode(
     l: &mut Linker,
     set: &Set,
@@ -304,9 +307,6 @@ fn mode(
         }
         (_, Enters::Fixed { value: true }) if takes_away && !t.many => {
             Some("the value in force is ended or retracted: no value is written")
-        }
-        (_, Enters::Fixed { value: false }) if takes_away && t.many => {
-            Some("of many values, the value says which is ended or retracted")
         }
         (_, Enters::Fixed { value: false }) if !takes_away => Some("a value is missing"),
         _ => None,

@@ -219,9 +219,9 @@ fn each_fault_is_refused() {
             "action_kind.6",
         ),
         (
-            "one of many ended, not said which",
-            r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"fixed":{"o":{"tags":{"mode":"retract"}}}}"#,
-            "action_kind.6",
+            "a part of a narrower concept, of one that is new",
+            r#""k":{"form":"action_kind","entities":{"p":{"concept":"Party","is":"new"}},"given":{"s":{"entity":"p","property":"salary"}}}"#,
+            "action_kind.3",
         ),
         (
             "many given to one value",
@@ -250,6 +250,12 @@ fn each_fault_is_refused() {
 fn what_is_taken_away_is_written_as_its_property_takes_it() {
     for card in [
         r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"fixed":{"o":{"note":{"mode":"end"}}}}"#,
+        // Every value in force.
+        r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"fixed":{"o":{"tags":{"mode":"end"}}}}"#,
+        r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"fixed":{"o":{"tags":{"mode":"retract"}}}}"#,
+        // One that exists may be of a concept below.
+        r#""k":{"form":"action_kind","entities":{"p":{"concept":"Party","is":"existing"}},"given":{"s":{"entity":"p","property":"salary"}}}"#,
+        r#""k":{"form":"action_kind","entities":{"p":{"concept":"Party","is":"existing_or_new"}},"given":{"s":{"entity":"p","property":"salary"}}}"#,
         r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"given":{"t":{"entity":"o","property":"tags","mode":"end"}}}"#,
         r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"given":{"t":{"entity":"o","property":"tags","mode":"add","many":true}}}"#,
         r#""r":{"form":"read_rule","applies_to":{"concept":"Party","properties":["salary"]},"condition":{"op":"value","value":{"yes_no":true}}}"#,

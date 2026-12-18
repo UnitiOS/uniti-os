@@ -1,29 +1,71 @@
 //! What is known of a value of a formula before it is computed: its type,
-//! the unit and direction of a number, and the properties whose value it
-//! passes on unchanged (`computed.1`, `computed.2`). What is not known —
-//! a helper's parameter — is [`Ty::Unknown`], and is never held against the
-//! author: only what is certainly wrong is refused.
+//! the unit and direction of a number, whether it is certainly `this`, and
+//! the properties whose value it passes on unchanged (`computed.1`,
+//! `computed.2`). What is not known — a helper's parameter — is
+//! [`Ty::Unknown`], and is never held against the author: only what is
+//! certainly wrong is refused.
+//!
+//! A helper is looked at once. Where it reads a part of a parameter, that is
+//! kept as it is written ([`Part`]), and followed in what the helper is given
+//! at each call: `p.city` is the city of a customer, and nothing else of them.
 
 use crate::set::{Address, LinkedType};
 use crate::units::{Measures, measures, multiplied};
 use model_store_ir::{Direction, Powers, TypeKind};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// How many parts within parts of one value are followed.
 const MOST_PARTS: usize = 256;
+/// How many properties of each mark one value is said to pass on: each alone
+/// is reason enough to refuse.
+const MOST_PROPERTIES: usize = 8;
+/// How many parts of parameters one value is followed into, and how deep.
+const MOST_WAYS: usize = 16;
+const DEEPEST: usize = 8;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Val {
     pub ty: Ty,
-    pub passes: BTreeSet<Pass>,
+    /// What it certainly is, by whatever name it is read.
+    pub same: Option<Slot>,
+    /// What the whole of it passes on; its parts have their own.
+    pub passes: Passes,
 }
 
-/// A value passed on unchanged.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Pass {
-    Property(Address),
-    /// What a helper is given as its parameter of this place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Slot {
+    This,
+    T,
     Parameter(usize),
+}
+
+/// The values passed on unchanged.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Passes {
+    pub properties: BTreeMap<Address, Marks>,
+    pub parts: Vec<Part>,
+}
+
+/// Why a property is looked at: the others are not kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Marks {
+    pub personal: bool,
+    pub named_only: bool,
+}
+
+/// A part of what a helper is given as a parameter.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Part {
+    pub parameter: usize,
+    pub path: Vec<Step>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Step {
+    /// A member of a collection.
+    Member,
+    /// A name after a dot, with what it gives if it is read on an entity.
+    Name(String, Option<Box<Val>>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -32,6 +74,8 @@ pub(crate) enum Ty {
     Unknown,
     /// No value at all: `not_computable`, a member of `[]`.
     Never,
+    /// One of several, of different kinds, not known which.
+    Either(Vec<Val>),
     Number(Num),
     Text,
     YesNo,
@@ -40,18 +84,24 @@ pub(crate) enum Ty {
     Choice(Option<Address>),
     /// With its concept, where known.
     Entity(Option<Address>),
-    Range(Clock),
+    /// Its start and its end.
+    Range(Box<[Val; 2]>),
     Collection {
         of: Box<Val>,
         ordered: bool,
         /// Its members were chosen by a condition.
         chosen: bool,
     },
-    /// Its parts, where known.
-    Record(Option<BTreeMap<String, Val>>),
+    Record {
+        parts: BTreeMap<String, Val>,
+        /// What the other parts are read from; with none, it has no others.
+        rest: Option<Box<Val>>,
+    },
     Action,
     /// A kind of action, as `this_action.kind` names it.
     ActionKind,
+    /// `contributions`, read by a name of its own.
+    Contributions,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,11 +139,121 @@ pub(crate) enum Dim {
     Nothing(Powers),
 }
 
+impl Passes {
+    /// Adds a property; whether it is new.
+    pub fn property(&mut self, address: &str, marks: Marks) -> bool {
+        let many = |of: fn(&Marks) -> bool| {
+            self.properties.values().filter(|m| of(m)).count() >= MOST_PROPERTIES
+        };
+        let wanted = (marks.personal && !many(|m| m.personal))
+            || (marks.named_only && !many(|m| m.named_only));
+        if !wanted || self.properties.contains_key(address) {
+            return false;
+        }
+        self.properties.insert(address.to_string(), marks);
+        true
+    }
+
+    /// Adds all of another's; whether anything is new.
+    pub fn add(&mut self, other: &Passes) -> bool {
+        let mut grown = false;
+        for (p, marks) in &other.properties {
+            grown |= self.property(p, *marks);
+        }
+        for part in &other.parts {
+            if let Some(old) = self.parts.iter_mut().find(|p| p.same_way(part)) {
+                if part.opens().len() > old.opens().len() {
+                    *old = part.clone();
+                    grown = true;
+                }
+            } else if self.parts.len() < MOST_WAYS {
+                self.parts.push(part.clone());
+                grown = true;
+            }
+        }
+        grown
+    }
+
+    /// What a part of the value passes on.
+    fn within(&self, step: &Step) -> Passes {
+        let mut out = Passes {
+            properties: self.properties.clone(),
+            parts: Vec::new(),
+        };
+        for p in &self.parts {
+            let mut p = p.clone();
+            p.path.push(step.clone());
+            if p.path.len() > DEEPEST {
+                for (a, marks) in p.opens() {
+                    out.property(&a, marks);
+                }
+            } else {
+                out.parts.push(p);
+            }
+        }
+        out
+    }
+
+    /// Every property passed on, a parameter read by the name of a property
+    /// taken for an entity.
+    pub fn opens(&self) -> BTreeMap<Address, Marks> {
+        let mut out = self.properties.clone();
+        out.extend(self.parts.iter().flat_map(Part::opens));
+        out
+    }
+}
+
+impl Part {
+    fn same_way(&self, other: &Part) -> bool {
+        let name = |s: &Step| match s {
+            Step::Member => None,
+            Step::Name(n, _) => Some(n.clone()),
+        };
+        self.parameter == other.parameter
+            && self.path.iter().map(name).eq(other.path.iter().map(name))
+    }
+
+    fn opens(&self) -> BTreeMap<Address, Marks> {
+        let read = |s: &Step| matches!(s, Step::Name(_, Some(_)));
+        let Some(last) = self.path.iter().rposition(read) else {
+            return BTreeMap::new();
+        };
+        let entity = Val::of(Ty::Entity(None));
+        let v = self.path[last..]
+            .iter()
+            .fold(entity, |v, s| v.step(s).unwrap_or_else(Val::unknown));
+        v.all_passes().opens()
+    }
+
+    /// The part, in what the parameters are given.
+    fn of(self, on: &Val, args: &[Val], now: bool) -> Val {
+        let mut v: Option<Val> = None;
+        for step in self.path {
+            let step = match step {
+                Step::Name(n, Some(entity)) => {
+                    Step::Name(n, Some(Box::new(entity.given(on, args, now))))
+                }
+                s => s,
+            };
+            // Only the part is copied, never all it is a part of.
+            let whole = v.as_ref().or(args.get(self.parameter));
+            v = Some(
+                whole
+                    .and_then(|w| w.step(&step))
+                    .unwrap_or_else(Val::unknown),
+            );
+        }
+        v.or_else(|| args.get(self.parameter).cloned())
+            .unwrap_or_else(Val::unknown)
+    }
+}
+
 impl Val {
     pub fn of(ty: Ty) -> Val {
         Val {
             ty,
-            passes: BTreeSet::new(),
+            same: None,
+            passes: Passes::default(),
         }
     }
 
@@ -101,8 +261,39 @@ impl Val {
         Val::of(Ty::Unknown)
     }
 
+    pub fn parameter(n: usize) -> Val {
+        Val {
+            ty: Ty::Unknown,
+            same: Some(Slot::Parameter(n)),
+            passes: Passes {
+                parts: vec![Part {
+                    parameter: n,
+                    path: Vec::new(),
+                }],
+                ..Passes::default()
+            },
+        }
+    }
+
     pub fn number(num: Num) -> Val {
         Val::of(Ty::Number(num))
+    }
+
+    pub fn time(clock: Clock) -> Val {
+        Val::of(Ty::Time(clock))
+    }
+
+    /// A range of two times: if one is an instant, both are.
+    pub fn range(start: Val, end: Val) -> Val {
+        let clock = match (&start.ty, &end.ty) {
+            (Ty::Time(a), Ty::Time(b)) => a.or(*b),
+            _ => Clock::Either,
+        };
+        Val::of(Ty::Range(Box::new([start, end].map(|v| Val {
+            ty: Ty::Time(clock),
+            same: None,
+            passes: v.passes,
+        }))))
     }
 
     pub fn collection(of: Val, ordered: bool) -> Val {
@@ -113,43 +304,132 @@ impl Val {
         })
     }
 
-    /// Every property passed on, in its members and parts too.
-    pub fn all_passes(&self) -> BTreeSet<Pass> {
-        let mut out = self.passes.clone();
+    pub fn record<const N: usize>(parts: [(&str, Val); N]) -> Val {
+        Val::of(Ty::Record {
+            parts: parts.map(|(k, v)| (k.to_string(), v)).into(),
+            rest: None,
+        })
+    }
+
+    pub fn passing(mut self, passes: &Passes) -> Val {
+        self.passes.add(passes);
+        self
+    }
+
+    /// The values it is made of.
+    fn inner(&self) -> Vec<&Val> {
         match &self.ty {
-            Ty::Collection { of, .. } => out.extend(of.all_passes()),
-            Ty::Record(Some(parts)) => out.extend(parts.values().flat_map(Val::all_passes)),
-            _ => {}
+            Ty::Either(of) => of.iter().collect(),
+            Ty::Range(of) => of.iter().collect(),
+            Ty::Collection { of, .. } => vec![of],
+            Ty::Record { parts, rest } => parts.values().chain(rest.as_deref()).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn inner_mut(&mut self) -> Vec<&mut Val> {
+        match &mut self.ty {
+            Ty::Either(of) => of.iter_mut().collect(),
+            Ty::Range(of) => of.iter_mut().collect(),
+            Ty::Collection { of, .. } => vec![of],
+            Ty::Record { parts, rest } => parts.values_mut().chain(rest.as_deref_mut()).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Everything passed on, in its members and parts too.
+    pub fn all_passes(&self) -> Passes {
+        let mut out = self.passes.clone();
+        for v in self.inner() {
+            out.add(&v.all_passes());
         }
         out
     }
 
-    /// The parameters of a helper replaced by what it is given.
-    pub fn given(mut self, args: &[Val]) -> Val {
-        let mut passes = BTreeSet::new();
-        for p in std::mem::take(&mut self.passes) {
-            match p {
-                Pass::Parameter(n) => {
-                    passes.extend(args.get(n).map(Val::all_passes).unwrap_or_default());
-                }
-                p => {
-                    passes.insert(p);
-                }
+    /// A member of it, or the part of a name; `None` where it certainly has
+    /// none.
+    pub fn step(&self, step: &Step) -> Option<Val> {
+        let entity = match step {
+            Step::Name(_, Some(e)) => Some(e.as_ref()),
+            _ => None,
+        };
+        let inner = match (&self.ty, step) {
+            (Ty::Never, _) => return Some(Val::of(Ty::Never)),
+            (Ty::Either(of), _) => {
+                let mut all = of.iter().filter_map(|v| v.step(step));
+                let first = all.next()?;
+                all.fold(first, Val::or).passing(&self.passes.within(step))
             }
-        }
-        self.passes = passes;
-        match &mut self.ty {
-            Ty::Collection { of, .. } => {
-                let inner = std::mem::replace(of.as_mut(), Val::unknown());
-                **of = inner.given(args);
-            }
-            Ty::Record(Some(parts)) => {
-                for v in parts.values_mut() {
-                    let inner = std::mem::replace(v, Val::unknown());
-                    *v = inner.given(args);
+            (Ty::Unknown, _) => {
+                let mut v = Val::unknown();
+                v.passes = self.passes.within(step);
+                // Read by the name of a property, it is an entity: what led
+                // to it is not passed on.
+                if let Some(e) = entity {
+                    v.passes.properties.clear();
+                    if v.passes.parts.is_empty() {
+                        v.passes = e.all_passes();
+                    }
                 }
+                return Some(v);
             }
+            (Ty::Entity(_), Step::Name(..)) => {
+                return Some(entity.cloned().unwrap_or_else(Val::unknown));
+            }
+            (Ty::Collection { of, .. }, Step::Member) => of.as_ref().clone(),
+            (Ty::Range(of), Step::Name(n, _)) if n == "start" => of[0].clone(),
+            (Ty::Range(of), Step::Name(n, _)) if n == "end" => of[1].clone(),
+            (Ty::Record { parts, rest }, Step::Name(n, _)) => match (parts.get(n), rest) {
+                (Some(v), _) => v.clone(),
+                (None, Some(rest)) => rest.step(step)?,
+                (None, None) => return None,
+            },
+            _ => return None,
+        };
+        Some(inner.passing(&self.passes.within(step)))
+    }
+
+    /// What a helper gives, read on `on` and given `args`; `now` unless it is
+    /// read at another time.
+    pub fn given(mut self, on: &Val, args: &[Val], now: bool) -> Val {
+        match self.same {
+            Some(Slot::Parameter(n)) => {
+                return args.get(n).cloned().unwrap_or_else(Val::unknown);
+            }
+            Some(Slot::This) => {
+                return Val {
+                    ty: self.ty,
+                    ..on.clone()
+                };
+            }
+            Some(Slot::T) if !now => self.same = None,
             _ => {}
+        }
+        for v in self.inner_mut() {
+            let inner = std::mem::replace(v, Val::unknown());
+            *v = inner.given(on, args, now);
+        }
+        let parts = std::mem::take(&mut self.passes.parts);
+        if parts.is_empty() {
+            return self;
+        }
+        let unknown = self.ty == Ty::Unknown;
+        if unknown && self.passes.properties.is_empty() {
+            self.ty = Ty::Never;
+        }
+        for part in parts {
+            let v = part.of(on, args, now);
+            let holds = matches!(
+                v.ty,
+                Ty::Collection { .. } | Ty::Record { .. } | Ty::Range(_)
+            );
+            if unknown
+                || (holds && std::mem::discriminant(&v.ty) == std::mem::discriminant(&self.ty))
+            {
+                self = self.or(v);
+            } else {
+                self.passes.add(&v.all_passes());
+            }
         }
         self
     }
@@ -160,14 +440,9 @@ impl Val {
     pub fn bounded(self) -> Val {
         let mut left = MOST_PARTS;
         if self.count(&mut left) {
-            return self;
-        }
-        Val {
-            passes: self.all_passes(),
-            ty: match self.ty {
-                Ty::Record(_) => Ty::Record(None),
-                _ => Ty::Unknown,
-            },
+            self
+        } else {
+            self.flat()
         }
     }
 
@@ -177,32 +452,91 @@ impl Val {
             return false;
         }
         *left -= 1;
-        match &self.ty {
-            Ty::Collection { of, .. } => of.count(left),
-            Ty::Record(Some(parts)) => parts.values().all(|v| v.count(left)),
-            _ => true,
+        self.inner().into_iter().all(|v| v.count(left))
+            && self.passes.parts.iter().flat_map(|p| &p.path).all(|s| {
+                let Step::Name(_, Some(v)) = s else {
+                    return true;
+                };
+                v.count(left)
+            })
+    }
+
+    fn flat(self) -> Val {
+        let passes = Passes {
+            properties: self.all_passes().opens(),
+            parts: Vec::new(),
+        };
+        let ty = match self.ty {
+            Ty::Collection {
+                of,
+                ordered,
+                chosen,
+            } => {
+                return Val::of(Ty::Collection {
+                    of: Box::new(of.flat()),
+                    ordered,
+                    chosen,
+                })
+                .passing(&passes);
+            }
+            Ty::Record { .. } => Ty::any_record(),
+            Ty::Range(_) => Ty::any_range(),
+            Ty::Either(_) => Ty::Unknown,
+            other => other,
+        };
+        Val {
+            ty,
+            same: self.same,
+            passes,
         }
     }
 
     /// Every number in it taken to end as a decimal.
     pub fn rounded(&mut self) {
-        match &mut self.ty {
-            Ty::Number(n) => n.exact = true,
-            Ty::Collection { of, .. } => of.rounded(),
-            Ty::Record(Some(parts)) => parts.values_mut().for_each(Val::rounded),
-            _ => {}
+        if let Ty::Number(n) = &mut self.ty {
+            n.exact = true;
         }
+        self.inner_mut().into_iter().for_each(Val::rounded);
     }
 
     /// One of two values, not known which: the branches of `if`, the
     /// members of a list, the state of a fold.
     pub fn or(self, other: Val) -> Val {
-        let passes = self.passes.union(&other.passes).cloned().collect();
+        let alone = |v: Val| match v.ty {
+            Ty::Either(of) => of,
+            Ty::Never => Vec::new(),
+            _ => vec![v],
+        };
+        let mut all = alone(self);
+        for b in alone(other) {
+            let kind = std::mem::discriminant(&b.ty);
+            match all
+                .iter_mut()
+                .find(|a| std::mem::discriminant(&a.ty) == kind)
+            {
+                Some(a) => {
+                    let one = std::mem::replace(a, Val::of(Ty::Never));
+                    *a = one.or_alike(b);
+                }
+                None => all.push(b),
+            }
+        }
+        match all.len() {
+            0 => Val::of(Ty::Never),
+            1 => all.remove(0),
+            _ => Val::of(Ty::Either(all)),
+        }
+    }
+
+    /// One of two values of one kind.
+    fn or_alike(self, other: Val) -> Val {
         let ty = match (self.ty, other.ty) {
-            (Ty::Never, x) | (x, Ty::Never) => x,
             (Ty::Number(a), Ty::Number(b)) => Ty::Number(a.or(b)),
             (Ty::Time(a), Ty::Time(b)) => Ty::Time(a.or(b)),
-            (Ty::Range(a), Ty::Range(b)) => Ty::Range(a.or(b)),
+            (Ty::Range(a), Ty::Range(b)) => {
+                let ([a, c], [b, d]) = (*a, *b);
+                Ty::Range(Box::new([a.or(b), c.or(d)]))
+            }
             (Ty::Choice(a), Ty::Choice(b)) => Ty::Choice(if a == b { a } else { None }),
             (Ty::Entity(a), Ty::Entity(b)) => Ty::Entity(if a == b { a } else { None }),
             (
@@ -222,21 +556,36 @@ impl Val {
                 ordered: x || y,
                 chosen: p || q,
             },
-            (Ty::Record(Some(a)), Ty::Record(Some(mut b))) if a.keys().eq(b.keys()) => {
-                Ty::Record(Some(
-                    a.into_iter()
-                        .map(|(k, v)| {
-                            let w = b.remove(&k).unwrap_or_else(Val::unknown);
-                            (k, v.or(w))
-                        })
-                        .collect(),
-                ))
+            (
+                Ty::Record {
+                    parts: mut a,
+                    rest: x,
+                },
+                Ty::Record { parts: b, rest: y },
+            ) => {
+                // A part only one of them has may be read: it is certainly
+                // missing only where neither has it.
+                for (k, v) in b {
+                    let v = match a.remove(&k) {
+                        Some(w) => w.or(v),
+                        None => v,
+                    };
+                    a.insert(k, v);
+                }
+                let rest = match (x, y) {
+                    (Some(x), Some(y)) => Some(Box::new(x.or(*y))),
+                    (x, y) => x.or(y),
+                };
+                Ty::Record { parts: a, rest }
             }
-            (Ty::Record(_), Ty::Record(_)) => Ty::Record(None),
-            (a, b) if a == b => a,
-            _ => Ty::Unknown,
+            (a, _) => a,
         };
-        Val { ty, passes }
+        Val {
+            ty,
+            same: self.same.filter(|s| other.same == Some(*s)),
+            passes: self.passes,
+        }
+        .passing(&other.passes)
     }
 
     /// What a value of a value type is.
@@ -248,8 +597,8 @@ impl Val {
             TypeKind::Instant => Ty::Time(Clock::Instant),
             TypeKind::Choice => Ty::Choice(t.to.clone()),
             TypeKind::Reference => Ty::Entity(t.to.clone()),
-            TypeKind::Range => Ty::Range(Clock::Either),
-            TypeKind::Record => Ty::Record(None),
+            TypeKind::Range => Ty::any_range(),
+            TypeKind::Record => Ty::any_record(),
             TypeKind::Collection => Ty::Collection {
                 of: Box::new(Val::unknown()),
                 ordered: true,
@@ -275,6 +624,27 @@ impl Val {
             Val::collection(one, false)
         } else {
             one
+        }
+    }
+
+    /// The parameter it is read from by the names of entities only: if the
+    /// parameter is an entity, so is this.
+    pub fn of_parameter(&self) -> Option<usize> {
+        let entity = |v: &Val| match &v.ty {
+            Ty::Entity(_) => true,
+            Ty::Collection { of, .. } => matches!(of.ty, Ty::Entity(_)),
+            _ => false,
+        };
+        match (&self.ty, self.passes.parts.as_slice()) {
+            (Ty::Unknown, [one]) if self.passes.properties.is_empty() => one
+                .path
+                .iter()
+                .all(|s| match s {
+                    Step::Member => true,
+                    Step::Name(_, e) => e.as_deref().is_some_and(entity),
+                })
+                .then_some(one.parameter),
+            _ => None,
         }
     }
 }
@@ -315,11 +685,12 @@ impl Dim {
             Dim::Nothing(unit) => Some((None, Some(unit.clone()))),
             Dim::Unknown => None,
         };
-        if *other == plain {
-            return match self {
-                Dim::Zero => plain,
-                d => d.clone(),
-            };
+        // A zero without a unit stays one, however often it is taken.
+        match (self, other) {
+            (Dim::Zero, d) if *d == plain => return Dim::Zero,
+            (d, Dim::Zero) if times > 0 && (*d == plain || *d == Dim::Zero) => return Dim::Zero,
+            (d, o) if *o == plain => return d.clone(),
+            _ => {}
         }
         let (Some((qa, ua)), Some((qb, ub))) = (one(self), one(other)) else {
             return Dim::Unknown;
@@ -380,17 +751,30 @@ impl Num {
         }
     }
 
+    /// One of two numbers: of the unit of both, where theirs is the same, and
+    /// otherwise not known — which of them it is may hang on what it is used
+    /// with.
     fn or(self, other: Num) -> Num {
+        let dim = match (self.dim, other.dim) {
+            (
+                Dim::Known {
+                    quantity: a,
+                    unit: u,
+                },
+                Dim::Known {
+                    quantity: b,
+                    unit: v,
+                },
+            ) if a == b => Dim::Known {
+                quantity: a,
+                unit: u.filter(|u| v.as_ref() == Some(u)),
+            },
+            (a, b) if a == b => a,
+            _ => Dim::Unknown,
+        };
         Num {
-            dim: match (&self.dim, &other.dim) {
-                (Dim::Unknown, _) | (_, Dim::Unknown) => Dim::Unknown,
-                (a, b) => a.same(b).unwrap_or(Dim::Unknown),
-            },
-            direction: if self.direction == other.direction {
-                self.direction
-            } else {
-                None
-            },
+            dim,
+            direction: self.direction.filter(|d| other.direction == Some(*d)),
             exact: self.exact && other.exact,
             bare_zero: self.bare_zero || other.bare_zero,
         }
@@ -398,10 +782,24 @@ impl Num {
 }
 
 impl Ty {
+    pub fn any_record() -> Ty {
+        Ty::Record {
+            parts: BTreeMap::new(),
+            rest: Some(Box::new(Val::unknown())),
+        }
+    }
+
+    pub fn any_range() -> Ty {
+        Ty::Range(Box::new([
+            Val::time(Clock::Either),
+            Val::time(Clock::Either),
+        ]))
+    }
+
     /// For a finding: "a number", "a text".
     pub fn word(&self) -> &'static str {
         match self {
-            Ty::Unknown => "a value not known yet",
+            Ty::Unknown | Ty::Either(_) => "a value not known yet",
             Ty::Never => "no value",
             Ty::Number(_) => "a number",
             Ty::Text => "a text",
@@ -413,14 +811,15 @@ impl Ty {
             Ty::Entity(_) => "an entity",
             Ty::Range(_) => "a range",
             Ty::Collection { .. } => "a collection",
-            Ty::Record(_) => "a record",
+            Ty::Record { .. } => "a record",
             Ty::Action => "the action",
             Ty::ActionKind => "a kind of action",
+            Ty::Contributions => "the contributions",
         }
     }
 
     /// Known only when computed, or no value: nothing is certainly wrong.
     pub fn open(&self) -> bool {
-        matches!(self, Ty::Unknown | Ty::Never)
+        matches!(self, Ty::Unknown | Ty::Never | Ty::Either(_))
     }
 }
