@@ -13,6 +13,7 @@ use crate::set::{Address, LinkedType};
 use crate::units::{Measures, measures, multiplied};
 use model_store_ir::{Direction, Powers, TypeKind};
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 /// How many parts within parts of one value are followed.
 const MOST_PARTS: usize = 256;
@@ -47,6 +48,9 @@ pub(crate) enum Slot {
 pub(crate) struct Passes {
     pub properties: BTreeMap<Address, Marks>,
     pub parts: Vec<Part>,
+    /// It is past what is followed one by one: whatever is read of it may
+    /// pass on all of this.
+    pub past: bool,
 }
 
 /// Why a property is looked at: the others are not kept.
@@ -68,7 +72,10 @@ pub(crate) enum Step {
     /// A member of a collection.
     Member,
     /// A name after a dot, with what it gives if it is read on an entity.
-    Name(String, Option<Box<Val>>),
+    Name(String, Option<Rc<Val>>),
+    /// Past what is followed: some part of it, however deep, not known which.
+    /// It is the whole of its path.
+    Somewhere,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -159,7 +166,8 @@ impl Passes {
 
     /// Adds all of another's; whether anything is new.
     pub fn add(&mut self, other: &Passes) -> bool {
-        let mut grown = false;
+        let mut grown = other.past && !self.past;
+        self.past |= other.past;
         for (p, marks) in &other.properties {
             grown |= self.property(p, *marks);
         }
@@ -169,7 +177,7 @@ impl Passes {
                     *old = part.clone();
                     grown = true;
                 }
-            } else if self.parts.len() < MOST_WAYS || part.path.is_empty() {
+            } else if self.parts.len() < MOST_WAYS || part.past() {
                 self.parts.push(part.clone());
                 grown = true;
             } else {
@@ -179,20 +187,20 @@ impl Passes {
         grown
     }
 
-    /// A part not followed further: read by the name of a property it passes
-    /// on that property; by another, whatever the parameter does.
+    /// A part not followed further: nothing is lost, and it is no longer
+    /// exact. It passes on the property it is read by the name of, and
+    /// whatever any part of the parameter does.
     fn past_the_limit(&mut self, part: &Part) -> bool {
         let mut grown = false;
         for (p, marks) in part.opens() {
             grown |= self.property(&p, marks);
         }
-        let of_a_record = matches!(part.path.last(), Some(Step::Name(_, None)));
-        let whole = Part {
-            parameter: part.parameter,
-            path: Vec::new(),
-        };
-        if of_a_record && !self.parts.contains(&whole) {
-            self.parts.push(whole);
+        let known = |p: &Part| p.past() && p.parameter == part.parameter;
+        if !self.parts.iter().any(known) {
+            self.parts.push(Part {
+                parameter: part.parameter,
+                path: vec![Step::Somewhere],
+            });
             grown = true;
         }
         grown
@@ -203,9 +211,14 @@ impl Passes {
         let mut out = Passes {
             properties: self.properties.clone(),
             parts: Vec::new(),
+            past: self.past,
         };
         for p in &self.parts {
             let mut p = p.clone();
+            if p.past() {
+                out.parts.push(p);
+                continue;
+            }
             p.path.push(step.clone());
             if p.path.len() > DEEPEST {
                 out.past_the_limit(&p);
@@ -226,13 +239,19 @@ impl Passes {
 }
 
 impl Part {
-    fn same_way(&self, other: &Part) -> bool {
-        let name = |s: &Step| match s {
-            Step::Member => None,
-            Step::Name(n, _) => Some(n.clone()),
-        };
+    /// By the same names.
+    pub fn same_way(&self, other: &Part) -> bool {
         self.parameter == other.parameter
-            && self.path.iter().map(name).eq(other.path.iter().map(name))
+            && self.path.len() == other.path.len()
+            && self.path.iter().zip(&other.path).all(|way| match way {
+                (Step::Name(a, _), Step::Name(b, _)) => a == b,
+                (Step::Member, Step::Member) | (Step::Somewhere, Step::Somewhere) => true,
+                _ => false,
+            })
+    }
+
+    pub fn past(&self) -> bool {
+        matches!(self.path.as_slice(), [Step::Somewhere])
     }
 
     fn opens(&self) -> BTreeMap<Address, Marks> {
@@ -249,11 +268,17 @@ impl Part {
 
     /// The part, in what the parameters are given.
     pub fn of(self, on: &Val, args: &[Val], now: bool) -> Val {
+        if self.past() {
+            return args
+                .get(self.parameter)
+                .map_or_else(Val::unknown, Val::somewhere_in);
+        }
         let mut v: Option<Val> = None;
         for step in self.path {
             let step = match step {
                 Step::Name(n, Some(entity)) => {
-                    Step::Name(n, Some(Box::new(entity.given(on, args, now))))
+                    let entity = Rc::unwrap_or_clone(entity);
+                    Step::Name(n, Some(Rc::new(entity.given(on, args, now).small())))
                 }
                 s => s,
             };
@@ -387,10 +412,15 @@ impl Val {
                 v.passes = self.passes.within(step);
                 // Read by the name of a property, it is an entity: what led
                 // to it is not passed on.
+                // Past what is followed, nothing is left out.
                 if let Some(e) = entity {
-                    v.passes.properties.clear();
-                    if v.passes.parts.is_empty() {
-                        v.passes = e.all_passes();
+                    if v.passes.past || v.passes.parts.iter().any(Part::past) {
+                        v.passes.add(&e.all_passes());
+                    } else {
+                        v.passes.properties.clear();
+                        if v.passes.parts.is_empty() {
+                            v.passes = e.all_passes();
+                        }
                     }
                 }
                 return Some(v);
@@ -468,6 +498,42 @@ impl Val {
         }
     }
 
+    /// As [`Self::bounded`], for what is kept beside a name in every part
+    /// read by it.
+    pub fn small(self) -> Val {
+        let mut left = MOST_WAYS;
+        if self.count(&mut left) {
+            self
+        } else {
+            self.flat()
+        }
+    }
+
+    /// Some part of it, not known which.
+    fn somewhere_in(&self) -> Val {
+        Val {
+            ty: Ty::Unknown,
+            same: None,
+            passes: self.all_past(),
+        }
+    }
+
+    /// Everything passed on, in no more than a few parts.
+    fn all_past(&self) -> Passes {
+        let all = self.all_passes();
+        let mut passes = Passes {
+            past: true,
+            ..Passes::default()
+        };
+        for (p, marks) in &all.properties {
+            passes.property(p, *marks);
+        }
+        for part in &all.parts {
+            passes.past_the_limit(part);
+        }
+        passes
+    }
+
     /// Whether it has no more parts than are left.
     fn count(&self, left: &mut usize) -> bool {
         if *left == 0 {
@@ -484,21 +550,7 @@ impl Val {
     }
 
     fn flat(self) -> Val {
-        let mut passes = Passes::default();
-        let all = self.all_passes();
-        for (p, marks) in &all.properties {
-            passes.property(p, *marks);
-        }
-        for part in &all.parts {
-            if part.path.is_empty() {
-                passes.add(&Passes {
-                    parts: vec![part.clone()],
-                    ..Passes::default()
-                });
-            } else {
-                passes.past_the_limit(part);
-            }
-        }
+        let passes = self.all_past();
         let ty = match self.ty {
             Ty::Collection {
                 of,
@@ -536,7 +588,8 @@ impl Val {
     /// members of a list, the state of a fold.
     pub fn or(self, other: Val) -> Val {
         let alone = |v: Val| match v.ty {
-            Ty::Either(of) => of,
+            Ty::Either(of) if v.passes == Passes::default() => of,
+            Ty::Either(of) => of.into_iter().map(|o| o.passing(&v.passes)).collect(),
             Ty::Never => Vec::new(),
             _ => vec![v],
         };
@@ -672,10 +725,11 @@ impl Val {
         })
     }
 
-    /// An entity, or a collection of them.
+    /// An entity, or a collection of them; or it may be one.
     pub fn holds_entities(&self) -> bool {
         match &self.ty {
             Ty::Entity(_) => true,
+            Ty::Either(of) => of.iter().any(Val::holds_entities),
             Ty::Collection { of, .. } => of.holds_entities(),
             _ => false,
         }
@@ -691,6 +745,7 @@ impl Val {
                 .all(|s| match s {
                     Step::Member => true,
                     Step::Name(_, e) => e.as_deref().is_some_and(Val::holds_entities),
+                    Step::Somewhere => false,
                 })
                 .then_some(one.parameter),
             _ => None,

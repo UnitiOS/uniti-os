@@ -240,7 +240,14 @@ fn other_parameters(set: &Set, uses: &[Use], around: &[Option<usize>]) -> BTreeS
 
 /// CALC-11: 1; 2 where a rule folds; 3 where it uses itself; 4 where it
 /// repeats a step (D-74) — or where a rule it uses does.
-pub(crate) fn levels(members: &[&Module], uses: &[Use]) -> BTreeMap<Address, u8> {
+///
+/// `between`: a helper and a rule read, in a helper it calls in turn, on a
+/// part of what it is given.
+pub(crate) fn levels(
+    members: &[&Module],
+    uses: &[Use],
+    between: &BTreeSet<(Address, Address)>,
+) -> BTreeMap<Address, u8> {
     let mut levels = BTreeMap::new();
     for m in members {
         for (name, card) in m.cards.iter().flatten() {
@@ -271,6 +278,9 @@ pub(crate) fn levels(members: &[&Module], uses: &[Use]) -> BTreeMap<Address, u8>
     let mut used_by = Places::new();
     for u in uses {
         used_by.edge(u.to.as_str(), u.from.as_str());
+    }
+    for (helper, read) in between {
+        used_by.edge(read.as_str(), helper.as_str());
     }
     let in_loops = loops(&used_by.1);
     let mut rules = vec![""; used_by.0.len()];
