@@ -1408,6 +1408,110 @@ fn a_rule_read_in_a_record_or_a_list_is_used() {
     }
 }
 
+/// The same where one helper puts what it is given in a record, or takes it
+/// out of one, for another.
+#[test]
+fn a_rule_read_through_two_helpers_is_used() {
+    let set = |first: &str, second: &str, rule: &str, f: &str| {
+        let second = second.replace("RULE", rule);
+        let again = "(iterate initial= 0:IDR step= [x x] until= [x #t] limit= 3)";
+        let helpers = [("first", "", first), ("second", "", &*second)];
+        let cards: Vec<String> = helpers
+            .iter()
+            .map(|(name, _, f)| {
+                let f = formula(f.strip_prefix("r: ").unwrap());
+                format!(r#""{name}":{{"form":"helper","parameters":["r"],"formula":{f}}}"#)
+            })
+            .chain([helper("again", again)])
+            .chain([format!(
+                r#""tried":{{"form":"computed","concept":"Rental","open":false,"result":{},"formula":{}}}"#,
+                result("money"),
+                formula(f)
+            )])
+            .collect();
+        rental(&cards.join(","))
+    };
+    for (first, second, f) in [
+        (
+            "r: (helper second (record you= r))",
+            "r: r.you.RULE",
+            "(helper first this)",
+        ),
+        (
+            "r: (helper second (list r))",
+            "r: (sum r [x x.RULE])",
+            "(helper first this)",
+        ),
+        (
+            "r: (let [k (helper second k)] (record you= r))",
+            "r: r.you.RULE",
+            "(helper first this)",
+        ),
+        (
+            "r: (helper second r.who)",
+            "r: r.RULE",
+            "(helper first (record who= this))",
+        ),
+        (
+            "r: (sum r [x (helper second x.who)])",
+            "r: r.RULE",
+            "(helper first (list (record who= this)))",
+        ),
+    ] {
+        let used = set(first, second, "tried", f);
+        assert!(
+            used.findings.iter().any(|f| f.check == "CALC-12"),
+            "{first}"
+        );
+        let used = set(first, second, "again", f);
+        assert!(used.findings.is_empty(), "{first}: {:?}", used.findings);
+        for name in ["first", "second", "tried"] {
+            let level = used.levels[&format!("a/rental/{name}")];
+            assert_eq!(level, 4, "{first}: {name}");
+        }
+    }
+}
+
+/// Sound: one part read of a large record a helper gives; and a helper used
+/// again through a computed property with parameters.
+#[test]
+fn what_is_not_read_is_not_passed_on() {
+    let open = r#""personal":false,"#;
+    let lines: String = (0..60)
+        .map(|n| format!(" k{n}= (record v= this.note)"))
+        .collect();
+    let cards = [
+        helper("every", &format!("(record{lines} tel= this.phone)")),
+        format!(
+            r#""line":{{"form":"helper","parameters":["p"],"formula":{}}}"#,
+            formula("p.every.k0.v")
+        ),
+        helper(
+            "two",
+            "(record a= this.note b= this.phone c= (this.previous.back 1))",
+        ),
+        helper("one", "this.two.a"),
+        format!(
+            r#""back":{{"form":"computed","concept":"Rental","open":false,"parameters":["n"],"result":{},"formula":{}}}"#,
+            result("number"),
+            formula("(+ (length this.one) n)")
+        ),
+    ];
+    let tried = |f: &str| {
+        let card = format!(
+            r#""tried":{{"form":"computed","concept":"Rental","open":false,"result":{},{open}"formula":{}}}"#,
+            result("text"),
+            formula(f)
+        );
+        let set = rental(&format!("{},{card}", cards.join(",")));
+        let of_it = set.findings.iter().filter(|f| f.path.contains("tried"));
+        of_it.map(|f| f.check).collect::<Vec<_>>()
+    };
+    assert_eq!(tried("(helper line this)"), Vec::<&str>::new());
+    assert_eq!(tried("this.one"), Vec::<&str>::new());
+    assert_eq!(tried("this.two.b"), ["computed.1"]);
+}
+
 /// CALC-12: a parameter read through a helper that gives `this` is still the
 /// parameter.
 #[test]

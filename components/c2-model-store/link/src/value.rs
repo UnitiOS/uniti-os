@@ -501,7 +501,7 @@ impl Val {
     /// As [`Self::bounded`], for what is kept beside a name in every part
     /// read by it.
     pub fn small(self) -> Val {
-        let mut left = MOST_WAYS;
+        let mut left = MOST_PARTS;
         if self.count(&mut left) {
             self
         } else {
