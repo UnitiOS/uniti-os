@@ -141,6 +141,7 @@ class TestCallers(unittest.TestCase):
                 found = {c.lower() for c in re.findall(r"\bC\d+\b", said)}
                 extra = found - set(door["callers"]) - set(door.get("sheet", [])) - {component.split("-")[0]}
                 with self.subTest(door=(component, n)):
+                    self.assertEqual(names(said, "program"), "program" in door["callers"], said)
                     self.assertEqual(extra, NOT_CALLERS.get((component, n), set()), f"{component} {n}: {said}")
 
     def test_no_door_a_sheet_names_is_left_out(self):
