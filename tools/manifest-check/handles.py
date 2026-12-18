@@ -21,6 +21,9 @@ HOLDS = {
     "Mutex", "RwLock", "Condvar", "RefCell", "Cell", "UnsafeCell", "OnceCell", "OnceLock", "LazyCell", "LazyLock",
     "Sender", "SyncSender", "Receiver",
 }
+# Of these, what is used by whoever sees it: a file or a message's end may be
+# passed on by a door, a lock or a cell may not.
+LOCKS = {"Mutex", "RwLock", "RefCell", "Cell", "UnsafeCell", "OnceCell", "OnceLock", "LazyCell", "LazyLock"}
 
 
 @dataclass
@@ -226,6 +229,11 @@ class Types:
         """A connection, or what else a library that reaches outside gives."""
         return len(path) > 1 and path[0] in self.reaching and path[-1] not in ("Error", "Result")
 
+    def usable(self, crate: str, path: tuple[str, ...]) -> bool:
+        """What is no type of the system's own, and can be used with no door
+        by whoever is given it."""
+        return self.of_a_library(path) or path[-1] in LOCKS and self.no_data(crate, path)
+
     def no_data(self, crate: str, path: tuple[str, ...]) -> bool:
         """A lock, a file, or their like: the standard library's or another's,
         not a type of the system's own with the same name."""
@@ -257,6 +265,6 @@ class Types:
 
     def shows(self, of: Type, seen: frozenset[tuple[str, str]] = frozenset()) -> bool:
         seen |= {(of.crate, of.name)}
-        return any(self.of_a_library(path) or (inner := self.find(of.crate, path)) is not None
+        return any(self.usable(of.crate, path) or (inner := self.find(of.crate, path)) is not None
                    and (inner.crate, inner.name) not in seen and self.acts(inner) and (inner.methods or self.shows(inner, seen))
                    for path in of.shown)

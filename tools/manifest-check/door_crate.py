@@ -114,7 +114,7 @@ def check(name: str, lib: Path, sources: dict[Path, Source], types: Types, refus
     def is_open(path: tuple[str, ...], below: frozenset[str] = frozenset()) -> bool:
         """A type of another crate that can be used with no door, by a name
         of its own here or not."""
-        if types.of_a_library(path):
+        if types.usable(crate, path):
             return True
         found = types.find(crate, path)
         if found is None:
