@@ -8,8 +8,8 @@ import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from handles import Types, head_of_impl, public_functions, types_in
-from rust_source import Source, Token, closing, is_mark, read_use, written_out
+from handles import OWN, Types, head_of_impl, public_functions, types_in
+from rust_source import Source, Token, closing, is_mark, module_file, read_use, written_out
 
 DOOR = re.compile(r"^door_(\d+)$")
 GIVES_THE_INSIDE = {"Deref", "DerefMut", "AsRef", "AsMut", "Borrow", "BorrowMut"}
@@ -68,8 +68,30 @@ def handed_on(words: list[Token], at: int) -> str | None:
             i += 2
             while is_mark(words[i], "&") or words[i].kind == "life" or words[i].text in ("mut", "dyn", "impl"):
                 i += 1
+            while is_mark(words[i + 1], "::") and words[i + 2].kind == "word":
+                i += 2
             return words[i].text
     return None
+
+
+def seen_files(lib: Path, sources: dict[Path, Source]) -> set[Path]:
+    """The files whose public items can be seen from outside the crate: not
+    those of a module declared without `pub`. One whose declaration is not
+    found is taken as seen."""
+    declared: dict[Path, list[tuple[Path, bool]]] = {}
+    for path, source in sources.items():
+        w = source.words
+        for i in range(len(w) - 2):
+            if w[i].text == "mod" and w[i].kind == "word" and is_mark(w[i + 2], ";"):
+                for file in module_file(path, w[i + 1].text):
+                    declared.setdefault(file, []).append((path, i > 0 and w[i - 1].text == "pub" and source.module_at(i).shown))
+
+    def seen(file: Path, below: frozenset[Path] = frozenset()) -> bool:
+        if file == lib or file not in declared:
+            return True
+        return file not in below and any(public and seen(by, below | {file}) for by, public in declared[file])
+
+    return {file for file in sources if seen(file)}
 
 
 def check(name: str, lib: Path, sources: dict[Path, Source], types: Types, refuse: Callable[[str, str, str], None]) -> set[int]:
@@ -88,6 +110,7 @@ def check(name: str, lib: Path, sources: dict[Path, Source], types: Types, refus
                                          "crate that shows nothing of what it holds")
 
     words = sources[lib].words
+    visible = seen_files(lib, sources)
     for at, kind in public_items(words, root_only=True):
         called = words[at + 1].text
         if kind == "mod":
@@ -97,50 +120,112 @@ def check(name: str, lib: Path, sources: dict[Path, Source], types: Types, refus
                 outside(f"the module `{called}`")
         elif kind == "fn":
             outside(f"the function `{called}`")
+        elif kind == "static":
+            outside(f"the static `{called}`")
         elif kind == "trait":
             outside(f"the trait `{called}`, whose functions can be called on what has it")
         elif kind == "use":
             for use in read_use(words, at + 1, True)[0]:
-                if not use.name[:1].isupper():
+                if not use.name[:1].isupper() or any(
+                        types.given_by(p, types.traits) for p in written_out(use.path, sources[lib].modules[0].named)):
                     outside(f"`{'::'.join(use.path)}`")
                 given_out.add(use.name)
 
-    def is_open(path: tuple[str, ...]) -> bool:
-        found = types.find(crate, path) if path[0] not in ("crate", "self", "super") and len(path) > 1 else None
-        return found is not None and found.crate != crate and types.open(found)
+    def is_open(path: tuple[str, ...], below: frozenset[str] = frozenset()) -> bool:
+        """A type of another crate that can be used with no door, by a name
+        of its own here or not."""
+        if types.of_a_library(path):
+            return True
+        found = types.find(crate, path)
+        if found is None:
+            return False
+        if found.crate == crate:
+            return found.alias and found.name not in below and any(is_open(p, below | {found.name}) for p in found.shown)
+        return types.open(found)
 
-    for source in sources.values():
+    def its_type(w: list[Token], impl: int) -> str | None:
+        """The type of this crate whose `impl` this is."""
+        head, _ = head_of_impl(w, impl)
+        return next((word for word in (head[head.index("for") + 1:] if "for" in head else head) if (crate, word) in types.known), None)
+
+    # What can be seen from outside: the public items of public modules, and
+    # the types of this crate that these name.
+    seen: list[tuple[Source, int, str]] = []
+    methods: list[tuple[Source, int, str | None]] = []
+    impls: list[tuple[Source, int]] = []
+    for file, source in sources.items():
         w = source.words
+        bodies = [(i, closing(w, body)) for i, t in enumerate(w) if t.text == "impl" and t.kind == "word"
+                  for body in [head_of_impl(w, i)[1]] if body < len(w) and is_mark(w[body], "{")]
+        impls += [(source, i) for i, _ in bodies]
         for at, kind in public_items(w, root_only=False):
-            if kind == "use":
-                for use in read_use(w, at + 1, True)[0]:
-                    for path in written_out(use.path, source.named):
-                        if is_open(path):
-                            opened("::".join(path))
-            elif kind == "fn":
-                for path in types_in(w, at + 1, signature(w, at), source):
-                    if is_open(path):
-                        opened("::".join(path))
-                if (kind_of := handed_on(w, at)) in given_out:
-                    opened(kind_of)
-                elif kind_of and (own := types.known.get((crate, kind_of))) and own.methods:
-                    outside(f"a function of `{kind_of}`")
-            elif kind in ("struct", "enum", "union", "type"):
-                own = types.known.get((crate, w[at + 1].text))
-                for path in own.shown if own else []:
-                    if is_open(path):
-                        opened(f"{own.name}, showing {'::'.join(path)}")
-        for i, t in enumerate(w):
-            if t.text != "impl" or t.kind != "word":
-                continue
-            head, body = head_of_impl(w, i)
-            of_a_trait = "for" in head
-            on = next((own for word in (head[head.index("for") + 1:] if of_a_trait else head)
-                       if (own := types.known.get((crate, word)))), None)
-            if on is None or not types.acts(on):
-                continue
-            if of_a_trait and GIVES_THE_INSIDE & set(head[:head.index("for")]):
-                outside(f"what is inside `{on.name}`")
-            elif not of_a_trait and public_functions(w, body):
-                outside(f"a function of `{on.name}`")
+            of = [i for i, end in bodies if i < at < end]
+            if of and kind == "fn":
+                methods.append((source, at, its_type(w, of[-1])))
+            elif not of and file in visible and source.module_at(at).shown:
+                seen.append((source, at, kind))
+
+    def names(source: Source, at: int, kind: str) -> list[tuple[str, ...]]:
+        """The types a public item names."""
+        w = source.words
+        if kind == "fn":
+            return types_in(w, at + 1, signature(w, at), source)
+        if kind in ("static", "const"):
+            end = at
+            while end < len(w) and not (is_mark(w[end], "=") or is_mark(w[end], ";")):
+                end += 1
+            return types_in(w, at + 2, end, source)
+        if kind == "use":
+            return [p for use in read_use(w, at + 1, True)[0] for p in written_out(use.path, source.module_at(at).named)]
+        own = types.known.get((crate, w[at + 1].text)) if kind in ("struct", "enum", "union", "type") else None
+        return [("crate", own.name), *own.shown] if own else []
+
+    def own_names(paths: list[tuple[str, ...]]) -> set[str]:
+        return {p[-1] for p in paths if p[0] not in types.crates and (crate, p[-1]) in types.known}
+
+    out: set[str] = set()
+    more = set().union(*(own_names(names(*item)) for item in seen))
+    while more - out:
+        out |= more
+        more = {n for of in out for n in own_names(types.known[crate, of].shown)}
+        more |= {n for source, at, of in methods if of in out for n in own_names(names(source, at, "fn"))}
+
+    for source, at, kind in seen:
+        w = source.words
+        if kind == "extern" and w[at + 1].text == "crate":
+            outside(f"the whole of `{w[at + 2].text}`")
+        if kind == "use":
+            for path in names(source, at, kind):
+                if path[-1] == "*" and path[0] not in OWN or path[0] in types.crates and len(path) == 1 or types.given_by(path, types.modules):
+                    outside(f"all that is in `{'::'.join(path)}`")
+                elif is_open(path):
+                    opened("::".join(path))
+        elif kind in ("struct", "enum", "union", "type"):
+            for path in types.known[crate, w[at + 1].text].shown:
+                if is_open(path):
+                    opened(f"{w[at + 1].text}, showing {'::'.join(path)}")
+        else:
+            for path in names(source, at, kind):
+                if is_open(path):
+                    opened("::".join(path))
+        if kind == "fn":
+            if (kind_of := handed_on(w, at)) in given_out:
+                opened(kind_of)
+            elif kind_of in out and types.known[crate, kind_of].methods:
+                outside(f"a function of `{kind_of}`")
+    for source, at, of in methods:
+        for path in names(source, at, "fn") if of in out else []:
+            if is_open(path):
+                opened("::".join(path))
+    for source, at in impls:
+        w = source.words
+        head, body = head_of_impl(w, at)
+        on = its_type(w, at)
+        if on not in out or not types.acts(types.known[crate, on]):
+            continue
+        if "for" in head:
+            if GIVES_THE_INSIDE & set(head[:head.index("for")]):
+                outside(f"what is inside `{on}`")
+        elif public_functions(w, body):
+            outside(f"a function of `{on}`")
     return offered

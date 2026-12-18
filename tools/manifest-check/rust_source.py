@@ -29,6 +29,13 @@ TOKEN = re.compile(
 )
 
 
+# Written `r#type`, one of these is a name, and stays apart from the keyword.
+KEYWORDS = {
+    "as", "async", "await", "const", "dyn", "else", "enum", "extern", "fn", "for", "if", "impl", "in", "let", "loop", "match",
+    "mod", "move", "mut", "pub", "ref", "return", "static", "struct", "trait", "type", "union", "unsafe", "use", "where", "while",
+}
+
+
 @dataclass(frozen=True)
 class Token:
     kind: str   # word, mark, text, number, char, life
@@ -71,7 +78,7 @@ def tokens(source: str) -> list[Token]:
             continue
         text = m.group()
         if kind == "word":
-            text = text.removeprefix("r#")
+            text = text if text.removeprefix("r#") in KEYWORDS else text.removeprefix("r#")
         elif kind == "text":
             text = text[text.index('"') + 1:-1]
         out.append(Token(kind, text))
@@ -139,6 +146,14 @@ def without_tests(ts: list[Token]) -> tuple[list[Token], set[str]]:
     while at < len(ts):
         past = only_for_tests(ts, at)
         if not past:
+            # `mod tests { #![cfg(test)] … }`: said inside.
+            if is_mark(ts[at], "{") and [t.text for t in ts[at + 1:at + 3]] == ["#", "!"] and len(out) > 1 \
+                    and out[-2].text == "mod" and only_for_tests([ts[at + 1], *ts[at + 3:at + 60]], 0):
+                out[-2:] = []
+                if out and out[-1].text == "pub":
+                    out.pop()
+                at = closing(ts, at)
+                continue
             out.append(ts[at])
             at += 1
             continue
@@ -215,6 +230,16 @@ def read_use(ts: list[Token], at: int, public: bool) -> tuple[list[Use], int]:
 
 
 @dataclass
+class Module:
+    """The file, or a module written in it, braces and all."""
+    start: int
+    end: int
+    shown: bool    # it, and every module of the file around it, is `pub`
+    named: dict[str, set[tuple[str, ...]]]  # its own imports: a module takes none of those around it
+    globs: list[tuple[str, ...]]
+
+
+@dataclass
 class Source:
     """One file, read."""
     words: list[Token]          # without tests
@@ -223,6 +248,11 @@ class Source:
                                   # as written and written out in full
     texts: list[str]
     named: dict[str, set[tuple[str, ...]]]  # what each imported name stands for
+    modules: list["Module"]     # the file itself first, then those written in it
+
+    def module_at(self, at: int) -> "Module":
+        """The innermost module that holds the word at `at`."""
+        return max((m for m in self.modules if m.start <= at < m.end), key=lambda m: m.start)
 
     def calls(self) -> set[str]:
         """The names called as a method: `.name(`."""
@@ -276,7 +306,28 @@ def read(ts: list[Token]) -> Source:
     for p in [u.path for u in uses] + plain:
         for whole in sorted(written_out(p, named)):
             paths[whole] = None
-    return Source(ts, uses, list(paths), [t.text for t in ts if t.kind == "text"], named)
+    return Source(ts, uses, list(paths), [t.text for t in ts if t.kind == "text"], named, modules_in(ts))
+
+
+def modules_in(ts: list[Token]) -> list[Module]:
+    found = [Module(0, len(ts) + 1, True, {}, [])]
+
+    def around(at: int) -> Module:
+        return max((m for m in found if m.start <= at < m.end), key=lambda m: m.start)
+
+    for at, t in enumerate(ts[:-2]):
+        if t.kind == "word" and t.text == "mod" and is_mark(ts[at + 2], "{"):
+            shown = at > 0 and ts[at - 1].text == "pub" and around(at).shown
+            found.append(Module(at + 2, closing(ts, at + 2), shown, {}, []))
+    for at, t in enumerate(ts[:-1]):
+        if t.kind == "word" and t.text == "use" and not is_mark(ts[at + 1], "<"):
+            module = around(at)
+            for use in read_use(ts, at + 1, False)[0]:
+                if use.name == "*":
+                    module.globs.append(use.path[:-1])
+                elif use.name != "_":
+                    module.named.setdefault(use.name, set()).add(use.path)
+    return found
 
 
 def path_at(ts: list[Token], at: int) -> tuple[tuple[str, ...], int]:

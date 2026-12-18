@@ -296,12 +296,75 @@ class TestWaysPast(unittest.TestCase):
         self.ws.replace("kernel", lib_rs=closed + doors % "if a.is_empty() { return 0; } let b = a.clone(); kernel.0.add(a)")
         self.assertEqual(self.ws.run(), [])
 
+    def store(self) -> None:
+        self.ws.crate("components/c1-kernel/store", "kernel-store", lib_rs="pub mod inner {} pub struct Kernel(std::sync::Mutex<u8>);"
+                      " impl Kernel { pub fn add(&self) {} } pub trait Adds { fn add(&self); } pub fn count() {}")
+
+    def test_a_handle_given_out_another_way(self):
+        self.store()
+        closed = "pub struct Kernel(kernel_store::Kernel); pub mod door_1 {} pub mod door_2 { %s } %s"
+        for inside, beside, code in (
+                ("", "pub enum Opened { Yes(kernel_store::Kernel), No }", "door.open_handle"),
+                ("", "pub enum Opened { Yes { kernel: kernel_store::Kernel }, No }", "door.open_handle"),
+                ("pub use kernel_store;", "", "door.outside_a_door"), ("pub use kernel_store as s;", "", "door.outside_a_door"),
+                ("pub use kernel_store::*;", "", "door.outside_a_door"), ("pub use kernel_store::inner;", "", "door.outside_a_door"),
+                ("pub extern crate kernel_store;", "", "door.outside_a_door"),
+                ("", "pub use kernel_store::Adds;", "door.outside_a_door"), ("", "pub static A: std::sync::Mutex<u8> = B;", "door.outside_a_door"),
+                ("pub static A: Mutex<Option<kernel_store::Kernel>> = B;", "", "door.open_handle"),
+                ("pub fn db() -> rusqlite::Connection {}", "", "door.open_handle"),
+                ("use rusqlite::Connection; pub fn db() -> Connection {}", "", "door.open_handle"),
+                ("", "pub struct Db { pub db: rusqlite::Connection }", "door.open_handle"),
+                ("pub fn a() -> crate::Inner {}", "type Inner = kernel_store::Kernel;", "door.open_handle"),
+                ("use kernel_store::Kernel; pub fn a() -> Kernel {}", "pub mod start { use crate::Kernel; pub fn open() -> Kernel {} }", "door.open_handle"),
+                ("pub fn a() -> super::Inner {}", "use kernel_store::Kernel as Inner;", "door.open_handle"),
+                ("pub struct A; impl A { pub fn inside(self) -> kernel_store::Kernel {} }", "", "door.open_handle"),
+                ("pub use crate::kept::Cache;", "mod kept { pub struct Cache(std::cell::RefCell<u8>); impl Cache { pub fn new() {} } }", "door.outside_a_door"),
+                ("pub fn a() -> crate::kept::Cache {}", "mod kept { pub struct Cache(std::cell::RefCell<u8>); impl Cache { pub fn new() {} } }", "door.outside_a_door")):
+            self.ws.replace("kernel", lib_rs=closed % (inside, beside), libs=["rusqlite"])
+            self.ws.write("components/c1-kernel/component.toml", (self.ws.root / "components/c1-kernel/component.toml").read_text(encoding="utf-8")
+                          .replace("tables = []", 'tables = ["its own"]'))
+            self.assertEqual(self.ws.codes(), [code], inside + beside)
+
+    def test_what_is_data_or_stays_inside_is_no_handle(self):
+        self.store()
+        closed = "pub struct Kernel(kernel_store::Kernel); pub mod door_1 {} pub mod door_2 { %s } %s"
+        for inside, beside in (
+                ("", "pub enum Cell { Value(String), Closed } pub struct Answer { cells: Vec<Cell> } impl Answer { pub fn rows(&self) -> &[Cell] {} }"),
+                ("", "mod words { pub enum Sender { Person } } use words::Sender; pub struct Login { by: Sender } impl Login { pub fn by(&self) {} }"),
+                ("", "mod cache { use std::cell::RefCell; pub struct Cache { kept: RefCell<u8> } impl Cache { pub fn new(k: kernel_store::Kernel) -> Self {} } }"),
+                ("pub struct Answer(u8); impl Answer { pub fn rows(&self) {} }", "mod written { pub fn show(a: &crate::door_2::Answer) -> String { a.to_string() } }"),
+                ("pub use kernel_store::count; pub fn a() -> rusqlite::Result<u8> {}", ""),
+                ("use crate::Kernel; pub fn a(kernel: &Kernel) {}", "mod made { use kernel_store::Kernel; pub fn a() -> Kernel {} }"),
+                ("pub struct Model(kernel_store::Kernel); pub fn plans(model: &Model) -> u8 { model.0.plans() }", "")):
+            self.ws.replace("kernel", lib_rs=closed % (inside, beside))
+            self.assertEqual([r for r in self.ws.run() if r.startswith("door.")], [], inside + beside)
+
+    def test_a_private_module_in_its_own_file(self):
+        self.store()
+        kept = "pub struct Cache(std::cell::RefCell<u8>); impl Cache { pub fn new() {} } pub fn inside() -> kernel_store::Kernel {}"
+        right = "pub struct Kernel(kernel_store::Kernel); pub mod door_1; pub mod door_2 {} "
+        self.ws.replace("kernel", lib_rs=right + "mod cache;")
+        self.ws.write("components/c1-kernel/door/src/cache.rs", kept)
+        self.ws.write("components/c1-kernel/door/src/door_1.rs", "")
+        self.assertEqual(self.ws.run(), [])
+        self.ws.write("components/c1-kernel/door/src/door_1.rs", "pub fn inside() -> kernel_store::Kernel {}")
+        self.assertEqual(self.ws.codes(), ["door.open_handle"])
+
+    def test_a_file_passed_on_is_no_reach(self):
+        self.ws.replace("write-gate", lib_rs="fn f() -> Option<std::fs::File> { a }")
+        self.assertEqual(self.ws.run(), [])
+        for code in ("fn f() { std::fs::File::open(a) }", "use std::fs::File; fn f() { a.map(File::open) }", "use std::fs; fn f() { fs::File::create(a) }"):
+            self.ws.replace("write-gate", lib_rs=code)
+            self.assertEqual(self.ws.codes(), ["reach.not_declared"], code)
+
     def test_what_a_door_only_hands_on_is_the_door(self):
         """A model only read holds no lock, and its methods pass the door."""
         self.ws.crate("components/c1-kernel/store", "kernel-store", lib_rs="pub struct Model(u8); impl Model { pub fn card(&self) {} }")
         for given in ("pub use kernel_store::Model;", "pub struct Model(u8); impl Model { pub fn card(&self) {} }"):
             lib = given + " pub mod door_2 {} pub mod door_1 { use crate::Model; pub fn card(model: &Model, a: &Id) -> u8 { %s } }"
             self.ws.replace("kernel", lib_rs=lib % "let a = a.clone(); model.card(a)")
+            self.assertIn(self.ws.codes(), (["door.open_handle"], ["door.outside_a_door"]), given)
+            self.ws.replace("kernel", lib_rs=lib.replace("&Model", "&crate::Model") % "model.card(a)")
             self.assertIn(self.ws.codes(), (["door.open_handle"], ["door.outside_a_door"]), given)
             self.ws.replace("kernel", lib_rs=lib % "if model.card() { return 1; } 2")
             self.assertEqual(self.ws.run(), [], given)
@@ -360,6 +423,10 @@ class TestWaysPast(unittest.TestCase):
         self.ws.write("components/c4-write-gate/door/src/story.rs", 'use kernel::door_2; const A: &str = "a/b/c";')
         self.ws.write("components/c4-write-gate/door/src/story/deep.rs", "use std::fs;")
         self.ws.write("components/c4-write-gate/door/src/whole.rs", "//! Help.\n#![cfg(test)]\nuse std::fs;")
+        self.ws.replace("write-gate", lib_rs="pub mod tests { #![cfg(test)] use std::fs; use kernel::door_2; }")
+        self.ws.write("components/c4-write-gate/door/src/story.rs", "")
+        self.ws.write("components/c4-write-gate/door/src/story/deep.rs", "")
+        self.assertEqual(self.ws.run(), [])
         for asked in ("all(test, unix)", "all(unix, test)"):
             self.ws.replace("write-gate", lib_rs=f"#[cfg({asked})] mod tests {{ use std::fs; }}")
             self.ws.write("components/c4-write-gate/door/src/story.rs", "")
@@ -376,10 +443,12 @@ class TestWaysPast(unittest.TestCase):
 
     def test_what_is_not_only_for_tests_is_the_system(self):
         for code in ("#[cfg(test)] use a::{b, c}; use std::fs;", "#[cfg(not(test))] use std::fs;", "#[cfg(test)] fn f<A, B>(a: A) -> B {} use std::fs;",
-                     "#[cfg(test)] const A: [u8; 2] = [1, 2]; use std::fs;", "struct A { #[cfg(test)] a: u8, b: std::fs::File }", "#[cfg(test)] mod a; mod a { use std::fs; }",
+                     "#[cfg(test)] const A: [u8; 2] = [1, 2]; use std::fs;", "struct A { #[cfg(test)] a: u8, b: std::fs::OpenOptions }", "#[cfg(test)] mod a; mod a { use std::fs; }",
                      "#[cfg(test)] const fn a() -> u8 { 1 } fn b() { let a = std::fs::read; }", "#[cfg(test)] pub(crate) const unsafe fn a() {} use std::fs;",
                      "#[cfg(any(test, unix))] use std::fs;", "#[cfg(all(unix, not(test)))] use std::fs;", "#[cfg(test)] const { assert!(A) } use std::fs;",
                      "#[cfg(test)] extern \"C\" { fn a(); } use std::fs;", "#[cfg(test)] macro_rules! a { () => {} } use std::fs;",
+                     "struct A { #[cfg(test)] r#type: u8, a: Option<std::net::TcpStream> }",
+                     "#[cfg(test)] mod a { } use std::fs;", "mod a { #![cfg(test)] fn b() {} } use std::fs;", "mod a { #![cfg(unix)] use std::fs; }",
                      "fn f() { #[cfg(test)] let a = B { b: 1 }; std::fs::read(a) }", "fn f() { #[cfg(test)] if a { b } std::fs::read(a) }"):
             self.ws.replace("write-gate", lib_rs=code)
             self.assertEqual(self.ws.codes(), ["reach.not_declared"], code)
