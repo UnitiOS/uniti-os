@@ -59,7 +59,11 @@ pub fn value(c: &mut Ctx, x: &Json, names: Names) -> Option<Value> {
         "percent" => Value::Percent(fixed(c, written::number, "a number")?),
         "text" => Value::Text {
             text: p.text(c, "text")?,
-            lang: p.text(c, "lang"),
+            lang: p.read(c, "lang", |c, v| {
+                let lang = c.text(v)?;
+                c.language(&lang);
+                Some(lang)
+            }),
         },
         "yes_no" => Value::YesNo(p.read(c, "yes_no", |c, v| c.yes_no(v))?),
         "date" => Value::Date(fixed(c, written::date, "a date, ISO 8601")?),
@@ -248,7 +252,9 @@ pub fn call_form(name: &str) -> Option<CallForm> {
                 ("limit", "u", true),
             ],
         ),
-        "length" | "text" => ext("text_operations", &["u"], &[]),
+        "length" => ext("text_operations", &["u"], &[]),
+        // D-160: an instant as text in a zone.
+        "text" => ext("text_operations", &["u"], &[("zone", "u", false)]),
         "cut" => ext(
             "text_operations",
             &["u"],
@@ -279,6 +285,7 @@ const NAMED: &[&str] = &[
     "from",
     "count",
     "with",
+    "zone",
 ];
 
 /// The parts of the action read on `this_action` that need the form

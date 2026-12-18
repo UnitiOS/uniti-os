@@ -201,6 +201,18 @@ pub fn time(s: &str) -> bool {
     date(s) || instant(s)
 }
 
+/// A language code (BCP 47, its shape only): subtags of one to eight letters
+/// and digits joined by `-`, the first of letters — `x-` and `i-`, of one
+/// letter, only with more after them.
+pub fn language(s: &str) -> bool {
+    let mut tags = s.split('-');
+    let first = tags.next().unwrap_or("");
+    let alone = matches!(first, "x" | "X" | "i" | "I") && s.len() > 2;
+    (alone || (2..=8).contains(&first.len()))
+        && first.chars().all(|c| c.is_ascii_alphabetic())
+        && tags.all(|t| (1..=8).contains(&t.len()) && t.chars().all(|c| c.is_ascii_alphanumeric()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

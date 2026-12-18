@@ -89,7 +89,7 @@ pub(crate) fn link(l: &mut Linker, set: &mut Set, members: &[&Module]) {
                         else {
                             continue;
                         };
-                        if concept.as_ref().is_some_and(|c| !applies(set, c, &p, true)) {
+                        if concept.as_ref().is_some_and(|c| !set.may_have(c, &p, true)) {
                             let why = format!("{p} applies to no entity the rule speaks of");
                             l.bad(m, &at, "read_rule.4", why);
                         }
@@ -124,17 +124,6 @@ pub(crate) fn link(l: &mut Linker, set: &mut Set, members: &[&Module]) {
             }
         }
     }
-}
-
-/// Whether a property applies to a concept — or, where an entity may be of
-/// a narrower one, to one below it.
-fn applies(set: &Set, concept: &str, property: &str, narrower: bool) -> bool {
-    set.applies_to(concept).contains_key(property)
-        || narrower
-            && set
-                .concepts
-                .keys()
-                .any(|c| set.is_a(c, concept) && set.applies_to(c).contains_key(property))
 }
 
 /// The property a fact of a kind of action is for: recorded, since the value
@@ -189,7 +178,7 @@ fn action_kind(
         };
         e.concept
             .as_ref()
-            .is_none_or(|c| applies(set, c, property, e.narrower))
+            .is_none_or(|c| set.may_have(c, property, e.narrower))
     };
     let mut given = BTreeMap::new();
     for (name, g) in k.given.iter().flatten() {

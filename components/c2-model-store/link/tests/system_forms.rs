@@ -10,7 +10,7 @@ fn module(text: &str) -> Module {
 }
 
 const SALES: &str = r#"{"module":"u/sales","version":"v1",
-        "forms":{"module":"1","concept":"1","property":"1","choice_list":"1","applies_to":"1","setting":"1"},
+        "forms":{"module":"1","concept":"1","property":"1","choice_list":"1","applies_to":"1","setting":"1","computed":"1","formula":"1"},
         "content":{
           "Order":{"form":"concept"},
           "Line":{"form":"concept"},
@@ -27,9 +27,12 @@ const SALES: &str = r#"{"module":"u/sales","version":"v1",
           "birth_date":{"form":"property","type":{"type":"date"}},
           "limit":{"form":"property","type":{"type":"number","quantity":{"money":"1"},"direction":"increase"},
                    "setting":true,"default":{"number":"5","unit":{"IDR":"1"}}},
+          "moved":{"form":"property","type":{"type":"number","direction":"no_direction"}},
+          "size":{"form":"computed","concept":"Order","open":false,"result":{"type":"number","direction":"position"},
+                  "formula":{"op":"value","value":{"number":"5"}}},
           "salary":{"form":"property","type":{"type":"number","direction":"increase"}}},
         "applies_to":{"Order":{"status":{},"customer":{},"approved_by":{},"tags":{},"note":{}},
-                      "Line":{"order":{},"quantity":{}},
+                      "Line":{"order":{},"quantity":{},"moved":{}},
                       "Person":{"birth_date":{},"salary":{}},
                       "Party":{"limit":{}}}}"#;
 
@@ -160,6 +163,76 @@ fn each_fault_is_refused() {
             r#""r":{"form":"read_rule","applies_to":{"concept":"Person","properties":["wage"]},"condition":{"op":"value","value":{"yes_no":true}}}"#,
             "read_rule.4",
         ),
+        (
+            "a fact stated of what is computed",
+            r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"given":{"t":{"entity":"o","property":"size"}}}"#,
+            "CALC-5",
+        ),
+        (
+            "a fact fixed of what is computed",
+            r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"fixed":{"o":{"size":{"value":{"number":"5"}}}}}"#,
+            "CALC-5",
+        ),
+        (
+            "a number in a unit of another quantity",
+            r#""k":{"form":"action_kind","entities":{"p":{"concept":"Person","is":"existing"}},"fixed":{"p":{"limit":{"value":{"number":"5","unit":{"day":"1"}}}}}}"#,
+            "action_kind.2",
+        ),
+        (
+            "a unit of no list",
+            r#""k":{"form":"action_kind","entities":{"p":{"concept":"Person","is":"existing"}},"fixed":{"p":{"limit":{"value":{"number":"5","unit":{"rupiah":"1"}}}}}}"#,
+            "action_kind.2",
+        ),
+        (
+            "a percentage for a quantity",
+            r#""k":{"form":"action_kind","entities":{"p":{"concept":"Person","is":"existing"}},"fixed":{"p":{"limit":{"value":{"percent":"5"}}}}}"#,
+            "action_kind.2",
+        ),
+        (
+            "a unit where there is none",
+            r#""k":{"form":"action_kind","entities":{"l":{"concept":"Line","is":"new"}},"fixed":{"l":{"quantity":{"value":{"number":"5","unit":{"kg":"1"}}}}}}"#,
+            "action_kind.2",
+        ),
+        (
+            "a negative number with no direction",
+            r#""k":{"form":"action_kind","entities":{"l":{"concept":"Line","is":"new"}},"fixed":{"l":{"moved":{"value":{"number":"-5"}}}}}"#,
+            "action_kind.2",
+        ),
+        (
+            "a value fixed and not written",
+            r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"fixed":{"o":{"note":{}}}}"#,
+            "action_kind.6",
+        ),
+        (
+            "a correction with no value",
+            r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"fixed":{"o":{"note":{"mode":"correct"}}}}"#,
+            "action_kind.6",
+        ),
+        (
+            "the one value ended, and written",
+            r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"fixed":{"o":{"note":{"mode":"end","value":{"text":"x"}}}}}"#,
+            "action_kind.6",
+        ),
+        (
+            "the one value ended by the caller",
+            r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"given":{"n":{"entity":"o","property":"note","mode":"end"}}}"#,
+            "action_kind.6",
+        ),
+        (
+            "one of many ended, not said which",
+            r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"fixed":{"o":{"tags":{"mode":"retract"}}}}"#,
+            "action_kind.6",
+        ),
+        (
+            "many given to one value",
+            r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"given":{"n":{"entity":"o","property":"note","many":true}}}"#,
+            "action_kind.6",
+        ),
+        (
+            "a read rule naming what applies to none it speaks of",
+            r#""r":{"form":"read_rule","applies_to":{"concept":"Person","properties":["quantity"]},"condition":{"op":"value","value":{"yes_no":true}}}"#,
+            "read_rule.4",
+        ),
     ];
     let mut wrong = Vec::new();
     for (what, card, expected) in cases {
@@ -169,6 +242,21 @@ fn each_fault_is_refused() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What ends and retracts, each written as its property takes it, and a rule
+/// on what only a narrower concept has.
+#[test]
+fn what_is_taken_away_is_written_as_its_property_takes_it() {
+    for card in [
+        r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"fixed":{"o":{"note":{"mode":"end"}}}}"#,
+        r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"given":{"t":{"entity":"o","property":"tags","mode":"end"}}}"#,
+        r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"given":{"t":{"entity":"o","property":"tags","mode":"add","many":true}}}"#,
+        r#""r":{"form":"read_rule","applies_to":{"concept":"Party","properties":["salary"]},"condition":{"op":"value","value":{"yes_no":true}}}"#,
+        r#""r":{"form":"read_rule","applies_to":{"concept":"Order","properties":["size"]},"condition":{"op":"value","value":{"yes_no":true}}}"#,
+    ] {
+        assert_eq!(checks(&kinds(card)), Vec::<&str>::new(), "{card}");
+    }
 }
 
 #[test]

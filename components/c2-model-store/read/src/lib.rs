@@ -4,7 +4,7 @@
 //!
 //! A module document of form version 1 read into the intermediate
 //! representation ([the module text format](../../../../specification/spec/3-components/c2-model-store/12-module-text-format.md),
-//! v1.0.3). Every finding of its writing is reported at once, as data, each
+//! v1.0.6). Every finding of its writing is reported at once, as data, each
 //! with its check (`formula.3`) or the standard's rule ID (`ADDRESS-2`);
 //! reading never stops at the first. Well formed is not complete
 //! (principle 7): what is missing is the compiler's checks to find.
@@ -36,7 +36,10 @@ pub fn read_text(text: &str) -> Result<(Module, Vec<Finding>), ReadError> {
 /// Reads a document already read as JSON.
 pub fn read(doc: &Json) -> (Module, Vec<Finding>) {
     let mut c = Ctx::default();
-    let mut m = Module::default();
+    let mut m = Module {
+        fingerprint: Some(model_store_text::fingerprint(doc)),
+        ..Module::default()
+    };
     let Some(p) = c.object(
         doc,
         &[
@@ -70,6 +73,7 @@ pub fn read(doc: &Json) -> (Module, Vec<Finding>) {
     m.forms = p
         .read(&mut c, "forms", |c, v| c.map(v, |c, _, v| c.text(v)))
         .unwrap_or_default();
+    let own = m.address.clone();
     m.uses = p.read(&mut c, "uses", |c, v| {
         c.map(v, |c, k, v| {
             if !written::module_address(k) {
@@ -77,6 +81,9 @@ pub fn read(doc: &Json) -> (Module, Vec<Finding>) {
                     "NOTATION-16",
                     format!("not written as a module's address: {k:?}"),
                 );
+            }
+            if own.as_deref() == Some(k) {
+                c.bad("module.6", "a module never uses itself, in any version");
             }
             c.text_as(
                 v,
@@ -112,8 +119,10 @@ pub fn read(doc: &Json) -> (Module, Vec<Finding>) {
     (m, c.findings)
 }
 
-/// ADDRESS-2: the letters of a name, by the kind of its card; ADDRESS-3: a
-/// name is used once in a module, cards and the choices of its lists alike.
+/// ADDRESS-2: the letters of a name, by the kind of its card — of a card of
+/// the system's, only those an address takes; ADDRESS-3: a name is used once
+/// in a module, cards and the choices of its lists alike; NOTATION-10: the
+/// name of a rule is no word of the notation.
 fn letters(c: &mut Ctx, content: &Json) {
     let Some(cards) = content.as_object() else {
         return;
@@ -121,15 +130,22 @@ fn letters(c: &mut Ctx, content: &Json) {
     let mut names: BTreeSet<&str> = cards.iter().map(|(k, _)| k.as_str()).collect();
     for (name, card) in cards {
         let form = card.get("form").and_then(Json::as_text).unwrap_or("");
-        let ok: Option<fn(&str) -> bool> = match form {
-            "concept" | "choice_list" => Some(written::capital),
+        let ok: fn(&str) -> bool = match form {
+            "concept" | "choice_list" => written::capital,
             "property" | "choice" | "computed" | "helper" | "constraint" | "contribution"
-            | "example" | "action_kind" | "read_rule" => Some(written::small),
-            _ => None,
+            | "example" => written::small_name,
+            _ => written::card_name,
         };
-        if let Some(ok) = ok
-            && !ok(name)
-        {
+        let a_rule = matches!(form, "computed" | "helper" | "constraint" | "contribution");
+        if a_rule && written::keyword(name) {
+            c.at(name.clone(), |c| {
+                c.bad(
+                    "NOTATION-10",
+                    format!("{name:?} is a word of the notation, never the name of a rule"),
+                )
+            });
+        }
+        if !ok(name) {
             c.at(name.clone(), |c| {
                 c.bad(
                     "ADDRESS-2",
@@ -152,7 +168,7 @@ fn letters(c: &mut Ctx, content: &Json) {
             let fits = if code {
                 written::code(choice)
             } else {
-                written::small(choice)
+                written::small_name(choice)
             };
             if !fits {
                 c.at(path.clone(), |c| {

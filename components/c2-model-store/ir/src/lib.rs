@@ -35,6 +35,9 @@ pub type Powers = BTreeMap<String, i64>;
 /// One module version.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Module {
+    /// The fingerprint of the document it was read from, as it stood — what
+    /// names the version (D-369). None for one never read from a document.
+    pub fingerprint: Option<String>,
     /// The module's address, `owner/name`.
     pub address: Option<String>,
     pub version: Option<String>,
@@ -305,6 +308,8 @@ pub enum FixedValue {
 /// A read rule (D-181): it opens, or with `closes` it closes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReadRule {
+    /// The card writes `applies_to`, whole or not.
+    pub applies_to: bool,
     pub concept: Option<String>,
     /// The properties it names; none for the whole concept.
     pub properties: Option<Vec<String>>,
@@ -395,6 +400,61 @@ pub enum Node {
     List(Vec<Node>),
     /// A node that could not be read; its finding says why.
     Hole,
+}
+
+impl Node {
+    /// The node and every node in it, each once, the outer first. No deeper
+    /// than a document may be nested.
+    pub fn each<'a>(&'a self, f: &mut impl FnMut(&'a Node)) {
+        f(self);
+        match self {
+            Node::Get { from, args, .. } => {
+                from.each(f);
+                args.iter().flatten().for_each(|a| a.each(f));
+            }
+            Node::Call { args, named, .. } => {
+                for a in args.iter().chain(named.iter().flat_map(BTreeMap::values)) {
+                    if let Argument::Node(n) | Argument::Bind { body: n, .. } = a {
+                        n.each(f);
+                    }
+                }
+            }
+            Node::Helper { args, .. } | Node::List(args) => args.iter().for_each(|a| a.each(f)),
+            Node::Negate(x) | Node::Not(x) => x.each(f),
+            Node::Binary { a, b, .. } => {
+                a.each(f);
+                b.each(f);
+            }
+            Node::If {
+                condition: a,
+                then: b,
+                otherwise: c,
+            } => [a, b, c].into_iter().for_each(|n| n.each(f)),
+            Node::With {
+                record: a,
+                value: b,
+                ..
+            }
+            | Node::Let {
+                value: a, body: b, ..
+            } => {
+                a.each(f);
+                b.each(f);
+            }
+            Node::Record(parts) => parts.iter().for_each(|(_, v)| v.each(f)),
+            Node::Value(_)
+            | Node::Name(_)
+            | Node::This
+            | Node::T
+            | Node::ThisAction
+            | Node::Contributions
+            | Node::Reader
+            | Node::QuestionTime
+            | Node::Subject
+            | Node::SubjectKey
+            | Node::Hole => {}
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -657,9 +717,9 @@ pub enum Outcome {
 }
 
 impl Module {
-    /// The fingerprint of the version's meaning: SHA-256 over the canonical
-    /// form of the document written back from it. Equal to the fingerprint
-    /// of the document it was read from, when that was well formed.
+    /// The fingerprint of the document written back from it: SHA-256 over
+    /// its canonical form. Equal to the fingerprint of the document it was
+    /// read from, when that was well formed.
     pub fn document_fingerprint(&self) -> String {
         model_store_text::fingerprint(&write::document(self))
     }

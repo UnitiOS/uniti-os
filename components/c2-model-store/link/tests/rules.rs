@@ -230,3 +230,46 @@ fn the_set_fingerprint_is_the_map_of_fingerprints() {
         "sha256:1c9d07244a29fba28880c7c4f938cf4a66ae2b800d63dc7de5feb199ba9ac340"
     );
 }
+
+/// `example.1` along a chain of `as_in`, across modules.
+#[test]
+fn an_example_starts_from_another_that_exists() {
+    let example = |address: &str, uses: &str, examples: &[(&str, &str)]| {
+        let cards: Vec<String> = examples
+            .iter()
+            .map(|(name, facts)| {
+                format!(r#""{name}":{{"form":"example","kind":"compute","facts":{{{facts}}}}}"#)
+            })
+            .collect();
+        module(&format!(
+            r#"{{"module":"{address}","version":"v1","forms":{{"module":"1","example":"1"}},"uses":{{{uses}}},"content":{{{}}}}}"#,
+            cards.join(",")
+        ))
+    };
+    let rows = |l: &str| format!(r#""rows":[{{"label":"{l}","entity":"e","property":"p"}}]"#);
+    let one = example("u/a", "", &[("first", &rows("f1"))]);
+    let uses = r#""u/a":"v1""#;
+    let from = |other: &str, l: &str| format!(r#""as_in":"{other}",{}"#, rows(l));
+    let tried = |examples: &[(&str, &str)]| checks("o/x", &[&one, &example("o/x", uses, examples)]);
+    assert!(tried(&[("second", &from("first", "f2"))]).is_empty());
+    assert!(tried(&[("second", &from("u/a/first", "f2"))]).is_empty());
+    assert_eq!(tried(&[("second", &from("nothing", "f2"))]), ["example.1"]);
+    assert_eq!(tried(&[("second", &from("first", "f1"))]), ["example.1"]);
+    assert_eq!(
+        tried(&[("b", &from("c", "f2")), ("c", &from("b", "f3"))]),
+        ["example.1", "example.1"]
+    );
+}
+
+/// The fingerprint of a version is its document's, also where the document
+/// writes what is left out otherwise.
+#[test]
+fn a_version_is_named_by_its_document() {
+    let text = r#"{"module":"o/x","version":"v1","forms":{"module":"1","property":"1"},
+        "content":{"n":{"form":"property","searchable":false}}}"#;
+    let (m, findings) = model_store_read::read_text(text).expect("a document");
+    assert_eq!(findings.len(), 1);
+    let doc = model_store_text::read_document(text).expect("a document");
+    let set = model_store_link::link(&[("o/x", "v1")], &[&m]);
+    assert_eq!(set.modules["o/x"].fingerprint, doc.fingerprint());
+}

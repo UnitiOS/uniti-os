@@ -15,7 +15,7 @@
 //! The system's forms of stage 1 are linked too: kinds of action and read
 //! rules, their names resolved (`action_kind.1` – `action_kind.3`,
 //! `action_kind.6`, `read_rule.4`), and the default of a setting
-//! (`setting.1`).
+//! (`setting.1`); and the examples an example starts from (`example.1`).
 //!
 //! **The formulas are checked before any is computed** — box (b) of
 //! [modules](../../../../specification/spec/3-components/c2-model-store/05-rules-and-examples.md):
@@ -24,6 +24,8 @@
 //! author do with a reason is a warning. Typed plans are the evaluator's,
 //! from stage 2.
 
+mod examples;
+mod loops;
 mod operations;
 mod rules;
 mod set;

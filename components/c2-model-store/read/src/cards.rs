@@ -101,9 +101,9 @@ pub fn card(c: &mut Ctx, x: &Json) -> Option<Card> {
             "named_only",
             "formula",
         ],
-        "helper" => &["concept", "parameters", "result", "personal", "formula"],
-        "constraint" => &["concept", "message", "personal", "formula"],
-        "contribution" => &["to", "personal", "formula"],
+        "helper" => &["concept", "parameters", "result", "formula"],
+        "constraint" => &["concept", "message", "formula"],
+        "contribution" => &["to", "formula"],
         "action_kind" => system::ACTION_KIND,
         "read_rule" => system::READ_RULE,
         other => {
@@ -117,6 +117,9 @@ pub fn card(c: &mut Ctx, x: &Json) -> Option<Card> {
     let p = c.object(x, &allowed, &[])?;
     let text = card_text(c, &p);
     let clauses = p.read(c, "clauses", |c, v| c.texts(v));
+    if clauses.is_some() {
+        c.used.insert("clauses");
+    }
     let concept_name = |c: &mut Ctx, key: &str| {
         p.read(c, key, |c, v| {
             let t = c.text(v)?;
@@ -163,6 +166,9 @@ pub fn card(c: &mut Ctx, x: &Json) -> Option<Card> {
                 formatted: p.flag(c, "formatted"),
                 value_type,
             };
+            if property.formatted {
+                c.used.insert("formatted");
+            }
             if property.setting || property.default.is_some() {
                 c.used.insert("setting");
             }
@@ -233,7 +239,7 @@ pub fn card(c: &mut Ctx, x: &Json) -> Option<Card> {
                 let q = c.object(v, &["concept", "property"], &["concept", "property"])?;
                 let concept = q.text(c, "concept")?;
                 let property = q.text(c, "property")?;
-                if !written::name(&concept) || !written::small(&property) {
+                if !written::name(&concept) || !written::name(&property) {
                     c.bad(
                         "formula.1",
                         "the concept and property it adds to, written as names",
@@ -401,6 +407,9 @@ fn example(c: &mut Ctx, x: &Json) -> Option<Card> {
     }
     // example.3: `cites` only in an example `compute`.
     let cites = e.questions.iter().flatten().any(|q| q.cites.is_some());
+    if cites {
+        c.used.insert("clauses");
+    }
     if cites && e.kind.is_some_and(|k| k != ExampleKind::Compute) {
         c.bad("example.3", "`cites` only in an example `compute`");
     }
@@ -477,7 +486,9 @@ fn action(c: &mut Ctx, v: &Json) -> Option<Action> {
         task: q.text(c, "task"),
         on_behalf_of: q.text(c, "on_behalf_of"),
         facts: q.read(c, "facts", facts),
-        result: q.read(c, "result", outcome),
+        result: q.read(c, "result", |c, v| {
+            outcome(c, v, &["accepted", "rejected_by"])
+        }),
     };
     if a.action_kind.is_some() {
         c.used.insert("action_kind");
@@ -527,12 +538,16 @@ fn question(c: &mut Ctx, v: &Json, sees: bool) -> Option<Question> {
         }),
         t: q.read(c, "T", time),
         r: q.read(c, "R", time),
-        result: q.read(c, "result", outcome),
+        result: q.read(c, "result", |c, v| {
+            outcome(c, v, &["value", "empty", "not_computable"])
+        }),
         cites: q.read(c, "cites", |c, v| c.texts(v)),
     })
 }
 
-fn outcome(c: &mut Ctx, v: &Json) -> Option<Outcome> {
+/// The result of a question, or of an action: one of `kinds` (`form/08`
+/// §2.4).
+fn outcome(c: &mut Ctx, v: &Json, kinds: &[&str]) -> Option<Outcome> {
     const KINDS: &[&str] = &[
         "value",
         "empty",
@@ -548,9 +563,15 @@ fn outcome(c: &mut Ctx, v: &Json) -> Option<Outcome> {
         .filter(|k| KINDS.contains(k))
         .collect();
     let [kind] = written.as_slice() else {
-        c.shape(format!("a result is one of: {}", KINDS.join(", ")));
+        c.shape(format!("a result is one of: {}", kinds.join(", ")));
         return None;
     };
+    if !kinds.contains(kind) {
+        c.bad(
+            "example.2",
+            format!("a result {kind:?} is not one of: {}", kinds.join(", ")),
+        );
+    }
     let allowed: &[&str] = if *kind == "rejected_by" {
         &["rejected_by", "entity", "at"]
     } else {
