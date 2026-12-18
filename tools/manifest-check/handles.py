@@ -12,11 +12,13 @@ from dataclasses import dataclass, field
 
 from rust_source import Source, Token, closing, is_mark, path_at, written_out
 
+OWN = ("crate", "self", "super")
+
 # What is no data: it changes, waits, or reaches outside.
 HOLDS = {
     "File", "TcpStream", "TcpListener", "UdpSocket", "UnixStream", "UnixListener", "Child", "JoinHandle",
     "Mutex", "RwLock", "Condvar", "RefCell", "Cell", "UnsafeCell", "OnceCell", "OnceLock", "LazyCell", "LazyLock",
-    "Sender", "SyncSender", "Receiver", "dyn",
+    "Sender", "SyncSender", "Receiver",
 }
 
 
@@ -28,12 +30,13 @@ class Type:
     shown: list[tuple[str, ...]]     # those of its public fields
     methods: bool = False            # a public function of its own
     error: bool = False
+    alias: bool = False
 
 
 def types_in(words: list[Token], start: int, end: int, source: Source) -> list[tuple[str, ...]]:
-    """Every type named between two places, written out in full. A lone name
-    that the file also takes from its own crate, in another module, is that
-    one."""
+    """Every type named between two places, written out in full by the
+    imports of the module it stands in."""
+    module = source.module_at(start)
     found: list[tuple[str, ...]] = []
     at = start
     while at < end:
@@ -41,10 +44,18 @@ def types_in(words: list[Token], start: int, end: int, source: Source) -> list[t
             at += 1
             continue
         path, at = path_at(words, at)
-        if path:
-            whole = sorted(written_out(path, source.named))
-            own = [p for p in whole if p[0] in ("crate", "self", "super")]
-            found += own if own and len(path) == 1 else whole
+        if not path:
+            continue
+        whole = written_out(path, module.named)
+        if len(whole) > 1:
+            whole.discard(path)  # the name it is given here, and no path
+        elif len(path) == 1:
+            whole |= {(*of, path[0]) for of in module.globs}
+        # `super::Kernel`, which the file itself only imports.
+        for p in list(whole):
+            if len(p) == 2 and p[0] in OWN:
+                whole |= {w for w in source.modules[0].named.get(p[1], ()) if w[0] not in OWN}
+        found += sorted(whole)
     return found
 
 
@@ -78,16 +89,23 @@ def public_functions(words: list[Token], at: int) -> bool:
 
 @dataclass
 class Types:
-    """The types of every crate read, by crate and name."""
+    """The types of every crate read, by crate and name; and the names of
+    its traits and its modules."""
     known: dict[tuple[str, str], Type] = field(default_factory=dict)
+    traits: set[tuple[str, str]] = field(default_factory=set)
+    modules: set[tuple[str, str]] = field(default_factory=set)
+    crates: set[str] = field(default_factory=set)
     reaching: set[str] = field(default_factory=set)  # libraries that reach outside
 
     def add(self, crate: str, sources: list[Source]) -> None:
+        self.crates.add(crate)
         for source in sources:
             w = source.words
             for i, t in enumerate(w[:-1]):
                 if t.kind == "word" and t.text in ("struct", "enum", "union", "type") and w[i + 1].kind == "word":
                     self.define(crate, source, i)
+                elif t.kind == "word" and t.text in ("trait", "mod") and w[i + 1].kind == "word":
+                    (self.traits if t.text == "trait" else self.modules).add((crate, w[i + 1].text))
         for source in sources:
             w = source.words
             for i, t in enumerate(w):
@@ -116,8 +134,8 @@ class Types:
                 end += 1
         inside = types_in(w, start, end, source)
         shown: list[tuple[str, ...]] = []
-        if w[at].text == "type":
-            shown = inside
+        if w[at].text in ("type", "enum"):
+            shown = inside  # what a variant holds is seen without `pub`
         for i in range(start, end):
             if w[i].text == "pub" and w[i].kind == "word" and not is_mark(w[i + 1], "("):
                 stop, depth = i + 1, 0
@@ -127,18 +145,44 @@ class Types:
                 shown += types_in(w, i + 1, stop, source)
         # A name may be defined twice, for two machines: what either holds.
         before = self.known.get((crate, name))
-        self.known[crate, name] = Type(crate, name, inside + (before.inside if before else []), shown + (before.shown if before else []))
+        self.known[crate, name] = Type(crate, name, inside + (before.inside if before else []), shown + (before.shown if before else []),
+                                       alias=w[at].text == "type" or before is not None and before.alias)
+
+    def is_own(self, crate: str, path: tuple[str, ...]) -> bool:
+        """`crate::words::Sender`, or `words::Sender` by a module of its own."""
+        return path[0] in OWN or len(path) > 1 and path[0] not in self.crates and (crate, path[0]) in self.modules
 
     def find(self, crate: str, path: tuple[str, ...]) -> Type | None:
         """The type a path names, seen from a crate: its own, or that of the
         crate the path begins with, given on from another included."""
-        if path[0] in ("crate", "self", "super") or len(path) == 1:
+        if self.is_own(crate, path) or len(path) == 1:
             return self.known.get((crate, path[-1]))
+        if path[0] not in self.crates:
+            return None
         if here := self.known.get((path[0], path[-1])):
             return here
         family = path[0].split("_")[0]
         among = [t for (c, n), t in self.known.items() if n == path[-1] and c.split("_")[0] == family]
-        return among[0] if among and path[0] in {c for c, _ in self.known} else None
+        return among[0] if among else None
+
+    def given_by(self, path: tuple[str, ...], names: set[tuple[str, str]]) -> bool:
+        """Whether a path of another crate names one of these, there or in a
+        crate of the same component that it gives on from."""
+        return path[0] in self.crates and len(path) > 1 and any(
+            n == path[-1] and c.split("_")[0] == path[0].split("_")[0] for c, n in names)
+
+    def of_a_library(self, path: tuple[str, ...]) -> bool:
+        """A connection, or what else a library that reaches outside gives."""
+        return len(path) > 1 and path[0] in self.reaching and path[-1] not in ("Error", "Result")
+
+    def no_data(self, crate: str, path: tuple[str, ...]) -> bool:
+        """A lock, a file, or their like: the standard library's or another's,
+        not a type of the system's own with the same name."""
+        if path == ("dyn",) or self.of_a_library(path):
+            return True
+        if self.is_own(crate, path) or path[0] in self.crates or self.find(crate, path):
+            return False
+        return len(path) > 1 and (path[-1] in HOLDS or path[-1].startswith("Atomic"))
 
     def acts(self, of: Type, seen: frozenset[tuple[str, str]] = frozenset()) -> bool:
         """Whether it holds, at any depth, what is no data."""
@@ -146,7 +190,7 @@ class Types:
             return False
         seen |= {(of.crate, of.name)}
         for path in of.inside:
-            if path[-1] in HOLDS or path[-1].startswith("Atomic") or path[0] in self.reaching:
+            if self.no_data(of.crate, path):
                 return True
             inner = self.find(of.crate, path)
             if inner and self.acts(inner, seen):
@@ -155,5 +199,10 @@ class Types:
 
     def open(self, of: Type) -> bool:
         """Whether one who holds it can do something with no door."""
-        return self.acts(of) and (of.methods or any(
-            (inner := self.find(of.crate, path)) and (inner.crate, inner.name) != (of.crate, of.name) and self.open(inner) for path in of.shown))
+        return self.acts(of) and (of.methods or self.shows(of))
+
+    def shows(self, of: Type, seen: frozenset[tuple[str, str]] = frozenset()) -> bool:
+        seen |= {(of.crate, of.name)}
+        return any(self.of_a_library(path) or (inner := self.find(of.crate, path)) is not None
+                   and (inner.crate, inner.name) not in seen and self.acts(inner) and (inner.methods or self.shows(inner, seen))
+                   for path in of.shown)

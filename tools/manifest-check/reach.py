@@ -31,6 +31,8 @@ PATH_METHODS = {
 PATHS = {"Path", "PathBuf", "temp_dir", "current_dir", "current_exe", "home_dir"}
 # A network address, as data: written and read, never called.
 ONLY_DATA = {"IpAddr", "Ipv4Addr", "Ipv6Addr", "SocketAddr", "SocketAddrV4", "SocketAddrV6", "AddrParseError"}
+# An open file, passed on: opening one names a function of it, or of `fs`.
+A_FILE = ("std", "fs", "File")
 STARTS_A_PROGRAM = {"Command", "Stdio", "Child", "*"}
 
 # The modules the standard names as its own, `uniti/<name>`: held by name, so
@@ -61,7 +63,7 @@ def outside(source: Source) -> Iterator[tuple[str, str]]:
     for p in source.paths:
         if len(p) == 2 and p[0] in ("Path", "PathBuf") and p[1] in PATH_METHODS:
             yield "files", f"asks the disk: `{'::'.join(p)}`"
-        if p[0] != "std":
+        if p[0] != "std" or p == A_FILE:
             continue
         written = "::".join(p)
         if len(p) == 1 or p[1] in ("*", "$"):

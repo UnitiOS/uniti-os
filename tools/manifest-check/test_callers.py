@@ -119,9 +119,10 @@ class TestCallers(unittest.TestCase):
             for n, door in doors.items():
                 said = table[n][1]
                 if re.match(r"(All|Every component)\b", said):
-                    # Those the graph's point 4 names, the caller's own sheet
-                    # naming no door there against it.
-                    self.assertLessEqual(set(door["callers"]), INSIDE, f"{component} {n}")
+                    # Those the graph's point 4 names, but itself — and none
+                    # for the door that another component offers.
+                    all_of_them = set() if (component, n) == ("c2-model-store", "1") else INSIDE - {component.split("-")[0]}
+                    self.assertEqual(set(door["callers"]), all_of_them, f"{component} {n}")
                     continue
                 for caller in door["callers"]:
                     self.assertTrue(names(said, caller), f"{component} {n}: {caller} is not in: {said}")
