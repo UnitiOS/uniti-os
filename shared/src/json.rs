@@ -8,6 +8,7 @@
 //! text names `module.2` and `module.1`. Objects keep their keys in the order
 //! written; the canonical form sorts them.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 /// A value. There is no number and no null: the system writes neither — a
@@ -137,6 +138,7 @@ impl Reader<'_> {
     fn object(&mut self, depth: usize) -> Result<Json, ReadError> {
         self.i += 1; // {
         let mut parts: Vec<(String, Json)> = Vec::new();
+        let mut keys: BTreeSet<String> = BTreeSet::new();
         self.space();
         if self.s.get(self.i) == Some(&b'}') {
             self.i += 1;
@@ -149,7 +151,7 @@ impl Reader<'_> {
             }
             let at = self.i;
             let key = self.text()?;
-            if parts.iter().any(|(k, _)| *k == key) {
+            if !keys.insert(key.clone()) {
                 return Err(ReadError {
                     check: "json.key_twice",
                     message: format!("key written twice: {key:?}"),

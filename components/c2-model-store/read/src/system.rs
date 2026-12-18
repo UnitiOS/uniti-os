@@ -36,6 +36,13 @@ pub fn action_kind(c: &mut Ctx, p: &Parts) -> Body {
             "a kind given as written declares no entities, parts, or fixed facts",
         );
     }
+    for name in k.entities.iter().flatten().map(|(name, _)| name) {
+        if within_itself(&k, name) {
+            c.at(format!("entities.{name}.within"), |c| {
+                c.shape("what it belongs to belongs to it")
+            });
+        }
+    }
     // Every entity a part names is an entity of the action.
     let declared = |name: &str| k.entities.as_ref().is_some_and(|e| e.contains_key(name));
     let mut named: Vec<(String, String)> = Vec::new();
@@ -65,6 +72,20 @@ pub fn action_kind(c: &mut Ctx, p: &Parts) -> Body {
         }
     }
     Body::ActionKind(k)
+}
+
+/// Whether following `within` from an entity comes back to it.
+fn within_itself(k: &ActionKind, name: &str) -> bool {
+    let next = |n: &str| k.entities.as_ref()?.get(n)?.within.clone();
+    let mut at = next(name);
+    for _ in 0..k.entities.as_ref().map_or(0, |e| e.len()) {
+        match at {
+            Some(n) if n == name => return true,
+            Some(n) => at = next(&n),
+            None => return false,
+        }
+    }
+    false
 }
 
 fn entity(c: &mut Ctx, x: &Json) -> Option<ActionEntity> {
@@ -101,6 +122,18 @@ fn entity(c: &mut Ctx, x: &Json) -> Option<ActionEntity> {
     };
     if e.concept.is_some() && q.has("which_concept") {
         c.shape("`which_concept` is written instead of `concept`, not beside it");
+    }
+    if e.within.is_some() && !e.repeats {
+        c.shape("only an entity that repeats names what it repeats within");
+    }
+    let created = matches!(e.is, Some(EntityIs::New | EntityIs::ExistingOrNew));
+    if created && e.which_concept.is_some() {
+        c.shape("an entity that may be created names its concept");
+    }
+    if e.narrower && (e.is == Some(EntityIs::Existing) || e.which_concept.is_some()) {
+        c.shape(
+            "`narrower` is for an entity that may be created: an existing one may always be of a narrower concept",
+        );
     }
     Some(e)
 }
@@ -187,6 +220,7 @@ pub fn read_rule(c: &mut Ctx, p: &Parts) -> Body {
         });
     }
     let mut r = ReadRule {
+        applies_to: p.has("applies_to"),
         closes: p.flag(c, "closes"),
         ..ReadRule::default()
     };
@@ -249,6 +283,8 @@ pub fn example_parts(kind: Option<&str>) -> &'static [&'static str] {
     match kind {
         Some("call") => &["call"],
         Some("sees") => &["reader", "read_at", "on_behalf_of", "workflow"],
+        // A question, and no action (`form/08` §2.2).
+        Some("compute") => &[],
         _ => &["action"],
     }
 }

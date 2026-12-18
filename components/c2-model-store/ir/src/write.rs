@@ -230,10 +230,12 @@ fn card(c: &Card) -> Json {
         Body::Example(e) => example(&mut o, e),
         Body::ActionKind(k) => action_kind(&mut o, k),
         Body::ReadRule(r) => {
-            let mut applies = Obj::default();
-            applies.text("concept", &r.concept);
-            applies.texts("properties", &r.properties);
-            o.put("applies_to", applies.done());
+            if r.applies_to {
+                let mut applies = Obj::default();
+                applies.text("concept", &r.concept);
+                applies.texts("properties", &r.properties);
+                o.put("applies_to", applies.done());
+            }
             o.flag("closes", r.closes);
             if let Some(f) = &r.condition {
                 o.put("condition", node(f));

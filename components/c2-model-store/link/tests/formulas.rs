@@ -783,3 +783,63 @@ fn folds_within_folds_are_checked_in_time() {
     assert_eq!(tried("money", &f).0, Vec::<&str>::new());
     assert!(start.elapsed().as_secs() < 5);
 }
+
+fn helper(name: &str, f: &str) -> String {
+    let formula = formula(f);
+    format!(r#""{name}":{{"form":"helper","concept":"Rental","formula":{formula}}}"#)
+}
+
+/// Two helpers that use each other for another rental: what one passes on,
+/// the other does too, whichever is worked out first.
+#[test]
+fn what_is_passed_on_is_followed_around_a_loop() {
+    for (a, b) in [("ha", "hb"), ("hb", "ha")] {
+        let first = helper(a, &format!("(if this.late this.previous.{b} 'none)"));
+        let second = helper(b, &format!("(if this.late this.phone this.previous.{a})"));
+        for read in ["ha", "hb"] {
+            let f = formula(&format!("this.{read}"));
+            let card = format!(
+                r#""p":{{"form":"computed","concept":"Rental","open":false,"result":{{"type":"text"}},"personal":false,"formula":{f}}}"#
+            );
+            assert_eq!(found(&format!("{first},{second},{card}")), ["computed.1"]);
+        }
+    }
+}
+
+/// A module made to cost more than it says: a chain longer than the stack,
+/// a record of two of the last sixty times over, concepts in a long line.
+#[test]
+fn no_module_costs_more_than_its_size() {
+    let start = std::time::Instant::now();
+    let chain: Vec<String> = (0..3000)
+        .map(|n| match n {
+            0 => helper("h0", "this.price"),
+            n => helper(&format!("h{n}"), &format!("this.h{}", n - 1)),
+        })
+        .collect();
+    assert!(found(&chain.join(",")).is_empty());
+    let doubled: Vec<String> = (0..60)
+        .map(|n| match n {
+            0 => helper("h0", "this.price"),
+            n => {
+                let last = n - 1;
+                helper(
+                    &format!("h{n}"),
+                    &format!("(record a= this.h{last} b= this.h{last})"),
+                )
+            }
+        })
+        .collect();
+    assert!(found(&doubled.join(",")).is_empty());
+    let line: Vec<String> = (0..3000)
+        .map(|n| {
+            let parent = if n == 0 { "Item".into() } else { format!("K{}", n - 1) };
+            let five = formula("5");
+            format!(
+                r#""K{n}":{{"form":"concept","parent":"{parent}"}},"c{n}":{{"form":"computed","concept":"K{n}","open":false,"result":{{"type":"number","direction":"increase"}},"formula":{five}}}"#
+            )
+        })
+        .collect();
+    assert!(found(&line.join(",")).is_empty());
+    assert!(start.elapsed().as_secs() < 20);
+}

@@ -13,6 +13,7 @@
 //!
 //! The formulas and facts of examples are not looked at: an example is run.
 
+use crate::loops::{loops, used_first};
 use crate::set::{Address, Found, Kind, LinkedType, Linker, Set};
 use crate::units::written;
 use crate::value::{Clock, Dim, Num, Pass, Ty, Val};
@@ -22,6 +23,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The code list a unit is a choice of (`content/code-lists` §3).
 pub(crate) const UNITS: &str = "uniti/unit/Unit";
+
+/// How often the helpers of a loop are worked out again, at most.
+const ROUNDS: usize = 16;
 
 /// Where a formula is, and what its names mean there.
 pub(crate) struct Env<'a> {
@@ -63,9 +67,10 @@ pub(crate) struct Rules<'l, 'a> {
     pub l: &'l mut Linker<'a>,
     pub set: &'l Set,
     warnings: Vec<Finding>,
-    /// What each helper gives, its parameters not known; `None` while it is
-    /// being worked out.
-    helpers: BTreeMap<Address, Option<Val>>,
+    /// What each helper gives, its parameters not known.
+    helpers: BTreeMap<Address, Val>,
+    /// What each helper in a loop passes on, as far as found.
+    passed: BTreeMap<Address, BTreeSet<Pass>>,
     uses: BTreeMap<Address, Vec<Use>>,
     /// Above zero while looking ahead: findings are not kept.
     pub silent: usize,
@@ -90,10 +95,12 @@ pub(crate) fn check<'a>(l: &mut Linker<'a>, set: &Set, members: &[&'a Module]) -
         set,
         warnings: Vec::new(),
         helpers: BTreeMap::new(),
+        passed: BTreeMap::new(),
         uses: BTreeMap::new(),
         silent: 0,
         ahead: false,
     };
+    r.work_out_helpers();
     for m in members {
         for (name, card) in m.cards.iter().flatten() {
             r.card(m, name, &card.body);
@@ -588,7 +595,12 @@ impl<'a> Rules<'_, 'a> {
         })
     }
 
+    /// What is known of the value of a node.
     pub fn infer(&mut self, env: &mut Env<'a>, n: &'a Node) -> Val {
+        self.node(env, n).bounded()
+    }
+
+    fn node(&mut self, env: &mut Env<'a>, n: &'a Node) -> Val {
         match n {
             Node::Value(v) => self.value(env, v),
             Node::Name(name) => self.name(env, name),
@@ -722,7 +734,10 @@ impl<'a> Rules<'_, 'a> {
                 }
                 v
             }
-            Ty::Record(None) => Val::unknown(),
+            Ty::Record(None) => Val {
+                ty: Ty::Unknown,
+                passes: base.passes.clone(),
+            },
             Ty::Record(Some(parts)) => parts.get(name).cloned().unwrap_or_else(|| {
                 let has: Vec<&str> = parts.keys().map(String::as_str).collect();
                 let message = format!("the record has no {name}: its parts are {}", has.join(", "));
@@ -799,7 +814,7 @@ impl<'a> Rules<'_, 'a> {
             self.used(env, &address, same_entity, args.unwrap_or_default());
         }
         if kind == Kind::Helper {
-            return self.helper(&address).given(given);
+            return self.given_by(env, &address, given);
         }
         let mut v = property
             .and_then(|p| p.value_type.as_ref())
@@ -823,12 +838,12 @@ impl<'a> Rules<'_, 'a> {
     /// Whether an entity of a concept may hold a property: it applies to the
     /// concept, to one above it, or to one below it.
     fn may_have(&self, concept: &str, address: &str) -> bool {
-        let near = |of: &str| self.set.is_a(concept, of) || self.set.is_a(of, concept);
-        if let Some(h) = self.set.helpers.get(address) {
-            return h.concept.as_deref().is_none_or(near);
-        }
-        let mut applies = self.set.applies.iter();
-        applies.any(|(of, props)| props.contains_key(address) && near(of))
+        let Some(h) = self.set.helpers.get(address) else {
+            return self.set.may_have(concept, address, true);
+        };
+        h.concept
+            .as_ref()
+            .is_none_or(|of| self.set.is_a(concept, of) || self.set.is_a(of, concept))
     }
 
     fn used(&mut self, env: &Env, to: &str, same_entity: bool, args: &[Node]) {
@@ -875,62 +890,148 @@ impl<'a> Rules<'_, 'a> {
             self.gives(env, &address, takes, args.len());
         }
         self.used(env, &address, false, args);
-        self.helper(&address).given(&given)
+        self.given_by(env, &address, &given)
     }
 
-    /// What a helper gives: what its card says, and what its formula tells
-    /// besides — the parts of a record, the members of a collection, what it
-    /// passes on.
-    fn helper(&mut self, address: &str) -> Val {
-        let card = self
-            .set
-            .helpers
-            .get(address)
-            .and_then(|h| h.result.as_ref())
-            .map_or_else(Val::unknown, Val::declared);
-        match self.helpers.get(address) {
-            Some(Some(v)) => return v.clone(),
-            // It uses itself.
-            Some(None) => return card,
-            None => {}
+    /// What a helper gives a rule of `env`. That a helper of another module
+    /// divides and how it rounds is that module's: no warning of it here.
+    fn given_by(&mut self, env: &Env, address: &str, given: &[Val]) -> Val {
+        let mut v = self.helper(address).given(given);
+        let module = address.rsplit_once('/').map(|(m, _)| m);
+        if module != env.m.address.as_deref() {
+            v.rounded();
         }
-        self.helpers.insert(address.to_string(), None);
-        let (module, name) = address.rsplit_once('/').unwrap_or_default();
-        let m = self.l.members.get(module).copied();
-        let body = m.and_then(|m| Some((m, &m.cards.as_ref()?.get(name)?.body)));
-        let Some((m, Body::Helper(h))) = body else {
+        v
+    }
+
+    /// What a helper gives, as its card says it.
+    fn card_of(&self, address: &str) -> Val {
+        let card = self.set.helpers.get(address);
+        card.and_then(|h| h.result.as_ref())
+            .map_or_else(Val::unknown, Val::declared)
+    }
+
+    /// What a helper gives. One in a loop with the helper being worked out
+    /// gives what its card says, and passes on what was found of it so far.
+    fn helper(&mut self, address: &str) -> Val {
+        self.helpers.get(address).cloned().unwrap_or_else(|| {
+            let mut v = self.card_of(address);
+            v.passes
+                .extend(self.passed.get(address).into_iter().flatten().cloned());
+            v
+        })
+    }
+
+    /// Works out what every helper gives, each after those it uses; again
+    /// while what the helpers of a loop pass on still grows.
+    fn work_out_helpers(&mut self) {
+        let set = self.set;
+        let of: Vec<(&'a Module, &'a str, &'a model_store_ir::Helper)> = set
+            .helpers
+            .keys()
+            .filter_map(|address| {
+                let (module, name) = address.rsplit_once('/')?;
+                let m: &'a Module = self.l.members.get(module)?;
+                let (name, card) = m.cards.as_ref()?.get_key_value(name)?;
+                match &card.body {
+                    Body::Helper(h) => Some((m, name.as_str(), h)),
+                    _ => None,
+                }
+            })
+            .collect();
+        let addresses: Vec<String> = of
+            .iter()
+            .map(|(m, name, _)| format!("{}/{name}", m.address.as_deref().unwrap_or_default()))
+            .collect();
+        let place: BTreeMap<&str, usize> = addresses
+            .iter()
+            .enumerate()
+            .map(|(n, a)| (a.as_str(), n))
+            .collect();
+        let uses: Vec<Vec<usize>> = of
+            .iter()
+            .map(|(m, _, h)| {
+                let mut out = BTreeSet::new();
+                if let Some(formula) = &h.rule.formula {
+                    formula.each(&mut |n| {
+                        if let Node::Helper { name, .. } | Node::Get { name, .. } = n
+                            && let Found::One(a, _) = self.l.lookup(m, name, Kind::Helper)
+                            && let Some(n) = place.get(a.as_str())
+                        {
+                            out.insert(*n);
+                        }
+                    });
+                }
+                out.into_iter().collect()
+            })
+            .collect();
+        let order = used_first(&uses);
+        let in_loops = loops(&uses);
+        let looped = |n: usize| uses[n].iter().any(|u| in_loops[*u] == in_loops[n]);
+        // Each round follows what is passed on once more around a loop. More
+        // rounds than this only loops within loops within loops would take.
+        for round in 0..=ROUNDS {
+            let mut grown = None;
+            self.helpers.clear();
+            for &n in &order {
+                let (m, name, h) = of[n];
+                let v = self.worked_out(m, name, h, self.card_of(&addresses[n]));
+                if looped(n) {
+                    let passes = v.all_passes();
+                    let known = self.passed.entry(addresses[n].clone()).or_default();
+                    if !passes.is_subset(known) {
+                        known.extend(passes);
+                        grown = Some((m, name));
+                    }
+                }
+                self.helpers.insert(addresses[n].clone(), v);
+            }
+            match grown {
+                None => return,
+                Some((m, name)) if round == ROUNDS => {
+                    let env = self.env(m, name, "formula", This::None);
+                    self.bad(
+                        &env,
+                        "CALC-12",
+                        "helpers use one another in too many loops to be followed",
+                    );
+                }
+                Some(_) => {}
+            }
+        }
+    }
+
+    /// What the formula of a helper gives: the card has the last word on its
+    /// kind, the formula on the rest — the parts of a record, the members of
+    /// a collection, what it passes on.
+    fn worked_out(
+        &mut self,
+        m: &'a Module,
+        name: &str,
+        h: &'a model_store_ir::Helper,
+        card: Val,
+    ) -> Val {
+        let Some(formula) = &h.rule.formula else {
             return card;
         };
-        let v = match &h.rule.formula {
-            None => card,
-            Some(formula) => {
-                let this = match &h.concept {
-                    Some(c) => self.this(m, Some(c)),
-                    None => This::None,
-                };
-                let mut env = self.env(m, name, "formula", this);
-                self.silent += 1;
-                let ahead = std::mem::take(&mut self.ahead);
-                self.parameters(&mut env, h.parameters.as_ref());
-                let found = self.infer(&mut env, formula);
-                self.ahead = ahead;
-                self.silent -= 1;
-                // The card has the last word on the kind, the formula on
-                // the rest.
-                let known = |n: &Num| n.dim != Dim::Unknown;
-                let mut v = match (&card.ty, &found.ty) {
-                    (Ty::Number(c), Ty::Number(f)) if known(c) && !known(f) => card,
-                    (Ty::Unknown, _) => found.clone(),
-                    (c, f) if std::mem::discriminant(c) == std::mem::discriminant(f) => {
-                        found.clone()
-                    }
-                    _ => card,
-                };
-                v.passes.extend(found.passes);
-                v
-            }
+        let this = match &h.concept {
+            Some(c) => self.this(m, Some(c)),
+            None => This::None,
         };
-        self.helpers.insert(address.to_string(), Some(v.clone()));
+        let mut env = self.env(m, name, "formula", this);
+        self.silent += 1;
+        self.parameters(&mut env, h.parameters.as_ref());
+        let found = self.infer(&mut env, formula);
+        self.silent -= 1;
+        let known = |n: &Num| n.dim != Dim::Unknown;
+        let mut v = match (&card.ty, &found.ty) {
+            (Ty::Number(c), Ty::Number(f)) if known(c) && !known(f) => card,
+            (Ty::Unknown, _) => found.clone(),
+            (c, f) if std::mem::discriminant(c) == std::mem::discriminant(f) => found.clone(),
+            _ => card,
+        };
+        // Also where its card hides the parts that pass them on.
+        v.passes.extend(found.all_passes());
         v
     }
 
@@ -940,28 +1041,30 @@ impl<'a> Rules<'_, 'a> {
     /// for another entity, at the same time, with the same parameters; a
     /// helper without a concept never does.
     fn recursion(&mut self) {
-        // Whether `to` is `from`, or used by it through others — through
-        // uses of the same entity only, or any.
-        let reaches = |from: &str, to: &str, same_entity: bool| -> bool {
-            let mut seen = BTreeSet::from([from]);
-            let mut todo = vec![from];
-            while let Some(at) = todo.pop() {
-                if at == to {
-                    return true;
-                }
-                for u in self.uses.get(at).into_iter().flatten() {
-                    if (u.same_entity || !same_entity) && seen.insert(&u.to) {
-                        todo.push(&u.to);
-                    }
-                }
+        let mut place: BTreeMap<&str, usize> = BTreeMap::new();
+        for (from, uses) in &self.uses {
+            for a in std::iter::once(from).chain(uses.iter().map(|u| &u.to)) {
+                let next = place.len();
+                place.entry(a).or_insert(next);
             }
-            false
+        }
+        // The loops of any use, and those of the same entity only.
+        let in_loops = |same_entity: bool| {
+            let mut next = vec![Vec::new(); place.len()];
+            for (from, uses) in &self.uses {
+                let uses = uses.iter().filter(|u| u.same_entity || !same_entity);
+                next[place[from.as_str()]].extend(uses.map(|u| place[u.to.as_str()]));
+            }
+            loops(&next)
         };
+        let (any, same) = (in_loops(false), in_loops(true));
         let mut found: BTreeSet<(String, String, String)> = BTreeSet::new();
         for (from, uses) in &self.uses {
             let no_concept = (self.set.helpers.get(from)).is_some_and(|h| !h.of_a_concept);
+            let at = place[from.as_str()];
             for u in uses {
-                if !reaches(&u.to, from, false) {
+                let to = place[u.to.as_str()];
+                if any[at] != any[to] {
                     continue;
                 }
                 let directly = u.to == *from;
@@ -969,7 +1072,7 @@ impl<'a> Rules<'_, 'a> {
                     "a helper without a concept uses itself"
                 } else if u.at {
                     "a rule uses itself at another time"
-                } else if u.same_entity && reaches(&u.to, from, true) {
+                } else if u.same_entity && same[at] == same[to] {
                     "a rule uses itself for the same entity"
                 } else if directly && !u.same_parameters {
                     "a rule uses itself with other parameters"

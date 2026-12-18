@@ -36,7 +36,7 @@ impl Value {
     pub fn check(&self) -> Result<(), &'static str> {
         let (ok, why) = match self {
             Value::Text { lang, .. } => (
-                lang.as_deref().is_none_or(language),
+                lang.as_deref().is_none_or(shared::written::language),
                 "a language code is subtags of letters and digits",
             ),
             Value::Number { number, unit } => {
@@ -63,18 +63,6 @@ impl Value {
 /// An opaque label: not empty, no space or control character.
 pub(crate) fn label(s: &str) -> bool {
     !s.is_empty() && !s.chars().any(|c| c.is_whitespace() || c.is_control())
-}
-
-/// A language code (BCP 47, its shape only): subtags of one to eight letters
-/// and digits joined by `-`, the first of letters — `x-` and `i-`, of one
-/// letter, only with more after them.
-fn language(s: &str) -> bool {
-    let mut tags = s.split('-');
-    let first = tags.next().unwrap_or("");
-    let alone = matches!(first, "x" | "X" | "i" | "I") && s.len() > 2;
-    (alone || (2..=8).contains(&first.len()))
-        && first.chars().all(|c| c.is_ascii_alphabetic())
-        && tags.all(|t| (1..=8).contains(&t.len()) && t.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
 /// The form of an address, written without its root (`form/02` §2.2, §2.4):

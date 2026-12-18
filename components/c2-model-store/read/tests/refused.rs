@@ -68,6 +68,17 @@ fn not_well_formed() {
         ("the time an action is recorded, not stated", r#"{"module":"a/b","version":"v1","forms":{"module":"1","constraint":"1","formula":"1"},"content":{"c":{"form":"constraint","formula":{"op":"get","from":{"op":"this_action"},"name":"recorded"}}}}"#.into(), "module.3"),
         ("the time an action is recorded, outside a constraint", helper(r#"{"op":"get","from":{"op":"this_action"},"name":"recorded"}"#), "CALC-40"),
         ("'no' written on a computed property opened when named", r#"{"module":"a/b","version":"v1","forms":{"module":"1","computed":"1"},"content":{"c":{"form":"computed","named_only":false}}}"#.into(), "module.5"),
+        ("formatted text not stated", doc(r#""content":{"n":{"form":"property","type":{"type":"text"},"formatted":true}}"#), "module.3"),
+        ("clauses not stated", doc(r#""content":{"r":{"form":"helper","clauses":["a/b/c"]}}"#), "module.3"),
+        ("a helper marked personal", doc(r#""content":{"r":{"form":"helper","personal":true}}"#), "module.8"),
+        ("a language that is no code", doc(r#""content":{"C":{"form":"concept","label":{"bahasa indonesia":"Barang"}}}"#), "VALUE-11"),
+        ("a name that ends with an underscore", doc(r#""content":{"price_":{"form":"property"}}"#), "ADDRESS-2"),
+        ("a module that starts with a hyphen", r#"{"module":"a/-b","version":"v1","forms":{"module":"1"}}"#.into(), "NOTATION-16"),
+        ("a rule named as an operation", doc(r#""content":{"sum":{"form":"helper"}}"#), "NOTATION-10"),
+        ("a module that uses itself", r#"{"module":"a/b","version":"v2","forms":{"module":"1"},"uses":{"a/b":"v1"}}"#.into(), "module.6"),
+        ("an action in an example compute", example(r#""kind":"compute","action":{}"#), "example.2"),
+        ("a question that is accepted", example(r#""kind":"compute","questions":[{"result":{"accepted":true}}]"#), "example.2"),
+        ("an action that gives a value", example(r#""kind":"accept","action":{"result":{"empty":true}}"#), "example.2"),
         ("a setting not stated", doc(r#""content":{"limit":{"form":"property","type":{"type":"text"},"setting":true}}"#), "module.3"),
     ];
     let mut wrong = Vec::new();
@@ -78,6 +89,51 @@ fn not_well_formed() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A kind of action, its entities as given.
+fn entities(e: &str) -> Vec<&'static str> {
+    checks(&format!(
+        r#"{{"module":"a/b","version":"v1","forms":{{"module":"1","action_kind":"1"}},"content":{{"k":{{"form":"action_kind","entities":{{{e}}}}}}}}}"#
+    ))
+}
+
+/// What the proof of the format refuses of an entity of an action
+/// (`document.py`), and a chain of `within` that comes back.
+#[test]
+fn an_entity_of_an_action_is_written_as_it_enters() {
+    for e in [
+        r#""o":{"concept":"O","is":"new"},"l":{"concept":"L","is":"new","repeats":true,"within":"o"}"#,
+        r#""o":{"concept":"O","is":"new","narrower":true}"#,
+        r#""o":{"which_concept":"any","is":"existing"}"#,
+    ] {
+        assert!(entities(e).is_empty(), "{e}");
+    }
+    for e in [
+        r#""o":{"concept":"O","is":"new"},"l":{"concept":"L","is":"new","within":"o"}"#,
+        r#""o":{"concept":"O","is":"existing","narrower":true}"#,
+        r#""o":{"which_concept":"any","is":"new"}"#,
+        r#""o":{"which_concept":"any","is":"existing_or_new"}"#,
+    ] {
+        assert_eq!(entities(e), ["module.8"], "{e}");
+    }
+    let loops = r#""a":{"concept":"O","is":"new","repeats":true,"within":"b"},"b":{"concept":"O","is":"new","repeats":true,"within":"a"}"#;
+    assert_eq!(entities(loops), ["module.8", "module.8"]);
+}
+
+/// The letters of the system's cards are not the standard's to rule: any an
+/// address takes.
+#[test]
+fn what_only_looks_wrong_is_read() {
+    for text in [
+        doc(r#""content":{"C":{"form":"concept","bridges":[{"relation":"same_as","target":"urn:isbn:0451450523"}]}}"#),
+        doc(r#""content":{"C":{"form":"concept","label":{"en":"C","zh-Hant-TW":"C"}}}"#),
+        r#"{"module":"a/b","version":"v1","forms":{"module":"1","read_rule":"1"},"content":{"Own_details":{"form":"read_rule"}}}"#.into(),
+        r#"{"module":"a/b","version":"v1","forms":{"module":"1","contribution":"1"},"content":{"more":{"form":"contribution","to":{"concept":"u/a/C","property":"u/a/total"}}}}"#.into(),
+        r#"{"module":"a/b","version":"v1","forms":{"module":"1","helper":"1","formula":"1","text_operations":"1"},"content":{"r":{"form":"helper","parameters":["x"],"formula":{"op":"call","name":"text","args":[{"op":"name","name":"x"}],"named":{"zone":{"op":"value","value":{"text":"+00:00"}}}}}}}"#.into(),
+    ] {
+        assert_eq!(checks(&text), Vec::<&str>::new(), "{text}");
+    }
 }
 
 #[test]

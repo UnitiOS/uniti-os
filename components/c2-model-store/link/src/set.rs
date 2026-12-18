@@ -20,6 +20,10 @@ pub struct Set {
     /// What applies to a concept, as stated in the set — not yet inherited;
     /// see [`Set::applies_to`].
     pub applies: BTreeMap<Address, BTreeMap<Address, Applies>>,
+    /// The concept of each computed property, where its card names one.
+    pub(crate) concept_of: BTreeMap<Address, Address>,
+    /// The other way around: the concepts a property is stated to apply to.
+    pub(crate) stated_of: BTreeMap<Address, Vec<Address>>,
     /// The contributions to each open computed property.
     pub contributions: BTreeMap<Address, Vec<Address>>,
     /// The kinds of action, their names resolved (D-71).
@@ -107,6 +111,7 @@ pub(crate) enum Kind {
     ChoiceList,
     Choice,
     Action,
+    Example,
     Other,
     /// Only wanted, never what a name is: recorded or computed.
     AnyProperty,
@@ -143,6 +148,7 @@ impl Kind {
             Kind::ChoiceList => "a choice list",
             Kind::Choice => "a choice",
             Kind::Action => "a kind of action",
+            Kind::Example => "an example",
             Kind::Other => "content",
         }
     }
@@ -165,6 +171,8 @@ fn names(m: &Module) -> BTreeMap<String, Kind> {
             }
             Body::Choice { .. } => Kind::Choice,
             Body::ActionKind(_) => Kind::Action,
+            Body::Example(_) => Kind::Example,
+            Body::NotYetRead { form, .. } if form == "example" => Kind::Example,
             _ => Kind::Other,
         };
         out.insert(name.clone(), kind);
@@ -371,7 +379,12 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
             module.clone(),
             Member {
                 version: m.version.clone().unwrap_or_default(),
-                fingerprint: m.document_fingerprint(),
+                // The document's own; one not well formed, written back, is
+                // another document.
+                fingerprint: m
+                    .fingerprint
+                    .clone()
+                    .unwrap_or_else(|| m.document_fingerprint()),
             },
         );
         for (name, card) in m.cards.iter().flatten() {
@@ -418,6 +431,7 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
                         && let Some(concept) =
                             l.resolve(m, &format!("{path}.concept"), concept, Kind::Concept)
                     {
+                        set.concept_of.insert(address.clone(), concept.clone());
                         set.applies
                             .entry(concept)
                             .or_default()
@@ -615,37 +629,50 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
             }
         }
     }
+    for (concept, props) in &set.applies {
+        for p in props.keys() {
+            let concepts = set.stated_of.entry(p.clone()).or_default();
+            concepts.push(concept.clone());
+        }
+    }
     // The system's forms of stage 1, once effective lists and what applies
     // are known.
     crate::system::link(&mut l, &mut set, &members);
+    crate::examples::check(&mut l, &members);
     set.warnings = crate::rules::check(&mut l, &set, &members);
-    // Parents: no loop (CONCEPT-10).
-    for start in set.concepts.keys() {
-        let mut seen = vec![start.clone()];
-        let mut at = set.concepts[start].parent.clone();
-        while let Some(p) = at {
-            if p == *start {
-                let module = &set.concepts[start].module;
-                let m = l.members[module];
-                let name = start.rsplit('/').next().unwrap_or("");
-                l.bad(
-                    m,
-                    &format!("content.{name}.parent"),
-                    "CONCEPT-10",
-                    format!("the chain of parents loops: {} → {p}", seen.join(" → ")),
-                );
-                break;
-            }
-            if seen.contains(&p) {
-                break;
-            }
-            seen.push(p.clone());
-            at = set.concepts.get(&p).and_then(|c| c.parent.clone());
-        }
-    }
+    parents(&mut l, &set);
     set.fingerprint = set_fingerprint(&set.modules);
     set.findings = l.findings;
     set
+}
+
+/// Parents: no loop (CONCEPT-10).
+fn parents(l: &mut Linker, set: &Set) {
+    let concepts: Vec<(&Address, &Concept)> = set.concepts.iter().collect();
+    let place = |a: &Address| concepts.binary_search_by_key(&a, |(a, _)| a).ok();
+    let up: Vec<Vec<usize>> = concepts
+        .iter()
+        .map(|(_, c)| c.parent.iter().filter_map(place).collect())
+        .collect();
+    let of = crate::loops::loops(&up);
+    for (n, (address, concept)) in concepts.iter().enumerate() {
+        let Some(&parent) = up[n].first() else {
+            continue;
+        };
+        if of[parent] != of[n] {
+            continue;
+        }
+        let name = address.rsplit('/').next().unwrap_or("");
+        l.bad(
+            l.members[&concept.module],
+            &format!("content.{name}.parent"),
+            "CONCEPT-10",
+            format!(
+                "the chain of parents comes back to {address}, through {}",
+                concepts[parent].0
+            ),
+        );
+    }
 }
 
 /// A contribution gathered for the open computed property it names — of the
@@ -672,10 +699,8 @@ fn contribution(
         return l.bad(m, &to, "CALC-32", why);
     }
     if let Some(concept) = concept {
-        let own = |(c, props): (&Address, &BTreeMap<Address, Applies>)| {
-            *c != concept && props.contains_key(&property)
-        };
-        if set.applies.iter().any(own) {
+        let own = set.concept_of.get(&property);
+        if own.is_some_and(|own| *own != concept) {
             let why = format!("{property} is not a computed property of {concept}");
             return l.bad(m, &at, "CALC-32", why);
         }
@@ -687,9 +712,6 @@ fn contribution(
 /// same kind (RELATION-12). A bridge outside the set, or to an IRI, cannot
 /// be checked here.
 fn bridge(l: &mut Linker, m: &Module, path: &str, name: &str, target: &str) {
-    if target.contains("://") {
-        return;
-    }
     let Some((module, other)) = target.rsplit_once('/') else {
         return;
     };
@@ -742,7 +764,26 @@ impl Set {
 
     /// Whether `a` is `b` or a descendant of it.
     pub fn is_a(&self, a: &str, b: &str) -> bool {
-        self.ancestors(a).iter().any(|x| x == b)
+        let mut at = a;
+        // A chain that loops is refused, and ends here.
+        for _ in 0..=self.concepts.len() {
+            if at == b {
+                return true;
+            }
+            match self.concepts.get(at).and_then(|c| c.parent.as_ref()) {
+                Some(parent) => at = parent,
+                None => return false,
+            }
+        }
+        false
+    }
+
+    /// Whether a property applies to a concept, stated there or above it
+    /// (CONCEPT-11) — with `below`, also if stated of a concept below it,
+    /// which an entity of the concept may be of.
+    pub fn may_have(&self, concept: &str, property: &str, below: bool) -> bool {
+        let mut of = self.stated_of.get(property).into_iter().flatten();
+        of.any(|of| self.is_a(concept, of) || (below && self.is_a(of, concept)))
     }
 
     /// What applies to a concept, its parents' included, and whether it is

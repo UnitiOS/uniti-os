@@ -8,11 +8,18 @@
 //! form requires (NOTATION-15); of the system's forms of stage 1, a kind of
 //! action names its entities' concepts and its parts' properties
 //! (`action_kind.1`, `action_kind.3`), and a read rule its concept and its
-//! condition (`read_rule.4`; rule 10, `read_rule.2`). Every hole is reported
-//! at once, as data.
+//! condition (`read_rule.4`; rule 10, `read_rule.2`). Every example holds the
+//! parts of its kind (PROOF-2 – PROOF-4, PROOF-10, PROOF-20, FACT-9). Every
+//! hole is reported at once, as data.
+//!
+//! **A card of a form read from a later stage is never complete here**: it
+//! is kept as written, and nothing has looked at it (`module.4`).
 
-use model_store_ir::{Argument, Body, Card, Module, Node, Outcome};
+use model_store_ir::{
+    Body, Card, Example, ExampleKind, Fact, FactKind, Module, Node, Outcome, Status,
+};
 use model_store_text::Finding;
+use std::collections::BTreeMap;
 
 /// What a module version lacks before it can be frozen; empty if complete.
 pub fn complete(m: &Module) -> Vec<Finding> {
@@ -27,20 +34,20 @@ pub fn complete(m: &Module) -> Vec<Finding> {
         };
         let t = &card.text;
         let named = |lack: &mut dyn FnMut(&'static str, &str), check| {
-            if t.label.is_none() {
+            if none(&t.label) {
                 lack(check, "the label");
             }
-            if t.definition.is_none() {
+            if none(&t.definition) {
                 lack(check, "the definition");
             }
         };
         match &card.body {
             Body::Concept { .. } => {
                 named(&mut lack, "CONCEPT-1");
-                if t.includes.is_none() {
+                if no_member(&t.includes) {
                     lack("CONCEPT-1", "what it includes");
                 }
-                if t.excludes.is_none() {
+                if no_member(&t.excludes) {
                     lack("CONCEPT-1", "what it excludes");
                 }
             }
@@ -95,7 +102,7 @@ pub fn complete(m: &Module) -> Vec<Finding> {
             }
             Body::Constraint(c) => {
                 named(&mut lack, "CALC-37");
-                if c.message.is_none() {
+                if none(&c.message) {
                     lack("CALC-37", "the message");
                 }
                 if c.concept.is_none() {
@@ -143,11 +150,139 @@ pub fn complete(m: &Module) -> Vec<Finding> {
                     lack("read_rule.2", "the condition");
                 }
             }
-            Body::ActionKind(_) | Body::Example(_) | Body::NotYetRead { .. } => {}
+            Body::Example(e) => example(e, &mut lack),
+            Body::NotYetRead { form, .. } => lack(
+                "module.4",
+                &format!("the reader of the form `{form}`, of a later stage,"),
+            ),
+            Body::ActionKind(_) => {}
         }
         calls(card, name, &mut out);
     }
     out
+}
+
+/// Text by language, in no language.
+fn none(t: &Option<BTreeMap<String, String>>) -> bool {
+    t.as_ref().is_none_or(BTreeMap::is_empty)
+}
+
+/// "At least one" (CONCEPT-1): a list with no member is none.
+fn no_member(t: &Option<BTreeMap<String, Vec<String>>>) -> bool {
+    t.as_ref().is_none_or(|t| t.values().all(Vec::is_empty))
+}
+
+/// The parts of an example (`form/08` §2.2). One with no status is active.
+fn example(e: &Example, lack: &mut dyn FnMut(&'static str, &str)) {
+    use ExampleKind as K;
+    let mut need = |there: bool, check, what: &str| {
+        if !there {
+            lack(check, what);
+        }
+    };
+    need(e.kind.is_some(), "PROOF-2", "the kind");
+    need(e.title.is_some(), "PROOF-2", "the title");
+    need(e.explanation.is_some(), "PROOF-2", "the explanation");
+    let Some(kind) = e.kind else { return };
+    // A call may be the first thing recorded.
+    need(
+        e.facts.is_some() || kind == K::Call,
+        "PROOF-2",
+        "the facts it starts from",
+    );
+    let questions = e.questions.as_deref().unwrap_or_default();
+    match kind {
+        K::Compute | K::Sees => need(!questions.is_empty(), "PROOF-3", "the question"),
+        K::Accept | K::Reject => {
+            need(e.action.is_some(), "PROOF-4", "the action tried");
+            let result = e.action.as_ref().and_then(|a| a.result.as_ref());
+            let (fits, what) = if kind == K::Accept {
+                (matches!(result, Some(Outcome::Accepted)), "`accepted`")
+            } else {
+                let rejected = matches!(result, Some(Outcome::RejectedBy { .. }));
+                (rejected, "the rule that rejects it")
+            };
+            need(
+                fits,
+                "PROOF-4",
+                &format!("the result of the action, {what},"),
+            );
+        }
+        K::Call => {
+            let call = e.call.as_ref();
+            need(call.is_some(), "PROOF-2", "the call");
+            let kind = call.and_then(|c| c.action_kind.as_ref());
+            need(kind.is_some(), "PROOF-2", "the kind of action called");
+            let result = call.and_then(|c| c.result.as_ref());
+            need(result.is_some(), "PROOF-2", "the result of the call");
+        }
+    }
+    need(
+        kind != K::Sees || e.reader.is_some(),
+        "PROOF-2",
+        "who reads",
+    );
+    for (n, q) in questions.iter().enumerate() {
+        let mut part = |there: bool, what: &str| {
+            need(there, "PROOF-3", &format!("{what} of question {}", n + 1));
+        };
+        part(q.entity.is_some(), "the entity");
+        part(q.property.is_some() || kind == K::Sees, "the property");
+        part(q.t.is_some(), "T");
+        part(q.r.is_some(), "R");
+        part(q.result.is_some(), "the result");
+    }
+    let start = e.facts.as_ref();
+    let dated = start.is_some_and(|f| f.recorded.is_some());
+    let rows = start.and_then(|f| f.rows.as_ref());
+    let tried = e.action.as_ref().and_then(|a| a.facts.as_ref());
+    for f in rows.into_iter().flatten() {
+        let recorded = dated || f.recorded.is_some();
+        need(
+            recorded,
+            "PROOF-10",
+            &format!("the recorded time of {}", f.label),
+        );
+        fact(f, &mut need);
+    }
+    for f in tried.into_iter().flatten() {
+        fact(f, &mut need);
+    }
+    if let Some(a) = &e.action {
+        need(
+            a.recorded.is_some(),
+            "PROOF-10",
+            "the recorded time of the action",
+        );
+    }
+    need(
+        e.status != Some(Status::Replaced) || e.reason.is_some(),
+        "PROOF-20",
+        "the reason it is replaced",
+    );
+}
+
+fn fact(f: &Fact, need: &mut impl FnMut(bool, &'static str, &str)) {
+    let name = &f.label;
+    need(
+        f.valid.is_some(),
+        "PROOF-10",
+        &format!("the valid time of {name}"),
+    );
+    need(
+        f.kind.is_none() || f.target.is_some(),
+        "FACT-9",
+        &format!("the target of {name}"),
+    );
+    let without = matches!(
+        f.kind,
+        Some(FactKind::Ending | FactKind::Retraction | FactKind::Redaction)
+    );
+    need(
+        without || f.value.is_some(),
+        "FACT-2",
+        &format!("the value of {name}"),
+    );
 }
 
 /// NOTATION-15: every call writes every argument its form requires.
@@ -170,7 +305,7 @@ fn calls(card: &Card, name: &str, out: &mut Vec<Finding>) {
         _ => {}
     }
     for n in nodes {
-        walk(n, &mut |n| {
+        n.each(&mut |n| {
             let Node::Call {
                 name: op,
                 args,
@@ -227,62 +362,4 @@ fn arguments(op: &str) -> Option<Arguments> {
         _ => return None,
     };
     Some(found)
-}
-
-fn walk<'a>(n: &'a Node, f: &mut impl FnMut(&'a Node)) {
-    f(n);
-    let arg = |a: &'a Argument, f: &mut dyn FnMut(&'a Node)| match a {
-        Argument::Node(n) | Argument::Bind { body: n, .. } => f(n),
-        Argument::Unit(_) => {}
-    };
-    match n {
-        Node::Get { from, args, .. } => {
-            walk(from, f);
-            for a in args.iter().flatten() {
-                walk(a, f);
-            }
-        }
-        Node::Call { args, named, .. } => {
-            let mut inner: Vec<&'a Node> = Vec::new();
-            for a in args.iter().chain(named.iter().flatten().map(|(_, a)| a)) {
-                arg(a, &mut |n| inner.push(n));
-            }
-            for n in inner {
-                walk(n, f);
-            }
-        }
-        Node::Helper { args, .. } | Node::List(args) => {
-            for a in args {
-                walk(a, f);
-            }
-        }
-        Node::Negate(x) | Node::Not(x) => walk(x, f),
-        Node::Binary { a, b, .. } => {
-            walk(a, f);
-            walk(b, f);
-        }
-        Node::If {
-            condition,
-            then,
-            otherwise,
-        } => {
-            walk(condition, f);
-            walk(then, f);
-            walk(otherwise, f);
-        }
-        Node::With { record, value, .. } => {
-            walk(record, f);
-            walk(value, f);
-        }
-        Node::Let { value, body, .. } => {
-            walk(value, f);
-            walk(body, f);
-        }
-        Node::Record(parts) => {
-            for (_, v) in parts {
-                walk(v, f);
-            }
-        }
-        _ => {}
-    }
 }

@@ -186,11 +186,28 @@ impl Ctx {
     }
 
     pub fn by_language(&mut self, x: &Json) -> Option<BTreeMap<String, String>> {
-        self.map(x, |c, _, v| c.text(v))
+        self.map(x, |c, lang, v| {
+            c.language(lang);
+            c.text(v)
+        })
     }
 
     pub fn many_by_language(&mut self, x: &Json) -> Option<BTreeMap<String, Vec<String>>> {
-        self.map(x, |c, _, v| c.texts(v))
+        self.map(x, |c, lang, v| {
+            c.language(lang);
+            c.texts(v)
+        })
+    }
+
+    /// VALUE-11: a language code follows BCP 47 — its shape; its subtags are
+    /// not looked up.
+    pub fn language(&mut self, code: &str) {
+        if !shared::written::language(code) {
+            self.bad(
+                "VALUE-11",
+                format!("not a language code of BCP 47: {code:?}"),
+            );
+        }
     }
 }
 

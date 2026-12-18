@@ -9,6 +9,9 @@ use crate::units::{Measures, measures, multiplied};
 use model_store_ir::{Direction, Powers, TypeKind};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// How many parts within parts of one value are followed.
+const MOST_PARTS: usize = 256;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Val {
     pub ty: Ty,
@@ -149,6 +152,46 @@ impl Val {
             _ => {}
         }
         self
+    }
+
+    /// Of a record or a collection of very many parts within parts, only
+    /// what it passes on is kept: a record of two of the last, fifty times
+    /// over, would have 2^50 parts.
+    pub fn bounded(self) -> Val {
+        let mut left = MOST_PARTS;
+        if self.count(&mut left) {
+            return self;
+        }
+        Val {
+            passes: self.all_passes(),
+            ty: match self.ty {
+                Ty::Record(_) => Ty::Record(None),
+                _ => Ty::Unknown,
+            },
+        }
+    }
+
+    /// Whether it has no more parts than are left.
+    fn count(&self, left: &mut usize) -> bool {
+        if *left == 0 {
+            return false;
+        }
+        *left -= 1;
+        match &self.ty {
+            Ty::Collection { of, .. } => of.count(left),
+            Ty::Record(Some(parts)) => parts.values().all(|v| v.count(left)),
+            _ => true,
+        }
+    }
+
+    /// Every number in it taken to end as a decimal.
+    pub fn rounded(&mut self) {
+        match &mut self.ty {
+            Ty::Number(n) => n.exact = true,
+            Ty::Collection { of, .. } => of.rounded(),
+            Ty::Record(Some(parts)) => parts.values_mut().for_each(Val::rounded),
+            _ => {}
+        }
     }
 
     /// One of two values, not known which: the branches of `if`, the
