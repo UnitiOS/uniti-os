@@ -350,6 +350,51 @@ class TestWaysPast(unittest.TestCase):
         self.ws.write("components/c1-kernel/door/src/door_1.rs", "pub fn inside() -> kernel_store::Kernel {}")
         self.assertEqual(self.ws.codes(), ["door.open_handle"])
 
+    def test_what_a_private_module_holds_and_a_name_gives_on(self):
+        """How a long door crate is split: the previous words of the checker
+        took it for private."""
+        self.store()
+        kernel = "pub struct Kernel(kernel_store::Kernel);"
+        for lib, files, code in (
+                ("mod handle; pub use handle::Kernel;", {"handle": "pub struct Kernel { pub inner: kernel_store::Kernel }"}, "door.open_handle"),
+                ("mod handle; pub use handle::Kernel;", {"handle": "pub struct Kernel(kernel_store::Kernel); impl Kernel { pub fn add() {} }"}, "door.outside_a_door"),
+                (kernel + "mod api; pub mod door_7 { pub use crate::api::raw; }", {"api": "pub fn raw(k: &crate::Kernel) -> &kernel_store::Kernel {}"}, "door.open_handle"),
+                (kernel + "mod api; pub mod door_7 { pub use crate::api::*; }", {"api": "pub fn raw(k: &crate::Kernel) -> &kernel_store::Kernel {}"}, "door.open_handle"),
+                (kernel + "mod api; pub mod door_7 { pub use super::api; }", {"api": "pub enum A { Yes(kernel_store::Kernel) }"}, "door.open_handle"),
+                (kernel + "mod api; pub mod door_7 { pub use crate::api::raw; }", {"api": "mod deep; pub use deep::raw;", "api/deep": "pub static raw: A<kernel_store::Kernel> = 1;"}, "door.open_handle"),
+                (kernel + "mod api; pub mod door_7 { pub use crate::api::*; }", {"api": "pub mod deep;", "api/deep": "pub use kernel_store::Kernel;"}, "door.open_handle"),
+                (kernel + "mod adds; pub use adds::Adds;", {"adds": "pub trait Adds { fn add(&self); } impl Adds for crate::Kernel {}"}, "door.outside_a_door"),
+                (kernel + "use kernel_store::Kernel as Inner; pub mod door_7;", {"door_7": "use crate::{Inner, Kernel}; pub fn raw(k: &mut Kernel) -> &mut Inner {}"}, "door.open_handle"),
+                (kernel + "use kernel_store::Kernel as Inner; pub mod door_7;", {"door_7": "use super::*; pub fn raw(k: &mut Kernel) -> &mut Inner {}"}, "door.open_handle"),
+                (kernel + "use kernel_store as s; pub mod door_7;", {"door_7": "use super::s::Kernel as K; pub fn raw(k: K) {}"}, "door.open_handle"),
+                (kernel + "pub mod door_7;", {"door_7": "pub trait Raw { fn raw(&self) -> &kernel_store::Kernel; }"}, "door.open_handle")):
+            self.ws.replace("kernel", lib_rs="pub mod door_1 {} pub mod door_2 {} " + lib)
+            manifest_of = self.ws.root / "components/c1-kernel/component.toml"
+            kept = manifest_of.read_text(encoding="utf-8")
+            if "door_7" in lib:
+                manifest_of.write_text(kept.replace("[reach]", '[[offers]]\ndoor = 7\nname = "Attachments"\n\n[reach]'), encoding="utf-8")
+            for name, text in files.items():
+                self.ws.write(f"components/c1-kernel/door/src/{name}.rs", text)
+            self.assertEqual(self.ws.codes(), [code], (lib, files))
+            manifest_of.write_text(kept, encoding="utf-8")
+            for name in files:
+                (self.ws.root / f"components/c1-kernel/door/src/{name}.rs").unlink()
+
+    def test_a_lock_named_by_another_file(self):
+        right = "pub struct Kernel(u8); pub mod door_1 {} pub mod door_2 {} pub use kernel_store::Pool;"
+        for lib, pool in (("use std::sync::Mutex; mod pool; pub use pool::Pool;", "use super::*; pub struct Pool { c: Mutex<u8> } impl Pool { pub fn take() {} }"),
+                          ("use std::sync::Mutex; mod pool; pub use pool::Pool;", "use crate::Mutex as M; pub struct Pool { c: M<u8> } impl Pool { pub fn take() {} }"),
+                          ("mod pool; pub use pool::Pool;", "use std::sync::*; pub struct Pool { c: Mutex<u8> } impl Pool { pub fn take() {} }"),
+                          ("mod pool; pub use pool::Pool;", "pub struct Pool { c: Mutex<u8> } impl Pool { pub fn take() {} }")):
+            self.ws.crate("components/c1-kernel/store", "kernel-store", lib_rs=lib)
+            self.ws.write("components/c1-kernel/store/src/pool.rs", pool)
+            self.ws.replace("kernel", lib_rs=right)
+            self.assertEqual(self.ws.codes(), ["door.open_handle"], lib + pool)
+        self.ws.crate("components/c1-kernel/store", "kernel-store", lib_rs="mod pool; mod cell; use cell::Cell; pub use pool::Pool;")
+        self.ws.write("components/c1-kernel/store/src/cell.rs", "pub enum Cell { Closed }")
+        self.ws.write("components/c1-kernel/store/src/pool.rs", "use super::*; pub struct Pool { c: Vec<Cell> } impl Pool { pub fn take() {} }")
+        self.assertEqual(self.ws.run(), [])
+
     def test_a_file_passed_on_is_no_reach(self):
         self.ws.replace("write-gate", lib_rs="fn f() -> Option<std::fs::File> { a }")
         self.assertEqual(self.ws.run(), [])

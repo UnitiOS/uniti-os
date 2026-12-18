@@ -9,8 +9,9 @@ nothing of what it holds. An error is data, whatever it holds.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
-from rust_source import Source, Token, closing, is_mark, path_at, written_out
+from rust_source import Source, Token, closing, is_mark, path_at
 
 OWN = ("crate", "self", "super")
 
@@ -33,30 +34,64 @@ class Type:
     alias: bool = False
 
 
-def types_in(words: list[Token], start: int, end: int, source: Source) -> list[tuple[str, ...]]:
-    """Every type named between two places, written out in full by the
-    imports of the module it stands in."""
-    module = source.module_at(start)
-    found: list[tuple[str, ...]] = []
-    at = start
-    while at < end:
-        if words[at].kind != "word":
-            at += 1
-            continue
-        path, at = path_at(words, at)
-        if not path:
-            continue
-        whole = written_out(path, module.named)
-        if len(whole) > 1:
-            whole.discard(path)  # the name it is given here, and no path
-        elif len(path) == 1:
-            whole |= {(*of, path[0]) for of in module.globs}
-        # `super::Kernel`, which the file itself only imports.
-        for p in list(whole):
-            if len(p) == 2 and p[0] in OWN:
-                whole |= {w for w in source.modules[0].named.get(p[1], ()) if w[0] not in OWN}
-        found += sorted(whole)
-    return found
+@dataclass
+class Place:
+    """A module of a crate: what it imports, and what it defines."""
+    named: dict[str, set[tuple[str, ...]]] = field(default_factory=dict)
+    globs: list[tuple[str, ...]] = field(default_factory=list)
+    defined: set[str] = field(default_factory=set)
+
+
+class Names:
+    """Follows a name through a crate's modules and their imports, as Rust
+    does, to where it is defined: `("crate", …)` in this crate, or a path
+    that begins with another crate's name."""
+
+    def __init__(self, sources: dict[Path, Source]) -> None:
+        self.places: dict[tuple[str, ...], Place] = {(): Place()}
+        self.files: dict[int, tuple[str, ...]] = {}
+        for file, source in sources.items():
+            parts = file.with_suffix("").parts
+            parts = parts[len(parts) - parts[::-1].index("src"):] if "src" in parts else parts[-1:]
+            parts = parts[:-1] if parts[-1] == "mod" or parts in (("lib",), ("main",)) else parts
+            self.files[id(source)] = parts
+            for m in source.modules:
+                place = self.places.setdefault((*parts, *m.path), Place())
+                for name, paths in m.named.items():
+                    place.named.setdefault(name, set()).update(paths)
+                place.globs += m.globs
+                place.defined |= m.defined
+
+    def place_of(self, source: Source, at: int) -> tuple[str, ...]:
+        return (*self.files[id(source)], *source.module_at(at).path)
+
+    def follow(self, where: tuple[str, ...], path: tuple[str, ...]) -> set[tuple[str, ...]]:
+        """All that a path written in the module `where` may name; itself,
+        where nothing says what it is."""
+        return self.seek(where, path, frozenset()) or {path}
+
+    def seek(self, where: tuple[str, ...], path: tuple[str, ...], seen: frozenset) -> set[tuple[str, ...]]:
+        if (where, path) in seen or len(path) > 20:
+            return set()
+        seen |= {(where, path)}
+        own = path[0] in OWN
+        while path and path[0] in OWN:
+            where = () if path[0] == "crate" else where[:-1] if path[0] == "super" else where
+            path = path[1:]
+        while path and (*where, path[0]) in self.places:
+            where, path, own = (*where, path[0]), path[1:], True
+        if not path or path == ("*",):
+            return {("crate", *where, *path)}
+        place, first = self.places.get(where, Place()), path[0]
+        if first in place.defined:
+            return {("crate", *where, *path)}
+        if wholes := {w for w in place.named.get(first, ()) if w != (first,)}:
+            return set().union(*(self.seek(where, (*w, *path[1:]), seen) or {(*w, *path[1:])} for w in wholes))
+        if not own and len(path) > 1:
+            # Another crate; by a name the root gave it, perhaps.
+            given = {w for w in self.places[()].named.get(first, ()) if len(w) == 1}
+            return {(*w, *path[1:]) for w in given or {(first,)}}
+        return set().union(*(self.seek(where, (*g, *path), seen) for g in place.globs))
 
 
 def head_of_impl(words: list[Token], at: int) -> tuple[list[str], int]:
@@ -97,8 +132,28 @@ class Types:
     crates: set[str] = field(default_factory=set)
     reaching: set[str] = field(default_factory=set)  # libraries that reach outside
 
-    def add(self, crate: str, sources: list[Source]) -> None:
+    names: dict[str, Names] = field(default_factory=dict)  # of each crate
+
+    def named_in(self, crate: str, source: Source, start: int, end: int) -> list[tuple[str, ...]]:
+        """Every type named between two places of a file, followed to where
+        it is defined."""
+        names, words = self.names[crate], source.words
+        where = names.place_of(source, start)
+        found: list[tuple[str, ...]] = []
+        at = start
+        while at < end:
+            if words[at].kind != "word":
+                at += 1
+                continue
+            path, at = path_at(words, at)
+            if path:
+                found += sorted(names.follow(where, path))
+        return found
+
+    def add(self, crate: str, files: dict[Path, Source]) -> None:
         self.crates.add(crate)
+        self.names[crate] = Names(files)
+        sources = list(files.values())
         for source in sources:
             w = source.words
             for i, t in enumerate(w[:-1]):
@@ -132,7 +187,7 @@ class Types:
         elif start < len(w) and w[start].text == "=":
             while end < len(w) and not is_mark(w[end], ";"):
                 end += 1
-        inside = types_in(w, start, end, source)
+        inside = self.named_in(crate, source, start, end)
         shown: list[tuple[str, ...]] = []
         if w[at].text in ("type", "enum"):
             shown = inside  # what a variant holds is seen without `pub`
@@ -142,20 +197,16 @@ class Types:
                 while stop < end - 1 and not (depth <= 0 and is_mark(w[stop], ",")):
                     depth += (w[stop].text in ("<", "(", "[")) - (w[stop].text in (">", ")", "]")) if w[stop].kind == "mark" else 0
                     stop += 1
-                shown += types_in(w, i + 1, stop, source)
+                shown += self.named_in(crate, source, i + 1, stop)
         # A name may be defined twice, for two machines: what either holds.
         before = self.known.get((crate, name))
         self.known[crate, name] = Type(crate, name, inside + (before.inside if before else []), shown + (before.shown if before else []),
                                        alias=w[at].text == "type" or before is not None and before.alias)
 
-    def is_own(self, crate: str, path: tuple[str, ...]) -> bool:
-        """`crate::words::Sender`, or `words::Sender` by a module of its own."""
-        return path[0] in OWN or len(path) > 1 and path[0] not in self.crates and (crate, path[0]) in self.modules
-
     def find(self, crate: str, path: tuple[str, ...]) -> Type | None:
         """The type a path names, seen from a crate: its own, or that of the
         crate the path begins with, given on from another included."""
-        if self.is_own(crate, path) or len(path) == 1:
+        if path[0] in OWN or len(path) == 1:
             return self.known.get((crate, path[-1]))
         if path[0] not in self.crates:
             return None
@@ -180,9 +231,12 @@ class Types:
         not a type of the system's own with the same name."""
         if path == ("dyn",) or self.of_a_library(path):
             return True
-        if self.is_own(crate, path) or path[0] in self.crates or self.find(crate, path):
+        if not (path[-1] in HOLDS or path[-1].startswith("Atomic")) or path[0] in self.crates or self.find(crate, path):
             return False
-        return len(path) > 1 and (path[-1] in HOLDS or path[-1].startswith("Atomic"))
+        # Of no known place, it is the standard library's — unless the
+        # component has a type of that name.
+        return path[0] not in OWN and len(path) > 1 or not any(
+            n == path[-1] and c.split("_")[0] == crate.split("_")[0] for c, n in self.known)
 
     def acts(self, of: Type, seen: frozenset[tuple[str, str]] = frozenset()) -> bool:
         """Whether it holds, at any depth, what is no data."""
