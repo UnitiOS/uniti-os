@@ -993,9 +993,7 @@ impl<'a> Rules<'_, 'a> {
         if on.ty != Ty::Unknown {
             return;
         }
-        // An entity given as it is, is a use by that parameter already.
-        let followed = |p: &&Part| !p.path.is_empty() && !p.past();
-        for part in on.passes.parts.iter().filter(followed) {
+        for part in on.passes.parts.iter().filter(|p| !p.past()) {
             let mut known = self.reading.iter_mut();
             let through = through.map(String::from);
             if let Some(read) = known.find(|r| r.to == to && r.on.same_way(part)) {
@@ -1151,10 +1149,20 @@ impl<'a> Rules<'_, 'a> {
         v.bounded()
     }
 
-    /// Works out what every helper gives, and what every helper and every
-    /// computed property with parameters reads in them, each after those it
-    /// uses; again while what those of a loop pass on or read still grows.
+    /// What every helper gives; then what every helper and every computed
+    /// property with parameters reads in what it is given.
     fn work_out_helpers(&mut self) {
+        self.work_out(false);
+        if self.set.properties.values().any(|p| p.parameters > 0) {
+            self.work_out(true);
+        }
+    }
+
+    /// Each after those it uses; again while what those of a loop pass on or
+    /// read still grows. A computed property gives what its card says, so it
+    /// is only looked at for what it reads (`properties`): a helper is in no
+    /// loop by it.
+    fn work_out(&mut self, properties: bool) {
         let set = self.set;
         let of: Vec<Worked<'a>> = set
             .helpers
@@ -1166,7 +1174,7 @@ impl<'a> Rules<'_, 'a> {
                 let (name, card) = m.cards.as_ref()?.get_key_value(name)?;
                 let (concept, parameters, rule) = match &card.body {
                     Body::Helper(h) => (&h.concept, &h.parameters, &h.rule),
-                    Body::Computed(c) if c.parameters.is_some() => {
+                    Body::Computed(c) if properties && c.parameters.is_some() => {
                         (&c.concept, &c.parameters, &c.rule)
                     }
                     _ => return None,
@@ -1248,7 +1256,7 @@ impl<'a> Rules<'_, 'a> {
                     let reads = std::mem::take(&mut self.reading);
                     let mut grown = reads.len() > before;
                     self.reads.insert(address.clone(), reads);
-                    if !set.helpers.contains_key(address) {
+                    if properties {
                         if grown {
                             todo.extend(used_by.get(&n).into_iter().flatten());
                         }
