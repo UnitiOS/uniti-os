@@ -263,11 +263,17 @@ pub fn read(line: &[u8]) -> Result<Record, Refusal> {
 }
 
 fn write_record(r: &Record) -> Vec<u8> {
-    let mut a = r.action.clone();
-    for (word, has) in a.words_mut().into_iter().zip(r.has) {
+    let a = marked(r.action.clone(), r.has);
+    write(r.position, r.previous.as_deref(), r.group, &a)
+}
+
+/// An action whose own words are in the value store, each it has held as an
+/// empty text: written as a record or a frame, it says which it has.
+pub fn marked(mut action: Action, has: Has) -> Action {
+    for (word, has) in action.words_mut().into_iter().zip(has) {
         *word = has.then(String::new);
     }
-    write(r.position, r.previous.as_deref(), r.group, &a)
+    action
 }
 
 fn read_action(json: &Json) -> Result<(Action, Has), Refusal> {
