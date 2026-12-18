@@ -18,7 +18,7 @@ mod guard;
 mod id;
 mod value;
 
-pub use action::{Action, Fact, FactKind, Time};
+pub use action::{Action, Fact, FactKind, Time, WORDS};
 pub use guard::{Guard, Held, KernelError, Use};
 pub use id::{Fingerprint, Id};
 pub use value::{Value, address};

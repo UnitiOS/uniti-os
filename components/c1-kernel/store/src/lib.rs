@@ -82,9 +82,9 @@ use std::fs::{File, TryLockError};
 use std::path::Path;
 
 use kernel_files::Files;
-use kernel_form::{Action, FactKind, Guard, Id, KernelError, Time};
+use kernel_form::{Action, FactKind, Guard, Id, KernelError, Time, WORDS};
 use kernel_index::Index;
-use kernel_journal::{Failed, Fault, Journal, Record, value};
+use kernel_journal::{Failed, Fault, Has, Journal, Record, value, word_key};
 use kernel_values::{Entry, Kept, Values};
 use shared::canonical::canonical;
 use shared::json::Json;
@@ -528,14 +528,10 @@ impl Kernel {
                     value,
                 });
             };
-            if let Some(name) = &a.name {
-                keep(kernel_journal::name_key(&a.id), Json::Text(name.clone()));
-            }
-            if let Some(reason) = &a.reason {
-                keep(
-                    kernel_journal::reason_key(&a.id),
-                    Json::Text(reason.clone()),
-                );
+            for (word, held) in WORDS.iter().zip(a.words()) {
+                if let Some(text) = held {
+                    keep(word_key(&a.id, word), Json::Text(text.clone()));
+                }
             }
             for f in &a.facts {
                 if let Some(v) = &f.value {
@@ -734,12 +730,7 @@ impl Kernel {
     fn whole(&self, r: Record) -> Result<(u64, Action), Error> {
         let position = r.position;
         let mut a = r.action;
-        if r.has_name {
-            a.name = Some(self.text(position, kernel_journal::name_key(&a.id))?);
-        }
-        if r.has_reason {
-            a.reason = Some(self.text(position, kernel_journal::reason_key(&a.id))?);
-        }
+        self.put_words_back(position, &mut a, r.has)?;
         for f in &mut a.facts {
             if f.kind.has_value() && !self.withheld(&f.id) {
                 f.value = match self.values.get(&kernel_journal::value_key(&f.id))? {
@@ -749,6 +740,17 @@ impl Kernel {
             }
         }
         Ok((position, a))
+    }
+
+    /// The action's own words, from the value store.
+    fn put_words_back(&self, position: u64, a: &mut Action, has: Has) -> Result<(), Error> {
+        let id = a.id.clone();
+        for ((word, place), has) in WORDS.iter().zip(a.words_mut()).zip(has) {
+            if has {
+                *place = Some(self.text(position, word_key(&id, word))?);
+            }
+        }
+        Ok(())
     }
 
     fn text(&self, position: u64, key: String) -> Result<String, Error> {

@@ -136,6 +136,7 @@ pub struct Action {
     /// Required to correct, retract, or redact (FACT-21).
     pub reason: Option<String>,
     pub confidence: Option<String>,
+    /// The basis of the actor's authority.
     pub authority: Option<String>,
     /// The agent's task (D-26).
     pub task: Option<Id>,
@@ -146,6 +147,28 @@ pub struct Action {
     /// Files named as evidence (D-34).
     pub attachments: Vec<Fingerprint>,
     pub facts: Vec<Fact>,
+}
+
+/// The parts of an action that its writer fills in with words of their own,
+/// by their names in the form (D-43). They may name a person, so they are
+/// kept apart from the journal (F-2, 3; F-31).
+pub const WORDS: [&str; 4] = ["name", "reason", "confidence", "authority"];
+
+impl Action {
+    /// Its own words, each in its place in [`WORDS`].
+    pub fn words(&self) -> [&Option<String>; 4] {
+        [&self.name, &self.reason, &self.confidence, &self.authority]
+    }
+
+    /// The same, to be put back or taken out.
+    pub fn words_mut(&mut self) -> [&mut Option<String>; 4] {
+        [
+            &mut self.name,
+            &mut self.reason,
+            &mut self.confidence,
+            &mut self.authority,
+        ]
+    }
 }
 
 impl Action {

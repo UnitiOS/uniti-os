@@ -54,7 +54,7 @@ pub use rusqlite::Error;
 pub use search::{Candidate, Match, matches};
 
 /// The version of these tables. Another one is dropped and built again.
-pub const FORMAT: &str = "7";
+pub const FORMAT: &str = "8";
 
 /// The mark of what is still to be written anew.
 const ANEW: &str = "anew";
@@ -180,12 +180,11 @@ pub struct Row {
 }
 
 /// An action's frame: the action with no fact and none of its words, and
-/// whether it has a name and a reason in the value store.
+/// which of them the value store holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub action: Action,
-    pub has_name: bool,
-    pub has_reason: bool,
+    pub has: kernel_journal::Has,
 }
 
 /// One organisation's derived indexes.
@@ -486,13 +485,9 @@ impl Index {
             .optional()?;
         bytes
             .map(|b| {
-                let (action, has_name, has_reason) =
+                let (action, has) =
                     kernel_journal::read_frame(&b).map_err(|why| bad(why.to_owned()))?;
-                Ok(Frame {
-                    action,
-                    has_name,
-                    has_reason,
-                })
+                Ok(Frame { action, has })
             })
             .transpose()
     }

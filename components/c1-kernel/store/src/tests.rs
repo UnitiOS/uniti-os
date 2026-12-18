@@ -354,3 +354,33 @@ fn the_indexes_are_built_again_when_lost() {
     );
     assert_eq!(k.changes(1, 1).unwrap(), vec![(1, action(1))]);
 }
+
+/// What its writer said of an action in their own words may name a person:
+/// given back whole with it, and nowhere in the journal (F-2, 3; F-31).
+#[test]
+fn an_actions_own_words_are_not_in_the_journal() {
+    let dir = folder("words");
+    let mut k = born(&dir);
+    let said = Action {
+        name: Some("Rental for Siti".into()),
+        reason: Some("Siti asked".into()),
+        confidence: Some("sure, says Siti".into()),
+        authority: Some("by leave of Siti".into()),
+        ..action(1)
+    };
+    k.add(0, std::slice::from_ref(&said)).unwrap();
+    assert_eq!(all(&k), [(1, said.clone())]);
+    let ask = crate::Ask {
+        entity: id(3001),
+        property: "alex/rental/customer_name".into(),
+        t: Time::parse("2026-12-01").unwrap(),
+        r: crate::AsOf::Position(1),
+    };
+    let provenance = k.holds(&[ask]).unwrap().remove(0).remove(0).action;
+    assert_eq!(provenance.words(), said.words());
+    drop(k);
+    for file in std::fs::read_dir(dir.join("journal")).unwrap() {
+        let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+        assert!(!text.contains("Siti"));
+    }
+}
