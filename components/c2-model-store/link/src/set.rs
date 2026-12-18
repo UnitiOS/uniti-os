@@ -641,11 +641,28 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
     // are known.
     crate::system::link(&mut l, &mut set, &members);
     crate::examples::check(&mut l, &members);
-    (set.warnings, set.levels) = crate::rules::check(&mut l, &set, &members);
+    (set.warnings, set.levels) = with_room(|| crate::rules::check(&mut l, &set, &members));
     parents(&mut l, &set);
     set.fingerprint = set_fingerprint(&set.modules);
     set.findings = l.findings;
     set
+}
+
+/// The stack a formula nested as deep as a document may be is checked with:
+/// many times what it takes, whatever the thread that asks has.
+const ROOM: usize = 32 << 20;
+
+fn with_room<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|s| {
+        let thread = std::thread::Builder::new()
+            .name("compiler".into())
+            .stack_size(ROOM)
+            .spawn_scoped(s, f)
+            .expect("a thread for the compiler");
+        thread
+            .join()
+            .unwrap_or_else(|why| std::panic::resume_unwind(why))
+    })
 }
 
 /// Parents: no loop (CONCEPT-10).

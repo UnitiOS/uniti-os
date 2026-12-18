@@ -17,7 +17,7 @@ use crate::loops::{loops, used_first};
 use crate::set::{Address, Found, Kind, LinkedType, Linker, Set};
 use crate::units::written;
 use crate::uses::{At, Given, Use, levels, recursion};
-use crate::value::{Clock, Dim, Marks, Num, Passes, Slot, Step, Ty, Val};
+use crate::value::{CONTRIBUTION, Clock, Dim, Marks, Num, Part, Passes, Slot, Step, Ty, Val};
 use model_store_ir::{Body, Direction, Module, Node, Powers, TypeKind, Value};
 use model_store_text::Finding;
 use std::collections::{BTreeMap, BTreeSet};
@@ -58,11 +58,38 @@ pub(crate) struct Rules<'l, 'a> {
     /// found.
     passed: BTreeMap<Address, Passes>,
     uses: Vec<Use>,
+    /// The rules each helper reads on a part of a record it is given: known
+    /// to be used only where the part is an entity, at a call.
+    reads: BTreeMap<Address, Vec<Read>>,
+    /// Those of the helper being worked out.
+    reading: Vec<Read>,
+    calls: usize,
+    /// The open properties that hand a contribution on as it is; and what
+    /// each contribution passes on.
+    hands_on: BTreeSet<Address>,
+    contributed: Vec<Contributed<'a>>,
     /// Above zero while looking ahead: findings are not kept.
     pub silent: usize,
     /// Looking ahead inside a fold, where one pass over the folds within is
     /// enough: so nested folds cost no more than their number.
     pub ahead: bool,
+}
+
+/// A rule read on a part of what a helper is given.
+#[derive(Clone, PartialEq)]
+struct Read {
+    on: Part,
+    to: Address,
+}
+
+/// How many of them are followed for one helper.
+const MOST_READS: usize = 16;
+
+struct Contributed<'a> {
+    m: &'a Module,
+    path: String,
+    to: Address,
+    passes: BTreeMap<Address, Marks>,
 }
 
 /// What a rule must give, and the checks that say so.
@@ -89,15 +116,22 @@ pub(crate) fn check<'a>(
         helpers: BTreeMap::new(),
         passed: BTreeMap::new(),
         uses: Vec::new(),
+        reads: BTreeMap::new(),
+        reading: Vec::new(),
+        calls: 0,
+        hands_on: BTreeSet::new(),
+        contributed: Vec::new(),
         silent: 0,
         ahead: false,
     };
     r.work_out_helpers();
+    r.reading.clear();
     for m in members {
         for (name, card) in m.cards.iter().flatten() {
             r.card(m, name, &card.body);
         }
     }
+    r.contributions();
     let (warnings, uses) = (r.warnings, r.uses);
     recursion(l, set, &uses);
     (warnings, levels(members, &uses))
@@ -143,7 +177,8 @@ impl<'a> Rules<'_, 'a> {
                     .get(&address)
                     .and_then(|p| p.value_type.as_ref());
                 if c.open == Some(true) {
-                    env.contribution = Some(result.map_or_else(Val::unknown, Val::declared));
+                    let one = result.map_or_else(Val::unknown, Val::declared);
+                    env.contribution = Some(one.passing(&Val::parameter(CONTRIBUTION).passes));
                     for from in set.contributions.get(&address).into_iter().flatten() {
                         self.uses.push(Use {
                             from: address.clone(),
@@ -152,6 +187,8 @@ impl<'a> Rules<'_, 'a> {
                             on: Some(Slot::This),
                             on_parameter: None,
                             given: Vec::new(),
+                            call: None,
+                            of_call: None,
                             path: env.path.clone(),
                             module: m.address.clone().unwrap_or_default(),
                         });
@@ -171,7 +208,11 @@ impl<'a> Rules<'_, 'a> {
                     ),
                     None => self.infer(&mut env, formula),
                 };
-                self.passed_on(&env, &given, c.rule.personal, c.named_only);
+                let passes = given.all_passes();
+                if passes.parts.iter().any(|p| p.parameter == CONTRIBUTION) {
+                    self.hands_on.insert(address.clone());
+                }
+                self.passed_on(&env, &passes.opens(), c.rule.personal, c.named_only);
             }
             Body::Helper(h) => {
                 let Some(formula) = &h.rule.formula else {
@@ -218,13 +259,14 @@ impl<'a> Rules<'_, 'a> {
                 let to = c.to.as_ref();
                 let this = self.this(m, to.map(|(concept, _)| concept));
                 let mut env = self.env(m, name, "formula", this);
-                let of = to
-                    .and_then(|(_, p)| match self.l.lookup(m, p, Kind::AnyProperty) {
-                        Found::One(a, _) => set.properties.get(&a),
-                        _ => None,
-                    })
-                    .and_then(|p| p.value_type.as_ref());
-                match of {
+                let adds_to = to.and_then(|(_, p)| match self.l.lookup(m, p, Kind::AnyProperty) {
+                    Found::One(a, _) => Some(a),
+                    _ => None,
+                });
+                let of = adds_to
+                    .as_ref()
+                    .and_then(|a| set.properties.get(a)?.value_type.as_ref());
+                let given = match of {
                     Some(of) => self.result(
                         &mut env,
                         formula,
@@ -237,6 +279,14 @@ impl<'a> Rules<'_, 'a> {
                     ),
                     None => self.infer(&mut env, formula),
                 };
+                if let Some(to) = adds_to {
+                    self.contributed.push(Contributed {
+                        m,
+                        path: env.path.clone(),
+                        to,
+                        passes: given.all_passes().opens(),
+                    });
+                }
             }
             _ => {}
         }
@@ -269,8 +319,14 @@ impl<'a> Rules<'_, 'a> {
 
     /// `computed.1` and `computed.2`: what a computed property passes on
     /// unchanged is no more open than where it is read.
-    fn passed_on(&mut self, env: &Env, v: &Val, personal: Option<bool>, named_only: bool) {
-        for (p, marks) in v.all_passes().opens() {
+    fn passed_on(
+        &mut self,
+        env: &Env,
+        passes: &BTreeMap<Address, Marks>,
+        personal: Option<bool>,
+        named_only: bool,
+    ) {
+        for (p, marks) in passes {
             if marks.personal && personal == Some(false) {
                 self.bad(
                     env,
@@ -284,6 +340,21 @@ impl<'a> Rules<'_, 'a> {
                     "computed.2",
                     format!("it passes on {p}, opened only when named, without that mark"),
                 );
+            }
+        }
+    }
+
+    /// The same of a contribution, where what it adds to hands one on as it
+    /// is, as the greatest of them: it has no mark of its own.
+    fn contributions(&mut self) {
+        for c in std::mem::take(&mut self.contributed) {
+            let Some(to) = self.set.properties.get(&c.to) else {
+                continue;
+            };
+            if self.hands_on.contains(&c.to) {
+                let mut env = self.env(c.m, "", "", This::None);
+                env.path = c.path;
+                self.passed_on(&env, &c.passes, to.personal, to.named_only);
             }
         }
     }
@@ -797,8 +868,12 @@ impl<'a> Rules<'_, 'a> {
         if self.set.helpers.get(&a).is_some_and(|h| !h.of_a_concept) {
             return None;
         }
-        if kind != Kind::Property && on.of_parameter().is_some() {
-            self.used(env, &a, on, given);
+        if kind != Kind::Property {
+            if on.of_parameter().is_some() {
+                self.used(env, &a, on, given, None);
+            } else {
+                self.reads_later(on, &a);
+            }
         }
         Some(self.value_of(env, &a, on, given))
     }
@@ -875,7 +950,8 @@ impl<'a> Rules<'_, 'a> {
             );
         }
         if kind != Kind::Property {
-            self.used(env, &address, on, given);
+            let call = self.reads_in_a_record(env, &address, on, given);
+            self.used(env, &address, on, given, call);
         }
         self.value_of(env, &address, on, given)
     }
@@ -899,15 +975,70 @@ impl<'a> Rules<'_, 'a> {
             .is_none_or(|of| self.set.is_a(concept, of) || self.set.is_a(of, concept))
     }
 
-    fn used(&mut self, env: &Env, to: &str, on: &Val, given: &[Val]) {
+    /// A rule read on what may be a part of a record the helper is given.
+    fn reads_later(&mut self, on: &Val, to: &str) {
+        if on.ty != Ty::Unknown {
+            return;
+        }
+        for part in &on.passes.parts {
+            let read = Read {
+                on: part.clone(),
+                to: to.to_string(),
+            };
+            if self.reading.len() < MOST_READS && !self.reading.contains(&read) {
+                self.reading.push(read);
+            }
+        }
+    }
+
+    /// The rules a helper reads on the entities in the records it is given
+    /// here: uses of the helper, at this call.
+    fn reads_in_a_record(
+        &mut self,
+        env: &Env,
+        helper: &str,
+        on: &Val,
+        given: &[Val],
+    ) -> Option<usize> {
+        let mut call = None;
+        for read in self.reads.get(helper).cloned().unwrap_or_default() {
+            let v = read.on.of(on, given, env.at == At::Now);
+            if v.ty == Ty::Unknown {
+                self.reads_later(&v, &read.to);
+            }
+            if self.silent > 0 || !v.holds_entities() {
+                continue;
+            }
+            let call = *call.get_or_insert_with(|| {
+                self.calls += 1;
+                self.calls
+            });
+            let (module, name) = helper.rsplit_once('/').unwrap_or_default();
+            self.uses.push(Use {
+                from: helper.to_string(),
+                to: read.to,
+                at: At::Given,
+                on: None,
+                on_parameter: None,
+                given: Vec::new(),
+                call: None,
+                of_call: Some(call),
+                path: format!("content.{name}.formula"),
+                module: module.to_string(),
+            });
+        }
+        call
+    }
+
+    fn used(&mut self, env: &Env, to: &str, on: &Val, given: &[Val], call: Option<usize>) {
         if self.silent > 0 {
             return;
         }
         let given = given
             .iter()
             .map(|v| Given {
-                same: v.same,
-                entity: matches!(v.ty, Ty::Entity(_)),
+                same: v.is(),
+                entity: v.holds_entities(),
                 of_parameter: v.of_parameter(),
             })
             .collect();
@@ -915,9 +1046,11 @@ impl<'a> Rules<'_, 'a> {
             from: env.rule.clone(),
             to: to.to_string(),
             at: env.at,
-            on: on.same,
+            on: on.is(),
             on_parameter: on.of_parameter(),
             given,
+            call,
+            of_call: None,
             path: env.path.clone(),
             module: env.m.address.clone().unwrap_or_default(),
         });
@@ -949,7 +1082,8 @@ impl<'a> Rules<'_, 'a> {
             self.gives(env, &address, takes, args.len());
         }
         let nothing = Val::of(Ty::Never);
-        self.used(env, &address, &nothing, &given);
+        let call = self.reads_in_a_record(env, &address, &nothing, &given);
+        self.used(env, &address, &nothing, &given, call);
         self.given_by(env, &address, &nothing, &given)
     }
 
@@ -1068,6 +1202,8 @@ impl<'a> Rules<'_, 'a> {
                 for &n in of_loop.iter().filter(|n| now.contains(n)) {
                     let (m, name, h) = of[n];
                     let v = self.worked_out(m, name, h);
+                    let reads = std::mem::take(&mut self.reading);
+                    self.reads.insert(addresses[n].clone(), reads);
                     if let Some(by) = used_by.get(&n) {
                         let known = self.passed.entry(addresses[n].clone()).or_default();
                         if known.add(&v.all_passes()) {

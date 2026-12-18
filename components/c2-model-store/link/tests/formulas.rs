@@ -1187,3 +1187,159 @@ fn the_level_of_a_rule_is_of_all_it_uses() {
     let all = ["one", "two", "uses_two", "three", "four", "uses_four"].map(level);
     assert_eq!(all, [1, 2, 2, 3, 4, 4]);
 }
+
+/// `computed.1` and `computed.2` of a contribution: it has no mark of its
+/// own, so where the greatest of them is given as it is, the marks of what it
+/// adds to hold.
+#[test]
+fn a_contribution_handed_on_is_held_to_the_marks_of_what_it_adds_to() {
+    let checks = |marks: &str, rule: &str, adds: &str| {
+        found(&format!(
+            r#""born":{{"form":"property","personal":true,"type":{{"type":"date"}}}},
+               "signed":{{"form":"property","named_only":true,"type":{{"type":"date"}}}},
+               "last":{{"form":"computed","concept":"Rental","open":true,{marks}"result":{{"type":"date"}},"formula":{}}},
+               "mine":{{"form":"contribution","to":{{"concept":"Rental","property":"last"}},"formula":{}}}"#,
+            formula(rule),
+            formula(adds)
+        ))
+    };
+    let none = Vec::<&str>::new();
+    let open = r#""personal":false,"#;
+    for rule in [
+        "(max contributions)",
+        "(min contributions)",
+        "(let [k (max k)] contributions)",
+        "(if this.late this.start (max contributions))",
+    ] {
+        assert_eq!(checks(open, rule, "this.born"), ["computed.1"], "{rule}");
+        assert_eq!(checks(open, rule, "this.signed"), ["computed.2"], "{rule}");
+        assert_eq!(checks(open, rule, "this.start"), none, "{rule}");
+        let closed = r#""personal":true,"#;
+        assert_eq!(checks(closed, rule, "this.born"), none, "{rule}");
+    }
+    // What is worked out of them hands none on.
+    let rule = "(if (any_match contributions [x (= x T)]) this.start T)";
+    assert_eq!(checks(open, rule, "this.born"), none);
+}
+
+/// More parts read of one parameter than are followed one by one: none is
+/// lost.
+#[test]
+fn a_part_read_after_many_others_is_passed_on_too() {
+    let open = r#""personal":false,"#;
+    for count in [5, 17, 63, 64, 65, 100] {
+        let many: String = (0..count).map(|n| format!(" x.q{n}")).collect();
+        let helpers = [(
+            "block",
+            "",
+            &*format!("x: (join (list{many} x.phone) with= ',)"),
+        )];
+        let checks = |f: &str| -> Vec<&'static str> {
+            let set = with_helpers(&helpers, open, "text", f);
+            set.findings.iter().map(|f| f.check).collect()
+        };
+        let parts = |of: &str, phone: &str| -> String {
+            let all: String = (0..count).map(|n| format!(" q{n}= {of}")).collect();
+            format!("(helper block (record{all} phone= {phone}))")
+        };
+        assert_eq!(checks("(helper block this)"), ["computed.1"], "{count}");
+        let personal = parts("this.note", "this.phone");
+        assert_eq!(checks(&personal), ["computed.1"], "{count}");
+        // By a name that is no property's, the last of them.
+        let named = parts("this.note", "this.note");
+        let last = format!(" q{}= this.note", count - 1);
+        let hidden = named.replace(&last, &last.replace("note", "phone"));
+        assert_eq!(checks(&hidden), ["computed.1"], "{count}");
+        // Past what is followed one by one, a part read by the name of a
+        // personal property is taken for it.
+        let expected: &[&str] = if count < 64 { &[] } else { &["computed.1"] };
+        assert_eq!(checks(&named), expected, "{count}");
+    }
+}
+
+/// CALC-11 and CALC-12 through a record or a list a helper is given.
+#[test]
+fn a_rule_read_in_a_record_or_a_list_is_used() {
+    let set = |f: &str, g: &str| with_helpers(&[("of", "", f)], "", "money", g);
+    let checks = |f: &str, g: &str| -> Vec<&'static str> {
+        set(f, g).findings.iter().map(|f| f.check).collect()
+    };
+    let none = Vec::<&str>::new();
+    let who = "r: (+ r.who.tried 5:IDR)";
+    assert_eq!(checks(who, "(helper of (record who= this))"), ["CALC-12"]);
+    assert_eq!(
+        checks(
+            "k: (+ 5:IDR (sum k [x x.tried]))",
+            "(helper of (list this))"
+        ),
+        ["CALC-12"]
+    );
+    // A part that is no entity uses nothing.
+    let inner = "(helper of (record who= (record tried= this.price)))";
+    assert_eq!(checks(who, inner), none);
+
+    let again = "(iterate initial= 0:IDR step= [x x] until= [x #t] limit= 3)";
+    let cards = [
+        helper("again", again),
+        format!(
+            r#""of":{{"form":"helper","parameters":["r"],"formula":{}}}"#,
+            formula("r.who.again")
+        ),
+        helper("calls", "(helper of (record who= this))"),
+    ];
+    let linked = rental(&cards.join(","));
+    assert!(linked.findings.is_empty(), "{:?}", linked.findings);
+    assert_eq!(linked.levels["a/rental/calls"], 4);
+}
+
+/// CALC-12: a parameter read through a helper that gives `this` is still the
+/// parameter.
+#[test]
+fn a_parameter_through_a_helper_that_gives_this_is_itself() {
+    let cards = |given: &str| {
+        let f = formula(&format!(
+            "(if this.late p.late (this.previous.again {given}))"
+        ));
+        found(&format!(
+            r#"{},"again":{{"form":"helper","concept":"Rental","parameters":["p"],"formula":{f}}}"#,
+            helper("me", "this")
+        ))
+    };
+    assert!(cards("p").is_empty());
+    assert!(cards("p.me").is_empty());
+    assert_eq!(cards("p.previous"), ["CALC-12"]);
+}
+
+/// CALC-53: a date moved by what is not whole days is never computable,
+/// however long; by whole days in hours it is.
+#[test]
+fn a_date_is_moved_by_whole_days_only() {
+    for (by, warned) in [
+        ("36:hour", true),
+        ("1.5:day", true),
+        ("0.5:week", true),
+        ("90:minute", true),
+        ("2:day", false),
+        ("1:week", false),
+    ] {
+        let (findings, warnings) = tried("date", &format!("(+ this.start {by})"));
+        assert!(findings.is_empty(), "{by}: {findings:?}");
+        assert_eq!(!warnings.is_empty(), warned, "{by}: {warnings:?}");
+    }
+}
+
+/// A formula as deep as a document may be, asked for by a thread with the
+/// smallest stack in use.
+#[test]
+fn the_deepest_formula_does_not_hang_on_the_stack_of_who_asks() {
+    let mut f = "this.price".to_string();
+    for _ in 0..235 {
+        f = format!("(+ {f} 5:IDR)");
+    }
+    let card = format!(
+        r#""deep":{{"form":"computed","concept":"Rental","open":false,"result":{},"formula":{}}}"#,
+        result("money"),
+        formula(&f)
+    );
+    assert!(found(&card).is_empty());
+}
