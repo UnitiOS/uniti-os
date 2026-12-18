@@ -17,11 +17,19 @@
 //! `action_kind.6`, `read_rule.4`), and the default of a setting
 //! (`setting.1`).
 //!
-//! Names inside formulas are resolved with the typed plans of the
-//! evaluator's rules, from stage 2.
+//! **The formulas are checked before any is computed** — box (b) of
+//! [modules](../../../../specification/spec/3-components/c2-model-store/05-rules-and-examples.md):
+//! names, kinds of value, units, how rules use one another (`rules.rs`,
+//! `operations.rs`). What the standard refuses is a finding; what it lets an
+//! author do with a reason is a warning. Typed plans are the evaluator's,
+//! from stage 2.
 
+mod operations;
+mod rules;
 mod set;
 mod system;
+mod units;
+mod value;
 
 pub use set::*;
 pub use system::{LinkedActionKind, LinkedEntity, LinkedFixed, LinkedGiven, LinkedReadRule};
