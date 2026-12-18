@@ -156,7 +156,7 @@ class Checker:
         self.owner: dict[str, Component] = {}
         self.types = handles.Types(reaching={lib.replace("-", "_") for lib, kinds in reach.LIBRARIES.items() if kinds})
         for crate in self.crates:
-            self.types.add(crate.name.replace("-", "_"), list(crate.sources.values()))
+            self.types.add(crate.name.replace("-", "_"), crate.sources)
 
     def refuse(self, code: str, where: str, why: str) -> None:
         line = f"{code}: {where}: {why}"

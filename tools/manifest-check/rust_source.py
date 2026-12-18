@@ -234,9 +234,10 @@ class Module:
     """The file, or a module written in it, braces and all."""
     start: int
     end: int
-    shown: bool    # it, and every module of the file around it, is `pub`
+    path: tuple[str, ...]  # from the file
     named: dict[str, set[tuple[str, ...]]]  # its own imports: a module takes none of those around it
     globs: list[tuple[str, ...]]
+    defined: set[str]
 
 
 @dataclass
@@ -309,18 +310,26 @@ def read(ts: list[Token]) -> Source:
     return Source(ts, uses, list(paths), [t.text for t in ts if t.kind == "text"], named, modules_in(ts))
 
 
+ITEMS = {"struct", "enum", "union", "type", "trait", "mod", "fn", "const", "static"}
+
+
 def modules_in(ts: list[Token]) -> list[Module]:
-    found = [Module(0, len(ts) + 1, True, {}, [])]
+    found = [Module(0, len(ts) + 1, (), {}, [], set())]
 
     def around(at: int) -> Module:
         return max((m for m in found if m.start <= at < m.end), key=lambda m: m.start)
 
     for at, t in enumerate(ts[:-2]):
         if t.kind == "word" and t.text == "mod" and is_mark(ts[at + 2], "{"):
-            shown = at > 0 and ts[at - 1].text == "pub" and around(at).shown
-            found.append(Module(at + 2, closing(ts, at + 2), shown, {}, []))
+            found.append(Module(at + 2, closing(ts, at + 2), (*around(at).path, ts[at + 1].text), {}, [], set()))
     for at, t in enumerate(ts[:-1]):
-        if t.kind == "word" and t.text == "use" and not is_mark(ts[at + 1], "<"):
+        if t.kind != "word":
+            continue
+        if t.text in ITEMS and ts[at + 1].kind == "word":
+            around(at).defined.add(ts[at + 1].text)
+        elif t.text == "extern" and ts[at + 1].text == "crate" and [x.text for x in ts[at + 3:at + 4]] == ["as"]:
+            around(at).named.setdefault(ts[at + 4].text, set()).add((ts[at + 2].text,))
+        elif t.text == "use" and not is_mark(ts[at + 1], "<"):
             module = around(at)
             for use in read_use(ts, at + 1, False)[0]:
                 if use.name == "*":
