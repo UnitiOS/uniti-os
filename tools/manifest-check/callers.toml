@@ -1,0 +1,172 @@
+# Who may call each door — copied from the specification's tables "Its doors"
+# (v1.0.6), as a machine can read them. `test_callers.py` holds this file
+# against those tables: every door there, its name, and every caller named.
+#
+#   callers   the components that may call it, by their number; "all"; and
+#             "program", the program itself: a command of the operator on the
+#             server, or the installation's own operations
+#   sheet     callers the table does not name, and the build sheet of the
+#             caller does (docs/guide/components/)
+#
+# A door with no caller is one whose caller the specification does not state,
+# or that no component calls. A change here follows a change there.
+
+[c1-kernel]
+1 = { name = "Add an action", callers = ["c4"] }
+2 = { name = "Facts that hold", callers = ["c3", "c4", "c10"] }
+3 = { name = "Scan one property", callers = ["c3"] }
+4 = { name = "History", callers = ["c3"] }
+5 = { name = "Whole entity", callers = ["c3", "c4"] }
+6 = { name = "Stream of changes", callers = ["c3", "c12"] }  # C12 for an export it releases
+7 = { name = "Attachments", callers = ["c4", "c6", "c12", "c13"] }
+8 = { name = "Rejections", callers = ["c4", "c12"] }
+9 = { name = "Managing kernels", callers = ["c4", "c7", "c10", "program"] }
+10 = { name = "Who refers to this entity", callers = ["c3", "c4", "c12"] }
+11 = { name = "Search by written values", callers = ["c12"] }
+12 = { name = "Actions by actor or kind", callers = ["c12"] }
+13 = { name = "The kernel's state", callers = ["c3", "c4", "c5", "c12"] }
+
+[c2-model-store]
+1 = { callers = "all" }
+2 = { callers = "all" }
+3 = { callers = "all" }
+4 = { callers = "all" }
+5 = { callers = "all" }
+6 = { callers = ["c4"] }
+7 = { callers = ["c4"] }
+8 = { callers = ["c4"] }
+9 = { callers = ["c4"] }
+10 = { callers = ["c4"] }
+11 = { callers = ["c4", "c10"] }
+12 = { callers = ["c4"] }
+13 = { callers = ["c4"] }
+14 = { callers = ["c3"] }
+15 = { callers = ["c3"] }
+16 = { callers = ["c3"] }
+17 = { callers = ["c3"] }
+18 = { callers = ["c3"] }
+19 = { callers = ["c3"] }
+20 = { callers = ["c3", "c5"] }
+21 = { callers = ["c12"] }
+22 = { callers = ["c6"] }
+23 = { callers = ["c6"] }
+24 = { callers = ["c6"] }
+25 = { callers = ["c6"] }
+26 = { callers = ["c6"] }
+27 = { callers = ["c6"] }
+28 = { callers = ["c7"] }
+29 = { callers = ["c7"] }
+30 = { callers = ["c7"] }
+31 = { callers = ["c11", "c12"] }
+33 = { callers = ["c12"] }
+34 = { callers = ["c12"] }
+35 = { callers = ["c12"] }
+36 = { callers = ["c10"] }
+37 = { callers = ["c10"] }
+38 = { callers = ["c10"] }
+39 = { callers = ["c10"] }
+40 = { callers = ["c10"] }
+41 = { callers = ["c10"] }
+42 = { callers = ["c10"] }
+43 = { callers = ["c10"] }
+44 = { callers = ["c10", "c12"] }
+45 = { callers = ["c6", "c12"] }
+46 = { callers = ["c6", "c12"] }
+47 = { callers = ["c3"] }
+48 = { callers = ["c13"] }
+49 = { callers = ["c10"] }
+
+[c3-evaluator]
+1 = { name = "Ask", callers = ["c12"] }
+2 = { name = "Trace and explanation", callers = ["c12"] }
+3 = { name = "Check constraints, plus this action", callers = ["c4"] }
+4 = { name = "Compute a frozen rule", callers = ["c4", "c5", "c10", "c11", "c12"] }
+5 = { name = "When may this change", callers = ["c12"] }
+6 = { name = "Run examples", callers = ["c10", "c12"] }
+7 = { name = "The impact of a change", callers = ["c10"] }
+8 = { name = "Prepare the next set", callers = ["c10"] }
+10 = { name = "Manage kept values", callers = ["c6", "program"] }
+11 = { name = "Still valid?", callers = ["c4"] }
+12 = { name = "Changes of conditions", callers = ["c5"] }
+13 = { name = "Decisions to send", callers = ["c11", "c13"] }
+14 = { name = "Acts of identity", callers = ["c7"] }
+
+[c4-write-gate]
+1 = { name = "Submit", callers = ["c5", "c6", "c7", "c10", "c11", "c13"] }
+2 = { name = "The result by request key", callers = ["c6"] }
+3 = { name = "Check only", callers = ["c7", "c10", "c13"], sheet = ["c6"] }  # for persons
+
+[c5-reactions-and-clock]
+1 = { name = "The instant", callers = ["c4", "c6", "c10", "c11", "c12", "c13"] }
+2 = { name = "How far it has run", callers = ["c3"] }
+3 = { name = "The firings of an example of the kind `react`", callers = ["c10"] }
+
+[c6-doors-in]
+1 = { name = "Apply an incoming mapping", callers = ["c10"] }
+2 = { name = "Carry an answer into an action", callers = ["c11"] }
+
+[c7-identity]
+1 = { name = "Recognise a request", callers = ["c6"] }
+2 = { name = "Check the signature of a message from outside", callers = ["c6"] }
+3 = { name = "A secret for one call", callers = ["c11"] }
+4 = { name = "The token of a woken agent's task", callers = ["c11"] }
+5 = { name = "The fingerprint of what was sent", callers = ["c11"] }
+6 = { name = "Sign as the home", callers = ["c10"] }
+7 = { name = "The authorisation server", callers = ["c6"] }
+8 = { name = "The login page", callers = ["c6"] }
+9 = { name = 'The page "allow this client"', callers = [], sheet = ["c6"] }
+10 = { name = "Registering a passkey", callers = [], sheet = ["c6"] }
+11 = { name = "A link to confirm", callers = [], sheet = ["c6"] }
+12 = { name = "The confirmation page", callers = [], sheet = ["c6"] }
+13 = { name = "Found an organisation", callers = ["program"] }
+14 = { name = "A statement of recovery", callers = [] }  # who brings it in: not fixed (D-354)
+
+[c10-module-lifecycle]
+1 = { name = "The set resolver", callers = "all" }
+2 = { name = "The birth of a kernel", callers = ["c6", "c7"] }
+3 = { name = "Prepare an example's kernel", callers = [] }  # its own
+4 = { name = "Run examples", callers = [] }  # its own
+5 = { name = "Preview a view's example", callers = ["c6"] }
+6 = { name = "Draft operations", callers = [], sheet = ["c6"] }
+7 = { name = "The one judge, asked first", callers = [], sheet = ["c6"] }
+8 = { name = "Freeze; confirm an expected result", callers = ["c7"], sheet = ["c6"] }
+9 = { name = "Install", callers = ["c6", "c7"] }
+10 = { name = "Bring in a package", callers = ["c6"] }
+11 = { name = "Send a draft or an offer to its home; publish", callers = [], sheet = ["c6"] }
+
+[c11-doors-out]
+1 = { name = "Send a package", callers = ["c10"] }
+2 = { name = "Send a draft or an offer to its home", callers = ["c10"] }
+3 = { name = "Fetch a package", callers = ["c10"] }
+4 = { name = "Fetch what waits in Community OS", callers = ["c10"] }
+5 = { name = "Fetch the signed list of releases", callers = ["program"] }
+6 = { name = "Send the system's own e-mail", callers = ["program"] }
+7 = { name = "Call the operator's webhook", callers = ["program"] }
+8 = { name = "Watch another installation's health", callers = ["program"] }
+9 = { name = "The age of the oldest message waiting", callers = ["program"] }
+10 = { name = "Open an address inside the network", callers = ["program"] }
+11 = { name = "Add a certificate of an internal authority", callers = ["program"] }
+12 = { name = "Change the limits", callers = ["program"] }
+
+[c12-read-gate]
+1 = { name = "Release a reading", callers = ["c6", "c10", "c13"] }
+2 = { name = "The schema of the doors per reader", callers = ["c6"] }
+3 = { name = "Release a file", callers = ["c6", "c13"] }
+4 = { name = "Filter an answer to a writer, or a rejection record", callers = ["c6", "c7", "c13"] }
+5 = { name = "The impact report", callers = ["c10"] }
+6 = { name = "The confirmation page", callers = ["c7"] }
+7 = { name = "The handover list", callers = ["c7"] }
+8 = { name = "A passkey's name", callers = ["c7"] }
+9 = { name = "Is this entity there for this agent", callers = ["c4"], sheet = ["c10"] }  # examples `agent` (D-365)
+10 = { name = "The recipient and address of a decision to send", callers = ["c10", "c11"] }
+11 = { name = "The content of a decision to send", callers = ["c10", "c11"] }
+12 = { name = "The content of a document issued", callers = ["c13"] }
+13 = { name = "Hand over an export", callers = [] }  # which component carries it: not stated
+14 = { name = "Read the record of releases", callers = ["c6", "c7", "c13"] }
+
+[c13-presentation]
+1 = { name = "Compose a page", callers = ["c6"] }
+2 = { name = "Issue a recorded document", callers = [] }  # read from the facts, not called
+3 = { name = "Produce a document again", callers = ["c6"] }
+4 = { name = "Render a view's examples", callers = ["c10"] }
+5 = { name = "Check a view's examples `shows`", callers = ["c10"] }

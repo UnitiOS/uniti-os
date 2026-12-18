@@ -166,12 +166,16 @@ The system's suites ([`spec/conformance/`](../../specification/spec/conformance/
 |---|---|
 | A use of another component **not through its door crate** | A crate of C5 reaching an inner crate of C1 |
 | A use **not in the manifest**, or a use listed and not made | C11 calling the evaluator without declaring it |
-| A door **offered and not listed**, or listed and not offered | — |
+| A door **offered and not listed**, or listed and not offered; *B-4:* one the specification does not number or name so | — |
+| *B-4:* **A door called by a component the specification does not name among its callers**, or by the program | Presentation reading facts at the kernel's door 2 |
+| *B-4:* **Anything to call outside the doors** of a door crate, and a handle given out with its methods | `kernel.add(…)` by one who only holds the kernel |
+| *B-4:* **A use that hides what it takes** | `use kernel as k`, `use kernel::*` |
+| *B-4:* **A content address** in the code and not in the manifest, or listed and not named | — |
 | **A crossing made by a component that is not its judge** | Any component but C4 calling the kernel's door to write; any but C12 calling the evaluator's answering doors for an outside asker (D-107) |
 | **A reach outside not declared** | A component opening a table or a network connection its manifest does not name; the shared folder reaching outside at all |
 | **The shell using server code**, or a server address other than the doors | — |
 
-**It runs from stage 1**, as the first components are made; a refusal fails CI like a failed test. Community OS derives its map from the manifests and the code ([§2](../../specification/spec/2-architecture.md#component-declarations)). *Not chosen:* after the core of v1 — a boundary crossed in the stages found only at the end, when it is costly to undo.
+**It runs from stage 1**, as the first components are made; a refusal fails CI like a failed test. Community OS derives its map from the manifests and the code ([§2](../../specification/spec/2-architecture.md#component-declarations)). *B-4:* it reads the code's words, not its text: comments, texts, and what is only for tests are set apart, and every import opened. **It tells an honest author of a mistake; it is no wall** against a use hidden on purpose — a name made by a macro, an address put together from pieces, a call made through an interface that another hands over. *Not chosen:* after the core of v1 — a boundary crossed in the stages found only at the end, when it is costly to undo.
 
 The checker is **a build tool, not part of the running system**: it compares component declarations with the code ([§2, component declarations](../../specification/spec/2-architecture.md#component-declarations), D-325).
 
