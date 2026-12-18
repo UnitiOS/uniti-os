@@ -17,16 +17,16 @@
 //! **The journal holds no value** (D-117; physical form, row 3). The value of
 //! a fact is kept in the value store under the fact's identifier; the kind of
 //! the fact tells whether it has one (FACT-2). **An action's own words** —
-//! its name and its reason — are kept there too, under `<action>/name` and
-//! `<action>/reason`, the record saying only that it has them: `"name":
-//! true`. So a fingerprint is never computed over a plain personal value
+//! its name, its reason, its confidence level, and its basis of authority
+//! (F-31) — are kept there too, under `<action>/name`, `<action>/reason`,
+//! and so on, the record saying only that it has them: `"name": true`. So a fingerprint is never computed over a plain personal value
 //! (D-42), and a value can be destroyed with the chain left whole (D-55).
 //!
 //! The parts of an action and of a fact are written by their names in the
 //! form (D-43); a part that is not there is left out; nothing else is
 //! allowed, so a record is read back exactly or refused.
 
-use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time};
+use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, WORDS};
 use shared::canonical::canonical;
 use shared::json::Json;
 
@@ -38,15 +38,15 @@ pub fn value_key(fact: &Id) -> String {
     fact.as_str().to_owned()
 }
 
-/// The key of an action's name in the value store.
-pub fn name_key(action: &Id) -> String {
-    format!("{action}/name")
+/// The key of one of an action's own words in the value store, by its name
+/// in [`WORDS`].
+pub fn word_key(action: &Id, word: &str) -> String {
+    format!("{action}/{word}")
 }
 
-/// The key of an action's reason in the value store.
-pub fn reason_key(action: &Id) -> String {
-    format!("{action}/reason")
-}
+/// Which of its own words an action has in the value store, each in its
+/// place in [`WORDS`].
+pub type Has = [bool; WORDS.len()];
 
 /// A record, as read back from the journal: the action without its values
 /// and words, which the value store holds.
@@ -56,12 +56,9 @@ pub struct Record {
     pub previous: Option<String>,
     /// The positions of the first and the last action of its group.
     pub group: (u64, u64),
-    /// The action; `name`, `reason`, and every fact's `value` are `None`.
+    /// The action; its own words and every fact's `value` are `None`.
     pub action: Action,
-    /// Whether the action has a name in the value store.
-    pub has_name: bool,
-    /// Whether the action has a reason in the value store.
-    pub has_reason: bool,
+    pub has: Has,
 }
 
 /// The line of a record, without its line feed.
@@ -99,9 +96,9 @@ pub fn write_frame(a: &Action) -> Vec<u8> {
     canonical(&write_action(a, false))
 }
 
-/// An action alone read back: the action, with no fact, and whether it has
-/// a name and a reason in the value store.
-pub fn read_frame(bytes: &[u8]) -> Result<(Action, bool, bool), Refusal> {
+/// An action alone read back: the action, with no fact, and which of its
+/// own words are in the value store.
+pub fn read_frame(bytes: &[u8]) -> Result<(Action, Has), Refusal> {
     let text = std::str::from_utf8(bytes).map_err(|_| "a frame is UTF-8")?;
     let json = shared::json::read(text).map_err(|_| "a frame is strict JSON")?;
     read_action(&json)
@@ -127,16 +124,13 @@ fn write_action(a: &Action, facts: bool) -> Json {
     );
     put(&mut o, "approver", a.approver.as_ref().map(Id::as_str));
     put(&mut o, "approval", a.approval.as_deref());
-    put(&mut o, "confidence", a.confidence.as_deref());
-    put(&mut o, "authority", a.authority.as_deref());
     put(&mut o, "task", a.task.as_ref().map(Id::as_str));
     put(&mut o, "request_key", a.request_key.as_deref());
     put(&mut o, "kind", a.kind.as_deref());
-    if a.name.is_some() {
-        o.push(("name".to_owned(), Json::YesNo(true)));
-    }
-    if a.reason.is_some() {
-        o.push(("reason".to_owned(), Json::YesNo(true)));
+    for (word, held) in WORDS.iter().zip(a.words()) {
+        if held.is_some() {
+            o.push(((*word).to_owned(), Json::YesNo(true)));
+        }
     }
     if !a.attachments.is_empty() {
         let files = a.attachments.iter().map(|f| text(f.as_str())).collect();
@@ -248,8 +242,7 @@ pub fn read(line: &[u8]) -> Result<Record, Refusal> {
         None => return Err("the group is missing"),
     };
     let previous = o.text("previous")?;
-    let (action, has_name, has_reason) =
-        read_action(o.get("action").ok_or("the action is missing")?)?;
+    let (action, has) = read_action(o.get("action").ok_or("the action is missing")?)?;
     o.done()?;
     if position == 0 || !(group.0 <= position && position <= group.1) {
         return Err("positions start at 1, inside their group");
@@ -259,8 +252,7 @@ pub fn read(line: &[u8]) -> Result<Record, Refusal> {
         previous,
         group,
         action,
-        has_name,
-        has_reason,
+        has,
     };
     // Only the canonical writing is a record: read back, it is written the same.
     let again = write_record(&record);
@@ -272,12 +264,13 @@ pub fn read(line: &[u8]) -> Result<Record, Refusal> {
 
 fn write_record(r: &Record) -> Vec<u8> {
     let mut a = r.action.clone();
-    a.name = r.has_name.then(String::new);
-    a.reason = r.has_reason.then(String::new);
+    for (word, has) in a.words_mut().into_iter().zip(r.has) {
+        *word = has.then(String::new);
+    }
     write(r.position, r.previous.as_deref(), r.group, &a)
 }
 
-fn read_action(json: &Json) -> Result<(Action, bool, bool), Refusal> {
+fn read_action(json: &Json) -> Result<(Action, Has), Refusal> {
     let mut o = Obj::new(json)?;
     let facts = match o.get("facts") {
         Some(Json::List(fs)) => fs.iter().map(read_fact).collect::<Result<Vec<_>, _>>()?,
@@ -305,18 +298,20 @@ fn read_action(json: &Json) -> Result<(Action, bool, bool), Refusal> {
         source: o.need("source")?,
         name: None,
         reason: None,
-        confidence: o.text("confidence")?,
-        authority: o.text("authority")?,
+        confidence: None,
+        authority: None,
         task: o.id("task")?,
         request_key: o.text("request_key")?,
         kind: o.text("kind")?,
         attachments,
         facts,
     };
-    let has_name = o.flag("name")?;
-    let has_reason = o.flag("reason")?;
+    let mut has = Has::default();
+    for (word, has) in WORDS.iter().zip(&mut has) {
+        *has = o.flag(word)?;
+    }
     o.done()?;
-    Ok((action, has_name, has_reason))
+    Ok((action, has))
 }
 
 fn read_fact(json: &Json) -> Result<Fact, Refusal> {

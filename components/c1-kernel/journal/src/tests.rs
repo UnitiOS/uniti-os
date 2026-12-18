@@ -57,8 +57,9 @@ fn action(n: u64) -> Action {
 
 /// The action as the journal gives it back: no value, no words.
 fn stripped(mut a: Action) -> Action {
-    a.name = None;
-    a.reason = None;
+    for word in a.words_mut() {
+        *word = None;
+    }
     for f in &mut a.facts {
         f.value = None;
     }
@@ -86,8 +87,8 @@ fn a_record_there_and_back_with_every_part() {
     a.on_behalf_of = Some(id(7));
     a.approver = Some(id(8));
     a.approval = Some("passkey:abc".into());
-    a.confidence = Some("high".into());
-    a.authority = Some("manager".into());
+    a.confidence = Some("sure, says Siti".into());
+    a.authority = Some("asked by Wayan".into());
     a.task = Some(id(9));
     a.attachments = vec![Fingerprint::parse(&format!("sha256:{}", "0a".repeat(32))).unwrap()];
     a.facts.push(Fact {
@@ -104,13 +105,14 @@ fn a_record_there_and_back_with_every_part() {
     let r = record::read(&line).unwrap();
     assert_eq!((r.position, r.group), (5, (4, 6)));
     assert_eq!(r.previous.as_deref(), Some("sha256:00"));
-    assert!(r.has_name && r.has_reason);
+    assert_eq!(r.has, [true; 4]);
     assert_eq!(r.action, stripped(a));
     // No value and no word of the action is in the journal.
     let text = String::from_utf8(line).unwrap();
     assert!(
         !text.contains("2026-10-06\"}") && !text.contains("Budi") && !text.contains("record 1")
     );
+    assert!(!text.contains("Siti") && !text.contains("Wayan"));
 }
 
 #[test]

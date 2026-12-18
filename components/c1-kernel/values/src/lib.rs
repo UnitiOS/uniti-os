@@ -10,7 +10,7 @@
 //!
 //! | | |
 //! |---|---|
-//! | **Keys** | The journal's references: a fact's identifier, `<action>/name`, `<action>/reason` |
+//! | **Keys** | The journal's references: a fact's identifier, `<action>/name` and the action's other words |
 //! | **What is kept** | The key, the position of the action that wrote it, and the value's writing (`kernel-journal`'s `value`) |
 //! | **Durable** | Every group in one transaction, forced to the disk before the journal's records are written: a value is always there for a confirmed record |
 //! | **A crash between the two** | Values of positions past the journal's last are of a group never confirmed: [`Values::forget_after`] removes them on opening |

@@ -134,12 +134,7 @@ impl Kernel {
             .map_err(Error::Index)?
             .ok_or_else(missing)?;
         let mut a = frame.action;
-        if frame.has_name {
-            a.name = Some(self.text(position, kernel_journal::name_key(&a.id))?);
-        }
-        if frame.has_reason {
-            a.reason = Some(self.text(position, kernel_journal::reason_key(&a.id))?);
-        }
+        self.put_words_back(position, &mut a, frame.has)?;
         Ok(a)
     }
 

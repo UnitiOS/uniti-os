@@ -11,7 +11,7 @@
 //! | Choice | `{"choice": "lena/guarantee/cash"}` |
 //! | Reference | `{"reference": "8c21f0d4-…"}` |
 //!
-//! An action's own words — its name and its reason — are kept there too,
+//! An action's own words — [`kernel_form::WORDS`] — are kept there too,
 //! each as a JSON text.
 
 use kernel_form::{Id, Value};
