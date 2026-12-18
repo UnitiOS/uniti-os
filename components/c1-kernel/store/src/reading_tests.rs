@@ -4,7 +4,7 @@
 use kernel_form::{Action, Fact, FactKind, Id, Time, Value};
 
 use crate::tests::{folder, id};
-use crate::{AsOf, Ask, Error, Holding, Kernel, Kind, Property};
+use crate::{AsOf, Ask, Error, Holding, Kernel, Kind, Match, Property, Scan, Search};
 
 const NAME: &str = "alex/rental/customer_name";
 const CUSTOMER: &str = "alex/rental/customer";
@@ -320,4 +320,113 @@ fn door_6_streams_whole_actions_and_door_13_tells_the_state() {
     assert_eq!(changes.len(), 2);
     assert_eq!(changes[0].1.facts[0].value, text("Budi Santoso"));
     assert!(k.changes(5, 10).unwrap().is_empty());
+}
+
+/// What every door that gives an action says of its own words, at the two
+/// positions of [`an_actions_words_at_every_door`].
+fn words_at_every_door(k: &Kernel) -> Vec<(&'static str, Action)> {
+    let (t, r) = (time("2026-12-01"), AsOf::Position(2));
+    let frame = |h: &Holding| h.action.clone();
+    let mut out = Vec::new();
+    let ask = Ask {
+        entity: budi(),
+        property: NAME.into(),
+        t: t.clone(),
+        r,
+    };
+    out.extend(k.holds(&[ask]).unwrap()[0].iter().map(|h| ("2", frame(h))));
+    let scan = Scan {
+        property: NAME.into(),
+        t: t.clone(),
+        r,
+        filter: None,
+    };
+    for (_, hs) in k.with_property(&scan).unwrap() {
+        out.extend(hs.iter().map(|h| ("3", frame(h))));
+    }
+    let (from, until) = (time("2020-01-01"), time("2030-01-01"));
+    for p in k.history(&budi(), NAME, &from, &until, r).unwrap() {
+        out.extend(p.holding.iter().map(|h| ("4", frame(h))));
+    }
+    for (_, hs) in k.entity(&rental(), &t, r).unwrap() {
+        out.extend(hs.iter().map(|h| ("5", frame(h))));
+    }
+    for hs in k.referring(&[budi()], &t, r, None).unwrap() {
+        out.extend(hs.iter().map(|h| ("10", frame(h))));
+    }
+    let search = Search {
+        text: "Budi".into(),
+        matching: Match::Exact,
+        properties: vec![NAME.into()],
+        concepts: None,
+        t,
+        limit: 9,
+    };
+    for found in k.search(&search).unwrap() {
+        out.extend(found.matched.iter().map(|(_, h)| ("11", frame(h))));
+    }
+    out
+}
+
+/// F-31: an action's own words are given with its provenance at every door,
+/// also once the indexes were built again — lost, one group behind, or a
+/// property marked searchable.
+#[test]
+fn an_actions_words_at_every_door() {
+    let dir = folder("words-at-doors");
+    let mut k = Kernel::birth(&dir, Kind::Main, "+07:00").unwrap();
+    let marks = |searchable| {
+        [
+            Property::new(NAME, false, searchable),
+            Property::new(CUSTOMER, false, false),
+        ]
+    };
+    k.register(&marks(true)).unwrap();
+    let said = |a: Action, n: u64| Action {
+        reason: Some(format!("reason {n}")),
+        confidence: Some(format!("confidence {n}")),
+        authority: Some(format!("authority {n}")),
+        ..a
+    };
+    let stated = FactKind::Statement;
+    let name = fact(201, budi(), NAME, stated, text("Budi"), "2026-10-06", None);
+    let refers = Some(Value::Reference(budi()));
+    let refers = fact(202, rental(), CUSTOMER, stated, refers, "2026-10-06", None);
+    let first = said(action(1, "Customer recorded", vec![name]), 1);
+    let second = said(action(2, "Rental recorded", vec![refers]), 2);
+    k.add(0, std::slice::from_ref(&first)).unwrap();
+    drop(k);
+    let one = std::fs::read(dir.join("index.sqlite")).unwrap();
+    let mut k = Kernel::open(&dir).unwrap();
+    k.add(1, std::slice::from_ref(&second)).unwrap();
+    let same = |k: &Kernel, doors: &[&str]| {
+        let found = words_at_every_door(k);
+        let given: Vec<&str> = found.iter().map(|(door, _)| *door).collect();
+        assert_eq!(given, doors);
+        for (door, a) in found {
+            let of = if a.id == first.id { &first } else { &second };
+            assert_eq!(a.words(), of.words(), "door {door}");
+        }
+    };
+    let doors = ["2", "3", "4", "5", "10", "11"];
+    same(&k, &doors);
+    drop(k);
+    let lose = || {
+        for f in ["index.sqlite", "index.sqlite-wal", "index.sqlite-shm"] {
+            let _ = std::fs::remove_file(dir.join(f));
+        }
+    };
+    lose();
+    let k = Kernel::open(&dir).unwrap();
+    same(&k, &doors);
+    drop(k);
+    // One group behind, as a power cut may leave them.
+    lose();
+    std::fs::write(dir.join("index.sqlite"), one).unwrap();
+    let mut k = Kernel::open(&dir).unwrap();
+    same(&k, &doors);
+    // Marked searchable: the indexes are built again.
+    k.register(&marks(false)).unwrap();
+    k.register(&marks(true)).unwrap();
+    same(&k, &doors);
 }

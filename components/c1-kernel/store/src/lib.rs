@@ -729,7 +729,7 @@ impl Kernel {
     /// redacted has none (FACT-25).
     fn whole(&self, r: Record) -> Result<(u64, Action), Error> {
         let position = r.position;
-        let mut a = r.action;
+        let mut a = kernel_journal::marked(r.action, r.has);
         self.put_words_back(position, &mut a, r.has)?;
         for f in &mut a.facts {
             if f.kind.has_value() && !self.withheld(&f.id) {
@@ -794,9 +794,10 @@ fn value_of(values: &Values, fact: &Id) -> Result<Option<kernel_form::Value>, Er
 }
 
 /// A record with the values of its facts that the value store holds — what
-/// the indexes need: one redacted is gone, one missing the indexes note.
+/// the indexes need: one redacted is gone, one missing the indexes note. Of
+/// its own words they keep only which it has.
 fn with_values_found(values: &Values, r: Record) -> Result<Action, Error> {
-    let mut a = r.action;
+    let mut a = kernel_journal::marked(r.action, r.has);
     for f in &mut a.facts {
         if f.kind.has_value() {
             f.value = value_of(values, &f.id)?;
