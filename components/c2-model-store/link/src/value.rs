@@ -20,7 +20,10 @@ const MOST_PARTS: usize = 256;
 /// is reason enough to refuse.
 const MOST_PROPERTIES: usize = 8;
 /// How many parts of parameters one value is followed into, and how deep.
-const MOST_WAYS: usize = 16;
+const MOST_WAYS: usize = 64;
+/// In the rule of an open property, one contribution, followed as if it were
+/// a parameter: whether the rule hands it on as it is.
+pub(crate) const CONTRIBUTION: usize = usize::MAX;
 const DEEPEST: usize = 8;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -166,10 +169,31 @@ impl Passes {
                     *old = part.clone();
                     grown = true;
                 }
-            } else if self.parts.len() < MOST_WAYS {
+            } else if self.parts.len() < MOST_WAYS || part.path.is_empty() {
                 self.parts.push(part.clone());
                 grown = true;
+            } else {
+                grown |= self.past_the_limit(part);
             }
+        }
+        grown
+    }
+
+    /// A part not followed further: read by the name of a property it passes
+    /// on that property; by another, whatever the parameter does.
+    fn past_the_limit(&mut self, part: &Part) -> bool {
+        let mut grown = false;
+        for (p, marks) in part.opens() {
+            grown |= self.property(&p, marks);
+        }
+        let of_a_record = matches!(part.path.last(), Some(Step::Name(_, None)));
+        let whole = Part {
+            parameter: part.parameter,
+            path: Vec::new(),
+        };
+        if of_a_record && !self.parts.contains(&whole) {
+            self.parts.push(whole);
+            grown = true;
         }
         grown
     }
@@ -184,9 +208,7 @@ impl Passes {
             let mut p = p.clone();
             p.path.push(step.clone());
             if p.path.len() > DEEPEST {
-                for (a, marks) in p.opens() {
-                    out.property(&a, marks);
-                }
+                out.past_the_limit(&p);
             } else {
                 out.parts.push(p);
             }
@@ -226,7 +248,7 @@ impl Part {
     }
 
     /// The part, in what the parameters are given.
-    fn of(self, on: &Val, args: &[Val], now: bool) -> Val {
+    pub fn of(self, on: &Val, args: &[Val], now: bool) -> Val {
         let mut v: Option<Val> = None;
         for step in self.path {
             let step = match step {
@@ -462,10 +484,21 @@ impl Val {
     }
 
     fn flat(self) -> Val {
-        let passes = Passes {
-            properties: self.all_passes().opens(),
-            parts: Vec::new(),
-        };
+        let mut passes = Passes::default();
+        let all = self.all_passes();
+        for (p, marks) in &all.properties {
+            passes.property(p, *marks);
+        }
+        for part in &all.parts {
+            if part.path.is_empty() {
+                passes.add(&Passes {
+                    parts: vec![part.clone()],
+                    ..Passes::default()
+                });
+            } else {
+                passes.past_the_limit(part);
+            }
+        }
         let ty = match self.ty {
             Ty::Collection {
                 of,
@@ -627,21 +660,37 @@ impl Val {
         }
     }
 
+    /// What it certainly is if what it is read on is an entity: `p.me`, where
+    /// the helper `me` gives `this`, is `p`.
+    pub fn is(&self) -> Option<Slot> {
+        self.same.or_else(|| match self.passes.parts.as_slice() {
+            [one] if self.ty == Ty::Unknown => match one.path.last() {
+                Some(Step::Name(_, Some(e))) => e.is(),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    /// An entity, or a collection of them.
+    pub fn holds_entities(&self) -> bool {
+        match &self.ty {
+            Ty::Entity(_) => true,
+            Ty::Collection { of, .. } => of.holds_entities(),
+            _ => false,
+        }
+    }
+
     /// The parameter it is read from by the names of entities only: if the
     /// parameter is an entity, so is this.
     pub fn of_parameter(&self) -> Option<usize> {
-        let entity = |v: &Val| match &v.ty {
-            Ty::Entity(_) => true,
-            Ty::Collection { of, .. } => matches!(of.ty, Ty::Entity(_)),
-            _ => false,
-        };
         match (&self.ty, self.passes.parts.as_slice()) {
             (Ty::Unknown, [one]) if self.passes.properties.is_empty() => one
                 .path
                 .iter()
                 .all(|s| match s {
                     Step::Member => true,
-                    Step::Name(_, e) => e.as_deref().is_some_and(entity),
+                    Step::Name(_, e) => e.as_deref().is_some_and(Val::holds_entities),
                 })
                 .then_some(one.parameter),
             _ => None,

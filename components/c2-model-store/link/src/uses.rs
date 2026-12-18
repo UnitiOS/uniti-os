@@ -28,6 +28,10 @@ pub(crate) struct Use {
     /// It is read on this parameter, if that is an entity.
     pub on_parameter: Option<usize>,
     pub given: Vec<Given>,
+    /// A call of a helper that reads a rule on a part of a record it is
+    /// given; and, of that reading, the call it is of.
+    pub call: Option<usize>,
+    pub of_call: Option<usize>,
     pub path: String,
     pub module: String,
 }
@@ -35,9 +39,17 @@ pub(crate) struct Use {
 /// What a rule is given as a parameter.
 pub(crate) struct Given {
     pub same: Option<Slot>,
+    /// An entity, or a collection of them.
     pub entity: bool,
     /// An entity, if this parameter is one.
     pub of_parameter: Option<usize>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Place {
+    Rule,
+    Given(usize),
+    Call(usize),
 }
 
 /// Places numbered in the order they are met, and what each uses.
@@ -71,7 +83,8 @@ impl<K: Ord> Places<K> {
 /// Two graphs tell it. In the first a place is a rule with one entity in it,
 /// its `this` or a parameter, and an edge hands that same entity on: a loop
 /// that comes by a `this` reads a rule for the entity it is read for. In the
-/// second a place is a rule, or a rule given an entity as a parameter.
+/// second a place is a rule, a rule given an entity as a parameter, or one
+/// call of a helper given a record with an entity in it.
 pub(crate) fn recursion(l: &mut Linker, set: &Set, uses: &[Use]) {
     let (mut same, mut any) = (Places::new(), Places::new());
     let mut edges = Vec::new();
@@ -89,12 +102,19 @@ pub(crate) fn recursion(l: &mut Linker, set: &Set, uses: &[Use]) {
         for (n, g) in u.given.iter().enumerate() {
             entity(g.same, Slot::Parameter(n));
         }
-        let mut all = vec![any.edge((from, u.on_parameter), (to, None))];
+        let on = match u.of_call {
+            Some(call) => Place::Call(call),
+            None => u.on_parameter.map_or(Place::Rule, Place::Given),
+        };
+        let mut all = vec![any.edge((from, on), (to, Place::Rule))];
+        if let Some(call) = u.call {
+            all.push(any.edge((from, on), (to, Place::Call(call))));
+        }
         for (n, g) in u.given.iter().enumerate() {
             if g.entity {
-                all.push(any.edge((from, u.on_parameter), (to, Some(n))));
-            } else if g.of_parameter.is_some() {
-                all.push(any.edge((from, g.of_parameter), (to, Some(n))));
+                all.push(any.edge((from, on), (to, Place::Given(n))));
+            } else if let Some(of) = g.of_parameter {
+                all.push(any.edge((from, Place::Given(of)), (to, Place::Given(n))));
             }
         }
         edges.push((one, all));
