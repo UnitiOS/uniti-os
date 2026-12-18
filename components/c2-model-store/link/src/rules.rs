@@ -21,6 +21,7 @@ use crate::value::{CONTRIBUTION, Clock, Dim, Marks, Num, Part, Passes, Slot, Ste
 use model_store_ir::{Body, Direction, Module, Node, Powers, TypeKind, Value};
 use model_store_text::Finding;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 /// The code list a unit is a choice of (`content/code-lists` §3).
 pub(crate) const UNITS: &str = "uniti/unit/Unit";
@@ -76,14 +77,16 @@ pub(crate) struct Rules<'l, 'a> {
 }
 
 /// A rule read on a part of what a helper is given.
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 struct Read {
     on: Part,
     to: Address,
+    /// The helpers it calls in turn that read it.
+    through: BTreeSet<Address>,
 }
 
 /// How many of them are followed for one helper.
-const MOST_READS: usize = 16;
+const MOST_READS: usize = 64;
 
 struct Contributed<'a> {
     m: &'a Module,
@@ -132,9 +135,10 @@ pub(crate) fn check<'a>(
         }
     }
     r.contributions();
+    let between = r.between(&r.uses);
     let (warnings, uses) = (r.warnings, r.uses);
     recursion(l, set, &uses);
-    (warnings, levels(members, &uses))
+    (warnings, levels(members, &uses, &between))
 }
 
 impl<'a> Rules<'_, 'a> {
@@ -823,7 +827,9 @@ impl<'a> Rules<'_, 'a> {
             // A parameter: an entity, a record, or a range. Nothing is held
             // against it.
             t if t.open() => {
-                let entity = self.may_read(env, &base, name, &given).map(Box::new);
+                let entity = self
+                    .may_read(env, &base, name, &given)
+                    .map(|v| Rc::new(v.small()));
                 base.step(&Step::Name(name.to_string(), entity))
                     .unwrap_or_else(Val::unknown)
             }
@@ -869,11 +875,14 @@ impl<'a> Rules<'_, 'a> {
             return None;
         }
         if kind != Kind::Property {
-            if on.of_parameter().is_some() {
-                self.used(env, &a, on, given, None);
-            } else {
-                self.reads_later(on, &a);
+            let call = self.reads_in_a_record(env, &a, on, given);
+            // A part of a record takes no parameters: read with some, it is
+            // of an entity.
+            if on.of_parameter().is_some() || on.holds_entities() || !given.is_empty() {
+                self.used(env, &a, on, given, call);
             }
+            // By the name of a property or not, a part may be a record's.
+            self.reads_later(on, &a, None);
         }
         Some(self.value_of(env, &a, on, given))
     }
@@ -976,17 +985,27 @@ impl<'a> Rules<'_, 'a> {
     }
 
     /// A rule read on what may be a part of a record the helper is given.
-    fn reads_later(&mut self, on: &Val, to: &str) {
+    /// `through`: the helper it is given to in turn.
+    fn reads_later(&mut self, on: &Val, to: &str, through: Option<&str>) {
+        if let Ty::Either(of) = &on.ty {
+            of.iter().for_each(|v| self.reads_later(v, to, through));
+        }
         if on.ty != Ty::Unknown {
             return;
         }
-        for part in &on.passes.parts {
-            let read = Read {
-                on: part.clone(),
-                to: to.to_string(),
-            };
-            if self.reading.len() < MOST_READS && !self.reading.contains(&read) {
-                self.reading.push(read);
+        // An entity given as it is, is a use by that parameter already.
+        let followed = |p: &&Part| !p.path.is_empty() && !p.past();
+        for part in on.passes.parts.iter().filter(followed) {
+            let mut known = self.reading.iter_mut();
+            let through = through.map(String::from);
+            if let Some(read) = known.find(|r| r.to == to && r.on.same_way(part)) {
+                read.through.extend(through);
+            } else if self.reading.len() < MOST_READS {
+                self.reading.push(Read {
+                    on: part.clone(),
+                    to: to.to_string(),
+                    through: through.into_iter().collect(),
+                });
             }
         }
     }
@@ -1003,9 +1022,7 @@ impl<'a> Rules<'_, 'a> {
         let mut call = None;
         for read in self.reads.get(helper).cloned().unwrap_or_default() {
             let v = read.on.of(on, given, env.at == At::Now);
-            if v.ty == Ty::Unknown {
-                self.reads_later(&v, &read.to);
-            }
+            self.reads_later(&v, &read.to, Some(helper));
             if self.silent > 0 || !v.holds_entities() {
                 continue;
             }
@@ -1034,7 +1051,7 @@ impl<'a> Rules<'_, 'a> {
         if self.silent > 0 {
             return;
         }
-        let given = given
+        let given: Vec<Given> = given
             .iter()
             .map(|v| Given {
                 same: v.is(),
@@ -1047,7 +1064,9 @@ impl<'a> Rules<'_, 'a> {
             to: to.to_string(),
             at: env.at,
             on: on.is(),
-            on_parameter: on.of_parameter(),
+            // Read with parameters, it is an entity, whatever the rule is
+            // given.
+            on_parameter: on.of_parameter().filter(|_| given.is_empty()),
             given,
             call,
             of_call: None,
@@ -1132,26 +1151,38 @@ impl<'a> Rules<'_, 'a> {
         v.bounded()
     }
 
-    /// Works out what every helper gives, each after those it uses; again
-    /// while what the helpers of a loop pass on still grows.
+    /// Works out what every helper gives, and what every helper and every
+    /// computed property with parameters reads in them, each after those it
+    /// uses; again while what those of a loop pass on or read still grows.
     fn work_out_helpers(&mut self) {
         let set = self.set;
-        let of: Vec<(&'a Module, &'a str, &'a model_store_ir::Helper)> = set
+        let of: Vec<Worked<'a>> = set
             .helpers
             .keys()
+            .chain(set.properties.keys())
             .filter_map(|address| {
                 let (module, name) = address.rsplit_once('/')?;
                 let m: &'a Module = self.l.members.get(module)?;
                 let (name, card) = m.cards.as_ref()?.get_key_value(name)?;
-                match &card.body {
-                    Body::Helper(h) => Some((m, name.as_str(), h)),
-                    _ => None,
-                }
+                let (concept, parameters, rule) = match &card.body {
+                    Body::Helper(h) => (&h.concept, &h.parameters, &h.rule),
+                    Body::Computed(c) if c.parameters.is_some() => {
+                        (&c.concept, &c.parameters, &c.rule)
+                    }
+                    _ => return None,
+                };
+                Some(Worked {
+                    m,
+                    name,
+                    concept: concept.as_ref(),
+                    parameters: parameters.as_ref(),
+                    formula: rule.formula.as_ref(),
+                })
             })
             .collect();
         let addresses: Vec<String> = of
             .iter()
-            .map(|(m, name, _)| format!("{}/{name}", m.address.as_deref().unwrap_or_default()))
+            .map(|w| format!("{}/{}", w.m.address.as_deref().unwrap_or_default(), w.name))
             .collect();
         let place: BTreeMap<&str, usize> = addresses
             .iter()
@@ -1160,18 +1191,27 @@ impl<'a> Rules<'_, 'a> {
             .collect();
         let uses: Vec<Vec<usize>> = of
             .iter()
-            .map(|(m, _, h)| {
+            .map(|w| {
                 let mut out = BTreeSet::new();
-                if let Some(formula) = &h.rule.formula {
-                    formula.each(&mut |n| {
-                        if let Node::Helper { name, .. } | Node::Get { name, .. } = n
-                            && let Found::One(a, _) = self.l.lookup(m, name, Kind::Helper)
-                            && let Some(n) = place.get(a.as_str())
-                        {
-                            out.insert(*n);
-                        }
-                    });
-                }
+                let Some(formula) = w.formula else {
+                    return Vec::new();
+                };
+                let mut may_be = |name: &str, kind: Kind| {
+                    if let Found::One(a, _) | Found::Other(a, Kind::Helper) =
+                        self.l.lookup(w.m, name, kind)
+                        && let Some(n) = place.get(a.as_str())
+                    {
+                        out.insert(*n);
+                    }
+                };
+                formula.each(&mut |n| match n {
+                    Node::Helper { name, .. } => may_be(name, Kind::Helper),
+                    Node::Get { name, .. } => {
+                        may_be(name, Kind::Helper);
+                        may_be(name, Kind::AnyProperty);
+                    }
+                    _ => {}
+                });
                 out.into_iter().collect()
             })
             .collect();
@@ -1193,20 +1233,31 @@ impl<'a> Rules<'_, 'a> {
                     used_by.entry(*u).or_default().push(n);
                 }
             }
-            // Again while what one passes on grows, for those that use it.
-            // It ends: what can be passed on is bounded, and never shrinks.
+            // It ends: what can be passed on and read is bounded, and never
+            // shrinks.
             let mut gives = BTreeMap::new();
             let mut todo: BTreeSet<usize> = of_loop.iter().copied().collect();
             while !todo.is_empty() {
                 let now = std::mem::take(&mut todo);
                 for &n in of_loop.iter().filter(|n| now.contains(n)) {
-                    let (m, name, h) = of[n];
-                    let v = self.worked_out(m, name, h);
+                    let address = &addresses[n];
+                    // Those read before are kept.
+                    self.reading = self.reads.remove(address).unwrap_or_default();
+                    let before = self.reading.len();
+                    let v = self.worked_out(&of[n]);
                     let reads = std::mem::take(&mut self.reading);
-                    self.reads.insert(addresses[n].clone(), reads);
+                    let mut grown = reads.len() > before;
+                    self.reads.insert(address.clone(), reads);
+                    if !set.helpers.contains_key(address) {
+                        if grown {
+                            todo.extend(used_by.get(&n).into_iter().flatten());
+                        }
+                        continue;
+                    }
                     if let Some(by) = used_by.get(&n) {
-                        let known = self.passed.entry(addresses[n].clone()).or_default();
-                        if known.add(&v.all_passes()) {
+                        let known = self.passed.entry(address.clone()).or_default();
+                        grown |= known.add(&v.all_passes());
+                        if grown {
                             todo.extend(by);
                         }
                     }
@@ -1220,19 +1271,51 @@ impl<'a> Rules<'_, 'a> {
     }
 
     /// What the formula of a helper gives, its parameters not known.
-    fn worked_out(&mut self, m: &'a Module, name: &str, h: &'a model_store_ir::Helper) -> Val {
-        let Some(formula) = &h.rule.formula else {
+    fn worked_out(&mut self, w: &Worked<'a>) -> Val {
+        let Some(formula) = w.formula else {
             return Val::unknown();
         };
-        let this = match &h.concept {
-            Some(c) => self.this(m, Some(c)),
+        let this = match w.concept {
+            Some(c) => self.this(w.m, Some(c)),
             None => This::None,
         };
-        let mut env = self.env(m, name, "formula", this);
+        let mut env = self.env(w.m, w.name, "formula", this);
         self.silent += 1;
-        self.parameters(&mut env, h.parameters.as_ref());
+        self.parameters(&mut env, w.parameters);
         let found = self.infer(&mut env, formula);
         self.silent -= 1;
         found
     }
+
+    /// The helpers a reading goes through on its way to the one a rule calls:
+    /// each with the rule read. `pc(r) = pd({you: r})`, `pd(r) = r.you.it`:
+    /// what `pc` is given is read in `pd`.
+    fn between(&self, uses: &[Use]) -> BTreeSet<(Address, Address)> {
+        let mut found = BTreeSet::new();
+        let mut todo: Vec<(Address, Address)> = uses
+            .iter()
+            .filter(|u| u.of_call.is_some())
+            .map(|u| (u.from.clone(), u.to.clone()))
+            .collect();
+        while let Some((helper, to)) = todo.pop() {
+            let reads = self.reads.get(&helper).into_iter().flatten();
+            for next in reads.filter(|r| r.to == to).flat_map(|r| &r.through) {
+                let one = (next.clone(), to.clone());
+                if !found.contains(&one) {
+                    found.insert(one.clone());
+                    todo.push(one);
+                }
+            }
+        }
+        found
+    }
+}
+
+/// A rule with parameters, as it is worked out.
+struct Worked<'a> {
+    m: &'a Module,
+    name: &'a str,
+    concept: Option<&'a String>,
+    parameters: Option<&'a Vec<String>>,
+    formula: Option<&'a Node>,
 }

@@ -980,6 +980,29 @@ fn no_module_costs_more_than_its_size() {
         &format!("(let [r (list {calls})] (record{}))", parts("this.price")),
     );
     assert!(found(&large).is_empty());
+    // A helper that reads many parts of both its parameters, given what it
+    // gives itself, over and over.
+    let many = |x: &str| -> String { (0..64).map(|n| format!(" {x}.k{n}")).collect() };
+    let hh = formula(&format!("(join (list{}{}) with= ',)", many("x"), many("y")));
+    let mut f = "v60".to_string();
+    for n in (1..=60).rev() {
+        let last = if n == 1 {
+            "p".into()
+        } else {
+            format!("v{}", n - 1)
+        };
+        f = format!("(let [v{n} {f}] ({last}.hh ({last}.hh {last} q) {last}.a))");
+    }
+    let f = formula(&f);
+    let mut cards = vec![format!(
+        r#""hh":{{"form":"helper","concept":"Rental","parameters":["x","y"],"formula":{hh}}}"#
+    )];
+    cards.extend(
+        (0..5).map(|n| {
+            format!(r#""top{n}":{{"form":"helper","parameters":["p","q"],"formula":{f}}}"#)
+        }),
+    );
+    assert!(found(&cards.join(",")).is_empty());
     assert!(start.elapsed().as_secs() < 20);
 }
 
@@ -1113,6 +1136,9 @@ fn parameters_come_back_in_their_places() {
     let cb = "(this.previous.ca r q)";
     assert_eq!(two("p,o", "(this.previous.cb o p)", "q,r", cb), none);
     assert_eq!(two("p,o", "(this.previous.cb p o)", "q,r", cb), ["CALC-12"]);
+    // Read with parameters, a part of what it is given is an entity.
+    assert_eq!(two("p", "(p.who.ca (+ 1 1))", "q", "1"), ["CALC-12"]);
+    assert_eq!(two("p", "(p.who.ca p)", "q", "1"), none);
     // A name given to another value is not the parameter.
     assert_eq!(
         two(
@@ -1245,6 +1271,15 @@ fn a_part_read_after_many_others_is_passed_on_too() {
         assert_eq!(checks("(helper block this)"), ["computed.1"], "{count}");
         let personal = parts("this.note", "this.phone");
         assert_eq!(checks(&personal), ["computed.1"], "{count}");
+        // Deeper in a part read after many others.
+        let deep = [(
+            "block",
+            "",
+            &*format!("x: (join (list{many} x.who.phone) with= ',)"),
+        )];
+        let set = with_helpers(&deep, open, "text", "(helper block (record who= this))");
+        let found: Vec<_> = set.findings.iter().map(|f| f.check).collect();
+        assert_eq!(found, ["computed.1"], "{count}");
         // By a name that is no property's, the last of them.
         let named = parts("this.note", "this.note");
         let last = format!(" q{}= this.note", count - 1);
@@ -1254,6 +1289,27 @@ fn a_part_read_after_many_others_is_passed_on_too() {
         // personal property is taken for it.
         let expected: &[&str] = if count < 64 { &[] } else { &["computed.1"] };
         assert_eq!(checks(&named), expected, "{count}");
+    }
+}
+
+/// However deep: past what is followed, nothing is lost.
+#[test]
+fn a_part_read_deep_in_records_is_passed_on_too() {
+    for deep in 1..14 {
+        let path = ".zz".repeat(deep);
+        let reads = |last: &str| format!("x: x{path}.{last}");
+        let mut given = "this".to_string();
+        for _ in 0..deep {
+            given = format!("(record zz= {given})");
+        }
+        let checks = |last: &str| -> Vec<&'static str> {
+            let helpers = [("inside", "", &*reads(last))];
+            let f = format!("(helper inside {given})");
+            let set = with_helpers(&helpers, r#""personal":false,"#, "text", &f);
+            set.findings.iter().map(|f| f.check).collect()
+        };
+        assert_eq!(checks("phone"), ["computed.1"], "{deep}");
+        assert_eq!(checks("note"), Vec::<&str>::new(), "{deep}");
     }
 }
 
@@ -1274,9 +1330,57 @@ fn a_rule_read_in_a_record_or_a_list_is_used() {
         ),
         ["CALC-12"]
     );
+    // Also where the part has the name of a property.
+    let item = "r: (+ r.item.tried 5:IDR)";
+    assert_eq!(checks(item, "(helper of (record item= this))"), ["CALC-12"]);
+    let items = "k: (+ 5:IDR (sum k [x x.item.tried]))";
+    let given = "(helper of (list (record item= this)))";
+    assert_eq!(checks(items, given), ["CALC-12"]);
+    // Or may be an entity.
+    let either =
+        "(helper of (if this.late (record who= this) (record who= (record tried= 0:IDR))))";
+    assert_eq!(checks(who, either), ["CALC-12"]);
     // A part that is no entity uses nothing.
     let inner = "(helper of (record who= (record tried= this.price)))";
     assert_eq!(checks(who, inner), none);
+    // After many others.
+    let many: String = (0..40).map(|n| format!("(+ r.who.c{n} ")).collect();
+    let last = format!("r: {many}r.who.tried{}", ")".repeat(40));
+    let others: Vec<String> = (0..40)
+        .map(|n| {
+            format!(
+                r#""c{n}":{{"form":"computed","concept":"Rental","open":false,"result":{},"formula":{}}}"#,
+                result("money"),
+                formula("5:IDR")
+            )
+        })
+        .collect();
+    let of = format!(
+        r#""of":{{"form":"helper","parameters":["r"],"formula":{}}}"#,
+        formula(last.strip_prefix("r: ").unwrap())
+    );
+    let tried = format!(
+        r#""tried":{{"form":"computed","concept":"Rental","open":false,"result":{},"formula":{}}}"#,
+        result("money"),
+        formula("(helper of (record who= this))")
+    );
+    assert_eq!(
+        found(&format!("{},{of},{tried}", others.join(","))),
+        ["CALC-12"]
+    );
+    // By a computed property that is given the record.
+    let takes = |f: &str| {
+        format!(
+            r#""takes":{{"form":"computed","concept":"Rental","open":false,"parameters":["r"],"result":{},"formula":{}}},
+               "gives":{{"form":"computed","concept":"Rental","open":false,"result":{},"formula":{}}}"#,
+            result("money"),
+            formula(f),
+            result("money"),
+            formula("(this.takes (record who= this))")
+        )
+    };
+    assert_eq!(found(&takes("r.who.gives")), ["CALC-12", "CALC-12"]);
+    assert!(found(&takes("r.who.price")).is_empty());
 
     let again = "(iterate initial= 0:IDR step= [x x] until= [x #t] limit= 3)";
     let cards = [
@@ -1285,11 +1389,23 @@ fn a_rule_read_in_a_record_or_a_list_is_used() {
             r#""of":{{"form":"helper","parameters":["r"],"formula":{}}}"#,
             formula("r.who.again")
         ),
+        // It only hands on what it is given, as a part of another record.
+        format!(
+            r#""hands":{{"form":"helper","parameters":["r"],"formula":{}}}"#,
+            formula("(helper reads (record you= r))")
+        ),
+        format!(
+            r#""reads":{{"form":"helper","parameters":["r"],"formula":{}}}"#,
+            formula("r.you.who.again")
+        ),
         helper("calls", "(helper of (record who= this))"),
+        helper("calls_too", "(helper hands (record who= this))"),
     ];
     let linked = rental(&cards.join(","));
     assert!(linked.findings.is_empty(), "{:?}", linked.findings);
-    assert_eq!(linked.levels["a/rental/calls"], 4);
+    for name in ["calls", "of", "calls_too", "hands", "reads"] {
+        assert_eq!(linked.levels[&format!("a/rental/{name}")], 4, "{name}");
+    }
 }
 
 /// CALC-12: a parameter read through a helper that gives `this` is still the
@@ -1321,6 +1437,10 @@ fn a_date_is_moved_by_whole_days_only() {
         ("90:minute", true),
         ("2:day", false),
         ("1:week", false),
+        ("48:hour", false),
+        // Six whole months.
+        ("0.5:year", false),
+        ("0.5:month", true),
     ] {
         let (findings, warnings) = tried("date", &format!("(+ this.start {by})"));
         assert!(findings.is_empty(), "{by}: {findings:?}");

@@ -59,7 +59,9 @@ fn part_of_a_day(digits: &str, unit: &Powers) -> bool {
             "second" => (1, 86_400),
             "minute" => (1, 1_440),
             "hour" => (1, 24),
-            "day" | "month" | "year" => (1, 1),
+            "day" | "month" => (1, 1),
+            // Half a year is six whole months.
+            "year" => (12, 1),
             "week" => (7, 1),
             _ => return false,
         },
