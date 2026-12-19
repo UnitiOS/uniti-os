@@ -81,13 +81,28 @@ pub mod door_1 {
 /// **Door 2 — facts that hold**: for each question — entity, property, *T*,
 /// *R* — the facts in force with their provenance, by the standard's steps
 /// (D-45, D-48). Many questions at once.
+///
+/// **`plus`, here and at doors 3, 4, 5, and 10**: an action being checked,
+/// not recorded, read as if it followed the last one — the evaluator's
+/// "plus this action" (D-104; B-8). It is known from the position after the
+/// last; nothing of it is kept.
 pub mod door_2 {
     pub use kernel_store::Ask;
 
-    use crate::{Error, Holding, Kernel};
+    use crate::{Action, Error, Holding, Id, Kernel};
 
-    pub fn holds(kernel: &Kernel, asks: &[Ask]) -> Result<Vec<Vec<Holding>>, Error> {
-        kernel.0.holds(asks)
+    /// The facts of these identifiers, in force or not; `None` for one not
+    /// recorded (B-8). What an action touches is known by it.
+    pub fn facts(kernel: &Kernel, named: &[Id]) -> Result<Vec<Option<Holding>>, Error> {
+        kernel.0.facts(named)
+    }
+
+    pub fn holds(
+        kernel: &Kernel,
+        asks: &[Ask],
+        plus: Option<&Action>,
+    ) -> Result<Vec<Vec<Holding>>, Error> {
+        kernel.0.holds(asks, plus)
     }
 }
 
@@ -99,12 +114,16 @@ pub mod door_2 {
 pub mod door_3 {
     pub use kernel_store::{Filter, Match, Scan};
 
-    use crate::{Error, Holding, Id, Kernel};
+    use crate::{Action, Error, Holding, Id, Kernel};
 
     /// In order of the entities' identifiers; an entity with nothing in
     /// force, or let through, is left out.
-    pub fn scan(kernel: &Kernel, scan: &Scan) -> Result<Vec<(Id, Vec<Holding>)>, Error> {
-        kernel.0.with_property(scan)
+    pub fn scan(
+        kernel: &Kernel,
+        scan: &Scan,
+        plus: Option<&Action>,
+    ) -> Result<Vec<(Id, Vec<Holding>)>, Error> {
+        kernel.0.with_property(scan, plus)
     }
 }
 
@@ -113,7 +132,7 @@ pub mod door_3 {
 pub mod door_4 {
     pub use kernel_store::Period;
 
-    use crate::{AsOf, Error, Id, Kernel, Time};
+    use crate::{Action, AsOf, Error, Id, Kernel, Time};
 
     /// From `from` up to, not including, `until`.
     pub fn history(
@@ -123,23 +142,32 @@ pub mod door_4 {
         from: &Time,
         until: &Time,
         r: AsOf,
+        plus: Option<&Action>,
     ) -> Result<Vec<Period>, Error> {
-        kernel.0.history(entity, property, from, until, r)
+        kernel.0.history(entity, property, from, until, r, plus)
+    }
+
+    /// The times alone, of every entity and property: each valid time of a
+    /// fact later than `after`, in order (B-8) — where a rule is read again
+    /// after a backdated change (`form/06` §2.12, step 2).
+    pub fn later(kernel: &Kernel, after: &Time, plus: Option<&Action>) -> Result<Vec<Time>, Error> {
+        kernel.0.later(after, plus)
     }
 }
 
 /// **Door 5 — the whole entity**: every property in force at *T*, as known
 /// at *R*.
 pub mod door_5 {
-    use crate::{AsOf, Error, Holding, Id, Kernel, Time};
+    use crate::{Action, AsOf, Error, Holding, Id, Kernel, Time};
 
     pub fn entity(
         kernel: &Kernel,
         entity: &Id,
         t: &Time,
         r: AsOf,
+        plus: Option<&Action>,
     ) -> Result<Vec<(String, Vec<Holding>)>, Error> {
-        kernel.0.entity(entity, t, r)
+        kernel.0.entity(entity, t, r, plus)
     }
 }
 
@@ -230,7 +258,7 @@ pub mod door_9 {
 /// **Door 10 — who refers to these entities**: every fact in force whose
 /// value refers to each, optionally of some properties only (D-56).
 pub mod door_10 {
-    use crate::{AsOf, Error, Holding, Id, Kernel, Time};
+    use crate::{Action, AsOf, Error, Holding, Id, Kernel, Time};
 
     pub fn referring(
         kernel: &Kernel,
@@ -238,8 +266,9 @@ pub mod door_10 {
         t: &Time,
         r: AsOf,
         properties: Option<&[String]>,
+        plus: Option<&Action>,
     ) -> Result<Vec<Vec<Holding>>, Error> {
-        kernel.0.referring(referred, t, r, properties)
+        kernel.0.referring(referred, t, r, properties, plus)
     }
 }
 

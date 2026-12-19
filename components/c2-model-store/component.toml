@@ -20,6 +20,22 @@ addresses = []
 door = 1
 name = "The set resolver"
 
+[[offers]]
+door = 14
+name = "Computing plans"
+
+[[offers]]
+door = 16
+name = "A module's examples"
+
+[[offers]]
+door = 44
+name = "Compiling on demand"
+
+[[offers]]
+door = 49
+name = "Store a version"
+
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]
 #   component = "c1-kernel"
@@ -27,6 +43,8 @@ name = "The set resolver"
 
 # Its reach outside the process; an empty list means none.
 [reach]
-files = []
+files = [
+    "the organisation's folder: the frozen versions (models/)",
+]
 tables = []
 network = []

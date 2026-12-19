@@ -10,3 +10,10 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+evaluator-formula = { path = "../formula" }
+evaluator-value = { path = "../value" }
+kernel = { path = "../../c1-kernel/door" }
+model-store = { path = "../../c2-model-store/door" }
+
+[dev-dependencies]
+shared = { path = "../../../shared" }

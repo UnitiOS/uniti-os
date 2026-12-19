@@ -210,7 +210,7 @@ fn a_broken_chain_closes_writing_and_reading_goes_on() {
         t: Time::parse("2026-10-07").unwrap(),
         r: crate::AsOf::Position(2),
     };
-    assert_eq!(k.holds(&[ask]).unwrap()[0].len(), 1);
+    assert_eq!(k.holds(&[ask], None).unwrap()[0].len(), 1);
     assert!(k.state().writing_closed.is_some());
     drop(k);
     // Its values are all still there: nothing was forgotten.
@@ -376,7 +376,7 @@ fn an_actions_own_words_are_not_in_the_journal() {
         t: Time::parse("2026-12-01").unwrap(),
         r: crate::AsOf::Position(1),
     };
-    let provenance = k.holds(&[ask]).unwrap().remove(0).remove(0).action;
+    let provenance = k.holds(&[ask], None).unwrap().remove(0).remove(0).action;
     assert_eq!(provenance.words(), said.words());
     drop(k);
     for file in std::fs::read_dir(dir.join("journal")).unwrap() {

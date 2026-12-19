@@ -71,7 +71,7 @@ fn lose_the_indexes(dir: &Path) {
 
 fn referring(k: &Kernel, properties: Option<&[String]>) -> Result<usize, Error> {
     let t = Time::parse("2026-12-01").unwrap();
-    k.referring(&[id(777)], &t, AsOf::Position(9), properties)
+    k.referring(&[id(777)], &t, AsOf::Position(9), properties, None)
         .map(|found| found[0].len())
 }
 
@@ -319,6 +319,7 @@ fn a_fact_that_no_longer_holds_refuses_nothing() {
                 &Time::parse(t).unwrap(),
                 AsOf::Position(r),
                 None,
+                None,
             )
             .map(|found| found[0].len())
         };
@@ -385,7 +386,7 @@ fn indexes_that_cannot_be_built_again_are_kept() {
             t: Time::parse("2026-12-01").unwrap(),
             r: AsOf::Position(4),
         };
-        k.holds(&[ask]).unwrap()[0].len()
+        k.holds(&[ask], None).unwrap()[0].len()
     };
     // The value damaged, the indexes built without it, the value put back.
     let (good, bad) = (id(777), [0xff; 36]);

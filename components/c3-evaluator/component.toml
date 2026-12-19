@@ -8,17 +8,37 @@ specification = "specification/spec/3-components/c3-evaluator.md"
 judges = "none"
 
 # The content addresses it relies on (D-84).
-addresses = []
+addresses = ["uniti/unit"]
 
 # Its doors, one [[offers]] per door of its door crate, as each is built:
 #   [[offers]]
 #   door = 1
 #   name = "..."
 
+[[offers]]
+door = 3
+name = "Check constraints, plus this action"
+
+[[offers]]
+door = 4
+name = "Compute a frozen rule"
+
+[[offers]]
+door = 6
+name = "Run examples"
+
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]
 #   component = "c1-kernel"
 #   doors = [1, 2]
+
+[[uses]]
+component = "c1-kernel"
+doors = [2, 3, 4, 13]
+
+[[uses]]
+component = "c2-model-store"
+doors = [1, 14, 16]
 
 # Its reach outside the process; an empty list means none.
 [reach]

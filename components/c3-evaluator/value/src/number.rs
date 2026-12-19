@@ -9,6 +9,9 @@ use crate::fraction::Fraction;
 use crate::reason::{Failure, Reason};
 use crate::unit::Unit;
 
+/// Longer than the writing of any number within the limit of size.
+const MAX_LENGTH: usize = 180_000;
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Number {
     pub value: Fraction,
@@ -23,6 +26,28 @@ impl Number {
     /// What an operation gives: no number too large for the machine (F-19).
     pub(crate) fn result(value: Fraction, unit: Unit) -> Result<Number, Failure> {
         Ok(Number::new(value.limited()?, unit))
+    }
+
+    /// A number as a fact or a module writes it; `None` if it is none. One
+    /// too long is refused by its length, before it is read: the time to read
+    /// it grows with the square of that (F-19).
+    pub fn read(number: &str, unit: Unit) -> Result<Option<Number>, Failure> {
+        if number.len() > MAX_LENGTH {
+            return Err(Failure::TooLarge);
+        }
+        match Fraction::read(number) {
+            Some(value) => Number::result(value, unit).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Written in percent: divided by 100.
+    pub fn percent(number: &str) -> Result<Option<Number>, Failure> {
+        let hundred = Number::plain(Fraction::whole(100));
+        match Number::read(number, Unit::None)? {
+            Some(n) => n.div(&hundred).map(Some),
+            None => Ok(None),
+        }
     }
 
     /// Without a unit.

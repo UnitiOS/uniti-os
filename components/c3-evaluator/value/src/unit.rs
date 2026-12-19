@@ -1,5 +1,6 @@
 //! The unit of a number: codes with their powers (`form/06` §2.8).
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use shared::unit::{Group, UNITS, place};
@@ -112,6 +113,23 @@ impl Unit {
         out.retain(|x| x.1 != 0);
         out.sort_unstable();
         out
+    }
+
+    /// What it measures, `{duration: -1, money: 1}` for IDR/day; `None` for
+    /// nothing: different units of one quantity do not cancel each other, as
+    /// in IDR·hour/day (`form/06` §2.8).
+    pub fn quantity(&self) -> Option<BTreeMap<&'static str, i64>> {
+        let mut out: BTreeMap<&str, i64> = BTreeMap::new();
+        let mut above: BTreeMap<&str, bool> = BTreeMap::new();
+        for (code, p) in self.parts() {
+            let name = UNITS[usize::from(code)].group.quantity();
+            *out.entry(name).or_default() += i64::from(p);
+            if *above.entry(name).or_insert(p > 0) != (p > 0) {
+                return None;
+            }
+        }
+        out.retain(|_, p| *p != 0);
+        Some(out)
     }
 
     /// Reads a unit as it is shown, and only so: `IDR/day`, `cm³/kg`. How a

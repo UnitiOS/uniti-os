@@ -1,0 +1,174 @@
+//! One question: a rule or a property, of one entity, at one point of asking
+//! (D-100, D-101); and the questions of an example, compared with what it
+//! expects (`form/08` §2.4).
+
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
+
+use evaluator_value::{Reason, Time};
+use kernel::{AsOf, Id, Kernel, door_13};
+use model_store::door_14::{Node, Plans};
+use model_store::door_16::{Expected, Question};
+
+use crate::compute::{Asker, Env, Evaluator};
+use crate::facts::Facts;
+use crate::value::{Computed, Fault, Stop, Value, wrong};
+
+/// What a question gives: a value, empty among them, or why there is none.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Answer {
+    Value(Value),
+    NotComputable { reason: Reason, detail: String },
+}
+
+impl Answer {
+    fn of(computed: Computed<Value>) -> Result<Answer, Fault> {
+        match computed {
+            Ok(v) => Ok(Answer::Value(v)),
+            Err(Stop::Reason { reason, detail }) => Ok(Answer::NotComputable { reason, detail }),
+            Err(Stop::Fault(f)) => Err(f),
+        }
+    }
+}
+
+fn zone(kernel: &Kernel) -> Result<i64, Fault> {
+    let zone = door_13::state(kernel).zone;
+    shared::written::offset_seconds(&zone)
+        .ok_or_else(|| Fault::Wrong(format!("{zone:?} is not a time zone")))
+}
+
+fn time(written: &str) -> Result<Time, Fault> {
+    Time::read(written).ok_or_else(|| Fault::Wrong(format!("{written:?} is not a time")))
+}
+
+/// One question of a frozen rule.
+#[derive(Clone, Copy, Debug)]
+pub struct Ask<'a> {
+    /// The address of a property, a computed property, a helper of a
+    /// concept, or a read rule, whose condition is computed.
+    pub rule: &'a str,
+    pub entity: &'a Id,
+    pub t: &'a kernel::Time,
+    pub r: AsOf,
+    /// For the condition of a read rule: who reads, and when they ask.
+    pub reader: Option<&'a Id>,
+    pub question_time: Option<&'a kernel::Time>,
+}
+
+/// Computes the questions, all at the same *R*, each fact read once.
+pub fn compute(kernel: &Kernel, plans: &Plans, asks: &[Ask<'_>]) -> Result<Vec<Answer>, Fault> {
+    let zone = zone(kernel)?;
+    let mut out = Vec::with_capacity(asks.len());
+    let mut asks = asks.iter().peekable();
+    while let Some(first) = asks.peek().copied() {
+        let facts = Facts::new(kernel, first.r, None, zone);
+        let asked = first.question_time.map(|t| time(t.as_str())).transpose()?;
+        let mut evaluator = Evaluator::new(plans, facts, zone);
+        evaluator.asker = Asker {
+            reader: first.reader,
+            question_time: asked.as_ref(),
+        };
+        // Those that share their asker and *R* share what was read.
+        while let Some(a) = asks.next_if(|a| {
+            (a.r, a.reader, a.question_time) == (first.r, first.reader, first.question_time)
+        }) {
+            let env = Env::at(time(a.t.as_str())?, false);
+            let found = evaluator.of_entity(&env, a.entity, a.rule, &[]);
+            out.push(Answer::of(found)?);
+        }
+    }
+    Ok(out)
+}
+
+/// One question of an example, and what came of it.
+#[derive(Clone, Debug)]
+pub struct Asked {
+    pub passed: bool,
+    pub given: Answer,
+}
+
+/// Runs the questions of an example on its kernel, where each entity has
+/// the identifier `names` gives its local name.
+pub fn questions(
+    kernel: &Kernel,
+    plans: &Plans,
+    questions: &[Question],
+    names: &BTreeMap<String, Id>,
+) -> Result<Vec<Asked>, Fault> {
+    let zone = zone(kernel)?;
+    let mut out = Vec::with_capacity(questions.len());
+    for q in questions {
+        let Some(entity) = names.get(&q.entity) else {
+            return Err(Fault::Wrong(format!("{} is no entity here", q.entity)));
+        };
+        // A date used as an instant is the start of its day (appendix A §2.9).
+        let r = time(&q.r)?.to_instant(zone);
+        let r = match &r {
+            Time::Instant(i) => AsOf::Instant(i.second(false)),
+            Time::Date(_) => return Err(Fault::Wrong(format!("{r} is not an instant"))),
+        };
+        let mut evaluator = Evaluator::new(plans, Facts::new(kernel, r, None, zone), zone);
+        evaluator.names = Some(names);
+        let env = Env::at(time(&q.t)?, false);
+        let given = Answer::of(evaluator.of_entity(&env, entity, &q.property, &q.args))?;
+        let passed = match (&q.result, &given) {
+            (Expected::Empty, Answer::Value(v)) => v.is_empty(),
+            (Expected::NotComputable(why), Answer::NotComputable { reason, .. }) => {
+                why == reason.written()
+            }
+            (Expected::Value(n), Answer::Value(v)) => {
+                same(&expected(&evaluator, &env, n)?, v, zone)
+            }
+            _ => false,
+        };
+        out.push(Asked { passed, given });
+    }
+    Ok(out)
+}
+
+fn expected<'a>(evaluator: &Evaluator<'a>, env: &Env<'a>, node: &'a Node) -> Result<Value, Fault> {
+    match Answer::of(evaluator.eval(env, node))? {
+        Answer::Value(v) => Ok(v),
+        Answer::NotComputable { detail, .. } => {
+            Err(Fault::Wrong(format!("the result expected: {detail}")))
+        }
+    }
+}
+
+/// Exactly equal: a number with its unit, a collection whatever its order
+/// (PROOF-5).
+fn same(a: &Value, b: &Value, zone: i64) -> bool {
+    let times = |a: &Time, b: &Time| {
+        matches!(a, Time::Date(_)) == matches!(b, Time::Date(_))
+            && a.compare(b, zone) == Ordering::Equal
+    };
+    match (a, b) {
+        (Value::Time(a), Value::Time(b)) => times(a, b),
+        (Value::Range(a), Value::Range(b)) => {
+            times(a.start(), b.start()) && times(a.end(), b.end())
+        }
+        (Value::Collection(a), Value::Collection(b)) => {
+            let mut left: Vec<&Value> = b.of.iter().collect();
+            a.of.len() == left.len()
+                && a.of.iter().all(|x| {
+                    let found = left.iter().position(|y| same(x, y, zone));
+                    found.map(|n| left.remove(n)).is_some()
+                })
+        }
+        (Value::Record(a), Value::Record(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(n, x)| b.iter().any(|(m, y)| n == m && same(x, y, zone)))
+        }
+        (a, b) => a == b,
+    }
+}
+
+/// Wrong only where an example is: kept apart, so that no other formula may
+/// name an entity.
+pub(crate) fn named(names: Option<&BTreeMap<String, Id>>, name: &str) -> Computed<Value> {
+    match names.and_then(|n| n.get(name)) {
+        Some(id) => Ok(Value::Entity(id.clone())),
+        None => wrong(format!("{name} names no entity")),
+    }
+}

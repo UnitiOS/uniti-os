@@ -22,22 +22,13 @@ pub(crate) fn group(code: &str) -> Result<Group, String> {
         .ok_or_else(|| format!("{code:?} is not a unit of the list of units"))
 }
 
-fn quantity(group: Group) -> &'static str {
-    match group {
-        Group::Money(_) => "money",
-        Group::Time | Group::Calendar => "duration",
-        Group::Mass => "mass",
-        Group::Length => "length",
-    }
-}
-
 /// The quantity of a unit, its codes held against the list.
 pub(crate) fn measures(unit: &Powers) -> Result<Measures, String> {
     let mut out = Powers::new();
     let mut above: BTreeMap<&str, bool> = BTreeMap::new();
     let mut nothing = false;
     for (code, power) in unit {
-        let name = quantity(group(code)?);
+        let name = group(code)?.quantity();
         let sum = out.entry(name.to_string()).or_insert(0);
         *sum = sum.saturating_add(*power);
         nothing |= *above.entry(name).or_insert(*power > 0) != (*power > 0);

@@ -1,0 +1,18 @@
+[package]
+name = "model-store-versions"
+description = "C2 — Model store: the local store of versions, only added to, and the sets compiled from them, kept in memory."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model-store-check = { path = "../check" }
+model-store-ir = { path = "../ir" }
+model-store-link = { path = "../link" }
+model-store-read = { path = "../read" }
+model-store-text = { path = "../text" }
+shared = { path = "../../../shared" }

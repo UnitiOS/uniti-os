@@ -21,12 +21,16 @@
 //! [modules](../../../../specification/spec/3-components/c2-model-store/05-rules-and-examples.md):
 //! names, kinds of value, units, how rules use one another (`rules.rs`,
 //! `operations.rs`). What the standard refuses is a finding; what it lets an
-//! author do with a reason is a warning. Typed plans are the evaluator's,
-//! from stage 2.
+//! author do with a reason is a warning.
+//!
+//! **The computing plans** ([`plans`]) are the emitter for the evaluator:
+//! the formulas of a linked set with their names resolved.
 
+mod emit;
 mod examples;
 mod loops;
 mod operations;
+pub mod plan;
 mod rules;
 mod set;
 mod system;
@@ -35,5 +39,6 @@ mod uses;
 mod value;
 mod written;
 
+pub use emit::{examples, plans};
 pub use set::*;
 pub use system::{LinkedActionKind, LinkedEntity, LinkedFixed, LinkedGiven, LinkedReadRule};

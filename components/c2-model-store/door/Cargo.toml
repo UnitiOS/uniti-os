@@ -10,3 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+model-store-ir = { path = "../ir" }
+model-store-link = { path = "../link" }
+model-store-text = { path = "../text" }
+model-store-versions = { path = "../versions" }

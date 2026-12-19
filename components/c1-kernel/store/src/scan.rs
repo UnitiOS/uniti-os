@@ -9,13 +9,14 @@
 //! through; with no filter it comes marked redacted.
 
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::ops::Bound;
 
-use kernel_form::{Id, Time, Value};
-use kernel_index::Match;
+use kernel_form::{Action, Id, Time, Value};
+use kernel_index::{Match, Row};
 use shared::written;
 
-use crate::reading::Frames;
+use crate::reading::{Frames, Plus};
 use crate::{AsOf, Error, Holding, Kernel};
 
 /// Which values a scan gives.
@@ -125,8 +126,14 @@ impl Kernel {
     /// **Door 3.** The entities in order of their identifier, each with its
     /// facts in force that the filter lets through, with their provenance;
     /// an entity with none is left out.
-    pub fn with_property(&self, scan: &Scan) -> Result<Vec<(Id, Vec<Holding>)>, Error> {
+    pub fn with_property(
+        &self,
+        scan: &Scan,
+        plus: Option<&Action>,
+    ) -> Result<Vec<(Id, Vec<Holding>)>, Error> {
         self.ready_at(scan.r)?;
+        let plus = self.plus(plus)?;
+        let plus = plus.as_ref();
         if let Some(f) = &scan.filter {
             f.check()?;
         }
@@ -134,17 +141,22 @@ impl Kernel {
         let mut frames = Frames::new();
         let mut out = Vec::new();
         let mut failed = None;
-        let each = |entity: Id, rows: Vec<kernel_index::Row>| {
+        let mut added: BTreeMap<Id, Vec<Row>> = BTreeMap::new();
+        for (entity, row) in plus.map_or_else(Vec::new, |p| p.rows(&scan.property, None)) {
+            added.entry(entity).or_default().push(row);
+        }
+        let mut entity = |entity: Id, mut rows: Vec<Row>, more: Option<Vec<Row>>| {
+            rows.extend(more.into_iter().flatten());
             let mut held = Vec::new();
             for (i, redacted) in self.in_force(&rows, &scan.t, scan.r, many) {
                 let row = &rows[i];
                 let holding = match &scan.filter {
                     Some(_) if redacted => continue,
-                    None => self.holding(row, redacted, &mut frames),
+                    None => self.holding(row, redacted, &mut frames, plus),
                     // The value first: the provenance only of what is given.
-                    Some(f) => match self.value(row.position, &row.fact.id) {
+                    Some(f) => match self.value_in(row, plus) {
                         Ok(v) if !f.lets(&v) => continue,
-                        Ok(_) => self.holding(row, redacted, &mut frames),
+                        Ok(_) => self.holding(row, redacted, &mut frames, plus),
                         Err(e) => Err(e),
                     },
                 };
@@ -161,9 +173,31 @@ impl Kernel {
             }
             true
         };
+        let mut whole = true;
+        let each = |e: Id, rows: Vec<Row>| {
+            let more = added.remove(&e);
+            whole = entity(e, rows, more);
+            whole
+        };
         self.index
             .each_with(&scan.property, each)
             .map_err(Error::Index)?;
-        failed.map_or(Ok(out), Err)
+        // What only the action speaks of.
+        for (e, rows) in added {
+            whole = whole && entity(e, rows, None);
+        }
+        if let Some(e) = failed {
+            return Err(e);
+        }
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(out)
+    }
+
+    /// The value of a row in force, of the action not yet recorded or not.
+    fn value_in(&self, row: &Row, plus: Option<&Plus<'_>>) -> Result<Value, Error> {
+        match (plus, &row.fact.value) {
+            (Some(p), Some(v)) if p.position == row.position => Ok(v.clone()),
+            _ => self.value(row.position, &row.fact.id),
+        }
     }
 }

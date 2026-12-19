@@ -99,7 +99,7 @@ impl Kernel {
             let Some((i, _)) = held else {
                 continue;
             };
-            let holding = self.holding(&rows[i], false, &mut frames)?;
+            let holding = self.holding(&rows[i], false, &mut frames, None)?;
             if !matches!(&holding.fact.value, Some(Value::Text { text, .. }) if *text == c.written)
             {
                 return Err(crate::damaged(holding.position, &c.fact));

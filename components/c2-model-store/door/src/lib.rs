@@ -7,6 +7,26 @@
 //! Each door is a public module `door_<number>`, numbered as in that table,
 //! and listed in `component.toml` (D-324, D-394).
 
+//!
+//! **What the graph is given as, [`ModelStore`], is closed** (B-4), and
+//! shared: a question to it changes nothing.
+
+pub use model_store_text::Finding;
+pub use model_store_versions::Error;
+
+/// An organisation's local store of versions, and the sets compiled from it.
+pub struct ModelStore(model_store_versions::Versions);
+
+/// **The program's alone**, when it starts (B-4).
+pub mod start {
+    use crate::{Error, ModelStore};
+
+    /// The store kept in `folder`, made if it is not there.
+    pub fn open(folder: &std::path::Path) -> Result<ModelStore, Error> {
+        model_store_versions::Versions::open(folder).map(ModelStore)
+    }
+}
+
 /// **Door 1 — which module set a kernel uses** at a time, or at an order
 /// number (D-63, D-65). *Offered by the module lifecycle (C10)*, which
 /// installs versions and so owns what "installed" means: the graph never
@@ -56,5 +76,95 @@ pub mod door_1 {
 
         /// `None` before the kernel's birth installed its first set.
         fn set(&self, kernel: &K, at: At) -> Result<Option<SetFingerprint>, Self::Error>;
+    }
+}
+
+/// **Door 14 — computing plans** of a set: the formula of every rule with
+/// its names resolved, the contributions of every open property (D-73).
+/// Called by the evaluator (C3).
+pub mod door_14 {
+    pub use model_store_ir::{BinaryOp, Direction, Powers, TypeKind, Value};
+    pub use model_store_link::Address;
+    pub use model_store_link::plan::{Combine, Node, Operation, Plans, Read, Rule, RuleKind, Type};
+
+    use std::sync::Arc;
+
+    use crate::door_1::SetFingerprint;
+    use crate::{Error, ModelStore};
+
+    pub fn plans(graph: &ModelStore, set: &SetFingerprint) -> Result<Arc<Plans>, Error> {
+        Ok(graph.0.compiled(set.as_str())?.plans.clone())
+    }
+}
+
+/// **Door 16 — a module's examples**, for the evaluator (C3) to run; the
+/// caller names the module's own set (D-77, PROOF-6). *As far as stage 1:*
+/// those that compute, accept, and reject.
+pub mod door_16 {
+    pub use model_store_ir::{ExampleKind, FactKind};
+    pub use model_store_link::plan::{Example, ExampleAction, ExampleFact, Expected, Question};
+
+    use std::collections::BTreeMap;
+
+    use crate::door_1::SetFingerprint;
+    use crate::door_14::Address;
+    use crate::{Error, ModelStore};
+
+    pub fn examples(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        module: &str,
+    ) -> Result<BTreeMap<Address, Example>, Error> {
+        Ok(graph.0.compiled(set.as_str())?.examples(module))
+    }
+}
+
+/// **Door 44 — compiling on demand**: a set of stored versions, drafts among
+/// them or not → its fingerprint, by which every other door knows it, and
+/// every finding (D-65). Called by the module lifecycle (C10). *Not yet:*
+/// what a free question may read.
+pub mod door_44 {
+    use crate::door_1::SetFingerprint;
+    use crate::{Error, Finding, ModelStore};
+
+    #[derive(Clone, Debug)]
+    pub struct Compiled {
+        pub set: SetFingerprint,
+        /// What the standard refuses: empty for a set that may be used.
+        pub findings: Vec<Finding>,
+        /// What a draft lacks before it can be frozen.
+        pub holes: Vec<Finding>,
+        /// What an author is told, and nothing is refused for.
+        pub warnings: Vec<Finding>,
+    }
+
+    /// `roots`: addresses and versions; what they use comes with them.
+    /// `drafts`: documents not stored, taken before one that is.
+    pub fn compile(
+        graph: &ModelStore,
+        roots: &[(&str, &str)],
+        drafts: &[&str],
+    ) -> Result<Compiled, Error> {
+        let (compiled, holes) = graph.0.compile(roots, drafts)?;
+        let name = &compiled.set.fingerprint;
+        Ok(Compiled {
+            set: SetFingerprint::parse(name).ok_or_else(|| Error::UnknownSet(name.clone()))?,
+            findings: compiled.set.findings.clone(),
+            holes,
+            warnings: compiled.set.warnings.clone(),
+        })
+    }
+}
+
+/// **Door 49 — store a version**, the one door that writes; called only by
+/// the module lifecycle (C10; D-353, D-366). An error, never a rejection
+/// (D-60). *Not yet:* the freeze record and its signature (slice 5 of stage
+/// 1), and the standby (D-171).
+pub mod door_49 {
+    use crate::{Error, ModelStore};
+
+    /// The document of the version, as text.
+    pub fn store(graph: &ModelStore, document: &str) -> Result<(), Error> {
+        graph.0.store(document)
     }
 }

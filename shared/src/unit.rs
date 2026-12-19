@@ -22,6 +22,18 @@ pub enum Group {
     Length,
 }
 
+impl Group {
+    /// What its units measure (`form/03` §2.3).
+    pub fn quantity(self) -> &'static str {
+        match self {
+            Group::Money(_) => "money",
+            Group::Time | Group::Calendar => "duration",
+            Group::Mass => "mass",
+            Group::Length => "length",
+        }
+    }
+}
+
 /// One unit of the list.
 #[derive(Debug)]
 pub struct Unit {

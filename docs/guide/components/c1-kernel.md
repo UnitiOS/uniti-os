@@ -73,6 +73,8 @@ From [its doors](../../../specification/spec/3-components/c1-kernel/04-doors.md#
 
 *F-5:* **the attachment store** — `attachments/`, each file under its SHA-256, written to a temporary name, forced to the disk, then named — and its **waiting room** in `files.sqlite`; the files each action names are kept in the derived indexes, so a file's holders and "is it named?" are read from there. Orphans are removed when the program asks, with the time from the clock; *for now* nothing asks, until the program runs the kernel (step 1e). Copying a file to the standby before its action is confirmed (row 10) comes with the standby.
 
+*B-8:* **an action not yet recorded** may be given to doors 2, 3, 4, 5, and 10, which then answer as if it followed the last one (`store/src/reading.rs`, `Plus`); its facts take the same steps of reading, and nothing of it is kept. Door 2 also answers for facts by their identifier, and door 4 for the valid times alone, from an index of them.
+
 *F-6:* **the search index** is in `index.sqlite`, in SQLite's own full-text search with the tokenizer `trigram`, which finds any three letters in a row without reading every value; a text of fewer than three letters reads the values of the properties asked. It holds the text of the properties the register marks `searchable` and follows the marks at once — a mark taken away removes the text, a mark added to a property with facts builds the derived indexes again. A redacted text is overwritten in the file (`secure_delete`, and the full-text index's own). The values that match are then read at *T*, as door 2 reads them, so only what holds is given.
 
 ### How each path of work is served

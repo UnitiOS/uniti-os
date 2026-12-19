@@ -105,7 +105,7 @@ fn scan(property: &str, t: &str, filter: Option<Filter>) -> Scan {
 
 /// The last two digits of each fact given.
 fn given(k: &Kernel, s: &Scan) -> Vec<String> {
-    k.with_property(s)
+    k.with_property(s, None)
         .unwrap()
         .iter()
         .flat_map(|(e, hs)| {
@@ -133,7 +133,7 @@ fn with_no_filter_every_entity_comes_with_what_holds() {
     assert_eq!(given(&k, &before), ["301", "302", "303", "304 redacted"]);
     assert!(given(&k, &scan(PRICE, "2026-09-30", None)).is_empty());
     // With its provenance.
-    let found = k.with_property(&prices).unwrap();
+    let found = k.with_property(&prices, None).unwrap();
     assert_eq!(
         found[0].1[0].action.name.as_deref(),
         Some("Rental 1 recorded")
@@ -187,7 +187,7 @@ fn a_range_with_no_order_is_refused() {
     let k = kernel("refused");
     let refused = |a, b| {
         let s = scan(PRICE, "2026-10-15", Some(Filter::Range(a, b)));
-        matches!(k.with_property(&s), Err(Error::NotARange))
+        matches!(k.with_property(&s, None), Err(Error::NotARange))
     };
     assert!(refused(Unbounded, Unbounded));
     assert!(refused(Included(text("a")), Unbounded));
@@ -197,7 +197,7 @@ fn a_range_with_no_order_is_refused() {
     ));
     let unknown = scan("alex/rental/none", "2026-10-15", None);
     assert!(matches!(
-        k.with_property(&unknown),
+        k.with_property(&unknown, None),
         Err(Error::Unregistered(_))
     ));
 }
