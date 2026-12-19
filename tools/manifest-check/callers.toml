@@ -29,7 +29,7 @@
 [c2-model-store]
 # "All" of the table: the components inside that its point 4 names — never the
 # kernel, and presentation for door 48 only.
-1 = { callers = [] }  # offered by the module lifecycle, as its door 1
+1 = { callers = ["c3", "c4", "c5", "c6", "c7", "c10", "c11", "c12"] }  # the question's form; C10 answers it, as its door 1 (B-7)
 2 = { callers = ["c3", "c4", "c5", "c6", "c7", "c10", "c11", "c12"] }
 3 = { callers = ["c3", "c4", "c5", "c6", "c7", "c10", "c11", "c12"] }
 4 = { callers = ["c3", "c4", "c5", "c6", "c7", "c10", "c11", "c12"] }

@@ -54,6 +54,21 @@ NOT_A_CALL: dict[tuple[str, str], set[str]] = {
     ("c10-module-lifecycle", "5"): {"c13"},     # presentation's own door 5
     ("c12-read-gate", "6"): {"c11"},            # the doors out's own door 6
 }
+# The order the components are built on each other: each calls those before it
+# (B-7). Two crates cannot be built on each other, so a call the other way is
+# here by name, with how, or when, it is made possible.
+ORDER = ["c1", "c2", "c3", "c5", "c12", "c4", "c13", "c10", "c7", "c11", "c6"]
+UPWARD = {
+    # Asked by the form in the graph's door 1, answered by the module lifecycle.
+    ("c10", "1"): {"c3", "c4", "c5", "c12"},
+    # Decided before the work of their stage.
+    ("c4", "1"): {"c5"},         # stage 4: a reaction's own action
+    ("c5", "2"): {"c3"},         # stage 4: how far the reactions have run
+    ("c6", "1"): {"c10"},        # stage 4: the examples of a message in
+    ("c6", "2"): {"c11"},        # stage 4: the answer to our own call
+    ("c7", "6"): {"c10"},        # stage 5: signing as the home
+    **{("c11", n): {"c10"} for n in "1234"},  # stage 5: packages sent and fetched
+}
 SHEETS = {p.name.split("-")[0]: p for p in (REPO / "docs" / "guide" / "components").glob("c*.md")}
 
 
@@ -113,15 +128,24 @@ class TestCallers(unittest.TestCase):
                 if "name" in door:
                     self.assertIn(f"**{door['name']}**", table[n][0], f"{component} {n}")
 
+    def test_every_call_goes_one_way_but_those_named(self):
+        upward: dict[tuple[str, str], set[str]] = {}
+        for component, doors in self.callers.items():
+            called = component.split("-")[0]
+            for n, door in doors.items():
+                for caller in {*door["callers"], *door.get("sheet", [])} - {"program"}:
+                    if ORDER.index(caller) <= ORDER.index(called):
+                        upward.setdefault((called, n), set()).add(caller)
+        self.assertEqual(upward, UPWARD)
+
     def test_every_caller_is_named_there(self):
         for component, doors in self.callers.items():
             table = rows(component)
             for n, door in doors.items():
                 said = table[n][1]
                 if re.match(r"(All|Every component)\b", said):
-                    # Those the graph's point 4 names, but itself — and none
-                    # for the door that another component offers.
-                    all_of_them = set() if (component, n) == ("c2-model-store", "1") else INSIDE - {component.split("-")[0]}
+                    # Those the graph's point 4 names, but itself.
+                    all_of_them = INSIDE - {component.split("-")[0]}
                     self.assertEqual(set(door["callers"]), all_of_them, f"{component} {n}")
                     continue
                 for caller in door["callers"]:
@@ -151,9 +175,7 @@ class TestCallers(unittest.TestCase):
             for component, doors in sheet(caller).items():
                 for n in doors:
                     with self.subTest(caller=caller, door=(component, n)):
-                        # The graph's door 1 is the module lifecycle's to offer.
-                        by = "c10-module-lifecycle" if (component, n) == ("c2-model-store", "1") else component
-                        door = self.callers[by].get(n, {"callers": []})
+                        door = self.callers[component].get(n, {"callers": []})
                         if caller not in NOT_A_CALL.get((component, n), set()):
                             self.assertIn(caller, door["callers"] + door.get("sheet", []))
 
