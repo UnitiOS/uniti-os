@@ -15,7 +15,7 @@
 1 = { name = "Add an action", callers = ["c4"] }
 2 = { name = "Facts that hold", callers = ["c3", "c4", "c10"] }
 3 = { name = "Scan one property", callers = ["c3"] }
-4 = { name = "History", callers = ["c3"] }
+4 = { name = "History", callers = ["c3"], sheet = ["c4"] }  # what an entity was, at any time (F-18, F-27)
 5 = { name = "Whole entity", callers = ["c3", "c4"] }
 6 = { name = "Stream of changes", callers = ["c3", "c12"] }  # C12 for an export it releases
 7 = { name = "Attachments", callers = ["c4", "c6", "c12", "c13"] }
@@ -24,7 +24,7 @@
 10 = { name = "Who refers to this entity", callers = ["c3", "c4", "c12"] }
 11 = { name = "Search by written values", callers = ["c12"] }
 12 = { name = "Actions by actor or kind", callers = ["c12"] }
-13 = { name = "The kernel's state", callers = ["c3", "c4", "c5", "c12"] }
+13 = { name = "The kernel's state", callers = ["c3", "c4", "c5", "c12"], sheet = ["c10"] }  # whether it is an empty main kernel
 
 [c2-model-store]
 # "All" of the table: the components inside that its point 4 names — never the

@@ -89,12 +89,25 @@ pub mod door_1 {
 pub mod door_2 {
     pub use kernel_store::Ask;
 
-    use crate::{Action, Error, Holding, Id, Kernel};
+    use crate::{Action, AsOf, Error, Holding, Id, Kernel};
 
     /// The facts of these identifiers, in force or not; `None` for one not
     /// recorded (B-8). What an action touches is known by it.
     pub fn facts(kernel: &Kernel, named: &[Id]) -> Result<Vec<Option<Holding>>, Error> {
         kernel.0.facts(named)
+    }
+
+    /// Whether an identifier is used for anything — an action, a fact, or an
+    /// entity —, so that a new one never is (FACT-5; B-9).
+    pub fn used(kernel: &Kernel, id: &Id) -> Result<bool, Error> {
+        kernel.0.used(id)
+    }
+
+    /// The last fact with a value recorded of a property, of whichever
+    /// entity, as known at `r`: how the module set in use is found, with no
+    /// model (D-65; B-9).
+    pub fn last_of(kernel: &Kernel, property: &str, r: AsOf) -> Result<Option<Holding>, Error> {
+        kernel.0.last_of(property, r)
     }
 
     pub fn holds(
@@ -292,9 +305,15 @@ pub mod door_11 {
 pub mod door_13 {
     pub use kernel_store::State;
 
-    use crate::Kernel;
+    use crate::{Error, Kernel};
 
     pub fn state(kernel: &Kernel) -> State {
         kernel.0.state()
+    }
+
+    /// When the last action was recorded, in seconds since 1970 UTC; `None`
+    /// for an empty kernel: the next is never earlier (FACT-15; B-9).
+    pub fn last_recorded(kernel: &Kernel) -> Result<Option<i64>, Error> {
+        kernel.0.last_recorded()
     }
 }

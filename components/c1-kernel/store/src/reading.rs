@@ -259,6 +259,42 @@ impl Kernel {
         named.iter().map(&mut one).collect()
     }
 
+    /// **Door 2, an identifier alone**: whether it is used for anything
+    /// (FACT-5, B-9).
+    pub fn used(&self, id: &Id) -> Result<bool, Error> {
+        self.ready_at(LATEST)?;
+        self.index.used(id).map_err(Error::Index)
+    }
+
+    /// **Door 2, the last fact with a value of a property**, of whichever
+    /// entity, as known at `r` (B-9): read with no model, as finding the
+    /// module set needs (D-65).
+    pub fn last_of(&self, property: &str, r: AsOf) -> Result<Option<Holding>, Error> {
+        self.ready_at(r)?;
+        for (fact, position, recorded) in self.index.of_property(property).map_err(Error::Index)? {
+            let known = match r {
+                AsOf::Position(p) => position <= p,
+                AsOf::Instant(i) => recorded <= i,
+            };
+            if !known {
+                continue;
+            }
+            let found = self.facts(&[fact])?.pop().flatten();
+            if let Some(h) = found.filter(|h| h.fact.kind.has_value()) {
+                return Ok(Some(h));
+            }
+        }
+        Ok(None)
+    }
+
+    /// **Door 13, the last recorded time**, in seconds since 1970 UTC; `None`
+    /// for an empty kernel (FACT-15, B-9).
+    pub fn last_recorded(&self) -> Result<Option<i64>, Error> {
+        self.ready_at(LATEST)?;
+        let last = self.index.last().map_err(Error::Index)?;
+        Ok(last.map(|(_, recorded)| recorded))
+    }
+
     /// **Door 4, the times alone**: every valid time of a fact later than
     /// `after`, as it is written, in order (B-8).
     pub fn later(&self, after: &Time, plus: Option<&Action>) -> Result<Vec<Time>, Error> {

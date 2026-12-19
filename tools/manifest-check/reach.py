@@ -50,7 +50,7 @@ def content(repo: Path) -> re.Pattern[str]:
     folder = repo / "content"
     owners = sorted(re.escape(p.name) for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else []
     modules = [rf"uniti/(?:{'|'.join(OF_THE_STANDARD)})", *(rf"{owner}/[a-z][a-z0-9-]*" for owner in owners)]
-    return re.compile(rf"(?<![\w/.:-])(?:{'|'.join(modules)})(?![\w-])(?:/[a-z][a-z0-9_]*)?(?![\w/])")
+    return re.compile(rf"(?<![\w/.:-])(?:{'|'.join(modules)})(?![\w-])(?:/[A-Za-z][A-Za-z0-9_]*)?(?![\w/])")
 
 
 def addresses(source: Source, of_content: re.Pattern[str]) -> set[str]:

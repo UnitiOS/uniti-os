@@ -73,6 +73,40 @@ impl Index {
     }
 }
 
+impl Index {
+    /// Whether an identifier is used for anything: an action, a fact, or an
+    /// entity with a fact or named by an action (FACT-5).
+    pub fn used(&self, id: &Id) -> Result<bool, Error> {
+        for ask in [
+            "SELECT 1 FROM indexed_fact WHERE entity = ?1 LIMIT 1",
+            "SELECT 1 FROM indexed_named WHERE entity = ?1 LIMIT 1",
+            "SELECT 1 FROM indexed_fact WHERE id = ?1",
+            "SELECT 1 FROM indexed_action WHERE id = ?1",
+        ] {
+            if self.db.prepare(ask)?.exists(params![id.as_str()])? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Every fact of a property, of any entity, the last recorded first:
+    /// its identifier, its order number, and when it was recorded.
+    pub fn of_property(&self, property: &str) -> Result<Vec<(Id, u64, i64)>, Error> {
+        let mut q = self.db.prepare(
+            "SELECT id, position, recorded FROM indexed_fact WHERE property = ?1
+             ORDER BY position DESC, place DESC",
+        )?;
+        let mut rows = q.query(params![property])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            let (fact, position): (String, i64) = (row.get(0)?, row.get(1)?);
+            out.push((id(&fact)?, position.unsigned_abs(), row.get(2)?));
+        }
+        Ok(out)
+    }
+}
+
 impl Held for Snapshot {
     fn last(&self) -> Option<(u64, i64)> {
         self.last

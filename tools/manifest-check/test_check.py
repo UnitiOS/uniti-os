@@ -458,7 +458,7 @@ class TestWaysPast(unittest.TestCase):
     def test_a_content_address_is_declared(self):
         self.ws.write("content/uniti-base/system@v1.json", "{}")
         for code, address in (('const A: &str = "uniti-base/system/person";', "uniti-base/system/person"), ('const A: &str = "uniti-base/system";', "uniti-base/system"),
-                              ('const A: &str = "uniti/party/name";', "uniti/party/name"), ('fn f() { g("read uniti-base/system/name of it") }', "uniti-base/system/name")):
+                              ('const A: &str = "uniti/party/name";', "uniti/party/name"), ('const A: &str = "uniti/party/Person";', "uniti/party/Person"), ('fn f() { g("read uniti-base/system/name of it") }', "uniti-base/system/name")):
             self.ws.write("components/c4-write-gate/component.toml", manifest("gate", "facts-in"))
             self.ws.replace("write-gate", lib_rs=code)
             self.assertEqual(self.ws.codes(), ["address.not_declared"], code)

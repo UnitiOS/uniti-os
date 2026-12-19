@@ -1,0 +1,284 @@
+//! What a writer is told (D-98, D-224, D-346): one of six answers, every
+//! reason with a stable identifier and whether trying again may help.
+
+use std::collections::BTreeMap;
+
+use evaluator::Place;
+use kernel::{Id, Time};
+
+/// Whether it may be tried again (D-224), the heaviest last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Again {
+    AsIs,
+    AfterWait,
+    AfterChange,
+    PersonNeeded,
+}
+
+impl Again {
+    pub fn word(self) -> &'static str {
+        match self {
+            Again::AsIs => "as_is",
+            Again::AfterWait => "after_wait",
+            Again::AfterChange => "after_change",
+            Again::PersonNeeded => "person_needed",
+        }
+    }
+}
+
+/// A check of the system's own, by its code in the one catalogue (§4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Code {
+    // Stage 3, fences.
+    UnknownActionKind,
+    ActionNotFittingKind,
+    FileNotUploaded,
+    NoRightAddFacts,
+    NoRightRepair,
+    NotConfirmed,
+    BeforeItsConcept,
+    // Stage 4.
+    ReferenceBroken,
+    TypeStillUsed,
+    // Stage 6.
+    ApprovalMissing,
+    // Special actions.
+    RedactionNotPresent,
+}
+
+impl Code {
+    pub fn word(self) -> &'static str {
+        match self {
+            Code::UnknownActionKind => "unknown_action_kind",
+            Code::ActionNotFittingKind => "action_not_fitting_kind",
+            Code::FileNotUploaded => "file_not_uploaded",
+            Code::NoRightAddFacts => "no_right_add_facts",
+            Code::NoRightRepair => "no_right_repair",
+            Code::NotConfirmed => "not_confirmed",
+            Code::BeforeItsConcept => "before_its_concept",
+            Code::ReferenceBroken => "reference_broken",
+            Code::TypeStillUsed => "type_still_used",
+            Code::ApprovalMissing => "approval_missing",
+            Code::RedactionNotPresent => "redaction_not_present",
+        }
+    }
+
+    pub fn again(self) -> Again {
+        match self {
+            Code::NoRightAddFacts
+            | Code::NoRightRepair
+            | Code::NotConfirmed
+            | Code::ApprovalMissing
+            | Code::RedactionNotPresent => Again::PersonNeeded,
+            _ => Again::AfterChange,
+        }
+    }
+}
+
+/// What refuses: one of three sources (D-98, point 2).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Source {
+    /// Its address, and its module with the exact version (CALC-41).
+    Constraint {
+        address: String,
+        module: String,
+    },
+    /// A rule of the standard, by its identifier.
+    Rule(&'static str),
+    Code(Code),
+}
+
+/// One reason of a rejection.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reason {
+    pub by: Source,
+    /// The stage of checking that gave it: 2 – 6 (D-93).
+    pub stage: u8,
+    pub entity: Option<Id>,
+    /// The valid time at which it fails.
+    pub at: Option<Time>,
+    /// The part of the action at fault: a property, or a part of the call.
+    pub part: Option<String>,
+    /// In human words, by language; never a value.
+    pub message: BTreeMap<String, String>,
+    /// Of a constraint that could not be computed.
+    pub not_computable: Option<NotComputable>,
+}
+
+/// Why a constraint gave no answer, and where that arose (CALC-28).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NotComputable {
+    pub reason: &'static str,
+    /// May hold values: what a reader sees of it, the read gate says.
+    pub detail: String,
+    pub at: Option<Place>,
+}
+
+impl Reason {
+    pub(crate) fn new(by: Source, stage: u8, why: impl Into<String>) -> Reason {
+        Reason {
+            by,
+            stage,
+            entity: None,
+            at: None,
+            part: None,
+            message: BTreeMap::from([("en".to_owned(), why.into())]),
+            not_computable: None,
+        }
+    }
+
+    pub(crate) fn at(mut self, entity: &Id, at: &Time) -> Reason {
+        self.entity = Some(entity.clone());
+        self.at = Some(at.clone());
+        self
+    }
+
+    pub(crate) fn part(mut self, part: &str) -> Reason {
+        self.part = Some(part.to_owned());
+        self
+    }
+
+    pub fn again(&self) -> Again {
+        match &self.by {
+            Source::Code(c) => c.again(),
+            _ => Again::AfterChange,
+        }
+    }
+}
+
+/// An action rejected, with every reason of the stage it reached.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rejection {
+    /// The order number of the state it was checked against (D-97).
+    pub checked_at: u64,
+    pub reasons: Vec<Reason>,
+    pub warnings: Vec<Warning>,
+}
+
+impl Rejection {
+    /// The heaviest of its reasons.
+    pub fn again(&self) -> Again {
+        let of = self.reasons.iter().map(Reason::again);
+        of.max().unwrap_or(Again::AfterChange)
+    }
+}
+
+/// What is told beside an outcome, and never recorded (D-76, D-99).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Warning {
+    /// A correction was retracted: the value before it holds again.
+    CorrectionRetracted { entity: Id, property: String },
+    /// A required property without a value before the action too.
+    OldGap {
+        entity: Id,
+        property: String,
+        at: Time,
+    },
+    /// A constraint not met before the action either.
+    OldViolation {
+        constraint: String,
+        entity: Id,
+        at: Time,
+    },
+}
+
+impl Warning {
+    pub fn word(&self) -> &'static str {
+        match self {
+            Warning::CorrectionRetracted { .. } => "correction_retracted",
+            Warning::OldGap { .. } => "old_gap",
+            Warning::OldViolation { .. } => "old_violation",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Recorded {
+    pub action: Id,
+    pub position: u64,
+    pub recorded: String,
+    /// The entities created, by their name in the call, in its order.
+    pub new: Vec<(String, Id)>,
+    pub warnings: Vec<Warning>,
+}
+
+/// A fault of the system; nothing the writer did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// `system_error`: not recorded; the same key may be sent again (D-102).
+    System(String),
+    /// `writing_closed`: not recorded (D-240).
+    WritingClosed,
+    /// `recording_unknown`: **it is not known whether this was recorded**;
+    /// sent again with the same key once writing is open, it is recorded
+    /// once (F-32).
+    RecordingUnknown,
+}
+
+impl Fault {
+    pub fn word(&self) -> &'static str {
+        match self {
+            Fault::System(_) => "system_error",
+            Fault::WritingClosed => "writing_closed",
+            Fault::RecordingUnknown => "recording_unknown",
+        }
+    }
+
+    pub fn again(&self) -> Again {
+        match self {
+            Fault::System(_) => Again::AsIs,
+            Fault::WritingClosed => Again::PersonNeeded,
+            Fault::RecordingUnknown => Again::AfterWait,
+        }
+    }
+}
+
+/// The outcome of one action sent.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Answer {
+    Recorded(Recorded),
+    Rejected(Rejection),
+    /// The first result for this request key (D-97). *Not yet:* a key whose
+    /// first result was a rejection, kept with the records of rejections.
+    First {
+        action: Id,
+        position: u64,
+    },
+    /// An action before it was rejected, and the writer chose to stop.
+    NotTried,
+    /// Not an attempt at all (D-92): what is wrong with the request.
+    Door(String),
+    Fault(Fault),
+}
+
+/// Why checking ended without passing.
+#[derive(Debug)]
+pub(crate) enum Stop {
+    Rejected(Vec<Reason>),
+    Door(String),
+    Fault(Fault),
+}
+
+pub(crate) type Checked<T> = Result<T, Stop>;
+
+pub(crate) fn fault(e: impl std::fmt::Display) -> Stop {
+    Stop::Fault(Fault::System(e.to_string()))
+}
+
+impl From<kernel::Error> for Stop {
+    fn from(e: kernel::Error) -> Stop {
+        fault(e)
+    }
+}
+
+impl From<model_store::Error> for Stop {
+    fn from(e: model_store::Error) -> Stop {
+        fault(e)
+    }
+}
+
+impl From<evaluator::Error> for Stop {
+    fn from(e: evaluator::Error) -> Stop {
+        fault(e)
+    }
+}

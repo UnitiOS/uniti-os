@@ -117,7 +117,9 @@ MAIL = {"module": "a/mail", "version": "v1", "uses": {"uniti-base/system": "v1",
 CLUB = {"module": "a/club", "version": "v1", "uses": {"uniti-base/system": "v1", "uniti/party": "v1",
         "uniti-base/permissions": "v1"}, "forms": {}, "applies_to": {"Club": {
             "members": {}, "administrators": {}, "email": {}, "client_kind": {}, "revoked": {}, "used_by": {}}},
-        "content": {"Club": {"form": "concept", "label": {"en": "Club"}, "definition": {"en": "A club."}}}}
+        "content": {"Club": {"form": "concept", "label": {"en": "Club"}, "definition": {"en": "A club."},
+                             "includes": {"en": ["Sport: a football club."]},
+                             "excludes": {"en": ["Shop: a list of regular customers."]}}}}
 
 ALONE: list[dict] = []
 WITH_THE_SHOP = [SHOP]
@@ -148,7 +150,7 @@ def allow(actor: str, when: str, client: str, identifier: str | None, agent: str
     step = call("allow_client", actor, when,
                 client=(client, {"client_name": text("A client"), "identifier": text(identifier)}) if identifier else client,
                 agent=(agent, {"agent_name": text("An agent")}) if agent_new else agent,
-                task=("new_task", {"lives_until": {"instant": until}}))
+                task=(f"task_of_{agent}", {"lives_until": {"instant": until}}))
     if identifier:
         step["entities"]["client"][0]["new"] = True
     if agent_new:

@@ -8,20 +8,61 @@ specification = "specification/spec/3-components/c4-write-gate.md"
 judges = "facts-in"
 
 # The content addresses it relies on (D-84).
-addresses = []
+addresses = [
+    "uniti-base/approvals/approve",
+    "uniti-base/permissions/found",
+    "uniti-base/permissions/may_add_facts_directly",
+    "uniti-base/permissions/may_repair",
+    "uniti-base/system/allow_client",
+    "uniti-base/system/correct_value",
+    "uniti-base/system/installed_application",
+    "uniti-base/system/installed_set",
+    "uniti-base/system/invite",
+    "uniti-base/system/mark_client_kind",
+    "uniti-base/system/register_passkey",
+    "uniti-base/system/retract_value",
+    "uniti-base/system/revoke_passkey",
+    "uniti-base/system/time_zone",
+]
 
 # Its doors, one [[offers]] per door of its door crate, as each is built:
 #   [[offers]]
 #   door = 1
 #   name = "..."
 
+[[offers]]
+door = 1
+name = "Submit"
+
+[[offers]]
+door = 2
+name = "The result by request key"
+
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]
 #   component = "c1-kernel"
 #   doors = [1, 2]
 
+[[uses]]
+component = "c1-kernel"
+doors = [1, 2, 4, 5, 7, 9, 10, 13]
+
+[[uses]]
+component = "c2-model-store"
+doors = [1, 6, 7, 8, 10, 13]
+
+[[uses]]
+component = "c3-evaluator"
+doors = [3, 4]
+
+[[uses]]
+component = "c5-reactions-and-clock"
+doors = [1]
+
 # Its reach outside the process; an empty list means none.
 [reach]
-files = []
+files = [
+    "the operating system's source of random bytes, for new identifiers",
+]
 tables = []
 network = []

@@ -290,6 +290,24 @@ dependencies = [
 [[package]]
 name = "module-lifecycle"
 version = "0.0.0"
+dependencies = [
+ "kernel",
+ "model-store",
+ "module-lifecycle-birth",
+ "reactions-and-clock",
+ "shared",
+ "write-gate",
+]
+
+[[package]]
+name = "module-lifecycle-birth"
+version = "0.0.0"
+dependencies = [
+ "kernel",
+ "model-store",
+ "reactions-and-clock",
+ "write-gate",
+]
 
 [[package]]
 name = "num-bigint"
@@ -421,3 +439,22 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "write-gate"
 version = "0.0.0"
+dependencies = [
+ "evaluator",
+ "kernel",
+ "model-store",
+ "reactions-and-clock",
+ "shared",
+ "write-gate-check",
+]
+
+[[package]]
+name = "write-gate-check"
+version = "0.0.0"
+dependencies = [
+ "evaluator",
+ "kernel",
+ "model-store",
+ "reactions-and-clock",
+ "shared",
+]

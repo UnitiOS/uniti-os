@@ -8,17 +8,47 @@ specification = "specification/spec/3-components/c10-module-lifecycle.md"
 judges = "model-in"
 
 # The content addresses it relies on (D-84).
-addresses = []
+addresses = [
+    "uniti-base/birth",
+    "uniti-base/permissions/found",
+    "uniti-base/system/Organisation",
+    "uniti-base/system/installed_application",
+    "uniti-base/system/installed_set",
+]
 
 # Its doors, one [[offers]] per door of its door crate, as each is built:
 #   [[offers]]
 #   door = 1
 #   name = "..."
 
+[[offers]]
+door = 1
+name = "The set resolver"
+
+[[offers]]
+door = 2
+name = "The birth of a kernel"
+
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]
 #   component = "c1-kernel"
 #   doors = [1, 2]
+
+[[uses]]
+component = "c1-kernel"
+doors = [2, 9, 13]
+
+[[uses]]
+component = "c2-model-store"
+doors = [1, 36, 40, 44, 49]
+
+[[uses]]
+component = "c4-write-gate"
+doors = [1]
+
+[[uses]]
+component = "c5-reactions-and-clock"
+doors = []
 
 # Its reach outside the process; an empty list means none.
 [reach]
