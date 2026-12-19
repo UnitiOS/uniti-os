@@ -107,6 +107,8 @@ pub enum Error {
     /// A range has at least one bound, and both are numbers of one unit,
     /// dates, or instants (D-364).
     NotARange,
+    /// "Plus this action" (D-104) with a recorded time that is no instant.
+    NotATime(String),
 }
 
 impl fmt::Display for Error {
@@ -145,6 +147,7 @@ impl fmt::Display for Error {
                 f,
                 "a range is between numbers of one unit, dates, or instants"
             ),
+            Error::NotATime(t) => write!(f, "{t:?} is not an instant"),
             Error::NotSearchable(p) => write!(f, "{p} is not marked searchable"),
         }
     }

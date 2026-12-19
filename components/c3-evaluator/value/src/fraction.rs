@@ -110,6 +110,21 @@ impl Fraction {
         Some(format!("{sign}{whole}{point}{rest}"))
     }
 
+    /// Whether its decimals end (CALC-21).
+    pub fn ends(&self) -> bool {
+        match self.0 {
+            Small(_, mut d) => {
+                for f in [2, 5] {
+                    while d % f == 0 {
+                        d /= f;
+                    }
+                }
+                d == 1
+            }
+            Large(_) => self.write().is_some(),
+        }
+    }
+
     pub fn is_zero(&self) -> bool {
         matches!(self.0, Small(0, _))
     }
@@ -313,6 +328,7 @@ mod tests {
         let third = f("1000000").div(&f("3")).expect("not by zero");
         assert_eq!(third.add(&third).add(&third), f("1000000"));
         assert_eq!((third.write(), f("1").div(&f("0"))), (None, None));
+        assert!(!third.ends() && f("0.05").ends() && f("-3").ends());
     }
 
     #[test]

@@ -54,7 +54,7 @@ pub use rusqlite::Error;
 pub use search::{Candidate, Match, matches};
 
 /// The version of these tables. Another one is dropped and built again.
-pub const FORMAT: &str = "8";
+pub const FORMAT: &str = "9";
 
 /// The mark of what is still to be written anew.
 const ANEW: &str = "anew";
@@ -97,6 +97,7 @@ const TABLES: &str = "
         PRIMARY KEY (entity, property, position, place)
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS indexed_fact_property ON indexed_fact (property);
+    CREATE INDEX IF NOT EXISTS indexed_fact_valid ON indexed_fact (valid);
     CREATE INDEX IF NOT EXISTS indexed_reference_fact ON indexed_reference (fact);
     CREATE TABLE IF NOT EXISTS indexed_named (
         entity TEXT PRIMARY KEY NOT NULL
@@ -384,6 +385,35 @@ impl Index {
         let mut out = Vec::new();
         while let Some(row) = rows.next()? {
             out.push(read_row(row, entity, property)?);
+        }
+        Ok(out)
+    }
+
+    /// The fact of this identifier, in force or not.
+    pub fn fact(&self, fact: &Id) -> Result<Option<Row>, Error> {
+        let mut q = self.db.prepare(
+            "SELECT id, kind, valid, target, version, position, place, recorded, entity, property
+             FROM indexed_fact WHERE id = ?1",
+        )?;
+        let mut rows = q.query(params![fact.as_str()])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let (entity, property): (String, String) = (row.get(8)?, row.get(9)?);
+        read_row(row, &id(&entity)?, &property).map(Some)
+    }
+
+    /// The valid times written at `day` (`2026-12-20`) or after it, each
+    /// writing once.
+    pub fn valid_from(&self, day: &str) -> Result<Vec<Time>, Error> {
+        let mut q = self
+            .db
+            .prepare("SELECT DISTINCT valid FROM indexed_fact WHERE valid >= ?1")?;
+        let mut rows = q.query(params![day])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            let valid: String = row.get(0)?;
+            out.push(Time::parse(&valid).ok_or_else(|| bad(valid))?);
         }
         Ok(out)
     }

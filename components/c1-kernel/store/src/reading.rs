@@ -4,6 +4,10 @@
 //! fact in force comes with its provenance (CALC-44) and, unless redacted,
 //! its value. Whether a property holds one value or many comes from the
 //! register (D-46), never from the asker.
+//!
+//! **"Plus this action"** (D-104): doors 2 – 5 and 10 may be asked as if one action,
+//! not recorded, followed the last one — a layer for one question, nothing
+//! kept. Its facts are read by the same steps, from the action itself.
 
 use std::collections::HashMap;
 
@@ -45,12 +49,43 @@ pub struct Period {
     pub holding: Vec<Holding>,
 }
 
+/// Whatever was ever recorded: past a break of the chain it is not known.
+const LATEST: AsOf = AsOf::Position(u64::MAX);
+
 /// The rows in force, by their place in `rows`, and whether each is
 /// redacted.
 pub(crate) type InForce = Vec<(usize, bool)>;
 
 /// The actions met while answering, read once each.
 pub(crate) type Frames = HashMap<u64, Action>;
+
+/// What one question reads beside what is recorded: an action not yet
+/// recorded, as if it followed the last one.
+#[derive(Clone, Copy)]
+pub(crate) struct Plus<'a> {
+    pub action: &'a Action,
+    pub position: u64,
+    pub recorded: i64,
+}
+
+impl Plus<'_> {
+    /// Its facts of one property, as the index would give them.
+    pub(crate) fn rows(&self, property: &str, entity: Option<&Id>) -> Vec<(Id, Row)> {
+        let facts = self.action.facts.iter().enumerate();
+        facts
+            .filter(|(_, f)| f.property == property && entity.is_none_or(|e| *e == f.entity))
+            .map(|(place, f)| {
+                let row = Row {
+                    fact: f.clone(),
+                    position: self.position,
+                    recorded: self.recorded,
+                    place,
+                };
+                (f.entity.clone(), row)
+            })
+            .collect()
+    }
+}
 
 impl Kernel {
     pub(crate) fn many(&self, property: &str) -> Result<bool, Error> {
@@ -61,6 +96,34 @@ impl Kernel {
 
     pub(crate) fn rows(&self, entity: &Id, property: &str) -> Result<Vec<Row>, Error> {
         self.index.facts(entity, property).map_err(Error::Index)
+    }
+
+    fn rows_with(
+        &self,
+        plus: Option<&Plus<'_>>,
+        entity: &Id,
+        property: &str,
+    ) -> Result<Vec<Row>, Error> {
+        let mut rows = self.rows(entity, property)?;
+        if let Some(p) = plus {
+            rows.extend(p.rows(property, Some(entity)).into_iter().map(|r| r.1));
+        }
+        Ok(rows)
+    }
+
+    /// The layer of one question; `None` without an action. An action whose
+    /// recorded time cannot be read is no action.
+    pub(crate) fn plus<'a>(&self, action: Option<&'a Action>) -> Result<Option<Plus<'a>>, Error> {
+        let Some(action) = action else {
+            return Ok(None);
+        };
+        let recorded = shared::written::instant_seconds(&action.recorded)
+            .ok_or_else(|| Error::NotATime(action.recorded.clone()))?;
+        Ok(Some(Plus {
+            action,
+            position: self.indexed + 1,
+            recorded,
+        }))
     }
 
     /// The standard's steps over the rows of one entity and property; a value
@@ -101,15 +164,25 @@ impl Kernel {
         row: &Row,
         redacted: bool,
         frames: &mut Frames,
+        plus: Option<&Plus<'_>>,
     ) -> Result<Holding, Error> {
+        let added = plus.filter(|p| p.position == row.position);
         let mut fact = row.fact.clone();
-        if fact.kind.has_value() && !redacted {
+        if redacted {
+            fact.value = None;
+        } else if fact.kind.has_value() && added.is_none() {
             fact.value = Some(self.value(row.position, &fact.id)?);
         }
         let action = match frames.get(&row.position) {
             Some(a) => a.clone(),
             None => {
-                let a = self.provenance(row.position)?;
+                let a = match added {
+                    Some(p) => Action {
+                        facts: Vec::new(),
+                        ..p.action.clone()
+                    },
+                    None => self.provenance(row.position)?,
+                };
                 frames.insert(row.position, a.clone());
                 a
             }
@@ -145,27 +218,64 @@ impl Kernel {
         r: AsOf,
         many: bool,
         frames: &mut Frames,
+        plus: Option<&Plus<'_>>,
     ) -> Result<Vec<Holding>, Error> {
         self.in_force(rows, t, r, many)
             .into_iter()
-            .map(|(i, redacted)| self.holding(&rows[i], redacted, frames))
+            .map(|(i, redacted)| self.holding(&rows[i], redacted, frames, plus))
             .collect()
     }
 
     /// **Door 2 — facts that hold**, for many questions at once: one answer
     /// per question, in the same order (D-45, D-48).
-    pub fn holds(&self, asks: &[Ask]) -> Result<Vec<Vec<Holding>>, Error> {
+    pub fn holds(&self, asks: &[Ask], plus: Option<&Action>) -> Result<Vec<Vec<Holding>>, Error> {
         for a in asks {
             self.ready_at(a.r)?;
         }
+        let plus = self.plus(plus)?;
         let mut frames = Frames::new();
         asks.iter()
             .map(|a| {
                 let many = self.many(&a.property)?;
-                let rows = self.rows(&a.entity, &a.property)?;
-                self.answer(&rows, &a.t, a.r, many, &mut frames)
+                let rows = self.rows_with(plus.as_ref(), &a.entity, &a.property)?;
+                self.answer(&rows, &a.t, a.r, many, &mut frames, plus.as_ref())
             })
             .collect()
+    }
+
+    /// **Door 2, by identifier**: the fact each names, in force or not, with
+    /// its provenance; `None` for one not recorded (B-8).
+    pub fn facts(&self, named: &[Id]) -> Result<Vec<Option<Holding>>, Error> {
+        self.ready_at(LATEST)?;
+        let mut frames = Frames::new();
+        let mut one = |fact: &Id| {
+            let Some(row) = self.index.fact(fact).map_err(Error::Index)? else {
+                return Ok(None);
+            };
+            let redacted =
+                row.fact.kind.has_value() && (self.withheld(fact) || self.redacted(fact)?);
+            self.holding(&row, redacted, &mut frames, None).map(Some)
+        };
+        named.iter().map(&mut one).collect()
+    }
+
+    /// **Door 4, the times alone**: every valid time of a fact later than
+    /// `after`, as it is written, in order (B-8).
+    pub fn later(&self, after: &Time, plus: Option<&Action>) -> Result<Vec<Time>, Error> {
+        self.ready_at(LATEST)?;
+        let seconds = |t: &Time| t.seconds(self.zone_seconds).unwrap_or(i64::MIN);
+        let start = seconds(after);
+        // As written, a time is within a day of the same time in UTC.
+        let day = shared::written::write_date(start.div_euclid(86_400) - 1).unwrap_or_default();
+        let mut out = self.index.valid_from(&day).map_err(Error::Index)?;
+        for f in plus.iter().flat_map(|a| &a.facts) {
+            if !out.contains(&f.valid) {
+                out.push(f.valid.clone());
+            }
+        }
+        out.retain(|t| seconds(t) > start);
+        out.sort_by(|a, b| (seconds(a), a.as_str()).cmp(&(seconds(b), b.as_str())));
+        Ok(out)
     }
 
     /// **Door 5 — the whole entity**: every property of `entity` with facts
@@ -175,14 +285,23 @@ impl Kernel {
         entity: &Id,
         t: &Time,
         r: AsOf,
+        plus: Option<&Action>,
     ) -> Result<Vec<(String, Vec<Holding>)>, Error> {
         self.ready_at(r)?;
+        let plus = self.plus(plus)?;
         let mut frames = Frames::new();
         let mut out = Vec::new();
-        for property in self.index.properties(entity).map_err(Error::Index)? {
+        let mut properties = self.index.properties(entity).map_err(Error::Index)?;
+        if let Some(p) = &plus {
+            let added = p.action.facts.iter().filter(|f| f.entity == *entity);
+            properties.extend(added.map(|f| f.property.clone()));
+            properties.sort();
+            properties.dedup();
+        }
+        for property in properties {
             let many = self.many(&property)?;
-            let rows = self.rows(entity, &property)?;
-            let holding = self.answer(&rows, t, r, many, &mut frames)?;
+            let rows = self.rows_with(plus.as_ref(), entity, &property)?;
+            let holding = self.answer(&rows, t, r, many, &mut frames, plus.as_ref())?;
             if !holding.is_empty() {
                 out.push((property, holding));
             }
@@ -201,10 +320,12 @@ impl Kernel {
         from: &Time,
         until: &Time,
         r: AsOf,
+        plus: Option<&Action>,
     ) -> Result<Vec<Period>, Error> {
         self.ready_at(r)?;
+        let plus = self.plus(plus)?;
         let many = self.many(property)?;
-        let rows = self.rows(entity, property)?;
+        let rows = self.rows_with(plus.as_ref(), entity, property)?;
         let seconds = |t: &Time| t.seconds(self.zone_seconds).unwrap_or(i64::MIN);
         let (start, end) = (seconds(from), seconds(until));
         if start >= end {
@@ -229,7 +350,7 @@ impl Kernel {
             }
             let holding = now
                 .iter()
-                .map(|&(i, redacted)| self.holding(&rows[i], redacted, &mut frames))
+                .map(|&(i, redacted)| self.holding(&rows[i], redacted, &mut frames, plus.as_ref()))
                 .collect::<Result<_, _>>()?;
             out.push(Period { from: t, holding });
             before = Some(now);
@@ -249,22 +370,27 @@ impl Kernel {
         t: &Time,
         r: AsOf,
         properties: Option<&[String]>,
+        plus: Option<&Action>,
     ) -> Result<Vec<Vec<Holding>>, Error> {
         self.ready_at(r)?;
+        let plus = self.plus(plus)?;
         self.every_value_read(t, r, properties)?;
         let mut frames = Frames::new();
         let mut out = Vec::new();
         for target in referred {
             let mut found = Vec::new();
-            let indexed = self.index.referring(target).map_err(Error::Index)?;
+            let mut indexed = self.index.referring(target).map_err(Error::Index)?;
+            if let Some(p) = &plus {
+                refer_too(&mut indexed, p.action, target);
+            }
             for (entity, property, facts) in indexed {
                 if properties.is_some_and(|ps| !ps.contains(&property)) {
                     continue;
                 }
                 let many = self.many(&property)?;
-                let rows = self.rows(&entity, &property)?;
+                let rows = self.rows_with(plus.as_ref(), &entity, &property)?;
                 let points = Value::Reference(target.clone());
-                for h in self.answer(&rows, t, r, many, &mut frames)? {
+                for h in self.answer(&rows, t, r, many, &mut frames, plus.as_ref())? {
                     let refers = h.fact.value.as_ref() == Some(&points);
                     if !h.redacted && refers != facts.contains(&h.fact.id) {
                         return Err(crate::damaged(h.position, &h.fact.id));
@@ -278,4 +404,21 @@ impl Kernel {
         }
         Ok(out)
     }
+}
+
+/// What refers to an entity, with the facts of an action not yet recorded.
+fn refer_too(indexed: &mut Vec<kernel_index::Referring>, action: &Action, target: &Id) {
+    for f in &action.facts {
+        if f.value.as_ref() != Some(&Value::Reference(target.clone())) {
+            continue;
+        }
+        let known = indexed
+            .iter_mut()
+            .find(|(e, p, _)| *e == f.entity && *p == f.property);
+        match known {
+            Some((_, _, facts)) => facts.push(f.id.clone()),
+            None => indexed.push((f.entity.clone(), f.property.clone(), vec![f.id.clone()])),
+        }
+    }
+    indexed.sort();
 }

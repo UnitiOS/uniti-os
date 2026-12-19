@@ -80,6 +80,18 @@ impl Instant {
         written::write_instant(self.seconds.as_whole()?, self.offset)
     }
 
+    /// The whole second it is in, or, between two, the one after (`up`),
+    /// since 1970 in UTC.
+    pub fn second(&self, up: bool) -> i64 {
+        let whole = if up {
+            self.seconds.neg().floor().neg()
+        } else {
+            self.seconds.floor()
+        };
+        // Within the calendar, so it fits.
+        whole.as_whole().unwrap_or_default()
+    }
+
     /// Up to one day of UTC past each end of the calendar, which covers every
     /// offset (F-19). Not whether its own offset can write it: two equal
     /// instants must not differ in what can be computed from them.
@@ -119,6 +131,11 @@ impl Time {
                 offset: zone,
             },
         }
+    }
+
+    /// A date as the start of its day in the zone (VALUE-10).
+    pub fn to_instant(&self, zone: i64) -> Time {
+        Time::Instant(self.instant(zone))
     }
 
     /// Both dates, or both instants.

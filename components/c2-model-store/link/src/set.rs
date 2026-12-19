@@ -193,6 +193,26 @@ pub(crate) struct Linker<'a> {
     pub(crate) findings: Vec<Finding>,
 }
 
+impl<'a> Linker<'a> {
+    /// Over a set already linked, to look its names up again.
+    pub(crate) fn of(set: &Set, store: &[&'a Module]) -> Linker<'a> {
+        let member = |m: &Module| {
+            let address = m.address.as_ref()?;
+            let version = &set.modules.get(address)?.version;
+            (m.version.as_ref() == Some(version)).then(|| address.clone())
+        };
+        let members: BTreeMap<String, &Module> = store
+            .iter()
+            .filter_map(|m| Some((member(m)?, *m)))
+            .collect();
+        Linker {
+            names: members.iter().map(|(a, m)| (a.clone(), names(m))).collect(),
+            members,
+            findings: Vec::new(),
+        }
+    }
+}
+
 impl Linker<'_> {
     pub(crate) fn bad(&mut self, m: &Module, path: &str, check: &'static str, message: String) {
         let f = self.finding(m, path, check, message);

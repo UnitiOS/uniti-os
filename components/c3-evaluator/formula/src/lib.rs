@@ -1,0 +1,19 @@
+//! C3 — Evaluator: **formulas over facts**, and the constraints checked over
+//! them ([C3](../../../../specification/spec/3-components/c3-evaluator.md);
+//! `form/06`).
+
+mod ask;
+mod card;
+mod check;
+mod compute;
+mod facts;
+mod operations;
+mod value;
+mod written;
+
+pub use ask::{Answer, Ask, Asked, compute, questions};
+pub use check::{Checked, NotMet, check};
+pub use value::{Fault, Members, Value};
+
+#[cfg(test)]
+mod tests;

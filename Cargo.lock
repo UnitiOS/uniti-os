@@ -74,6 +74,23 @@ version = "0.0.0"
 [[package]]
 name = "evaluator"
 version = "0.0.0"
+dependencies = [
+ "evaluator-formula",
+ "evaluator-value",
+ "kernel",
+ "model-store",
+ "shared",
+]
+
+[[package]]
+name = "evaluator-formula"
+version = "0.0.0"
+dependencies = [
+ "evaluator-value",
+ "kernel",
+ "model-store",
+ "shared",
+]
 
 [[package]]
 name = "evaluator-value"
@@ -207,6 +224,12 @@ dependencies = [
 [[package]]
 name = "model-store"
 version = "0.0.0"
+dependencies = [
+ "model-store-ir",
+ "model-store-link",
+ "model-store-text",
+ "model-store-versions",
+]
 
 [[package]]
 name = "model-store-check"
@@ -250,6 +273,18 @@ version = "0.0.0"
 dependencies = [
  "shared",
  "unicode-normalization",
+]
+
+[[package]]
+name = "model-store-versions"
+version = "0.0.0"
+dependencies = [
+ "model-store-check",
+ "model-store-ir",
+ "model-store-link",
+ "model-store-read",
+ "model-store-text",
+ "shared",
 ]
 
 [[package]]

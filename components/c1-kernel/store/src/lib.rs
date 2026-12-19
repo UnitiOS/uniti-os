@@ -764,6 +764,12 @@ impl Kernel {
         value_of(&self.values, fact)?.ok_or_else(|| damaged(position, fact))
     }
 
+    /// Whether the value of a fact was destroyed by a redaction.
+    fn redacted(&self, fact: &Id) -> Result<bool, Error> {
+        let kept = self.values.get(&kernel_journal::value_key(fact))?;
+        Ok(matches!(kept, Some(Kept::Redacted)))
+    }
+
     fn json(&self, position: u64, key: String) -> Result<Json, Error> {
         let missing = || Error::ValueMissing {
             position,

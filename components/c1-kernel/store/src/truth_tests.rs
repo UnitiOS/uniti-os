@@ -78,7 +78,7 @@ fn a_break_met_while_running_closes_writing_until_the_whole_chain_holds() {
     // Reading goes on.
     let t = Time::parse("2026-12-01").unwrap();
     assert!(
-        !k.entity(&id(3005), &t, AsOf::Position(5))
+        !k.entity(&id(3005), &t, AsOf::Position(5), None)
             .unwrap()
             .is_empty()
     );
@@ -261,7 +261,7 @@ fn held_as_redacted(k: &Kernel) {
         // Also as known before the redaction (D-231).
         r: AsOf::Position(1),
     };
-    let held = k.holds(&[ask]).unwrap();
+    let held = k.holds(&[ask], None).unwrap();
     assert!(held[0][0].redacted && held[0][0].fact.value.is_none());
 }
 
@@ -325,7 +325,7 @@ fn a_value_redacted_and_not_destroyed_is_withheld() {
     k.scan(|p, a| assert!(p != 1 || a.facts[0].value.is_none()))
         .unwrap();
     let t = Time::parse("2026-12-01").unwrap();
-    let entity = k.entity(&id(3001), &t, AsOf::Position(2));
+    let entity = k.entity(&id(3001), &t, AsOf::Position(2), None);
     assert!(matches!(entity, Err(Error::Behind)));
     other.execute_batch("DROP TRIGGER refuses").unwrap();
     drop(other);
@@ -440,7 +440,7 @@ fn past_a_break_in_a_closed_segment_reading_goes_on() {
     assert!(chain_broken(&k));
     assert_eq!((k.last(), k.state().last), (1, 1));
     let t = Time::parse("2026-12-01").unwrap();
-    let first = k.entity(&id(3001), &t, AsOf::Position(1)).unwrap();
+    let first = k.entity(&id(3001), &t, AsOf::Position(1), None).unwrap();
     assert!(!first.is_empty());
     assert_eq!(k.changes(1, 9).unwrap(), [(1, action(1))]);
 }
@@ -463,7 +463,7 @@ fn the_name(k: &Kernel, r: AsOf) -> Result<Vec<Option<Value>>, Error> {
         t: Time::parse("2026-12-01").unwrap(),
         r,
     };
-    let held = k.holds(&[ask])?.remove(0);
+    let held = k.holds(&[ask], None)?.remove(0);
     Ok(held.into_iter().map(|h| h.fact.value).collect())
 }
 
@@ -529,16 +529,16 @@ fn past_a_break_nothing_old_is_given_as_known_later() {
         AsOf::Instant(i64::MAX),
     ] {
         assert!(late(the_name(&k, r).err()));
-        assert!(late(k.entity(&id(3001), &t, r).err()));
-        assert!(late(k.history(&id(3001), NAME, &t, &t, r).err()));
-        assert!(late(k.referring(&[id(3001)], &t, r, None).err()));
+        assert!(late(k.entity(&id(3001), &t, r, None).err()));
+        assert!(late(k.history(&id(3001), NAME, &t, &t, r, None).err()));
+        assert!(late(k.referring(&[id(3001)], &t, r, None, None).err()));
         let scan = Scan {
             property: NAME.into(),
             t: t.clone(),
             r,
             filter: None,
         };
-        assert!(late(k.with_property(&scan).err()));
+        assert!(late(k.with_property(&scan, None).err()));
     }
     // As known at the last position.
     assert_eq!(sought(&k, "Rahmawati"), 1);
