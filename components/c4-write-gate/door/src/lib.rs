@@ -6,3 +6,57 @@
 //! Specification: `specification/spec/3-components/c4-write-gate.md`, "Its doors".
 //! Each door is a public module `door_<number>`, numbered as in that table,
 //! and listed in `component.toml` (D-324, D-394).
+
+pub use write_gate_check::{
+    Again, Answer, Code, Fault, NotComputable, Reason, Recorded, Rejection, Source, Warning,
+};
+
+/// **Door 1 — submit**: one or several actions, each with its request key →
+/// per action one of the six answers (D-93, D-96, D-97, D-98, D-367).
+/// Whoever calls it has the actor from identity, or is a mechanism with its
+/// own ([`By`](door_1::By)). *As far as slice 1 of stage 1:* persons,
+/// identity's acts, and the birth of a kernel.
+pub mod door_1 {
+    pub use write_gate_check::{After, By, Call, Content, Given, One, Part, Sent};
+
+    use kernel::{Id, Kernel};
+    use model_store::ModelStore;
+    use model_store::door_1::SetResolver;
+    use reactions_and_clock::Clock;
+
+    use crate::{Answer, Fault};
+
+    /// An identifier for an entity the caller creates, where it must be
+    /// known before the action is sent.
+    pub fn identifier() -> Result<Id, Fault> {
+        write_gate_check::identifier()
+    }
+
+    /// One answer per action, in the same order. An answer is **not yet
+    /// filtered** for who reads it (D-98, point 4): the doors pass it through
+    /// the read gate.
+    pub fn submit<R: SetResolver<Kernel>>(
+        kernel: &mut Kernel,
+        graph: &ModelStore,
+        sets: &R,
+        clock: &Clock,
+        by: &By,
+        sent: &[Sent],
+        after: After,
+    ) -> Vec<Answer> {
+        write_gate_check::submit(kernel, graph, sets, clock, by, sent, after)
+    }
+}
+
+/// **Door 2 — the result by request key** (D-28, D-97): `None` for a key
+/// never used, or — *until rejections are kept* — one whose action was
+/// rejected.
+pub mod door_2 {
+    use kernel::{Id, Kernel};
+
+    use crate::{Answer, Fault};
+
+    pub fn by_key(kernel: &Kernel, actor: &Id, key: &str) -> Result<Option<Answer>, Fault> {
+        write_gate_check::by_key(kernel, actor, key)
+    }
+}

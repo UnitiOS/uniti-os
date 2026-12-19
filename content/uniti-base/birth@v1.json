@@ -1,0 +1,13 @@
+{
+  "forms": {
+    "module": "1"
+  },
+  "module": "uniti-base/birth",
+  "uses": {
+    "uniti-base/approvals": "v1",
+    "uniti-base/permissions": "v1",
+    "uniti-base/system": "v1",
+    "uniti/party": "v1"
+  },
+  "version": "v1"
+}

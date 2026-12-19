@@ -6,3 +6,69 @@
 //! Specification: `specification/spec/3-components/c10-module-lifecycle.md`, "Its doors".
 //! Each door is a public module `door_<number>`, numbered as in that table,
 //! and listed in `component.toml` (D-324, D-394).
+
+pub use module_lifecycle_birth::Error;
+
+/// Which module set a kernel uses: the one of the program, given to every
+/// component that asks (B-7).
+pub struct Sets<'a>(module_lifecycle_birth::Sets<'a>);
+
+/// **The program's alone**, when it starts (B-4).
+pub mod start {
+    use model_store::ModelStore;
+
+    use crate::Sets;
+
+    pub fn sets(graph: &ModelStore) -> Sets<'_> {
+        Sets(module_lifecycle_birth::Sets::new(graph))
+    }
+
+    /// Brings the modules shipped with the system into the store (D-350,
+    /// D-366). *Not yet:* only those signed by the home of the base modules
+    /// (D-371; slice 5 of stage 1).
+    pub fn bring_in(graph: &ModelStore, documents: &[&str]) -> Result<(), model_store::Error> {
+        module_lifecycle_birth::bring_in(graph, documents)
+    }
+}
+
+/// **Door 1 — the set resolver** (D-63, D-65): a kernel and a point of
+/// knowing → the fingerprint of the module set it uses. Asked as the graph's
+/// door 1, so that this component may itself call those who ask (B-7).
+pub mod door_1 {
+    use kernel::Kernel;
+    use model_store::door_1::{At, SetFingerprint, SetResolver};
+
+    use crate::{Error, Sets};
+
+    impl SetResolver<Kernel> for Sets<'_> {
+        type Error = Error;
+
+        fn set(&self, kernel: &Kernel, at: At) -> Result<Option<SetFingerprint>, Error> {
+            self.0.set(kernel, at)
+        }
+    }
+}
+
+/// **Door 2 — the birth of a kernel** (D-41, D-88, D-364): a main kernel just
+/// made, and who founds it → the organisation, born by its first action.
+/// Called by identity (C7). *Not yet:* the kernel of an example, and of a
+/// test.
+pub mod door_2 {
+    pub use module_lifecycle_birth::{Born, Founding, NotBorn};
+
+    use kernel::Kernel;
+    use model_store::ModelStore;
+    use reactions_and_clock::Clock;
+
+    use crate::Sets;
+
+    pub fn found(
+        kernel: &mut Kernel,
+        graph: &ModelStore,
+        sets: &Sets<'_>,
+        clock: &Clock,
+        founding: &Founding,
+    ) -> Result<Born, NotBorn> {
+        module_lifecycle_birth::found(kernel, graph, &sets.0, clock, founding)
+    }
+}

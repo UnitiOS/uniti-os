@@ -15,6 +15,10 @@ addresses = []
 #   door = 1
 #   name = "..."
 
+[[offers]]
+door = 1
+name = "The instant"
+
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]
 #   component = "c1-kernel"
