@@ -22,7 +22,7 @@ From [the doors](../../../specification/spec/3-components/c2-model-store/03-door
 
 | Doors | First built in stage |
 |---|---|
-| 1 – 13, 22 – 26, 29 – 30, 33, 35 – 36, 40 – 41, 44, 47 – 49 | **1**, as far as stage 1's capability needs — door 48 for the views of the generated base, door 49 for the birth package brought into the local store (D-350, D-366) |
+| 1 – 13, 22 – 26, 29 – 30, 33, 35 – 36, 40 – 41, 44, 47 – 49 | **1**, as far as stage 1's capability needs — door 48 for the views of the generated base, *B-6:* and the form `view` of the pattern *list*; *B-7:* door 1, the form of the question only; door 49 for the birth package brought into the local store (D-350, D-366) |
 | The others | The stage of the component that calls them (D-322) |
 
 ## By stage

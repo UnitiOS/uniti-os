@@ -1,0 +1,66 @@
+{
+  "form": "1",
+  "frame": {
+    "page": {"model": "uniti-base/system/record_person"},
+    "title": {"text": "Record a person"},
+    "language": "en",
+    "times": {"valid": "2026-12-20T09:00:00+07:00", "known": "2026-12-20T09:00:00+07:00", "now": true},
+    "navigation": [
+      {
+        "name": "uniti/party",
+        "label": {"text": "Party"},
+        "items": [{"label": {"text": "Person"}, "link": {"model": "uniti/party/Person"}}]
+      },
+      {
+        "name": "demo/people-views",
+        "label": {"text": "People"},
+        "items": [{"label": {"text": "Colleagues"}, "link": {"view": "demo/people-views/people"}}]
+      }
+    ]
+  },
+  "pattern": "form",
+  "regions": {
+    "action": "uniti-base/system/record_person",
+    "groups": [
+      {
+        "name": "uniti/party/Person",
+        "label": {"text": "Person"},
+        "card": {
+          "address": "uniti/party/Person",
+          "label": {"text": "Person"},
+          "definition": {"text": "A human being."}
+        },
+        "items": [
+          {
+            "name": "uniti-base/system/person_name",
+            "label": {"text": "Name"},
+            "card": {
+              "address": "uniti-base/system/person_name",
+              "label": {"text": "Name"},
+              "definition": {"text": "A person's name."}
+            },
+            "given": "name",
+            "type": "text",
+            "required": true,
+            "many": false,
+            "first": []
+          },
+          {
+            "name": "uniti-base/system/email",
+            "label": {"text": "E-mail"},
+            "card": {
+              "address": "uniti-base/system/email",
+              "label": {"text": "E-mail"},
+              "definition": {"text": "A person's e-mail address."}
+            },
+            "given": "email",
+            "type": "text",
+            "required": false,
+            "many": false,
+            "first": []
+          }
+        ]
+      }
+    ]
+  }
+}

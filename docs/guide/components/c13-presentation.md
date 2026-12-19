@@ -23,7 +23,7 @@ From [its doors](../../../specification/spec/3-components/c13-presentation/01-co
 | # | Door | First built in stage |
 |---|---|---|
 |  | ***Pages*** |  |
-| 1 | **Compose a page** | **1** — the shell with the generated base, one instant per page, paging and sorting (D-368); **3** — "would be rejected now" (D-368); **7** — view modules and extensions, MCP Apps ([§6](../2-stages.md#stages)) |
+| 1 | **Compose a page** | **1** — the shell with the generated base, one instant per page, paging and sorting (D-368), *B-6:* and one view module of the pattern *list*; **3** — "would be rejected now" (D-368); **7** — view modules and extensions, MCP Apps ([§6](../2-stages.md#stages)) |
 |  | ***Documents issued*** |  |
 | 2 | **Issue a recorded document** | **7** |
 | 3 | **Produce a document again** | **7** — "a document issued and produced again exactly" |
@@ -40,7 +40,7 @@ From [its doors](../../../specification/spec/3-components/c13-presentation/01-co
 
 Each matter below is decided at implementation, with its evidence and stage in [its list](../2-stages.md#matters-decided-at-implementation).
 
-- *From [concept](../../../specification/spec/3-components/c13-presentation/01-concept.md#its-doors), door 1:* the exact form of the page description (D-347).
+- *From [concept](../../../specification/spec/3-components/c13-presentation/01-concept.md#its-doors), door 1:* the exact form of the page description (D-347): its first form in [F-35](../../findings.md), the crate `components/c13-presentation/page/`.
 - *From [concept](../../../specification/spec/3-components/c13-presentation/01-concept.md#its-doors), not doors of presentation:* what tells the doors in that a page changed (D-354).
 - *From [C — formatted text](../../../specification/spec/3-components/c13-presentation/03-text.md#formatted-text):* the exact grammar of the writing of formatted text; the number of the one limit of size for every value of text.
 - *From [C — import and proof](../../../specification/spec/3-components/c13-presentation/03-text.md#import-and-proof), point 1:* how a file is split into clauses — a heuristic, decided at implementation.

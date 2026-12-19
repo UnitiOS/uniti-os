@@ -1,0 +1,237 @@
+//! The writing of a page description.
+
+use shared::json::Json;
+
+use crate::*;
+
+/// The parts that are there, in order.
+fn object<const N: usize>(parts: [(&str, Option<Json>); N]) -> Json {
+    let there = parts
+        .into_iter()
+        .filter_map(|(k, v)| Some((k.to_owned(), v?)));
+    Json::Object(there.collect())
+}
+
+fn text(s: &str) -> Option<Json> {
+    Some(Json::Text(s.to_owned()))
+}
+
+fn list<T>(items: &[T], write: impl Fn(&T) -> Json) -> Option<Json> {
+    Some(Json::List(items.iter().map(write).collect()))
+}
+
+pub fn page(p: &Page) -> Json {
+    let f = &p.frame;
+    let frame = object([
+        ("page", Some(link(&f.page))),
+        ("title", Some(label(&f.title))),
+        ("language", text(&f.language)),
+        ("times", Some(times(&f.times))),
+        ("navigation", list(&f.navigation, |g| group(g, entry))),
+    ]);
+    let (pattern, body) = match &p.body {
+        Body::List(l) => ("list", rows(l)),
+        Body::Detail(d) => ("detail", detail(d)),
+        Body::Form(f) => ("form", form(f)),
+    };
+    object([
+        ("form", text(FORM)),
+        ("frame", Some(frame)),
+        ("pattern", text(pattern)),
+        ("regions", Some(body)),
+    ])
+}
+
+fn times(t: &Times) -> Json {
+    object([
+        ("valid", text(&t.valid)),
+        ("known", text(&t.known)),
+        ("now", Some(Json::YesNo(t.now))),
+    ])
+}
+
+fn link(l: &Link) -> Json {
+    let (model, view) = match &l.to {
+        Address::Model(a) => (text(a), None),
+        Address::View(a) => (None, text(a)),
+    };
+    object([
+        ("model", model),
+        ("view", view),
+        ("on", l.on.as_deref().and_then(text)),
+    ])
+}
+
+fn label(l: &Label) -> Json {
+    object([
+        ("text", text(&l.text)),
+        ("language", l.language.as_deref().and_then(text)),
+    ])
+}
+
+fn card(c: &Card) -> Json {
+    object([
+        ("address", text(&c.address)),
+        ("label", Some(label(&c.label))),
+        ("definition", Some(label(&c.definition))),
+    ])
+}
+
+/// A part's own keys come first, then what it holds.
+fn part<const N: usize>(p: &Part, holds: [(&str, Option<Json>); N]) -> Json {
+    let own = object([
+        ("name", text(&p.name)),
+        ("label", Some(label(&p.label))),
+        ("card", p.card.as_ref().map(card)),
+    ]);
+    match (own, object(holds)) {
+        (Json::Object(mut own), Json::Object(holds)) => {
+            own.extend(holds);
+            Json::Object(own)
+        }
+        (own, _) => own,
+    }
+}
+
+fn group<T>(g: &Group<T>, write: impl Fn(&T) -> Json) -> Json {
+    part(&g.part, [("items", list(&g.items, write))])
+}
+
+fn entry(e: &Entry) -> Json {
+    object([
+        ("label", Some(label(&e.label))),
+        ("link", Some(link(&e.link))),
+    ])
+}
+
+fn action(a: &Action) -> Json {
+    part(&a.part, [("link", Some(link(&a.link)))])
+}
+
+fn rows(l: &List) -> Json {
+    object([
+        ("columns", list(&l.columns, |c| part(c, []))),
+        ("rows", list(&l.rows, row)),
+        ("more", l.more.as_deref().and_then(text)),
+        ("actions", list(&l.actions, action)),
+    ])
+}
+
+fn row(r: &Row) -> Json {
+    object([
+        ("entity", text(&r.entity)),
+        ("link", r.link.as_ref().map(link)),
+        ("cells", list(&r.cells, cell)),
+    ])
+}
+
+fn detail(d: &Detail) -> Json {
+    object([
+        ("entity", text(&d.entity)),
+        ("head", list(&d.head, field)),
+        ("sections", list(&d.sections, |s| group(s, field))),
+        ("related", list(&d.related, related)),
+        ("actions", list(&d.actions, action)),
+    ])
+}
+
+fn field(f: &Field) -> Json {
+    part(&f.part, [("cell", Some(cell(&f.cell)))])
+}
+
+fn related(r: &Related) -> Json {
+    let (there, refused) = match &r.list {
+        Ok(l) => (Some(rows(l)), None),
+        Err(s) => (None, Some(signal(s))),
+    };
+    part(&r.part, [("list", there), ("signal", refused)])
+}
+
+fn form(f: &Form) -> Json {
+    object([
+        ("action", text(&f.action)),
+        ("groups", list(&f.groups, |g| group(g, input))),
+    ])
+}
+
+fn input(i: &Input) -> Json {
+    let (kind, units, choices, concept) = match &i.kind {
+        Kind::Text => ("text", None, None, None),
+        Kind::Number(units) => ("number", list(units, choice), None, None),
+        Kind::YesNo => ("yes_no", None, None, None),
+        Kind::Date => ("date", None, None, None),
+        Kind::Instant => ("instant", None, None, None),
+        Kind::Choice(choices) => ("choice", None, list(choices, choice), None),
+        Kind::Reference(concept) => ("reference", None, None, Some(card(concept))),
+    };
+    part(
+        &i.part,
+        [
+            ("given", text(&i.given)),
+            ("type", text(kind)),
+            ("units", units),
+            ("choices", choices),
+            ("concept", concept),
+            ("required", Some(Json::YesNo(i.required))),
+            ("many", Some(Json::YesNo(i.many))),
+            ("first", list(&i.first, value)),
+        ],
+    )
+}
+
+fn choice(c: &Choice) -> Json {
+    object([
+        ("address", text(&c.address)),
+        ("label", Some(label(&c.label))),
+    ])
+}
+
+/// Exactly one of `values`, `empty`, and `signal`.
+fn cell(c: &Cell) -> Json {
+    match c {
+        Cell::Values(first, more) => {
+            let values = std::iter::once(first).chain(more).map(value).collect();
+            object([("values", Some(Json::List(values)))])
+        }
+        Cell::Empty => object([("empty", Some(Json::YesNo(true)))]),
+        Cell::Signal(s) => object([("signal", Some(signal(s)))]),
+    }
+}
+
+fn signal(s: &Signal) -> Json {
+    let code = match s.code {
+        Code::Closed => "closed",
+        Code::NotComputable => "not_computable",
+    };
+    object([("code", text(code)), ("text", Some(label(&s.text)))])
+}
+
+/// A value under the name of its type.
+fn value(v: &Value) -> Json {
+    match v {
+        Value::Text(t) => object([("text", text(t))]),
+        Value::Number(n, unit) => {
+            object([("number", text(n)), ("unit", unit.as_ref().map(choice))])
+        }
+        Value::YesNo(y) => object([("yes_no", Some(Json::YesNo(*y)))]),
+        Value::Date(d) => object([("date", text(d))]),
+        Value::Instant(i) => object([("instant", text(i))]),
+        Value::Choice(c) => object([("choice", Some(choice(c)))]),
+        Value::Reference(r) => object([("reference", Some(reference(r)))]),
+    }
+}
+
+fn reference(r: &Reference) -> Json {
+    let (title, refused) = match &r.title {
+        Title::Text(t) => (text(t), None),
+        Title::None => (None, None),
+        Title::Signal(s) => (None, Some(signal(s))),
+    };
+    object([
+        ("entity", text(&r.entity)),
+        ("concept", Some(label(&r.concept))),
+        ("title", title),
+        ("signal", refused),
+        ("link", r.link.as_ref().map(link)),
+    ])
+}

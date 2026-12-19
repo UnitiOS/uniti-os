@@ -1,0 +1,68 @@
+{
+  "form": "1",
+  "frame": {
+    "page": {"model": "uniti/party/Person", "on": "5f0c1f0e-3a52-4d0b-9a53-0b6f7c1d2e3f"},
+    "title": {"text": "Budi"},
+    "language": "en",
+    "times": {"valid": "2026-12-20T09:00:00+07:00", "known": "2026-12-20T09:00:00+07:00", "now": true},
+    "navigation": [
+      {
+        "name": "uniti/party",
+        "label": {"text": "Party"},
+        "items": [{"label": {"text": "Person"}, "link": {"model": "uniti/party/Person"}}]
+      },
+      {
+        "name": "demo/people-views",
+        "label": {"text": "People"},
+        "items": [{"label": {"text": "Colleagues"}, "link": {"view": "demo/people-views/people"}}]
+      }
+    ]
+  },
+  "pattern": "detail",
+  "regions": {
+    "entity": "5f0c1f0e-3a52-4d0b-9a53-0b6f7c1d2e3f",
+    "head": [
+      {
+        "name": "uniti-base/system/person_name",
+        "label": {"text": "Name"},
+        "card": {
+          "address": "uniti-base/system/person_name",
+          "label": {"text": "Name"},
+          "definition": {"text": "A person's name."}
+        },
+        "cell": {"values": [{"text": "Budi"}]}
+      }
+    ],
+    "sections": [
+      {
+        "name": "uniti-base/system",
+        "label": {"text": "System"},
+        "items": [
+          {
+            "name": "uniti-base/system/email",
+            "label": {"text": "E-mail"},
+            "card": {
+              "address": "uniti-base/system/email",
+              "label": {"text": "E-mail"},
+              "definition": {"text": "A person's e-mail address."}
+            },
+            "cell": {"empty": true}
+          }
+        ]
+      }
+    ],
+    "related": [
+      {
+        "name": "uniti-base/system/invited",
+        "label": {"text": "Invited"},
+        "card": {
+          "address": "uniti-base/system/invited",
+          "label": {"text": "Invited"},
+          "definition": {"text": "The person an invitation is for."}
+        },
+        "signal": {"code": "closed", "text": {"text": "Closed to you."}}
+      }
+    ],
+    "actions": []
+  }
+}

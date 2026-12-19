@@ -26,6 +26,7 @@ members = [
     "components/c10-module-lifecycle/door",
     "components/c12-read-gate/door",
     "components/c13-presentation/door",
+    "components/c13-presentation/page",
 ]
 
 [workspace.package]

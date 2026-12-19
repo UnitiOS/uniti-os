@@ -15,6 +15,11 @@ addresses = []
 #   door = 1
 #   name = "..."
 
+# The form of the question only; the module lifecycle answers it (D-65, B-7).
+[[offers]]
+door = 1
+name = "The set resolver"
+
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]
 #   component = "c1-kernel"
