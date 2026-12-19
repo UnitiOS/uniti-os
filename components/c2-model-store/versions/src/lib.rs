@@ -31,6 +31,9 @@ pub enum Error {
     Findings(Vec<Finding>),
     /// Another document is stored as this version: `owner/module@v1`.
     Exists(String),
+    /// Not `v1`, `v2`, …, or not the number after the last one stored: what
+    /// it should be, and what it is.
+    Number(String, String),
     /// A module it uses is not stored.
     Missing(String),
     /// No set of this fingerprint was compiled here.
@@ -51,6 +54,7 @@ impl std::fmt::Display for Error {
                 write!(f, "{} findings, the first {first}", found.len())
             }
             Error::Exists(which) => write!(f, "{which} is stored, with another content"),
+            Error::Number(next, is) => write!(f, "the next version is {next}, not {is}"),
             Error::Missing(which) => write!(f, "{which} is not stored"),
             Error::UnknownSet(set) => write!(f, "no module set {set} is compiled"),
         }
@@ -113,6 +117,11 @@ impl Versions {
                 return Err(damaged());
             }
         }
+        for used in versions.values().flat_map(|m| uses(m)) {
+            if !versions.contains_key(&used) {
+                return Err(Error::Missing(name(&used)));
+            }
+        }
         Ok(Versions {
             folder: folder.to_owned(),
             inside: Mutex::new(Inside {
@@ -135,13 +144,18 @@ impl Versions {
         let Some((version, fingerprint)) = head(&module) else {
             return Err(Error::NotADocument("it names no version".into()));
         };
-        let name = |v: &Version| format!("{}@{}", v.0, v.1);
         let mut inside = self.inside();
         if let Some(there) = inside.versions.get(&version) {
             if there.fingerprint.as_deref() == Some(fingerprint) {
                 return Ok(());
             }
             return Err(Error::Exists(name(&version)));
+        }
+        let stored = inside.versions.keys().filter(|v| v.0 == version.0);
+        let last = stored.filter_map(|v| number(&v.1)).max().unwrap_or(0);
+        if number(&version.1) != last.checked_add(1) {
+            let next = format!("{}@v{}", version.0, last.saturating_add(1));
+            return Err(Error::Number(next, version.1));
         }
         let lacks = model_store_check::complete(&module);
         if !lacks.is_empty() {
@@ -158,14 +172,20 @@ impl Versions {
         Ok(())
     }
 
-    /// Confirmed only when the disk holds it, its name included.
+    /// Confirmed only when the disk holds it, its name included; not
+    /// confirmed, it is not left there.
     fn write(&self, name: &str, text: &[u8]) -> io::Result<()> {
-        let waiting = self.folder.join(name).with_extension("tmp");
+        let there = self.folder.join(name);
+        let waiting = there.with_extension("tmp");
         let mut file = File::create(&waiting)?;
         file.write_all(text)?;
         file.sync_all()?;
-        fs::rename(&waiting, self.folder.join(name))?;
-        File::open(&self.folder)?.sync_all()
+        fs::rename(&waiting, &there)?;
+        let held = File::open(&self.folder).and_then(|folder| folder.sync_all());
+        if held.is_err() {
+            fs::remove_file(&there)?;
+        }
+        held
     }
 
     /// The set of these versions and everything they use, the drafts among
@@ -213,14 +233,25 @@ impl Versions {
         Ok((compiled, holes))
     }
 
-    /// A set compiled before.
+    /// A set compiled before, to be used: one with findings never is, since
+    /// a rule that does not compile would be left out without a word.
     pub fn compiled(&self, set: &str) -> Result<Arc<Compiled>, Error> {
         let known = self.inside().sets.get(set).cloned();
-        known.ok_or_else(|| Error::UnknownSet(set.to_owned()))
+        let known = known.ok_or_else(|| Error::UnknownSet(set.to_owned()))?;
+        if !known.set.findings.is_empty() {
+            return Err(Error::Findings(known.set.findings.clone()));
+        }
+        Ok(known)
     }
 }
 
 impl Compiled {
+    /// Every recorded property of the set, as a kernel is told of it.
+    pub fn recorded(&self) -> BTreeMap<Address, model_store_link::Recorded> {
+        let store: Vec<&Module> = self.members.iter().map(Arc::as_ref).collect();
+        model_store_link::recorded(&self.set, &store)
+    }
+
     /// The examples of a module of the set.
     pub fn examples(&self, module: &str) -> BTreeMap<Address, Example> {
         let store: Vec<&Module> = self.members.iter().map(Arc::as_ref).collect();
@@ -234,6 +265,16 @@ fn read(text: &str) -> Result<Module, Error> {
         Ok((_, findings)) => Err(Error::Findings(findings)),
         Err(e) => Err(Error::NotADocument(e.to_string())),
     }
+}
+
+fn name(v: &Version) -> String {
+    format!("{}@{}", v.0, v.1)
+}
+
+/// The number of a version, `v1`, `v2`, …; a draft has none.
+fn number(version: &str) -> Option<u32> {
+    let n: u32 = version.strip_prefix('v')?.parse().ok()?;
+    (format!("v{n}") == version).then_some(n)
 }
 
 fn head(m: &Module) -> Option<(Version, &str)> {

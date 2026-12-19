@@ -8,7 +8,7 @@
 //! (`read_rule.5`) is known at installing.
 
 use crate::set::{Address, Found, Kind, Linker, Set};
-use crate::units::{Measures, measures, written};
+use crate::units::{of_card, written};
 use model_store_ir::{
     Body, Direction, EntityIs, FixedValue, Mode, Module, Powers, TypeKind, Value, Which,
 };
@@ -338,6 +338,59 @@ fn fits(
     fits_resolved(set, p, &v)
 }
 
+impl Set {
+    /// **Whether a value fits its property** (VALUE-2): the rule of the
+    /// standard it breaks, and why. Its names are resolved; what a reference
+    /// points to is not asked (VALUE-16).
+    pub fn fits(&self, property: &str, v: &Value) -> Result<(), (&'static str, String)> {
+        let of = |rule, why: Result<(), String>| why.map_err(|why| (rule, why));
+        let Some(t) = self
+            .properties
+            .get(property)
+            .and_then(|p| p.value_type.as_ref())
+        else {
+            return Err(("VALUE-2", format!("{property} takes no value")));
+        };
+        let kind = match v {
+            Value::Number { .. } | Value::Percent(_) => TypeKind::Number,
+            Value::Text { .. } => TypeKind::Text,
+            Value::YesNo(_) => TypeKind::YesNo,
+            Value::Date(_) => TypeKind::Date,
+            Value::Instant(_) => TypeKind::Instant,
+            Value::Choice(_) | Value::Concept(_) => TypeKind::Choice,
+            Value::Entity(_) => TypeKind::Reference,
+        };
+        if kind != t.kind {
+            let why = format!("{property} does not take this kind of value");
+            return Err(("VALUE-2", why));
+        }
+        match v {
+            Value::Number { number, unit } => {
+                of(
+                    "VALUE-5",
+                    quantity(property, t.quantity.as_ref(), unit.as_ref()),
+                )?;
+                of("VALUE-18", direction(property, t.direction, number))
+            }
+            Value::Choice(_) => of(
+                "VALUE-14",
+                fits_resolved(self, property, &FixedValue::Value(v.clone())),
+            ),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// VALUE-18.
+fn direction(p: &str, of: Option<Direction>, number: &str) -> Result<(), String> {
+    if of == Some(Direction::NoDirection) && number.starts_with('-') {
+        return Err(format!(
+            "{p} has no direction: it is never negative (VALUE-18)"
+        ));
+    }
+    Ok(())
+}
+
 /// A value whose names are resolved fits the property. An entity is given
 /// by its concept; the actor and the one responsible fit any reference.
 fn fits_resolved(set: &Set, p: &str, v: &FixedValue) -> Result<(), String> {
@@ -377,12 +430,7 @@ fn fits_resolved(set: &Set, p: &str, v: &FixedValue) -> Result<(), String> {
             Value::Number { number, unit } => {
                 kind(TypeKind::Number)?;
                 quantity(p, t.quantity.as_ref(), unit.as_ref())?;
-                if t.direction == Some(Direction::NoDirection) && number.starts_with('-') {
-                    return Err(format!(
-                        "{p} has no direction: it is never negative (VALUE-18)"
-                    ));
-                }
-                Ok(())
+                direction(p, t.direction, number)
             }
             Value::Percent(_) => {
                 kind(TypeKind::Number)?;
@@ -400,13 +448,12 @@ fn fits_resolved(set: &Set, p: &str, v: &FixedValue) -> Result<(), String> {
 /// VALUE-5: a number is in a unit of the quantity of its property, and has
 /// none where that has none. A percentage has none.
 fn quantity(p: &str, card: Option<&Powers>, unit: Option<&Powers>) -> Result<(), String> {
-    let card = card.cloned().unwrap_or_default();
     let none = Powers::new();
     let unit = unit.unwrap_or(&none);
-    let found = measures(unit)?;
-    if found == Measures::Quantity(card.clone()) {
+    if of_card(card, unit)? {
         return Ok(());
     }
+    let card = card.unwrap_or(&none);
     Err(if card.is_empty() {
         format!(
             "{p} takes a number without a unit, not one in {}",
@@ -415,7 +462,7 @@ fn quantity(p: &str, card: Option<&Powers>, unit: Option<&Powers>) -> Result<(),
     } else {
         format!(
             "{p} is in {}: the number is in {}",
-            written(&card),
+            written(card),
             written(unit)
         )
     })

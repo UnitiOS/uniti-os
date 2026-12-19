@@ -39,6 +39,6 @@ mod uses;
 mod value;
 mod written;
 
-pub use emit::{examples, plans};
+pub use emit::{Recorded, examples, plans, recorded};
 pub use set::*;
 pub use system::{LinkedActionKind, LinkedEntity, LinkedFixed, LinkedGiven, LinkedReadRule};

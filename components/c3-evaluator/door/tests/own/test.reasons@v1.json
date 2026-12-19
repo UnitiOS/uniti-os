@@ -1,0 +1,849 @@
+{
+ "applies_to": {
+  "Thing": {
+   "next": {},
+   "rate": {},
+   "score": {},
+   "weight": {}
+  }
+ },
+ "content": {
+  "Thing": {
+   "form": "concept"
+  },
+  "around": {
+   "explanation": "Back to itself",
+   "facts": {
+    "recorded": "2026-12-01T09:00:00+07:00",
+    "rows": [
+     {
+      "entity": "a",
+      "label": "back_0",
+      "property": "type",
+      "valid": "2026-11-01",
+      "value": {
+       "concept": "Thing"
+      }
+     },
+     {
+      "entity": "b",
+      "label": "back_1",
+      "property": "type",
+      "valid": "2026-11-01",
+      "value": {
+       "concept": "Thing"
+      }
+     },
+     {
+      "entity": "a",
+      "label": "back_2",
+      "property": "next",
+      "valid": "2026-11-01",
+      "value": {
+       "entity": "b"
+      }
+     },
+     {
+      "entity": "b",
+      "label": "back_3",
+      "property": "next",
+      "valid": "2026-11-01",
+      "value": {
+       "entity": "a"
+      }
+     }
+    ]
+   },
+   "form": "example",
+   "kind": "compute",
+   "questions": [
+    {
+     "R": "2026-12-02",
+     "T": "2026-12-01",
+     "entity": "a",
+     "property": "total",
+     "result": {
+      "not_computable": "cycle"
+     }
+    }
+   ],
+   "title": "Back to itself",
+   "zone": "+07:00"
+  },
+  "cross": {
+   "concept": "Thing",
+   "form": "computed",
+   "formula": {
+    "from": {
+     "op": "this"
+    },
+    "name": "rate",
+    "op": "get"
+   },
+   "result": {
+    "direction": "position",
+    "quantity": {},
+    "type": "number"
+   }
+  },
+  "crossed": {
+   "concept": "Thing",
+   "form": "computed",
+   "formula": {
+    "a": {
+     "op": "value",
+     "value": {
+      "number": "16000",
+      "unit": {
+       "IDR": "1"
+      }
+     }
+    },
+    "b": {
+     "op": "value",
+     "value": {
+      "number": "1",
+      "unit": {
+       "USD": "1"
+      }
+     }
+    },
+    "op": "divide"
+   },
+   "result": {
+    "direction": "position",
+    "quantity": {},
+    "type": "number"
+   }
+  },
+  "holds_two_kilos": {
+   "concept": "Thing",
+   "form": "computed",
+   "formula": {
+    "a": {
+     "op": "value",
+     "value": {
+      "number": "2",
+      "unit": {
+       "kg": "1"
+      }
+     }
+    },
+    "b": {
+     "from": {
+      "op": "this"
+     },
+     "name": "weight",
+     "op": "get"
+    },
+    "op": "in"
+   },
+   "result": {
+    "type": "yes_no"
+   }
+  },
+  "in_order": {
+   "concept": "Thing",
+   "form": "computed",
+   "formula": {
+    "args": [
+     {
+      "from": {
+       "op": "this"
+      },
+      "name": "score",
+      "op": "get"
+     }
+    ],
+    "name": "fold",
+    "named": {
+     "initial": {
+      "op": "value",
+      "value": {
+       "number": "0"
+      }
+     },
+     "order_by": {
+      "bind": [
+       "n"
+      ],
+      "body": {
+       "condition": {
+        "a": {
+         "name": "n",
+         "op": "name"
+        },
+        "b": {
+         "op": "value",
+         "value": {
+          "number": "1"
+         }
+        },
+        "op": "equal"
+       },
+       "else": {
+        "a": {
+         "name": "n",
+         "op": "name"
+        },
+        "b": {
+         "op": "value",
+         "value": {
+          "number": "0"
+         }
+        },
+        "op": "divide"
+       },
+       "op": "if",
+       "then": {
+        "args": [
+         {
+          "op": "value",
+          "value": {
+           "text": "one"
+          }
+         }
+        ],
+        "name": "not_computable",
+        "op": "call"
+       }
+      }
+     },
+     "step": {
+      "bind": [
+       "s",
+       "n"
+      ],
+      "body": {
+       "a": {
+        "name": "s",
+        "op": "name"
+       },
+       "b": {
+        "name": "n",
+        "op": "name"
+       },
+       "op": "add"
+      }
+     }
+    },
+    "op": "call"
+   },
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "next": {
+   "form": "property",
+   "type": {
+    "to": "Thing",
+    "type": "reference"
+   }
+  },
+  "no_order": {
+   "explanation": "Reasons that hang on no order",
+   "facts": {
+    "recorded": "2026-12-01T09:00:00+07:00",
+    "rows": [
+     {
+      "entity": "a",
+      "label": "reasons_0",
+      "property": "type",
+      "valid": "2026-11-01",
+      "value": {
+       "concept": "Thing"
+      }
+     },
+     {
+      "entity": "a",
+      "label": "reasons_1",
+      "property": "score",
+      "valid": "2026-11-02",
+      "value": {
+       "number": "1"
+      }
+     },
+     {
+      "entity": "a",
+      "label": "reasons_2",
+      "property": "score",
+      "valid": "2026-11-03",
+      "value": {
+       "number": "2"
+      }
+     },
+     {
+      "entity": "a",
+      "label": "reasons_3",
+      "property": "score",
+      "valid": "2026-11-04",
+      "value": {
+       "number": "3"
+      }
+     },
+     {
+      "entity": "a",
+      "label": "reasons_4",
+      "property": "weight",
+      "valid": "2026-11-02",
+      "value": {
+       "number": "2",
+       "unit": {
+        "kg": "1"
+       }
+      }
+     },
+     {
+      "entity": "a",
+      "label": "reasons_5",
+      "property": "weight",
+      "valid": "2026-11-03",
+      "value": {
+       "number": "1",
+       "unit": {
+        "g": "1"
+       }
+      }
+     },
+     {
+      "entity": "b",
+      "label": "reasons_6",
+      "property": "type",
+      "valid": "2026-11-01",
+      "value": {
+       "concept": "Thing"
+      }
+     },
+     {
+      "entity": "b",
+      "label": "reasons_7",
+      "property": "score",
+      "valid": "2026-11-02",
+      "value": {
+       "number": "3"
+      }
+     },
+     {
+      "entity": "b",
+      "label": "reasons_8",
+      "property": "score",
+      "valid": "2026-11-03",
+      "value": {
+       "number": "2"
+      }
+     },
+     {
+      "entity": "b",
+      "label": "reasons_9",
+      "property": "score",
+      "valid": "2026-11-04",
+      "value": {
+       "number": "1"
+      }
+     },
+     {
+      "entity": "b",
+      "label": "reasons_10",
+      "property": "weight",
+      "valid": "2026-11-02",
+      "value": {
+       "number": "1",
+       "unit": {
+        "g": "1"
+       }
+      }
+     },
+     {
+      "entity": "b",
+      "label": "reasons_11",
+      "property": "weight",
+      "valid": "2026-11-03",
+      "value": {
+       "number": "2",
+       "unit": {
+        "kg": "1"
+       }
+      }
+     },
+     {
+      "entity": "c",
+      "label": "reasons_12",
+      "property": "type",
+      "valid": "2026-11-01",
+      "value": {
+       "concept": "Thing"
+      }
+     },
+     {
+      "entity": "c",
+      "label": "reasons_13",
+      "property": "score",
+      "valid": "2026-11-02",
+      "value": {
+       "number": "2"
+      }
+     },
+     {
+      "entity": "c",
+      "label": "reasons_14",
+      "property": "score",
+      "valid": "2026-11-03",
+      "value": {
+       "number": "1"
+      }
+     },
+     {
+      "entity": "c",
+      "label": "reasons_15",
+      "property": "score",
+      "valid": "2026-11-04",
+      "value": {
+       "number": "3"
+      }
+     },
+     {
+      "entity": "c",
+      "label": "reasons_16",
+      "property": "weight",
+      "valid": "2026-11-02",
+      "value": {
+       "number": "1",
+       "unit": {
+        "g": "1"
+       }
+      }
+     },
+     {
+      "entity": "c",
+      "label": "reasons_17",
+      "property": "weight",
+      "valid": "2026-11-03",
+      "value": {
+       "number": "2",
+       "unit": {
+        "kg": "1"
+       }
+      }
+     }
+    ]
+   },
+   "form": "example",
+   "kind": "compute",
+   "questions": [
+    {
+     "R": "2026-12-02",
+     "T": "2026-12-01",
+     "entity": "a",
+     "property": "shares",
+     "result": {
+      "not_computable": "unit mismatch"
+     }
+    },
+    {
+     "R": "2026-12-02",
+     "T": "2026-12-01",
+     "entity": "a",
+     "property": "in_order",
+     "result": {
+      "not_computable": "division by zero"
+     }
+    },
+    {
+     "R": "2026-12-02",
+     "T": "2026-12-01",
+     "entity": "a",
+     "property": "unlike_keys",
+     "result": {
+      "not_computable": "unit mismatch"
+     }
+    },
+    {
+     "R": "2026-12-02",
+     "T": "2026-12-01",
+     "entity": "a",
+     "property": "holds_two_kilos",
+     "result": {
+      "not_computable": "unit mismatch"
+     }
+    },
+    {
+     "R": "2026-12-02",
+     "T": "2026-12-01",
+     "entity": "b",
+     "property": "shares",
+     "result": {
+      "not_computable": "unit mismatch"
+     }
+    },
+    {
+     "R": "2026-12-02",
+     "T": "2026-12-01",
+     "entity": "b",
+     "property": "in_order",
+     "result": {
+      "not_computable": "division by zero"
+     }
+    },
+    {
+     "R": "2026-12-02",
+     "T": "2026-12-01",
+     "entity": "b",
+     "property": "unlike_keys",
+     "result": {
+      "not_computable": "unit mismatch"
+     }
+    },
+    {
+     "R": "2026-12-02",
+     "T": "2026-12-01",
+     "entity": "b",
+     "property": "holds_two_kilos",
+     "result": {
+      "not_computable": "unit mismatch"
+     }
+    },
+    {
+     "R": "2026-12-02",
+     "T": "2026-12-01",
+     "entity": "c",
+     "property": "shares",
+     "result": {
+      "not_computable": "unit mismatch"
+     }
+    },
+    {
+     "R": "2026-12-02",
+     "T": "2026-12-01",
+     "entity": "c",
+     "property": "in_order",
+     "result": {
+      "not_computable": "division by zero"
+     }
+    },
+    {
+     "R": "2026-12-02",
+     "T": "2026-12-01",
+     "entity": "c",
+     "property": "unlike_keys",
+     "result": {
+      "not_computable": "unit mismatch"
+     }
+    },
+    {
+     "R": "2026-12-02",
+     "T": "2026-12-01",
+     "entity": "c",
+     "property": "holds_two_kilos",
+     "result": {
+      "not_computable": "unit mismatch"
+     }
+    }
+   ],
+   "title": "Reasons that hang on no order",
+   "zone": "+07:00"
+  },
+  "rate": {
+   "form": "property",
+   "type": {
+    "direction": "position",
+    "quantity": {},
+    "type": "number"
+   }
+  },
+  "rates": {
+   "explanation": "Rates of exchange measure money by money",
+   "facts": {
+    "recorded": "2026-12-01T09:00:00+07:00",
+    "rows": [
+     {
+      "entity": "a",
+      "label": "rates_0",
+      "property": "type",
+      "valid": "2026-11-01",
+      "value": {
+       "concept": "Thing"
+      }
+     },
+     {
+      "entity": "a",
+      "label": "rates_1",
+      "property": "rate",
+      "valid": "2026-11-01",
+      "value": {
+       "number": "16000",
+       "unit": {
+        "IDR": "1",
+        "USD": "-1"
+       }
+      }
+     }
+    ]
+   },
+   "form": "example",
+   "kind": "compute",
+   "questions": [
+    {
+     "R": "2026-12-02",
+     "T": "2026-12-01",
+     "entity": "a",
+     "property": "cross",
+     "result": {
+      "value": {
+       "op": "value",
+       "value": {
+        "number": "16000",
+        "unit": {
+         "IDR": "1",
+         "USD": "-1"
+        }
+       }
+      }
+     }
+    },
+    {
+     "R": "2026-12-02",
+     "T": "2026-12-01",
+     "entity": "a",
+     "property": "crossed",
+     "result": {
+      "value": {
+       "op": "value",
+       "value": {
+        "number": "16000",
+        "unit": {
+         "IDR": "1",
+         "USD": "-1"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "title": "Rates of exchange measure money by money",
+   "zone": "+07:00"
+  },
+  "score": {
+   "form": "property",
+   "type": {
+    "direction": "position",
+    "many": true,
+    "type": "number"
+   }
+  },
+  "shares": {
+   "concept": "Thing",
+   "form": "computed",
+   "formula": {
+    "args": [
+     {
+      "from": {
+       "op": "this"
+      },
+      "name": "score",
+      "op": "get"
+     },
+     {
+      "bind": [
+       "n"
+      ],
+      "body": {
+       "condition": {
+        "a": {
+         "name": "n",
+         "op": "name"
+        },
+        "b": {
+         "op": "value",
+         "value": {
+          "number": "1"
+         }
+        },
+        "op": "equal"
+       },
+       "else": {
+        "op": "value",
+        "value": {
+         "number": "1",
+         "unit": {
+          "kg": "1"
+         }
+        }
+       },
+       "op": "if",
+       "then": {
+        "a": {
+         "name": "n",
+         "op": "name"
+        },
+        "b": {
+         "op": "value",
+         "value": {
+          "number": "3"
+         }
+        },
+        "op": "divide"
+       }
+      }
+     }
+    ],
+    "name": "each",
+    "op": "call"
+   },
+   "result": {
+    "direction": "position",
+    "many": true,
+    "type": "number"
+   }
+  },
+  "total": {
+   "concept": "Thing",
+   "form": "computed",
+   "formula": {
+    "condition": {
+     "args": [
+      {
+       "from": {
+        "op": "this"
+       },
+       "name": "next",
+       "op": "get"
+      }
+     ],
+     "name": "exists",
+     "op": "call"
+    },
+    "else": {
+     "op": "value",
+     "value": {
+      "number": "1"
+     }
+    },
+    "op": "if",
+    "then": {
+     "a": {
+      "op": "value",
+      "value": {
+       "number": "1"
+      }
+     },
+     "b": {
+      "from": {
+       "from": {
+        "op": "this"
+       },
+       "name": "next",
+       "op": "get"
+      },
+      "name": "total",
+      "op": "get"
+     },
+     "op": "add"
+    }
+   },
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "unlike_keys": {
+   "concept": "Thing",
+   "form": "computed",
+   "formula": {
+    "args": [
+     {
+      "from": {
+       "op": "this"
+      },
+      "name": "score",
+      "op": "get"
+     }
+    ],
+    "name": "fold",
+    "named": {
+     "initial": {
+      "op": "value",
+      "value": {
+       "number": "0"
+      }
+     },
+     "order_by": {
+      "bind": [
+       "n"
+      ],
+      "body": {
+       "condition": {
+        "a": {
+         "name": "n",
+         "op": "name"
+        },
+        "b": {
+         "op": "value",
+         "value": {
+          "number": "3"
+         }
+        },
+        "op": "equal"
+       },
+       "else": {
+        "op": "value",
+        "value": {
+         "number": "5"
+        }
+       },
+       "op": "if",
+       "then": {
+        "op": "value",
+        "value": {
+         "number": "3",
+         "unit": {
+          "kg": "1"
+         }
+        }
+       }
+      }
+     },
+     "step": {
+      "bind": [
+       "s",
+       "n"
+      ],
+      "body": {
+       "a": {
+        "name": "s",
+        "op": "name"
+       },
+       "b": {
+        "name": "n",
+        "op": "name"
+       },
+       "op": "add"
+      }
+     }
+    },
+    "op": "call"
+   },
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "weight": {
+   "form": "property",
+   "type": {
+    "direction": "position",
+    "many": true,
+    "quantity": {
+     "mass": "1"
+    },
+    "type": "number"
+   }
+  }
+ },
+ "forms": {},
+ "module": "test/reasons",
+ "uses": {
+  "uniti/unit": "v1"
+ },
+ "version": "v1"
+}

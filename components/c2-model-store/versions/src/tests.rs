@@ -56,6 +56,44 @@ fn what_is_not_whole_is_not_stored() {
     let _ = fs::remove_dir_all(&at);
 }
 
+/// D-366: drafts are never stored, and no version is left out.
+#[test]
+fn a_version_follows_the_one_before_it() {
+    let at = folder("number");
+    let store = Versions::open(&at).expect("a store");
+    for version in ["draft", "v0", "v01", "v2"] {
+        let of = store.store(&document("a/b", version, "", "Thing"));
+        assert!(
+            matches!(of, Err(Error::Number(next, is)) if next == "a/b@v1" && is == version),
+            "{version}"
+        );
+    }
+    for version in ["v1", "v2"] {
+        store
+            .store(&document("a/b", version, "", "Thing"))
+            .expect(version);
+    }
+    let far = store.store(&document("a/b", "v7", "", "Thing"));
+    assert!(matches!(far, Err(Error::Number(next, _)) if next == "a/b@v3"));
+    let _ = fs::remove_dir_all(&at);
+}
+
+/// A set that does not compile whole is never read from.
+#[test]
+fn a_set_with_findings_is_not_used() {
+    let at = folder("findings");
+    let store = Versions::open(&at).expect("a store");
+    let text = document("a/b", "v1", "", "Thing").replace(
+        r#""content":{"#,
+        r#""content":{"rule":{"form":"constraint","concept":"Nothing","condition":{"op":"value","value":{"yes_no":true}}},"#,
+    );
+    let set = store.compile(&[("a/b", "v1")], &[&text]).expect("a set").0;
+    assert!(!set.set.findings.is_empty());
+    let used = store.compiled(&set.set.fingerprint);
+    assert!(matches!(used, Err(Error::Findings(_))));
+    let _ = fs::remove_dir_all(&at);
+}
+
 #[test]
 fn a_file_changed_is_found_at_the_start() {
     let at = folder("changed");

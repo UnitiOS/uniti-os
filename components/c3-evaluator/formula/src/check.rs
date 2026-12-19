@@ -20,7 +20,7 @@ use model_store::door_14::{Address, Plans, Rule, RuleKind};
 
 use crate::compute::{Env, Evaluator};
 use crate::facts::{Facts, TYPE, time};
-use crate::value::{Computed, Fault, Stop, Value, wrong};
+use crate::value::{Computed, Fault, Place, Stop, Value, wrong};
 
 /// A constraint not met (CALC-41).
 #[derive(Clone, Debug, PartialEq)]
@@ -34,7 +34,7 @@ pub struct NotMet {
     /// Its message, by language.
     pub message: BTreeMap<String, String>,
     /// Why, if it could not be computed, or gave nothing.
-    pub reason: Option<(Reason, String)>,
+    pub reason: Option<(Reason, String, Option<Place>)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -55,7 +55,7 @@ pub fn check(kernel: &Kernel, plans: &Plans, action: &Action) -> Result<Checked,
         .and_then(|c| c.run())
         .map_err(|stop| match stop {
             Stop::Fault(f) => f,
-            Stop::Reason { reason, detail } => {
+            Stop::Reason { reason, detail, .. } => {
                 Fault::Wrong(format!("{}: {detail}", reason.written()))
             }
         })
@@ -206,7 +206,9 @@ impl<'a> Check<'a> {
         let reason = match found {
             Ok(Value::YesNo(true)) => return Ok(None),
             Ok(_) => None,
-            Err(Stop::Reason { reason, detail }) => Some((reason, detail)),
+            Err(Stop::Reason { reason, detail, at }) => {
+                Some((reason, detail, at.map(|at| (*at).clone())))
+            }
             Err(fault) => return Err(fault),
         };
         Ok(Some(NotMet {

@@ -15,7 +15,7 @@
 
 use crate::loops::{loops, used_first};
 use crate::set::{Address, Found, Kind, LinkedType, Linker, Set};
-use crate::units::written;
+use crate::units::{of_card, written};
 use crate::uses::{At, Given, Use, levels, recursion};
 use crate::value::{CONTRIBUTION, Clock, Dim, Marks, Num, Part, Passes, Slot, Step, Ty, Val};
 use model_store_ir::{Body, Direction, Module, Node, Powers, TypeKind, Value};
@@ -509,6 +509,8 @@ impl<'a> Rules<'_, 'a> {
                     written(&card)
                 ),
             ),
+            // IDR/USD measures money/money.
+            Dim::Nothing(u) if of_card(t.quantity.as_ref(), u) == Ok(true) => {}
             Dim::Nothing(u) => self.bad(
                 env,
                 want.unit,

@@ -69,21 +69,44 @@ fn same_members(a: &Members, b: &Members, zone: i64) -> Computed<bool> {
         }
         return Ok(true);
     }
-    let mut left: Vec<&Value> = b.of.iter().collect();
+    // With no order, every pair is compared, so that a pair that cannot be
+    // is told whatever order they came in.
+    let mut taken = vec![false; b.of.len()];
+    let (mut all, mut failed) = (true, Vec::new());
     for x in a.of.iter() {
         let mut found = None;
-        for (n, y) in left.iter().enumerate() {
-            if equal(x, y, zone)? {
-                found = Some(n);
-                break;
+        for (n, y) in b.of.iter().enumerate() {
+            match equal(x, y, zone) {
+                Ok(true) if !taken[n] && found.is_none() => found = Some(n),
+                Ok(_) => {}
+                Err(e) => failed.push(e),
             }
         }
         match found {
-            Some(n) => drop(left.remove(n)),
-            None => return Ok(false),
+            Some(n) => taken[n] = true,
+            None => all = false,
         }
     }
-    Ok(true)
+    match failed.is_empty() {
+        true => Ok(all),
+        false => Err(topmost(failed)),
+    }
+}
+
+/// Every one of them, with no order among them: of several that fail, the
+/// topmost reason (CALC-52).
+pub fn every(of: impl Iterator<Item = Computed<Value>>) -> Computed<Vec<Value>> {
+    let (mut values, mut failed) = (Vec::new(), Vec::new());
+    for one in of {
+        match one {
+            Ok(v) => values.push(v),
+            Err(e) => failed.push(e),
+        }
+    }
+    match failed.is_empty() {
+        true => Ok(values),
+        false => Err(topmost(failed)),
+    }
 }
 
 /// The order of two numbers of one unit, two times, or two choices of one
@@ -131,13 +154,19 @@ pub fn arithmetic(op: BinaryOp, a: Value, b: Value) -> Computed<Value> {
 pub fn within(x: &Value, y: &Value, zone: i64) -> Computed<bool> {
     match y.clone().used("`in`")? {
         Value::Range(r) => Ok(r.holds(&x.clone().time("`in` a range")?, zone)),
-        Value::Collection(k) => {
+        Value::Collection(k) if k.ordered => {
             for m in k.of.iter() {
                 if equal(x, m, zone)? {
                     return Ok(true);
                 }
             }
             Ok(false)
+        }
+        // With no order, `x` is compared with every member: otherwise the
+        // one it meets first would decide.
+        Value::Collection(k) => {
+            let same = k.of.iter().map(|m| equal(x, m, zone).map(Value::YesNo));
+            Ok(every(same)?.contains(&Value::YesNo(true)))
         }
         v => wrong(format!(
             "`in` takes a range or a collection, not {}",
@@ -210,14 +239,14 @@ pub fn group(pairs: Vec<(Value, Value)>, ordered: bool, zone: i64) -> Computed<V
     for (member, key) in pairs {
         let mut found = None;
         for (n, (k, _)) in groups.iter().enumerate() {
-            if equal(k, &key, zone)? {
+            // Compared with every key: whichever came first decides nothing.
+            if equal(k, &key, zone)? && found.is_none() {
                 found = Some(n);
-                break;
             }
         }
         match found {
             Some(n) => groups[n].1.push(member),
-            None => groups.push((key.used("group")?, vec![member])),
+            None => groups.push((key, vec![member])),
         }
     }
     let records = groups.into_iter().map(|(key, members)| {
@@ -375,6 +404,31 @@ pub fn sort<T: Clone>(
     out.extend(x);
     out.extend(y);
     Ok(out)
+}
+
+/// Why some two keys cannot be compared, if any cannot: each is held against
+/// one of every kind met before it.
+pub fn unlike<'v>(
+    keys: impl Iterator<Item = &'v Value>,
+    order: &dyn Fn(&Value, &Value) -> Computed<Ordering>,
+) -> Option<Stop> {
+    let entity = |v: &Value| matches!(v, Value::Entity(_));
+    let zero = |v: &Value| matches!(v, Value::Number(n) if n.unit.is_none() && n.value.is_zero());
+    let (mut kinds, mut failed): (Vec<&Value>, Vec<Stop>) = (Vec::new(), Vec::new());
+    // Entities have an order of their own; a zero is compared with any.
+    for key in keys.filter(|v| !entity(v) && !zero(v)) {
+        let mut new = true;
+        for kind in &kinds {
+            match order(kind, key) {
+                Ok(_) => new = false,
+                Err(e) => failed.push(e),
+            }
+        }
+        if new {
+            kinds.push(key);
+        }
+    }
+    (!failed.is_empty()).then(|| topmost(failed))
 }
 
 /// Of several that failed with no order between them: the reason topmost in

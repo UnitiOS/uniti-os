@@ -41,6 +41,25 @@ pub(crate) fn measures(unit: &Powers) -> Result<Measures, String> {
     })
 }
 
+/// Whether a unit is of the quantity a card says (VALUE-5, CALC-24). None
+/// said: no unit. One with nothing left, `money/money` of an exchange rate:
+/// any unit whose quantities cancel, IDR/USD, and none, as IDR/IDR.
+pub(crate) fn of_card(card: Option<&Powers>, unit: &Powers) -> Result<bool, String> {
+    let found = measures(unit)?;
+    Ok(match card {
+        None => unit.is_empty(),
+        Some(card) if card.is_empty() => {
+            let mut sums = Powers::new();
+            for (code, power) in unit {
+                let sum = sums.entry(group(code)?.quantity().to_owned()).or_insert(0);
+                *sum = sum.saturating_add(*power);
+            }
+            sums.values().all(|p| *p == 0)
+        }
+        Some(card) => found == Measures::Quantity(card.clone()),
+    })
+}
+
 /// A unit or a quantity as text, for a finding: `IDR/day`, `money/duration`.
 pub(crate) fn written(powers: &Powers) -> String {
     let side = |above: bool| -> String {

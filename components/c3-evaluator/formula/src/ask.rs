@@ -12,20 +12,29 @@ use model_store::door_16::{Expected, Question};
 
 use crate::compute::{Asker, Env, Evaluator};
 use crate::facts::Facts;
-use crate::value::{Computed, Fault, Stop, Value, wrong};
+use crate::value::{Computed, Fault, Place, Stop, Value, wrong};
 
 /// What a question gives: a value, empty among them, or why there is none.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
     Value(Value),
-    NotComputable { reason: Reason, detail: String },
+    /// With where it arose, if in a rule (CALC-28).
+    NotComputable {
+        reason: Reason,
+        detail: String,
+        at: Option<Place>,
+    },
 }
 
 impl Answer {
     fn of(computed: Computed<Value>) -> Result<Answer, Fault> {
         match computed {
             Ok(v) => Ok(Answer::Value(v)),
-            Err(Stop::Reason { reason, detail }) => Ok(Answer::NotComputable { reason, detail }),
+            Err(Stop::Reason { reason, detail, at }) => Ok(Answer::NotComputable {
+                reason,
+                detail,
+                at: at.map(|at| (*at).clone()),
+            }),
             Err(Stop::Fault(f)) => Err(f),
         }
     }

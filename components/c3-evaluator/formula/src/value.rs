@@ -35,11 +35,25 @@ pub struct Members {
     pub ordered: bool,
 }
 
+/// Where a reason arose (CALC-28): the rule written so, the entity it was
+/// worked out for, and the time facts were read at.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    pub rule: String,
+    pub entity: Option<Id>,
+    pub t: Time,
+}
+
 /// Why no value came out.
 #[derive(Clone, Debug)]
 pub enum Stop {
-    /// A result: not computable, with its reason (CALC-28).
-    Reason { reason: Reason, detail: String },
+    /// A result: not computable, with its reason, and where, as soon as a
+    /// rule is known (CALC-28).
+    Reason {
+        reason: Reason,
+        detail: String,
+        at: Option<Rc<Place>>,
+    },
     /// Not a result.
     Fault(Fault),
 }
@@ -71,10 +85,32 @@ impl std::fmt::Display for Fault {
     }
 }
 
+impl Stop {
+    /// Where it arose, said once: by the innermost that knows.
+    pub fn at(self, place: impl FnOnce() -> Option<Place>) -> Stop {
+        match self {
+            Stop::Reason {
+                reason,
+                detail,
+                at: None,
+            } => Stop::Reason {
+                reason,
+                detail,
+                at: place().map(Rc::new),
+            },
+            told => told,
+        }
+    }
+}
+
 impl From<Failure> for Stop {
     fn from(f: Failure) -> Stop {
         match f {
-            Failure::NotComputable { reason, detail } => Stop::Reason { reason, detail },
+            Failure::NotComputable { reason, detail } => Stop::Reason {
+                reason,
+                detail,
+                at: None,
+            },
             Failure::TooLarge => Stop::Fault(Fault::TooLarge),
         }
     }
@@ -89,8 +125,11 @@ impl From<kernel::Error> for Stop {
 pub type Computed<T> = Result<T, Stop>;
 
 pub fn not<T>(reason: Reason, detail: impl Into<String>) -> Computed<T> {
-    let detail = detail.into();
-    Err(Stop::Reason { reason, detail })
+    Err(Stop::Reason {
+        reason,
+        detail: detail.into(),
+        at: None,
+    })
 }
 
 pub fn wrong<T>(why: impl Into<String>) -> Computed<T> {

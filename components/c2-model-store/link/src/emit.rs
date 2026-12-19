@@ -76,6 +76,38 @@ pub fn examples(
         .collect()
 }
 
+/// What a kernel is told of a recorded property, and a birth of a setting.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recorded {
+    pub many: bool,
+    pub searchable: bool,
+    /// The default of a setting, its choice by its address.
+    pub default: Option<Value>,
+}
+
+/// Every recorded property of the set (doors 36 and 40).
+pub fn recorded(set: &Set, store: &[&Module]) -> BTreeMap<Address, Recorded> {
+    let l = Linker::of(set, store);
+    let mut out = BTreeMap::new();
+    for m in l.members.values() {
+        let e = Emitter::of(&l, m);
+        let module = m.address.as_deref().unwrap_or_default();
+        for (name, card) in m.cards.iter().flatten() {
+            let Body::Property(p) = &card.body else {
+                continue;
+            };
+            let default = p.default.as_ref().filter(|_| p.setting);
+            let one = Recorded {
+                many: p.value_type.as_ref().is_some_and(|t| t.many),
+                searchable: p.searchable,
+                default: default.map(|v| e.value(v)),
+            };
+            out.insert(format!("{module}/{name}"), one);
+        }
+    }
+    out
+}
+
 fn of_type(t: &LinkedType) -> Type {
     Type {
         kind: t.kind,

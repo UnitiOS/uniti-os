@@ -10,6 +10,9 @@ fn folder() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/uniti-base")
 }
 
+/// The birth package: the application that holds them, and nothing else.
+const PACKAGE: &str = "birth@v1.json";
+
 fn base_modules() -> Vec<Module> {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(folder())
         .expect("the folder of the base modules")
@@ -17,9 +20,14 @@ fn base_modules() -> Vec<Module> {
         .filter(|p| p.extension().is_some_and(|x| x == "json"))
         .collect();
     paths.sort();
-    assert_eq!(paths.len(), 3, "System, Permissions, Approvals");
+    assert_eq!(
+        paths.len(),
+        4,
+        "System, Permissions, Approvals, the package"
+    );
     paths
         .iter()
+        .filter(|p| !p.ends_with(PACKAGE))
         .map(|p| {
             let text = std::fs::read_to_string(p).expect("a document");
             let (m, findings) = model_store_read::read_text(&text).expect("a document");
@@ -170,6 +178,34 @@ fn the_base_modules_link_with_the_standards_party() {
     assert!(findings.is_empty(), "{findings:#?}");
     assert_eq!(set.modules.len(), 4);
     assert!(set.action_kinds.len() >= 20, "{}", set.action_kinds.len());
+}
+
+/// The birth package brings every base module and the standard's party, and
+/// has no card of its own.
+#[test]
+fn the_birth_package_holds_them_all() {
+    let Some(party) = party() else { return };
+    let modules = base_modules();
+    let text = std::fs::read_to_string(folder().join(PACKAGE)).expect("the birth package");
+    let (package, findings) = model_store_read::read_text(&text).expect("a document");
+    assert!(findings.is_empty(), "{findings:?}");
+    assert!(model_store_check::complete(&package).is_empty());
+    assert_eq!(package.cards.iter().flatten().count(), 0);
+    let mut store: Vec<&Module> = modules.iter().collect();
+    store.extend([&party, &package]);
+    let set = model_store_link::link(&[("uniti-base/birth", "v1")], &store);
+    assert!(set.findings.is_empty(), "{:?}", set.findings);
+    let every: Vec<&str> = set.modules.keys().map(String::as_str).collect();
+    assert_eq!(
+        every,
+        [
+            "uniti-base/approvals",
+            "uniti-base/birth",
+            "uniti-base/permissions",
+            "uniti-base/system",
+            "uniti/party"
+        ]
+    );
 }
 
 /// No module gives more people the right to repair any value of any module
