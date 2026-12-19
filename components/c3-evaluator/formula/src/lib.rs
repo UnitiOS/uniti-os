@@ -13,7 +13,8 @@ mod written;
 
 pub use ask::{Answer, Ask, Asked, compute, questions};
 pub use check::{Checked, NotMet, check};
-pub use value::{Fault, Members, Value};
+pub use compute::with_room;
+pub use value::{Fault, Members, Place, Value};
 
 #[cfg(test)]
 mod tests;

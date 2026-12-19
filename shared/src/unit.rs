@@ -79,6 +79,54 @@ pub fn place(code: &str) -> Option<usize> {
     UNITS.binary_search_by(|u| u.code.cmp(code)).ok()
 }
 
+/// The parts of a unit as it is shown — `IDR/day`, `cm³/kg` —, each
+/// with its power, in the order of their codes; `None` for one that is not
+/// so shown, not of this list, or with nothing above the line. How a fact writes a unit is not decided
+/// yet (F-19, point 6).
+pub fn shown(s: &str) -> Option<Vec<(&'static str, i64)>> {
+    let mut parts: Vec<(&'static str, i64)> = Vec::new();
+    for (i, between) in s.split('/').enumerate() {
+        for code in between.split('·') {
+            let (code, power) = match (code.strip_suffix('²'), code.strip_suffix('³')) {
+                (Some(code), _) => (code, 2),
+                (_, Some(code)) => (code, 3),
+                _ => (code, 1),
+            };
+            parts.push((
+                UNITS[place(code)?].code,
+                if i == 0 { power } else { -power },
+            ));
+        }
+    }
+    parts.sort_unstable();
+    let twice = parts.windows(2).any(|two| two[0].0 == two[1].0);
+    (!parts.is_empty() && !twice && show(&parts) == s).then_some(parts)
+}
+
+/// A unit as the standard's notation writes it, one way: the codes in their
+/// order, those above the line joined by `·`, each below after its own `/`.
+pub fn show(parts: &[(&str, i64)]) -> String {
+    let name = |(code, p): &(&str, i64)| {
+        let power = match p.unsigned_abs() {
+            1 => "",
+            2 => "²",
+            3 => "³",
+            _ => "^",
+        };
+        format!("{code}{power}")
+    };
+    let above: Vec<String> = parts.iter().filter(|x| x.1 > 0).map(name).collect();
+    let below: String = parts
+        .iter()
+        .filter(|x| x.1 < 0)
+        .map(|x| format!("/{}", name(x)))
+        .collect();
+    match above.is_empty() && !below.is_empty() {
+        true => format!("1{below}"),
+        false => above.join("·") + &below,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,5 +138,18 @@ mod tests {
         }
         assert_eq!(place("d"), None);
         assert_eq!(place("days"), None);
+    }
+
+    #[test]
+    fn a_unit_is_shown_one_way() {
+        for ok in ["IDR", "IDR/day", "cm³/kg", "cm·kg²/day"] {
+            let parts = shown(ok).expect(ok);
+            assert_eq!(show(&parts), ok);
+        }
+        for bad in [
+            "", "1", "day/IDR/", "kg·cm", "IDR·IDR", "days", "IDR/IDR", "IDR^",
+        ] {
+            assert!(shown(bad).is_none(), "{bad}");
+        }
     }
 }

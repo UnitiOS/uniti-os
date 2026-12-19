@@ -8,8 +8,9 @@
 //! | Of members with no order, every one is computed; of several that fail, the topmost reason is told, and for entities that of the first by the tie-breaker (CALC-52) | `members` |
 //! | `before_action` reads the facts without the action being checked (§2.12) | `Env::before` |
 
-use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::cell::{Cell, RefCell};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use evaluator_value::{Reason, Time};
@@ -22,12 +23,46 @@ use crate::ask;
 use crate::card::fits;
 use crate::facts::{self, Facts};
 use crate::operations as op;
-use crate::value::{Computed, Fault, Members, Stop, Value, not, wrong};
+use crate::value::{Computed, Fault, Members, Place, Stop, Value, not, wrong};
 use crate::written::{unit, written};
 
-/// The stack one answer may take, of the two megabytes a thread has at
-/// least: past it the answer is a fault, never a stop of the program.
-const ROOM: usize = 1 << 20;
+/// **How deep one answer may go**: formulas within formulas, through the
+/// rules they use, counted, so that it is the same on every machine (F-39).
+/// Past it the answer is a fault, never a result. A total along a chain of
+/// entities, the simplest there is, takes three for each.
+const DEEPEST: usize = 50_000;
+
+/// The stack that takes, by measure, with as much again: 4 kB for each in a
+/// release, 9 kB in a build for tests.
+const ROOM: usize = if cfg!(debug_assertions) {
+    900 << 20
+} else {
+    400 << 20
+};
+
+thread_local! {
+    /// The stack an answer may use on this thread. A thread not made by
+    /// [`with_room`] has two megabytes at least.
+    static HERE: Cell<usize> = const { Cell::new(1 << 20) };
+}
+
+/// Runs `f`, and all it asks of the evaluator, on a thread with the stack
+/// the deepest answer takes. Its pages are used only as an answer needs
+/// them.
+pub fn with_room<T: Send>(f: impl FnOnce() -> T + Send) -> std::io::Result<T> {
+    std::thread::scope(|s| {
+        let thread = std::thread::Builder::new()
+            .name("evaluator".into())
+            .stack_size(ROOM + (1 << 20))
+            .spawn_scoped(s, || {
+                HERE.set(ROOM);
+                f()
+            })?;
+        Ok(thread
+            .join()
+            .unwrap_or_else(|why| std::panic::resume_unwind(why)))
+    })
+}
 
 /// A question's own values, beside the facts.
 #[derive(Clone, Copy, Default)]
@@ -49,9 +84,15 @@ pub struct Evaluator<'a> {
     pub asker: Asker<'a>,
     /// In an example, the entities by their local names.
     pub names: Option<&'a BTreeMap<String, Id>>,
-    /// Where the stack began.
+    /// Where the stack began, and how deep the answer is.
     base: usize,
+    deep: Cell<usize>,
+    /// The rules being worked out, by entity, and how often each: one that
+    /// is not among them cannot have come back to itself.
+    working: RefCell<HashMap<Working<'a>, usize>>,
 }
+
+type Working<'a> = (&'a str, Option<Id>);
 
 /// A name's value: worked out, or when it is first used.
 #[derive(Clone)]
@@ -126,6 +167,8 @@ impl<'a> Evaluator<'a> {
             asker: Asker::default(),
             names: None,
             base: here(),
+            deep: Cell::new(0),
+            working: RefCell::default(),
         }
     }
 
@@ -138,10 +181,19 @@ impl<'a> Evaluator<'a> {
     }
 
     fn room(&self) -> Computed<()> {
-        if self.base.abs_diff(here()) > ROOM {
+        if self.deep.get() > DEEPEST || self.base.abs_diff(here()) > HERE.get() {
             return Err(Stop::Fault(Fault::TooDeep));
         }
         Ok(())
+    }
+
+    /// The rule being worked out, for whom, and at what time (CALC-28).
+    fn place(env: &Env<'_>) -> Option<Place> {
+        env.frames.as_ref().map(|f| Place {
+            rule: f.rule.to_owned(),
+            entity: f.entity.clone(),
+            t: env.t.clone(),
+        })
     }
 
     /// The places of two choices in the list they share, if its order means
@@ -258,7 +310,6 @@ impl<'a> Evaluator<'a> {
         entity: Option<&Id>,
         args: Vec<Bound<'a>>,
     ) -> Computed<Value> {
-        self.room()?;
         if args.len() != rule.parameters {
             return wrong(format!("{address} takes {} parameters", rule.parameters));
         }
@@ -281,7 +332,10 @@ impl<'a> Evaluator<'a> {
                 return Ok(v);
             }
         }
-        self.no_cycle(env, address, entity, &args)?;
+        let working = (address, entity.cloned());
+        if self.working.borrow().contains_key(&working) {
+            self.no_cycle(env, address, entity, &args)?;
+        }
         let locals = args.iter().fold(None, |outer, value| {
             let value = value.clone();
             Some(Rc::new(Local { value, outer }))
@@ -299,16 +353,29 @@ impl<'a> Evaluator<'a> {
             })),
             open: (rule.kind == RuleKind::Computed { open: true }).then_some(address),
         };
-        let found = self.eval(&inside, &rule.formula)?;
+        *self
+            .working
+            .borrow_mut()
+            .entry(working.clone())
+            .or_default() += 1;
+        let found = self.eval(&inside, &rule.formula);
+        if let Entry::Occupied(mut n) = self.working.borrow_mut().entry(working) {
+            *n.get_mut() -= 1;
+            if *n.get() == 0 {
+                n.remove();
+            }
+        }
+        let found = found?;
         let result = match (rule.kind, &rule.result) {
             (RuleKind::Constraint { .. } | RuleKind::Condition, _) => {
-                Value::YesNo(found.yes_no(address)?)
+                found.yes_no(address).map(Value::YesNo)
             }
-            (RuleKind::Computed { .. }, Some(of)) => fits(address, of, found, true)?,
-            (RuleKind::Helper, Some(of)) => fits(address, of, found, false)?,
+            (RuleKind::Computed { .. }, Some(of)) => fits(address, of, found, true),
+            (RuleKind::Helper, Some(of)) => fits(address, of, found, false),
             // A contribution: held against the card of what it adds to.
-            _ => found,
+            _ => Ok(found),
         };
+        let result = result.map_err(|e| e.at(|| Self::place(&inside)))?;
         // Only what was worked out: a failure may be told otherwise where
         // another rule began.
         if let Some(key) = keep {
@@ -325,8 +392,19 @@ impl<'a> Evaluator<'a> {
         entity: Option<&Id>,
         args: &[Bound<'a>],
     ) -> Computed<()> {
-        let all = |of: &[Bound<'a>]| -> Computed<Vec<Value>> {
-            of.iter().map(|b| self.force(b)).collect()
+        // Two arguments that cannot be computed are the same, so that one
+        // never used makes no failure of its own (CALC-51).
+        let all = |of: &[Bound<'a>]| -> Computed<Vec<Option<Value>>> {
+            let one = |b| match self.force(b) {
+                Ok(v) => Ok(Some(v)),
+                Err(Stop::Reason { .. }) => Ok(None),
+                Err(fault) => Err(fault),
+            };
+            of.iter().map(one).collect()
+        };
+        let told = |rule: &str, entity: Option<&Id>| match entity {
+            Some(e) => format!("{rule} of {}", e.as_str()),
+            None => rule.to_owned(),
         };
         let mut at = env.frames.as_ref();
         while let Some(f) = at {
@@ -334,11 +412,16 @@ impl<'a> Evaluator<'a> {
                 && f.entity.as_ref() == entity
                 && (args.is_empty() || all(&f.args)? == all(args)?)
             {
-                let of = entity.map(Id::as_str).unwrap_or("nothing");
-                return not(
-                    Reason::Cycle,
-                    format!("{address} of {of} comes back to itself"),
-                );
+                // With its chain (CALC-13): from there, back to there.
+                let mut chain = vec![told(address, entity)];
+                let mut by = env.frames.as_ref();
+                while let Some(b) = by.filter(|b| !Rc::ptr_eq(b, f)) {
+                    chain.push(told(b.rule, b.entity.as_ref()));
+                    by = b.by.as_ref();
+                }
+                chain.push(told(address, entity));
+                chain.reverse();
+                return not(Reason::Cycle, chain.join(" → "));
             }
             at = f.by.as_ref();
         }
@@ -352,30 +435,28 @@ impl<'a> Evaluator<'a> {
             return wrong("contributions are read only in the rule of an open property");
         };
         let of = self.plans.rules.get(to).and_then(|r| r.result.as_ref());
-        let (mut out, mut failed) = (Vec::new(), Vec::new());
-        for from in self.plans.contributions.get(to).into_iter().flatten() {
+        let one = |from: &'a String| {
             let (from, rule) = self.named(from)?;
-            let one = self
-                .rule(env, from, rule, env.this.as_ref(), Vec::new())
-                .and_then(|v| match of {
-                    Some(of) => fits(from, of, v, false),
-                    None => Ok(v),
-                });
-            match one {
-                Ok(v) => out.push(v),
-                Err(e) => failed.push(e),
+            let v = self.rule(env, from, rule, env.this.as_ref(), Vec::new())?;
+            match of {
+                Some(of) => fits(from, of, v, false),
+                None => Ok(v),
             }
-        }
-        if !failed.is_empty() {
-            return Err(op::topmost(failed));
-        }
-        Ok(Value::collection(out, false))
+        };
+        let from = self.plans.contributions.get(to).into_iter().flatten();
+        Ok(Value::collection(op::every(from.map(one))?, false))
     }
 
     // Nodes.
 
     pub fn eval(&self, env: &Env<'a>, n: &'a Node) -> Computed<Value> {
-        self.room()?;
+        self.deep.set(self.deep.get() + 1);
+        let found = self.room().and_then(|()| self.node(env, n));
+        self.deep.set(self.deep.get() - 1);
+        found.map_err(|e| e.at(|| Self::place(env)))
+    }
+
+    fn node(&self, env: &Env<'a>, n: &'a Node) -> Computed<Value> {
         match n {
             Node::Value(Written::Entity(e)) => ask::named(self.names, e),
             Node::Value(v) => written(v),
@@ -540,52 +621,66 @@ impl<'a> Evaluator<'a> {
 
     // Collections, and the operations that read facts.
 
+    /// What `body` gives for each member, in their order.
+    ///
+    /// Of members with no order, every one is worked out, and what is told
+    /// of several that fail never hangs on how they came (CALC-52): for
+    /// entities, the reason of the first by the tie-breaker; otherwise the
+    /// topmost.
+    fn of_each(
+        &self,
+        env: &Env<'a>,
+        k: &Members,
+        body: impl Fn(&Value) -> Computed<Value>,
+    ) -> Computed<Vec<Value>> {
+        if k.ordered {
+            return k.of.iter().map(body).collect();
+        }
+        if !entities(k) {
+            return op::every(k.of.iter().map(body));
+        }
+        let (mut values, mut failed) = (Vec::new(), Vec::new());
+        for m in k.of.iter() {
+            match body(m) {
+                Ok(v) => values.push(v),
+                Err(fault @ Stop::Fault(_)) => return Err(fault),
+                Err(e) => failed.push((m, e)),
+            }
+        }
+        match failed.len() {
+            0 => Ok(values),
+            1 => Err(failed.swap_remove(0).1),
+            _ => Err(self.by_tie(env, failed)?.swap_remove(0)),
+        }
+    }
+
+    /// What goes with each entity, in the order of the tie-breaker.
+    fn by_tie<T>(&self, env: &Env<'a>, of: Vec<(&Value, T)>) -> Computed<Vec<T>> {
+        let facts = self.facts(env)?;
+        let mut ties = Vec::with_capacity(of.len());
+        for (m, x) in of {
+            if let Value::Entity(id) = m {
+                ties.push((facts.tie(id, &env.t)?, x));
+            }
+        }
+        ties.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(ties.into_iter().map(|t| t.1).collect())
+    }
+
     /// The members of a collection, each with what a binding gives for it.
     fn members(
         &self,
         env: &Env<'a>,
         of: &'a Node,
-        body: Option<&'a Node>,
+        body: &'a Node,
         what: &str,
     ) -> Computed<(Members, Vec<Value>)> {
         let k = self.eval(env, of)?.members(what)?;
-        let Some(body) = body else {
-            let values = k.of.to_vec();
-            return Ok((k, values));
-        };
-        if k.ordered {
-            let values = k.of.iter().map(|m| self.body(env, body, m));
-            let values = values.collect::<Computed<_>>()?;
-            return Ok((k, values));
-        }
-        let (mut values, mut failed) = (Vec::new(), Vec::new());
-        for m in k.of.iter() {
-            match self.body(env, body, m) {
-                Ok(v) => values.push(v),
-                Err(e) => failed.push((m, e)),
-            }
-        }
-        if failed.is_empty() {
-            return Ok((k, values));
-        }
-        let fault = |e: &Stop| matches!(e, Stop::Fault(_));
-        if failed.len() > 1 && entities(&k) && !failed.iter().any(|f| fault(&f.1)) {
-            // The reason of the first by the tie-breaker.
-            let facts = self.facts(env)?;
-            let mut ties = Vec::new();
-            for (m, e) in failed {
-                if let Value::Entity(id) = m {
-                    ties.push((facts.tie(id, &env.t)?, e));
-                }
-            }
-            ties.sort_by(|a, b| a.0.cmp(&b.0));
-            return Err(ties.swap_remove(0).1);
-        }
-        Err(op::topmost(failed.into_iter().map(|f| f.1).collect()))
+        let values = self.of_each(env, &k, |m| self.body(env, body, m))?;
+        Ok((k, values))
     }
 
-    /// As [`Self::members`], for an operation that uses every value: among
-    /// members with no order, an empty one is told before any other reason.
+    /// The values an operation takes together, every one of them used.
     fn used(
         &self,
         env: &Env<'a>,
@@ -593,14 +688,23 @@ impl<'a> Evaluator<'a> {
         body: Option<&'a Node>,
         what: &str,
     ) -> Computed<Vec<Value>> {
-        let (k, values) = self.members(env, of, body, what)?;
-        if !k.ordered && !entities(&k) && values.iter().any(Value::is_empty) {
-            return not(
-                Reason::EmptyValue,
-                format!("an empty value used for {what}"),
-            );
+        let k = self.eval(env, of)?.members(what)?;
+        let one = |m: &Value| match body {
+            Some(body) => self.body(env, body, m),
+            None => Ok(m.clone()),
+        };
+        if k.ordered {
+            return self.of_each(env, &k, one);
         }
-        Ok(values)
+        if !entities(&k) {
+            // An empty one fails with the others, not after them.
+            return self.of_each(env, &k, |m| one(m)?.used(what));
+        }
+        let values = self.of_each(env, &k, one)?;
+        if !values.iter().any(Value::is_empty) {
+            return Ok(values);
+        }
+        self.by_tie(env, k.of.iter().zip(values).collect())
     }
 
     fn gathered(&self, env: &Env<'a>, n: &'a Node) -> Computed<Value> {
@@ -622,7 +726,7 @@ impl<'a> Evaluator<'a> {
             }
             Node::Each { of, body, merged } => {
                 let what = if *merged { "each_merged" } else { "each" };
-                let (k, values) = self.members(env, of, Some(body), what)?;
+                let (k, values) = self.members(env, of, body, what)?;
                 if !*merged {
                     return Ok(Value::collection(values, k.ordered));
                 }
@@ -633,7 +737,12 @@ impl<'a> Evaluator<'a> {
                 Ok(Value::collection(out, k.ordered))
             }
             Node::Group { of, by } => {
-                let (k, keys) = self.members(env, of, Some(by), "group")?;
+                let (k, keys) = {
+                    let k = self.eval(env, of)?.members("group")?;
+                    let key = |m: &Value| self.body(env, by, m)?.used("group");
+                    let keys = self.of_each(env, &k, key)?;
+                    (k, keys)
+                };
                 let pairs = k.of.iter().cloned().zip(keys).collect();
                 op::group(pairs, k.ordered, self.zone)
             }
@@ -737,10 +846,14 @@ impl<'a> Evaluator<'a> {
 
     fn sorted(&self, env: &Env<'a>, k: &Members, key: &'a Node) -> Computed<Vec<Value>> {
         let facts = self.facts(env)?;
-        let mut keyed = Vec::with_capacity(k.of.len());
-        for (n, m) in k.of.iter().enumerate() {
-            keyed.push((n, m.clone(), self.body(env, key, m)?));
-        }
+        let keys = self.of_each(env, k, |m| self.body(env, key, m)?.used("order_by"))?;
+        let keyed: Vec<(usize, Value, Value)> =
+            k.of.iter()
+                .cloned()
+                .zip(keys)
+                .enumerate()
+                .map(|(n, (m, key))| (n, m, key))
+                .collect();
         let places = |a: &str, b: &str| self.places(a, b);
         let ties = |x: &Id, y: &Id| -> Computed<std::cmp::Ordering> {
             Ok(facts.tie(x, &env.t)?.cmp(&facts.tie(y, &env.t)?))
@@ -764,7 +877,15 @@ impl<'a> Evaluator<'a> {
                 ),
             }
         };
-        let sorted = op::sort(&keyed, &mut compare)?;
+        let sorted = match op::sort(&keyed, &mut compare) {
+            Ok(sorted) => sorted,
+            // Which two met first hangs on how they came: keys that cannot
+            // be compared are told before members that tie.
+            Err(told) => {
+                let first = |a: &Value, b: &Value| op::order(a, b, self.zone, &places);
+                return Err(op::unlike(keyed.iter().map(|k| &k.2), &first).unwrap_or(told));
+            }
+        };
         Ok(sorted.into_iter().map(|(_, m, _)| m).collect())
     }
 }

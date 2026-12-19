@@ -8,7 +8,18 @@ specification = "specification/spec/3-components/c2-model-store/README.md"
 judges = "none"
 
 # The content addresses it relies on (D-84).
-addresses = []
+addresses = [
+    "uniti-base/approvals",
+    "uniti-base/permissions",
+    "uniti-base/system",
+    "uniti-base/system/Agent",
+    "uniti-base/system/OutsideSystem",
+    "uniti-base/system/System",
+    "uniti/party",
+    "uniti/party/Person",
+    "uniti/unit",
+    "uniti/unit/Unit",
+]
 
 # Its doors, one [[offers]] per door of its door crate, as each is built:
 #   [[offers]]
@@ -21,12 +32,40 @@ door = 1
 name = "The set resolver"
 
 [[offers]]
+door = 6
+name = "What applies to an entity"
+
+[[offers]]
+door = 7
+name = "Does a value fit"
+
+[[offers]]
+door = 8
+name = "The declaration of a kind of action"
+
+[[offers]]
+door = 10
+name = "Settings"
+
+[[offers]]
+door = 13
+name = "The kind of an actor"
+
+[[offers]]
 door = 14
 name = "Computing plans"
 
 [[offers]]
 door = 16
 name = "A module's examples"
+
+[[offers]]
+door = 36
+name = "One value or many"
+
+[[offers]]
+door = 40
+name = "The defaults of settings"
 
 [[offers]]
 door = 44

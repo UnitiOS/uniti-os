@@ -11,7 +11,7 @@
 //! (D-65), from the facts the kernel holds; nothing is kept between two
 //! questions yet (kept values: stage 2).
 
-pub use evaluator_formula::{Fault, Members, Value};
+pub use evaluator_formula::{Fault, Members, Place, Value};
 pub use evaluator_value::{Number, Range, Reason, Time};
 
 /// Why a question had no answer at all: never a result, and never taken for
@@ -43,6 +43,17 @@ impl From<model_store::Error> for Error {
 impl From<Fault> for Error {
     fn from(e: Fault) -> Error {
         Error::Computing(e)
+    }
+}
+
+/// **The program's alone**, when it starts (B-4).
+pub mod start {
+    /// Runs `f` — all the program serves — on a thread with the stack that
+    /// the deepest answer takes (F-39). Asked from another thread, the
+    /// evaluator answers as far as a small stack goes, and past it with an
+    /// error.
+    pub fn with_room<T: Send>(f: impl FnOnce() -> T + Send) -> std::io::Result<T> {
+        evaluator_formula::with_room(f)
     }
 }
 

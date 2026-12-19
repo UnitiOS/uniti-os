@@ -4,6 +4,7 @@
 use evaluator_value::{Number, Reason, Time};
 use model_store::door_14::{Direction, Type, TypeKind};
 
+use crate::operations::every;
 use crate::value::{Computed, Value, not, wrong};
 
 /// `last`: the value of a computed property, whose decimals end.
@@ -13,7 +14,10 @@ pub fn fits(address: &str, of: &Type, v: Value, last: bool) -> Computed<Value> {
     }
     let k = v.members(address)?;
     let members = k.of.iter().map(|m| one(address, of, m.clone(), last));
-    Ok(Value::collection(members.collect::<Computed<_>>()?, false))
+    if k.ordered {
+        return Ok(Value::collection(members.collect::<Computed<_>>()?, false));
+    }
+    Ok(Value::collection(every(members)?, false))
 }
 
 fn one(address: &str, of: &Type, v: Value, last: bool) -> Computed<Value> {
@@ -49,9 +53,7 @@ fn number(address: &str, of: &Type, n: &Number, last: bool) -> Computed<()> {
     let Some(direction) = of.direction else {
         return Ok(());
     };
-    let wanted = of.quantity.iter().flatten();
-    let wanted = wanted.map(|(q, p)| (q.as_str(), *p)).collect();
-    if n.unit.quantity().as_ref() != Some(&wanted) {
+    if !n.unit.measures(of.quantity.as_ref()) {
         // A zero without a unit (CALC-55); any other unit the same (F-37).
         let why = format!("{address} gives {n}, not in a unit of the quantity of its card");
         return not(Reason::UnitMismatch, why);

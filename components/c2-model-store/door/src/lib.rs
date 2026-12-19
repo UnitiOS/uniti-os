@@ -79,6 +79,205 @@ pub mod door_1 {
     }
 }
 
+/// The modules of the **configuration layer** this build knows (D-85): what
+/// the mechanisms of the system rest on. Its other modules enter here as
+/// they are written.
+const CONFIGURATION: [&str; 5] = [
+    "uniti-base/system",
+    "uniti-base/permissions",
+    "uniti-base/approvals",
+    "uniti/unit",
+    "uniti/party",
+];
+
+/// **Door 6 — what applies to an entity of a concept**, and what is below
+/// what (D-70). Called by the write gate (C4).
+pub mod door_6 {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use crate::door_1::SetFingerprint;
+    use crate::door_14::Address;
+    use crate::{CONFIGURATION, Error, ModelStore};
+
+    /// Every property that applies to an entity of any of these concepts,
+    /// and whether it is required (CONCEPT-6, CONCEPT-11, CONCEPT-18).
+    pub fn applies(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        concepts: &[&str],
+    ) -> Result<BTreeMap<Address, bool>, Error> {
+        let compiled = graph.0.compiled(set.as_str())?;
+        let mut out = BTreeMap::new();
+        for concept in concepts {
+            for (property, required) in compiled.set.applies_to(concept) {
+                *out.entry(property).or_insert(false) |= required;
+            }
+        }
+        Ok(out)
+    }
+
+    /// The version of the module a concept is of, `owner/module@v1`; `None`
+    /// for no concept of the set.
+    pub fn version(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        concept: &str,
+    ) -> Result<Option<String>, Error> {
+        let compiled = graph.0.compiled(set.as_str())?;
+        let Some(c) = compiled.set.concepts.get(concept) else {
+            return Ok(None);
+        };
+        let of = compiled.set.modules.get(&c.module);
+        Ok(of.map(|m| format!("{}@{}", c.module, m.version)))
+    }
+
+    /// Whether `a` is the concept `b`, or one below it.
+    pub fn is_a(graph: &ModelStore, set: &SetFingerprint, a: &str, b: &str) -> Result<bool, Error> {
+        Ok(graph.0.compiled(set.as_str())?.set.is_a(a, b))
+    }
+
+    /// The concepts of the configuration layer an entity of `concept` is of:
+    /// itself, and those above it (D-85; F-18, F-27).
+    pub fn of_the_configuration(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        concept: &str,
+    ) -> Result<BTreeSet<Address>, Error> {
+        let above = graph.0.compiled(set.as_str())?.set.ancestors(concept);
+        let of = |c: &String| {
+            let module = c.rsplit_once('/').map(|x| x.0);
+            module.is_some_and(|m| CONFIGURATION.contains(&m))
+        };
+        Ok(above.into_iter().filter(of).collect())
+    }
+}
+
+/// **Door 7 — does a value fit its property**: its type, its choice in the
+/// effective list, its unit, its direction (D-44, D-68). Called by the write
+/// gate (C4).
+pub mod door_7 {
+    pub use model_store_ir::{TypeKind, Value};
+    pub use model_store_link::LinkedType;
+
+    use crate::door_1::SetFingerprint;
+    use crate::{Error, ModelStore};
+
+    /// Why it does not.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Misfit {
+        /// The rule of the standard it breaks.
+        pub rule: &'static str,
+        pub why: String,
+    }
+
+    /// What a reference points to is not asked here (VALUE-16).
+    pub fn fits(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        property: &str,
+        value: &Value,
+    ) -> Result<Result<(), Misfit>, Error> {
+        let compiled = graph.0.compiled(set.as_str())?;
+        let found = compiled.set.fits(property, value);
+        Ok(found.map_err(|(rule, why)| Misfit { rule, why }))
+    }
+
+    /// The type of the values a property is recorded with; `None` for one
+    /// computed, or not of the set.
+    pub fn recorded(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        property: &str,
+    ) -> Result<Option<(LinkedType, String)>, Error> {
+        let compiled = graph.0.compiled(set.as_str())?;
+        let Some(p) = compiled.set.properties.get(property) else {
+            return Ok(None);
+        };
+        let Some(of) = p.value_type.clone().filter(|_| !p.computed) else {
+            return Ok(None);
+        };
+        let module = &p.module;
+        let version = compiled.set.modules.get(module).map(|m| &m.version);
+        Ok(version.map(|v| (of, format!("{module}@{v}"))))
+    }
+}
+
+/// **Door 8 — the declaration of a kind of action** (D-71, D-81, D-85), its
+/// names resolved. Called by the write gate (C4), which holds a call against
+/// it and turns the call into facts.
+pub mod door_8 {
+    pub use model_store_ir::{EntityIs, FixedValue, Mode, Which};
+    pub use model_store_link::{
+        LinkedActionKind as ActionKind, LinkedEntity, LinkedFixed, LinkedGiven,
+    };
+
+    use crate::door_1::SetFingerprint;
+    use crate::{Error, ModelStore};
+
+    pub fn kind(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        address: &str,
+    ) -> Result<Option<ActionKind>, Error> {
+        let compiled = graph.0.compiled(set.as_str())?;
+        Ok(compiled.set.action_kinds.get(address).cloned())
+    }
+}
+
+/// **Door 10 — settings** (D-79). Called by the write gate (C4). *Not yet:*
+/// those of a workflow.
+pub mod door_10 {
+    use crate::door_1::SetFingerprint;
+    use crate::{Error, ModelStore};
+
+    /// Whether a property is marked a setting.
+    pub fn is_setting(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        property: &str,
+    ) -> Result<bool, Error> {
+        let compiled = graph.0.compiled(set.as_str())?;
+        let found = compiled.set.properties.get(property);
+        Ok(found.is_some_and(|p| p.setting))
+    }
+}
+
+/// **Door 13 — the kind of an actor** (D-85, D-94): what its types say.
+/// Called by the write gate (C4).
+pub mod door_13 {
+    use crate::door_1::SetFingerprint;
+    use crate::{Error, ModelStore};
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    pub enum Actor {
+        /// Alone responsible: needs no approver (FACT-20).
+        Person,
+        Agent,
+        OutsideSystem,
+        System,
+    }
+
+    const KINDS: [(&str, Actor); 4] = [
+        ("uniti-base/system/Agent", Actor::Agent),
+        ("uniti-base/system/OutsideSystem", Actor::OutsideSystem),
+        ("uniti-base/system/System", Actor::System),
+        ("uniti/party/Person", Actor::Person),
+    ];
+
+    /// `concepts`: those it is of. `None` for one that is none of the four.
+    /// **One that is said to be a person and also another is the other**: it
+    /// is never taken as responsible alone.
+    pub fn actor(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        concepts: &[&str],
+    ) -> Result<Option<Actor>, Error> {
+        let compiled = graph.0.compiled(set.as_str())?;
+        let is = |of: &str| concepts.iter().any(|c| compiled.set.is_a(c, of));
+        Ok(KINDS.iter().find(|(of, _)| is(of)).map(|x| x.1))
+    }
+}
+
 /// **Door 14 — computing plans** of a set: the formula of every rule with
 /// its names resolved, the contributions of every open property (D-73).
 /// Called by the evaluator (C3).
@@ -116,6 +315,60 @@ pub mod door_16 {
         module: &str,
     ) -> Result<BTreeMap<Address, Example>, Error> {
         Ok(graph.0.compiled(set.as_str())?.examples(module))
+    }
+}
+
+/// **Door 36 — what a kernel is told of every recorded property**: one value
+/// or many, searchable or not (D-46, D-70, D-198). Called by the module
+/// lifecycle (C10), for the kernel's register.
+pub mod door_36 {
+    use crate::door_1::SetFingerprint;
+    use crate::door_14::Address;
+    use crate::{Error, ModelStore};
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Property {
+        pub address: Address,
+        pub many: bool,
+        pub searchable: bool,
+    }
+
+    /// The basic property *type* is not among them: it is the standard's own
+    /// (FACT-7).
+    pub fn properties(graph: &ModelStore, set: &SetFingerprint) -> Result<Vec<Property>, Error> {
+        let recorded = graph.0.compiled(set.as_str())?.recorded();
+        let one = |(address, p): (Address, model_store_link::Recorded)| Property {
+            address,
+            many: p.many,
+            searchable: p.searchable,
+        };
+        Ok(recorded.into_iter().map(one).collect())
+    }
+}
+
+/// **Door 40 — the defaults of settings to record at a birth** (D-79, D-88).
+/// Called by the module lifecycle (C10).
+pub mod door_40 {
+    pub use model_store_ir::Value;
+
+    use std::collections::BTreeMap;
+
+    use crate::door_1::SetFingerprint;
+    use crate::door_14::Address;
+    use crate::{Error, ModelStore};
+
+    /// Those that apply to an entity of `concept`: the organisation itself.
+    pub fn defaults(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        concept: &str,
+    ) -> Result<BTreeMap<Address, Value>, Error> {
+        let compiled = graph.0.compiled(set.as_str())?;
+        let applies = compiled.set.applies_to(concept);
+        let applies = |a: &str| applies.iter().any(|(p, _)| p == a);
+        let defaults = compiled.recorded().into_iter();
+        let defaults = defaults.filter_map(|(a, p)| Some((a, p.default?)));
+        Ok(defaults.filter(|(a, _)| applies(a)).collect())
     }
 }
 
