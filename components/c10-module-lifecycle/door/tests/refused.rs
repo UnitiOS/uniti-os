@@ -45,6 +45,34 @@ fn repair(kind: &str, of: &Id, property: &str, given: Option<&str>) -> Content {
     })
 }
 
+fn call<const N: usize>(kind: &str, of: [(&str, &Id, BTreeMap<String, Part>); N]) -> Content {
+    let one = |(role, id, given): (&str, &Id, _)| {
+        let id = Some(id.clone());
+        let one = One {
+            id,
+            given,
+            ..One::default()
+        };
+        (role.to_owned(), vec![one])
+    };
+    Content::Call(Call {
+        kind: kind.into(),
+        valid: None,
+        entities: of.map(one).into(),
+    })
+}
+
+/// What a rule of Permissions says when it refuses.
+fn message(rule: &str) -> BTreeMap<String, String> {
+    let module = include_str!("../../../../content/uniti-base/permissions@v1.json");
+    let module = shared::json::read(module).expect("a document");
+    let rule = module.get("content").and_then(|c| c.get(rule));
+    let words = rule.and_then(|r| r.get("message")?.as_object());
+    let words = words.expect("its message").iter();
+    let word = |(l, w): &(String, shared::json::Json)| Some((l.clone(), w.as_text()?.to_owned()));
+    words.filter_map(word).collect()
+}
+
 #[test]
 fn one_who_may_not_try_learns_nothing() {
     let Some(mut n) = Nusantara::born("learns") else {
@@ -59,8 +87,7 @@ fn one_who_may_not_try_learns_nothing() {
     n.role("allow_direct_writing", &dewi);
 
     // By the kinds that repair, Sari's e-mail is not found out by guessing
-    // it, nor whether she has another detail. By "change a person" it still
-    // is (F-44).
+    // it, nor whether she has another detail.
     for (kind, property, guess) in [
         ("retract_value", EMAIL, Some("wrong@example")),
         ("retract_value", EMAIL, Some("sari@nusantara.example")),
@@ -83,6 +110,80 @@ fn one_who_may_not_try_learns_nothing() {
     let second = || vec![Given::statement(&sari, EMAIL, text("x@example"))];
     let answer = n.facts(&budi, second());
     assert_eq!(refused(&answer), ["no_right_add_facts"]);
+
+    // Nor by "change a person", nor by the general door, nor who may add
+    // facts directly by ending or giving it: a wrong guess and a right one
+    // have one answer, in the words of the rule (F-44).
+    let organisation = n.born.organisation.clone();
+    let change = |part: &str, guess: &str| {
+        let part = (part.to_owned(), Part::Value(text(guess)));
+        let given = BTreeMap::from([part]);
+        call(
+            "uniti-base/system/change_person",
+            [("person", &sari, given)],
+        )
+    };
+    let role = |kind: &str, of: &Id| {
+        let kind = format!("uniti-base/permissions/{kind}");
+        let none = BTreeMap::new;
+        let of = [
+            ("organisation", &organisation, none()),
+            ("person", of, none()),
+        ];
+        call(&kind, of)
+    };
+    let ones = [
+        (
+            "who_changes_a_person",
+            vec![
+                change("email", "wrong@example"),
+                change("email", "sari@nusantara.example"),
+                change("name", "Sari Wulandari"),
+                change("own_language", "id"),
+            ],
+        ),
+        (
+            "who_changes_the_organisation",
+            vec![
+                role("end_direct_writing", &budi),
+                role("end_direct_writing", &dewi),
+                role("allow_direct_writing", &budi),
+                role("allow_direct_writing", &dewi),
+                role("withdraw_direct_writing", &dewi),
+            ],
+        ),
+    ];
+    for (rule, tried) in ones {
+        for content in tried {
+            let asked = format!("{content:?}");
+            let Answer::Rejected(r) = n.send(&budi, None, content) else {
+                panic!("not rejected: {asked}")
+            };
+            let [only] = r.reasons.as_slice() else {
+                panic!("{asked}: {:?}", r.reasons)
+            };
+            let by = Source::Constraint {
+                address: format!("uniti-base/permissions/{rule}"),
+                module: "uniti-base/permissions@v1".into(),
+            };
+            assert_eq!((&only.by, &only.message), (&by, &message(rule)), "{asked}");
+        }
+    }
+    for guess in ["wrong@example", "sari@nusantara.example"] {
+        let guess = vec![Given::statement(&sari, EMAIL, text(guess))];
+        let answer = n.facts(&dewi, guess);
+        assert_eq!(
+            refused(&answer),
+            ["uniti-base/permissions/who_changes_a_person"]
+        );
+    }
+    // They themselves, and an administrator, may.
+    let own = BTreeMap::from([("own_language".to_owned(), Part::Value(text("en")))]);
+    for who in [&budi, &sari] {
+        let one = [("person", &budi, own.clone())];
+        let answer = n.send(who, None, call("uniti-base/system/change_person", one));
+        assert!(matches!(answer, Answer::Recorded(_)), "{answer:?}");
+    }
 
     // One who has the right, named and never asked, opens nothing.
     let answer = n.send(&budi, Some(&dewi), Content::Facts(second()));

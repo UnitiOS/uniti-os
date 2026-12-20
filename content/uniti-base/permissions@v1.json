@@ -4050,7 +4050,7 @@
     "who_changes_a_person": {
       "concept": "Person",
       "definition": {
-        "en": "The name, e-mail, and language of a person already recorded are changed only by an administrator, or by the person themselves, by whatever path: an act of its own, a fact added directly, a kind of action of another module. A new person may be recorded with them. Who acts is asked first: a value erased cannot be compared."
+        "en": "The name, e-mail, and language of a person already recorded are stated only by an administrator, or by the person themselves, by whatever path: an act of its own, a fact added directly, a kind of action of another module. They are compared over their whole history, so that stating the value already there is asked too, and confirms no guess. A new person may be recorded with them. Who acts is asked first: a value erased cannot be compared."
       },
       "form": "constraint",
       "formula": {
@@ -4145,9 +4145,8 @@
             "a": {
               "a": {
                 "a": {
-                  "a": {
-                    "op": "not",
-                    "x": {
+                  "args": [
+                    {
                       "args": [
                         {
                           "from": {
@@ -4157,102 +4156,72 @@
                           "op": "get"
                         }
                       ],
-                      "name": "exists",
-                      "op": "call"
-                    }
-                  },
-                  "b": {
-                    "op": "not",
-                    "x": {
-                      "args": [
-                        {
+                      "name": "history",
+                      "named": {
+                        "in": {
                           "args": [
                             {
-                              "from": {
-                                "op": "this"
-                              },
-                              "name": "person_name",
-                              "op": "get"
+                              "op": "value",
+                              "value": {
+                                "date": "1000-01-01"
+                              }
+                            },
+                            {
+                              "op": "value",
+                              "value": {
+                                "date": "9999-12-31"
+                              }
                             }
                           ],
-                          "name": "before_action",
+                          "name": "range",
                           "op": "call"
                         }
-                      ],
-                      "name": "exists",
+                      },
                       "op": "call"
                     }
-                  },
-                  "op": "and"
+                  ],
+                  "name": "before_action",
+                  "op": "call"
                 },
                 "b": {
-                  "a": {
-                    "a": {
-                      "args": [
-                        {
-                          "from": {
-                            "op": "this"
-                          },
-                          "name": "person_name",
-                          "op": "get"
-                        }
-                      ],
-                      "name": "exists",
-                      "op": "call"
-                    },
-                    "b": {
-                      "args": [
-                        {
-                          "args": [
-                            {
-                              "from": {
-                                "op": "this"
-                              },
-                              "name": "person_name",
-                              "op": "get"
-                            }
-                          ],
-                          "name": "before_action",
-                          "op": "call"
-                        }
-                      ],
-                      "name": "exists",
-                      "op": "call"
-                    },
-                    "op": "and"
-                  },
-                  "b": {
-                    "a": {
+                  "args": [
+                    {
                       "from": {
                         "op": "this"
                       },
                       "name": "person_name",
                       "op": "get"
-                    },
-                    "b": {
+                    }
+                  ],
+                  "name": "history",
+                  "named": {
+                    "in": {
                       "args": [
                         {
-                          "from": {
-                            "op": "this"
-                          },
-                          "name": "person_name",
-                          "op": "get"
+                          "op": "value",
+                          "value": {
+                            "date": "1000-01-01"
+                          }
+                        },
+                        {
+                          "op": "value",
+                          "value": {
+                            "date": "9999-12-31"
+                          }
                         }
                       ],
-                      "name": "before_action",
+                      "name": "range",
                       "op": "call"
-                    },
-                    "op": "equal"
+                    }
                   },
-                  "op": "and"
+                  "op": "call"
                 },
-                "op": "or"
+                "op": "equal"
               },
               "b": {
                 "a": {
-                  "a": {
-                    "op": "not",
-                    "x": {
+                  "args": [
+                    {
                       "args": [
                         {
                           "from": {
@@ -4262,104 +4231,74 @@
                           "op": "get"
                         }
                       ],
-                      "name": "exists",
-                      "op": "call"
-                    }
-                  },
-                  "b": {
-                    "op": "not",
-                    "x": {
-                      "args": [
-                        {
+                      "name": "history",
+                      "named": {
+                        "in": {
                           "args": [
                             {
-                              "from": {
-                                "op": "this"
-                              },
-                              "name": "email",
-                              "op": "get"
+                              "op": "value",
+                              "value": {
+                                "date": "1000-01-01"
+                              }
+                            },
+                            {
+                              "op": "value",
+                              "value": {
+                                "date": "9999-12-31"
+                              }
                             }
                           ],
-                          "name": "before_action",
+                          "name": "range",
                           "op": "call"
                         }
-                      ],
-                      "name": "exists",
+                      },
                       "op": "call"
                     }
-                  },
-                  "op": "and"
+                  ],
+                  "name": "before_action",
+                  "op": "call"
                 },
                 "b": {
-                  "a": {
-                    "a": {
-                      "args": [
-                        {
-                          "from": {
-                            "op": "this"
-                          },
-                          "name": "email",
-                          "op": "get"
-                        }
-                      ],
-                      "name": "exists",
-                      "op": "call"
-                    },
-                    "b": {
-                      "args": [
-                        {
-                          "args": [
-                            {
-                              "from": {
-                                "op": "this"
-                              },
-                              "name": "email",
-                              "op": "get"
-                            }
-                          ],
-                          "name": "before_action",
-                          "op": "call"
-                        }
-                      ],
-                      "name": "exists",
-                      "op": "call"
-                    },
-                    "op": "and"
-                  },
-                  "b": {
-                    "a": {
+                  "args": [
+                    {
                       "from": {
                         "op": "this"
                       },
                       "name": "email",
                       "op": "get"
-                    },
-                    "b": {
+                    }
+                  ],
+                  "name": "history",
+                  "named": {
+                    "in": {
                       "args": [
                         {
-                          "from": {
-                            "op": "this"
-                          },
-                          "name": "email",
-                          "op": "get"
+                          "op": "value",
+                          "value": {
+                            "date": "1000-01-01"
+                          }
+                        },
+                        {
+                          "op": "value",
+                          "value": {
+                            "date": "9999-12-31"
+                          }
                         }
                       ],
-                      "name": "before_action",
+                      "name": "range",
                       "op": "call"
-                    },
-                    "op": "equal"
+                    }
                   },
-                  "op": "and"
+                  "op": "call"
                 },
-                "op": "or"
+                "op": "equal"
               },
               "op": "and"
             },
             "b": {
               "a": {
-                "a": {
-                  "op": "not",
-                  "x": {
+                "args": [
+                  {
                     "args": [
                       {
                         "from": {
@@ -4369,96 +4308,67 @@
                         "op": "get"
                       }
                     ],
-                    "name": "exists",
-                    "op": "call"
-                  }
-                },
-                "b": {
-                  "op": "not",
-                  "x": {
-                    "args": [
-                      {
+                    "name": "history",
+                    "named": {
+                      "in": {
                         "args": [
                           {
-                            "from": {
-                              "op": "this"
-                            },
-                            "name": "own_language",
-                            "op": "get"
+                            "op": "value",
+                            "value": {
+                              "date": "1000-01-01"
+                            }
+                          },
+                          {
+                            "op": "value",
+                            "value": {
+                              "date": "9999-12-31"
+                            }
                           }
                         ],
-                        "name": "before_action",
+                        "name": "range",
                         "op": "call"
                       }
-                    ],
-                    "name": "exists",
+                    },
                     "op": "call"
                   }
-                },
-                "op": "and"
+                ],
+                "name": "before_action",
+                "op": "call"
               },
               "b": {
-                "a": {
-                  "a": {
-                    "args": [
-                      {
-                        "from": {
-                          "op": "this"
-                        },
-                        "name": "own_language",
-                        "op": "get"
-                      }
-                    ],
-                    "name": "exists",
-                    "op": "call"
-                  },
-                  "b": {
-                    "args": [
-                      {
-                        "args": [
-                          {
-                            "from": {
-                              "op": "this"
-                            },
-                            "name": "own_language",
-                            "op": "get"
-                          }
-                        ],
-                        "name": "before_action",
-                        "op": "call"
-                      }
-                    ],
-                    "name": "exists",
-                    "op": "call"
-                  },
-                  "op": "and"
-                },
-                "b": {
-                  "a": {
+                "args": [
+                  {
                     "from": {
                       "op": "this"
                     },
                     "name": "own_language",
                     "op": "get"
-                  },
-                  "b": {
+                  }
+                ],
+                "name": "history",
+                "named": {
+                  "in": {
                     "args": [
                       {
-                        "from": {
-                          "op": "this"
-                        },
-                        "name": "own_language",
-                        "op": "get"
+                        "op": "value",
+                        "value": {
+                          "date": "1000-01-01"
+                        }
+                      },
+                      {
+                        "op": "value",
+                        "value": {
+                          "date": "9999-12-31"
+                        }
                       }
                     ],
-                    "name": "before_action",
+                    "name": "range",
                     "op": "call"
-                  },
-                  "op": "equal"
+                  }
                 },
-                "op": "and"
+                "op": "call"
               },
-              "op": "or"
+              "op": "equal"
             },
             "op": "and"
           },
