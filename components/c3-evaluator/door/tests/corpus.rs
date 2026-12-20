@@ -103,14 +103,20 @@ fn every_example_gives_what_it_expects() {
 
 /// What the standard's examples do not hold: a rate of exchange given by a
 /// computed property, and reasons that hang on no order (CALC-52).
-const OWN: &str = include_str!("own/test.reasons@v1.json");
+const REASONS: &str = include_str!("own/test.reasons@v1.json");
+/// And answers that hang on no order of members that have none, nor on one
+/// of them having no type yet; and what is no rate of exchange (F-40).
+const ORDER: &str = include_str!("own/test.order@v1.json");
 const UNITS: &str =
-    r#"{"applies_to":{},"content":{},"forms":{},"module":"uniti/unit","uses":{},"version":"v1"}"#;
+    r#"{"content":{},"forms":{"module":"1"},"module":"uniti/unit","uses":{},"version":"v1"}"#;
 
 #[test]
 fn the_examples_of_our_own() {
     let at = example::folder("own");
-    let own = [("test.reasons@v1.json".to_owned(), OWN.to_owned())];
+    let own = [
+        ("test.reasons@v1.json".to_owned(), REASONS.to_owned()),
+        ("test.order@v1.json".to_owned(), ORDER.to_owned()),
+    ];
     let problems = example::examples(&at, "own", &own, &[UNITS], &mut run);
     let _ = std::fs::remove_dir_all(&at);
     assert!(problems.is_empty(), "{}", problems.join("\n"));

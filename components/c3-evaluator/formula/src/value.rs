@@ -23,7 +23,7 @@ pub enum Value {
     Kind(Rc<str>),
     Entity(Id),
     Range(Range),
-    Record(Rc<Vec<(Rc<str>, Value)>>),
+    Record(Parts),
     Collection(Members),
     /// `this_action`: its parts are read, it is no value itself.
     Action,
@@ -33,7 +33,28 @@ pub enum Value {
 pub struct Members {
     pub of: Rc<Vec<Value>>,
     pub ordered: bool,
+    nested: usize,
 }
+
+/// The parts of a record, by name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Parts {
+    of: Rc<Vec<(Rc<str>, Value)>>,
+    nested: usize,
+}
+
+impl std::ops::Deref for Parts {
+    type Target = [(Rc<str>, Value)];
+
+    fn deref(&self) -> &Self::Target {
+        &self.of
+    }
+}
+
+/// **How deep a value may be nested**: collections and records within one
+/// another. To compare a value, or to let it go, takes the machine's stack
+/// for each, beyond the count of formulas (F-39).
+pub const NESTED: usize = 100;
 
 /// Where a reason arose (CALC-28): the rule written so, the entity it was
 /// worked out for, and the time facts were read at.
@@ -64,7 +85,8 @@ pub enum Stop {
 pub enum Fault {
     /// A number past the machine's limit (F-19).
     TooLarge,
-    /// Rules using rules deeper than one answer may go.
+    /// Rules using rules, or values within values, deeper than one answer
+    /// may go.
     TooDeep,
     /// The formula, or a fact, is not of the form its card says.
     Wrong(String),
@@ -77,7 +99,9 @@ impl std::fmt::Display for Fault {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Fault::TooLarge => f.write_str("a number too large to compute with"),
-            Fault::TooDeep => f.write_str("rules using one another too deep to compute"),
+            Fault::TooDeep => {
+                f.write_str("rules, or values, within one another too deep to compute")
+            }
             Fault::Wrong(why) => f.write_str(why),
             Fault::NotBuilt(what) => write!(f, "{what} is not computed yet"),
             Fault::Kernel(e) => write!(f, "{e}"),
@@ -156,10 +180,29 @@ impl Value {
     }
 
     pub fn collection(of: Vec<Value>, ordered: bool) -> Value {
+        let nested = 1 + of.iter().map(Value::nested).max().unwrap_or(0);
         Value::Collection(Members {
             of: Rc::new(of),
             ordered,
+            nested,
         })
+    }
+
+    pub fn record(parts: Vec<(Rc<str>, Value)>) -> Value {
+        let nested = parts.iter().map(|(_, v)| v.nested()).max().unwrap_or(0);
+        Value::Record(Parts {
+            of: Rc::new(parts),
+            nested: 1 + nested,
+        })
+    }
+
+    /// How deep it is nested: 0 for one that holds no other.
+    pub fn nested(&self) -> usize {
+        match self {
+            Value::Collection(m) => m.nested,
+            Value::Record(p) => p.nested,
+            _ => 0,
+        }
     }
 
     pub fn is_empty(&self) -> bool {

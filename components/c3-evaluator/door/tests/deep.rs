@@ -9,7 +9,7 @@ use model_store::{door_1::SetFingerprint, door_44};
 
 const OWN: &str = include_str!("own/test.reasons@v1.json");
 const UNITS: &str =
-    r#"{"applies_to":{},"content":{},"forms":{},"module":"uniti/unit","uses":{},"version":"v1"}"#;
+    r#"{"content":{},"forms":{"module":"1"},"module":"uniti/unit","uses":{},"version":"v1"}"#;
 
 fn id(n: usize) -> Id {
     Id::parse(&format!("00000000-0000-4000-8000-{n:012x}")).expect("an identifier")

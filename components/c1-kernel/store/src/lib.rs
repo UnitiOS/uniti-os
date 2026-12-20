@@ -79,7 +79,7 @@ mod writing;
 
 use std::collections::{BTreeSet, HashSet};
 use std::fs::{File, TryLockError};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use kernel_files::Files;
 use kernel_form::{Action, FactKind, Guard, Id, KernelError, Time, WORDS};
@@ -119,11 +119,15 @@ pub struct State {
     pub zone: String,
     /// The position of the last action; 0 for an empty kernel.
     pub last: u64,
+    /// The organisation's folder, where its kernel is kept, and what others
+    /// keep beside it: the record of releases (D-179).
+    pub folder: PathBuf,
 }
 
 /// One organisation's kernel.
 #[derive(Debug)]
 pub struct Kernel {
+    folder: PathBuf,
     journal: Journal,
     values: Values,
     index: Index,
@@ -235,6 +239,7 @@ impl Kernel {
         }
         let files = Files::open(&folder.join(ATTACHMENTS), &folder.join(FILES))?;
         let mut kernel = Kernel {
+            folder: folder.to_owned(),
             journal,
             values,
             index,
@@ -322,6 +327,7 @@ impl Kernel {
             writing_closed: self.closed().cloned(),
             zone: self.zone.clone(),
             last: self.last(),
+            folder: self.folder.clone(),
         }
     }
 

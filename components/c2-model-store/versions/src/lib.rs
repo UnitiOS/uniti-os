@@ -75,6 +75,8 @@ pub struct Compiled {
     pub set: Set,
     pub plans: Arc<Plans>,
     members: Vec<Arc<Module>>,
+    /// What could not be read of a draft among them: left out of the set.
+    unread: Vec<Finding>,
 }
 
 type Version = (String, String);
@@ -92,7 +94,10 @@ pub struct Versions {
 
 impl Versions {
     /// The store in `folder`, made if it is not there. Every version is read
-    /// and held against its fingerprint.
+    /// and held against its fingerprint, and none may be missing: neither
+    /// one that is used, nor one before another of its module. *The last of
+    /// a module, lost and used by none, is not seen here:* the kernel's facts
+    /// name it, and then no set is found for them.
     pub fn open(folder: &Path) -> Result<Versions, Error> {
         fs::create_dir_all(folder)?;
         let mut versions = BTreeMap::new();
@@ -117,7 +122,12 @@ impl Versions {
                 return Err(damaged());
             }
         }
-        for used in versions.values().flat_map(|m| uses(m)) {
+        let before = |(address, version): &Version| {
+            let last = number(version)?.checked_sub(1)?;
+            (last > 0).then(|| (address.clone(), format!("v{last}")))
+        };
+        let used = versions.values().flat_map(|m| uses(m));
+        for used in used.chain(versions.keys().filter_map(before)) {
             if !versions.contains_key(&used) {
                 return Err(Error::Missing(name(&used)));
             }
@@ -198,14 +208,18 @@ impl Versions {
     ) -> Result<(Arc<Compiled>, Vec<Finding>), Error> {
         let mut versions = self.inside().versions.clone();
         let mut holes = Vec::new();
+        let mut half: BTreeMap<Version, Vec<Finding>> = BTreeMap::new();
         for text in drafts {
             let (module, findings) = model_store_read::read_text(text)
                 .map_err(|e| Error::NotADocument(e.to_string()))?;
-            holes.extend(findings);
+            holes.extend(findings.iter().cloned());
             holes.extend(model_store_check::complete(&module));
             let Some((version, _)) = head(&module) else {
                 return Err(Error::NotADocument("it names no version".into()));
             };
+            if !findings.is_empty() {
+                half.insert(version.clone(), findings);
+            }
             versions.insert(version, Arc::new(module));
         }
         for (module, version) in roots {
@@ -219,13 +233,18 @@ impl Versions {
             return Ok((known.clone(), holes));
         }
         let plans = Arc::new(model_store_link::plans(&set, &store));
-        let members = set.modules.iter().filter_map(|(address, member)| {
-            let version = (address.clone(), member.version.clone());
-            versions.get(&version).cloned()
-        });
+        let members = set.modules.iter();
+        let members: Vec<Version> = members
+            .map(|(address, member)| (address.clone(), member.version.clone()))
+            .collect();
+        let unread = members.iter().filter_map(|v| half.remove(v)).flatten();
         let compiled = Arc::new(Compiled {
             plans,
-            members: members.collect(),
+            unread: unread.collect(),
+            members: members
+                .iter()
+                .filter_map(|v| versions.get(v).cloned())
+                .collect(),
             set,
         });
         let name = compiled.set.fingerprint.clone();
@@ -234,12 +253,17 @@ impl Versions {
     }
 
     /// A set compiled before, to be used: one with findings never is, since
-    /// a rule that does not compile would be left out without a word.
+    /// a rule that does not compile would be left out without a word. Nor
+    /// one with a draft not wholly read. One that only lacks what a version
+    /// to be frozen needs — a definition, a label — may be used.
     pub fn compiled(&self, set: &str) -> Result<Arc<Compiled>, Error> {
         let known = self.inside().sets.get(set).cloned();
         let known = known.ok_or_else(|| Error::UnknownSet(set.to_owned()))?;
         if !known.set.findings.is_empty() {
             return Err(Error::Findings(known.set.findings.clone()));
+        }
+        if !known.unread.is_empty() {
+            return Err(Error::Findings(known.unread.clone()));
         }
         Ok(known)
     }

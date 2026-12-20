@@ -23,7 +23,7 @@ use crate::ask;
 use crate::card::fits;
 use crate::facts::{self, Facts};
 use crate::operations as op;
-use crate::value::{Computed, Fault, Members, Place, Stop, Value, not, wrong};
+use crate::value::{Computed, Fault, Members, NESTED, Place, Stop, Value, not, wrong};
 use crate::written::{unit, written};
 
 /// **How deep one answer may go**: formulas within formulas, through the
@@ -92,7 +92,8 @@ pub struct Evaluator<'a> {
     working: RefCell<HashMap<Working<'a>, usize>>,
 }
 
-type Working<'a> = (&'a str, Option<Id>);
+/// With whether the facts are read as they were before the action.
+type Working<'a> = (&'a str, Option<Id>, bool);
 
 /// A name's value: worked out, or when it is first used.
 #[derive(Clone)]
@@ -120,6 +121,7 @@ type Locals<'p> = Option<Rc<Local<'p>>>;
 struct Frame<'p> {
     rule: &'p str,
     entity: Option<Id>,
+    before: bool,
     args: Vec<Bound<'p>>,
     by: Option<Rc<Frame<'p>>>,
 }
@@ -335,7 +337,7 @@ impl<'a> Evaluator<'a> {
                 return Ok(v);
             }
         }
-        let working = (address, entity.cloned());
+        let working = (address, entity.cloned(), env.before);
         if self.working.borrow().contains_key(&working) {
             self.no_cycle(env, address, entity, &args)?;
         }
@@ -351,6 +353,7 @@ impl<'a> Evaluator<'a> {
             frames: Some(Rc::new(Frame {
                 rule: address,
                 entity: entity.cloned(),
+                before: env.before,
                 args,
                 by: env.frames.clone(),
             })),
@@ -413,6 +416,7 @@ impl<'a> Evaluator<'a> {
         while let Some(f) = at {
             if f.rule == address
                 && f.entity.as_ref() == entity
+                && f.before == env.before
                 && (args.is_empty() || all(&f.args)? == all(args)?)
             {
                 // With its chain (CALC-13): from there, back to there.
@@ -456,6 +460,9 @@ impl<'a> Evaluator<'a> {
         self.deep.set(self.deep.get() + 1);
         let found = self.room().and_then(|()| self.node(env, n));
         self.deep.set(self.deep.get() - 1);
+        if matches!(&found, Ok(v) if v.nested() > NESTED) {
+            return Err(Stop::Fault(Fault::TooDeep));
+        }
         found.map_err(|e| e.at(|| Self::place(env)))
     }
 
@@ -683,31 +690,45 @@ impl<'a> Evaluator<'a> {
         Ok((k, values))
     }
 
-    /// The values an operation takes together, every one of them used.
-    fn used(
+    /// The values of the members, taken together: every one of them is used.
+    fn combined(
         &self,
         env: &Env<'a>,
+        how: Combine,
         of: &'a Node,
         body: Option<&'a Node>,
-        what: &str,
-    ) -> Computed<Vec<Value>> {
+    ) -> Computed<Value> {
+        let what = match how {
+            Combine::Sum => "sum",
+            Combine::Min => "min",
+            Combine::Max => "max",
+            Combine::AllMatch => "all_match",
+            Combine::AnyMatch => "any_match",
+        };
+        let places = |a: &str, b: &str| self.places(a, b);
+        let combine = |values, ordered| op::combine(how, values, ordered, self.zone, &places);
         let k = self.eval(env, of)?.members(what)?;
         let one = |m: &Value| match body {
             Some(body) => self.body(env, body, m),
             None => Ok(m.clone()),
         };
-        if k.ordered {
-            return self.of_each(env, &k, one);
-        }
-        if !entities(&k) {
+        if !k.ordered && !entities(&k) {
             // An empty one fails with the others, not after them.
-            return self.of_each(env, &k, |m| one(m)?.used(what));
+            let values = self.of_each(env, &k, |m| one(m)?.used(what))?;
+            return combine(values, false);
         }
         let values = self.of_each(env, &k, one)?;
-        if !values.iter().any(Value::is_empty) {
-            return Ok(values);
+        if k.ordered || !values.iter().any(Value::is_empty) {
+            return combine(values, k.ordered);
         }
-        self.by_tie(env, k.of.iter().zip(values).collect())
+        // With an empty one among them there is no result. Where the others
+        // fail too, the first by the tie-breaker says why; otherwise none
+        // needs a place in that order, which one with no type has not.
+        let full: Vec<Value> = values.iter().filter(|v| !v.is_empty()).cloned().collect();
+        if full.is_empty() || combine(full, false).is_ok() {
+            return Value::Empty.used(what);
+        }
+        combine(self.by_tie(env, k.of.iter().zip(values).collect())?, true)
     }
 
     fn gathered(&self, env: &Env<'a>, n: &'a Node) -> Computed<Value> {
@@ -749,20 +770,10 @@ impl<'a> Evaluator<'a> {
                 let pairs = k.of.iter().cloned().zip(keys).collect();
                 op::group(pairs, k.ordered, self.zone)
             }
-            Node::Combine { how, of, body } => {
-                let what = match how {
-                    Combine::Sum => "sum",
-                    Combine::Min => "min",
-                    Combine::Max => "max",
-                    Combine::AllMatch => "all_match",
-                    Combine::AnyMatch => "any_match",
-                };
-                let values = self.used(env, of, body.as_deref(), what)?;
-                op::combine(*how, values, self.zone, &places)
-            }
+            Node::Combine { how, of, body } => self.combined(env, *how, of, body.as_deref()),
             Node::OfTwo { larger, a, b } => {
                 let values = vec![self.eval(env, a)?, self.eval(env, b)?];
-                op::pick(*larger, values, self.zone, &places)
+                op::pick(*larger, values, true, self.zone, &places)
             }
             Node::Fold {
                 of,
@@ -785,7 +796,6 @@ impl<'a> Evaluator<'a> {
                 }
                 let before = Env {
                     before: true,
-                    frames: None,
                     ..env.clone()
                 };
                 self.eval(&before, x)
@@ -880,15 +890,14 @@ impl<'a> Evaluator<'a> {
                 ),
             }
         };
-        let sorted = match op::sort(&keyed, &mut compare) {
-            Ok(sorted) => sorted,
-            // Which two met first hangs on how they came: keys that cannot
-            // be compared are told before members that tie.
-            Err(told) => {
-                let first = |a: &Value, b: &Value| op::order(a, b, self.zone, &places);
-                return Err(op::unlike(keyed.iter().map(|k| &k.2), &first).unwrap_or(told));
-            }
-        };
+        // Every key is held against the others first: which two a sort
+        // happens to compare hangs on how they came, as a zero between two
+        // units does (F-40).
+        let first = |a: &Value, b: &Value| op::order(a, b, self.zone, &places);
+        if let Some(told) = op::unlike(keyed.iter().map(|k| &k.2), &first) {
+            return Err(told);
+        }
+        let sorted = op::sort(&keyed, &mut compare)?;
         Ok(sorted.into_iter().map(|(_, m, _)| m).collect())
     }
 }
