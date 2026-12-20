@@ -12,6 +12,7 @@
 //! *Not yet:* reading it (stage 8); one writing to the disk for several
 //! requests at once.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -21,8 +22,8 @@ use shared::json::Json;
 
 const NAME: &str = "releases.jsonl";
 
-/// Properties of one entity.
-pub type Of<'a> = (&'a Id, Vec<&'a str>);
+/// Properties, by the entity they are of.
+type Of = BTreeMap<Id, BTreeSet<String>>;
 
 #[derive(Debug)]
 pub struct Releases {
@@ -63,22 +64,16 @@ impl Releases {
     }
 
     /// On the disk when it returns; on an error nothing may leave.
-    pub fn write(
-        &mut self,
-        at: &Time,
-        reader: &Id,
-        read: &[Of<'_>],
-        used: &[Of<'_>],
-    ) -> io::Result<()> {
+    pub fn write(&mut self, at: &Time, reader: &Id, read: &Of, used: &Of) -> io::Result<()> {
         let text = |s: &str| Json::Text(s.to_owned());
-        let one = |(entity, properties): &Of<'_>| {
-            let properties = properties.iter().copied().map(text).collect();
+        let one = |(entity, properties): (&Id, &BTreeSet<String>)| {
+            let properties = properties.iter().map(|p| text(p)).collect();
             Json::Object(vec![
                 ("entity".into(), text(entity.as_str())),
                 ("properties".into(), Json::List(properties)),
             ])
         };
-        let all = |of: &[Of<'_>]| Json::List(of.iter().map(one).collect());
+        let all = |of: &Of| Json::List(of.iter().map(one).collect());
         let mut line = vec![
             ("at".into(), text(at.as_str())),
             ("format".into(), text("1")),
@@ -144,8 +139,9 @@ mod tests {
         let open = || Releases::open_in(at.clone());
         let mut r = open().expect("opened");
         assert!(open().is_err(), "open once at a time");
-        let of = [(&id, vec!["a/b/c"])];
-        r.write(&time, &id, &of, &[]).expect("one");
+        let of = Of::from([(id.clone(), ["a/b/c".to_owned()].into())]);
+        let none = Of::new();
+        r.write(&time, &id, &of, &none).expect("one");
         drop(r);
         let whole = read();
         let mut cut = whole.clone();
@@ -153,7 +149,7 @@ mod tests {
         std::fs::write(at.join(NAME), &cut).expect("cut");
         let mut r = open().expect("opened again");
         assert_eq!(read(), whole);
-        r.write(&time, &id, &of, &[]).expect("two");
+        r.write(&time, &id, &of, &none).expect("two");
         assert_eq!(read(), whole.repeat(2));
         let _ = std::fs::remove_dir_all(&at);
     }

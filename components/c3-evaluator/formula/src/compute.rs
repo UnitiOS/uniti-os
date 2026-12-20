@@ -342,6 +342,9 @@ impl<'a> Evaluator<'a> {
                 return Ok(v);
             }
         }
+        if let (RuleKind::Computed { .. }, Some(e)) = (rule.kind, entity) {
+            self.facts(env)?.note(e, address);
+        }
         let working = (address, entity.cloned(), env.before);
         if self.working.borrow().contains_key(&working) {
             self.no_cycle(env, address, entity, &args)?;
@@ -375,12 +378,6 @@ impl<'a> Evaluator<'a> {
             if *n.get() == 0 {
                 n.remove();
             }
-        }
-        if let (RuleKind::Computed { .. }, Some(e)) = (rule.kind, entity)
-            && (keep.is_none() || found.is_err())
-            && !matches!(&found, Ok(v) if v.is_empty())
-        {
-            self.facts(env)?.note(e, address);
         }
         let found = found?;
         let result = match (rule.kind, &rule.result) {

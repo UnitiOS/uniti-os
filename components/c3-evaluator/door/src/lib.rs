@@ -110,9 +110,9 @@ pub mod door_1 {
     }
 
     /// The value of one property of one entity, or the fault that stopped
-    /// it, and every property, recorded or computed, that gave a value on the
-    /// way to it, of whomever: more may be read than the value shows, and
-    /// never less.
+    /// it, and every property, recorded or computed, asked for on the way to
+    /// it, of whomever: more may be read than the value shows, and never
+    /// less.
     pub fn value_and_read(
         kernel: &Kernel,
         graph: &ModelStore,

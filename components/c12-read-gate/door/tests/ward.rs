@@ -315,13 +315,18 @@ fn whose_a_value_is_that_another_carries_is_written_down() {
         ("to_call", "phone", Some("500")),
         ("risk_to_know", "risk", Some("120")),
         ("guess", "phone", None),
+        // Worked out, and then refused by its own card.
+        ("third_to_know", "third", None),
     ] {
         let named = address(carries);
         let named = Some(&[named.as_str(), desk.as_str()][..]);
         let seen = w.one(false, OUTSIDE, NOTICE, None, named).expect("there");
         match value {
             Some(v) => assert_eq!(shown(&seen, carries).as_deref(), Some(v)),
-            None => assert_eq!(seen.properties[&address(carries)], Cell::Failed),
+            None => assert!(matches!(
+                seen.properties[&address(carries)],
+                Cell::Failed | Cell::NotComputable(_)
+            )),
         }
         assert_eq!(shown(&seen, "desk_to_find").as_deref(), Some("12"));
         let record = w.record();
@@ -341,7 +346,22 @@ fn whose_a_value_is_that_another_carries_is_written_down() {
     let named = address("to_call");
     let seen = w.one(false, NOTICE, OUTSIDE, None, Some(&[&named]));
     assert!(seen.expect("there").properties.contains_key(&named));
-    assert_eq!(w.record().lines().count(), 3);
+    assert_eq!(w.record().lines().count(), 4);
+    // That nobody has a number is told of everyone.
+    let named = address("who_has_it");
+    let seen = w.one(false, OUTSIDE, NOTICE, None, Some(&[&named]));
+    let nobody = Shown::List {
+        of: Vec::new(),
+        ordered: false,
+    };
+    assert_eq!(seen.expect("there").properties[&named], Cell::Shown(nobody));
+    let record = w.record();
+    let line = record.lines().nth(4).expect("a fifth line");
+    assert!(
+        [DOCTOR, BOTH]
+            .iter()
+            .all(|e| line.contains(id(*e).as_str()))
+    );
 }
 
 /// The record is one file, open once, and of one organisation.

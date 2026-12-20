@@ -301,6 +301,36 @@
    },
    "form": "read_rule"
   },
+  "everyone_sees_the_third": {
+   "applies_to": {
+    "concept": "Notice",
+    "properties": [
+     "third_to_know"
+    ]
+   },
+   "condition": {
+    "op": "value",
+    "value": {
+     "yes_no": true
+    }
+   },
+   "form": "read_rule"
+  },
+  "everyone_sees_who_has_it": {
+   "applies_to": {
+    "concept": "Notice",
+    "properties": [
+     "who_has_it"
+    ]
+   },
+   "condition": {
+    "op": "value",
+    "value": {
+     "yes_no": true
+    }
+   },
+   "form": "read_rule"
+  },
   "everyone_sees_whom_to_call": {
    "applies_to": {
     "concept": "Notice",
@@ -484,6 +514,51 @@
     "type": "number"
    }
   },
+  "third": {
+   "concept": "Employee",
+   "form": "computed",
+   "formula": {
+    "a": {
+     "from": {
+      "op": "this"
+     },
+     "name": "desk",
+     "op": "get"
+    },
+    "b": {
+     "op": "value",
+     "value": {
+      "number": "7"
+     }
+    },
+    "op": "divide"
+   },
+   "personal": true,
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "third_to_know": {
+   "concept": "Notice",
+   "form": "computed",
+   "formula": {
+    "from": {
+     "from": {
+      "op": "this"
+     },
+     "name": "whose",
+     "op": "get"
+    },
+    "name": "third",
+    "op": "get"
+   },
+   "personal": true,
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
   "to_call": {
    "concept": "Notice",
    "form": "computed",
@@ -536,6 +611,65 @@
    "type": {
     "direction": "position",
     "type": "number"
+   }
+  },
+  "who_has_it": {
+   "concept": "Notice",
+   "form": "computed",
+   "formula": {
+    "args": [
+     {
+      "name": "Employee",
+      "op": "name"
+     },
+     {
+      "bind": [
+       "e"
+      ],
+      "body": {
+       "a": {
+        "args": [
+         {
+          "from": {
+           "name": "e",
+           "op": "name"
+          },
+          "name": "phone",
+          "op": "get"
+         }
+        ],
+        "name": "exists",
+        "op": "call"
+       },
+       "b": {
+        "a": {
+         "from": {
+          "name": "e",
+          "op": "name"
+         },
+         "name": "phone",
+         "op": "get"
+        },
+        "b": {
+         "op": "value",
+         "value": {
+          "number": "999"
+         }
+        },
+        "op": "equal"
+       },
+       "op": "and"
+      }
+     }
+    ],
+    "name": "all",
+    "op": "call"
+   },
+   "personal": true,
+   "result": {
+    "many": true,
+    "to": "Employee",
+    "type": "reference"
    }
   },
   "whose": {
