@@ -134,8 +134,9 @@ impl Unit {
 
     /// Whether it is a unit of the quantity a card says (VALUE-5, CALC-24).
     /// None said: no unit. One with nothing left, `money/money` of an
-    /// exchange rate: any unit whose quantities cancel, IDR/USD, and none,
-    /// as IDR/IDR.
+    /// exchange rate: a unit whose quantities cancel, IDR/USD — and never
+    /// none, as of IDR/IDR: every value of it carries its unit. Which
+    /// quantity it was a document does not say, so kg/g passes too (F-40).
     pub fn measures(&self, card: Option<&BTreeMap<String, i64>>) -> bool {
         match card {
             None => self.is_none(),
@@ -145,7 +146,7 @@ impl Unit {
                     let name = UNITS[usize::from(code)].group.quantity();
                     *sums.entry(name).or_default() += i64::from(p);
                 }
-                sums.values().all(|p| *p == 0)
+                !sums.is_empty() && sums.values().all(|p| *p == 0)
             }
             Some(card) => self.quantity().is_some_and(|found| {
                 found.len() == card.len() && found.iter().all(|(q, p)| card.get(*q) == Some(p))

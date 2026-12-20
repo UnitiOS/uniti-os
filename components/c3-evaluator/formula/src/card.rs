@@ -13,7 +13,11 @@ pub fn fits(address: &str, of: &Type, v: Value, last: bool) -> Computed<Value> {
         return one(address, of, v, last);
     }
     let k = v.members(address)?;
-    let members = k.of.iter().map(|m| one(address, of, m.clone(), last));
+    let members = k.of.iter().map(|m| match m {
+        // A collection of values (CALC-8): an empty one is none (F-40).
+        Value::Empty => m.clone().used(address),
+        m => one(address, of, m.clone(), last),
+    });
     if k.ordered {
         return Ok(Value::collection(members.collect::<Computed<_>>()?, false));
     }

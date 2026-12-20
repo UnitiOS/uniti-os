@@ -10,7 +10,8 @@ use model_store::door_14::{BinaryOp, Node, Plans, Rule, RuleKind, Value as Writt
 
 use crate::compute::{Env, Evaluator};
 use crate::facts::Facts;
-use crate::value::{Computed, Fault, Stop, Value};
+use crate::operations::pick;
+use crate::value::{Computed, Fault, NESTED, Stop, Value};
 
 fn kernel(name: &str) -> (PathBuf, Kernel) {
     let at = std::env::temp_dir().join(format!("uniti-formula-{}-{name}", std::process::id()));
@@ -109,4 +110,45 @@ fn a_name_not_used_is_never_computed() {
     });
     let found = eval("long", Vec::new(), &nested);
     assert!(matches!(found, Err(Stop::Fault(Fault::TooLarge))));
+}
+
+/// `x = x`, of a value that many lists deep.
+fn nested(lists: usize) -> Node {
+    let list = |inner| Node::List(vec![inner]);
+    Node::Let {
+        value: Box::new((0..lists).fold(number("1"), |inner, _| list(inner))),
+        body: Box::new(Node::Binary {
+            op: BinaryOp::Equal,
+            a: Box::new(Node::Local(0)),
+            b: Box::new(Node::Local(0)),
+        }),
+    }
+}
+
+/// F-39: to compare a value takes the stack for each it is nested in, so
+/// that depth is counted too.
+#[test]
+fn a_value_nested_without_end_is_an_error() {
+    let deepest = eval("nested", Vec::new(), &nested(NESTED)).expect("a value");
+    assert_eq!(deepest, Value::YesNo(true));
+    let found = eval("nested-more", Vec::new(), &nested(NESTED + 1));
+    assert!(
+        matches!(found, Err(Stop::Fault(Fault::TooDeep))),
+        "{found:?}"
+    );
+}
+
+/// One instant written at two offsets: of members with no order, the same
+/// one is chosen however they came (CALC-14).
+#[test]
+fn of_two_that_are_equal_the_same_one_is_chosen() {
+    let time = |s: &str| Value::Time(Time::read(s).expect("a time"));
+    let here = time("2026-12-01T08:00:00+07:00");
+    let there = time("2026-12-01T01:00:00+00:00");
+    let chosen = |a: &Value, b: &Value| {
+        let of = vec![a.clone(), b.clone()];
+        pick(true, of, false, 0, &|_, _| None).expect("one")
+    };
+    assert_ne!(here, there);
+    assert_eq!(chosen(&here, &there), chosen(&there, &here));
 }

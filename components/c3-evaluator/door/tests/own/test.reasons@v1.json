@@ -840,7 +840,15 @@
    }
   }
  },
- "forms": {},
+ "forms": {
+  "applies_to": "1",
+  "computed": "1",
+  "concept": "1",
+  "example": "1",
+  "formula": "1",
+  "module": "1",
+  "property": "1"
+ },
  "module": "test/reasons",
  "uses": {
   "uniti/unit": "v1"

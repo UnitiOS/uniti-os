@@ -130,3 +130,74 @@ fn a_draft_compiles_with_its_holes_told_and_is_not_stored() {
     assert_eq!(fs::read_dir(&at).expect("the folder").count(), 1);
     let _ = fs::remove_dir_all(&at);
 }
+
+/// A card left out because it could not be read is no hole of words alone.
+#[test]
+fn a_draft_not_wholly_read_is_not_used() {
+    let at = folder("unread");
+    let store = Versions::open(&at).expect("a store");
+    let text = document("a/b", "draft", "", "Thing").replace(
+        r#""content":{"#,
+        r#""content":{"rule":{"form":"constraint","concept":"Thing","condition":{"op":"nonsense"}},"#,
+    );
+    let (set, holes) = store.compile(&[("a/b", "draft")], &[&text]).expect("a set");
+    assert!(!holes.is_empty());
+    let used = store.compiled(&set.set.fingerprint);
+    assert!(matches!(used, Err(Error::Findings(_))));
+    // Another set, where that draft is not, is used.
+    let whole = document("c/d", "draft", "", "Other");
+    let (set, _) = store
+        .compile(&[("c/d", "draft")], &[&text, &whole])
+        .expect("a set");
+    assert!(store.compiled(&set.set.fingerprint).is_ok());
+    let _ = fs::remove_dir_all(&at);
+}
+
+#[test]
+fn a_version_missing_is_found_at_the_start() {
+    for (lost, label) in [("a/b@v1", "One"), ("a/b@v2", "Two")] {
+        let at = folder("missing");
+        let store = Versions::open(&at).expect("a store");
+        let keep = |text: &str| store.store(text).expect("stored");
+        keep(&document("a/b", "v1", "", "One"));
+        keep(&document("a/b", "v2", "", "Two"));
+        // `v2` is used, and the last; `v1` is neither.
+        keep(&document("c/d", "v1", r#""a/b":"v2""#, "User"));
+        drop(store);
+        for entry in fs::read_dir(&at).expect("the folder") {
+            let path = entry.expect("a file").path();
+            let text = fs::read_to_string(&path).expect("a document");
+            if text.contains(&format!(r#"{{"en":"{label}"}}"#)) {
+                fs::remove_file(path).expect("lost");
+            }
+        }
+        let found = Versions::open(&at);
+        assert!(matches!(found, Err(Error::Missing(v)) if v == lost));
+        let _ = fs::remove_dir_all(&at);
+    }
+}
+
+/// The disk could not say that it holds it: an error, and not there.
+#[cfg(unix)]
+#[test]
+fn what_the_disk_did_not_confirm_is_not_stored() {
+    use std::os::unix::fs::PermissionsExt;
+    let at = folder("sync");
+    let store = Versions::open(&at).expect("a store");
+    let allow = |mode| fs::set_permissions(&at, fs::Permissions::from_mode(mode));
+    // A folder written to, and not read: its names cannot be synced.
+    allow(0o300).expect("closed");
+    // One who may read everything cannot try this.
+    let tried = File::open(&at).is_err();
+    let text = document("a/b", "v1", "", "Thing");
+    let stored = store.store(&text);
+    allow(0o700).expect("open again");
+    if tried {
+        assert!(matches!(stored, Err(Error::Disk(_))), "{stored:?}");
+        assert_eq!(fs::read_dir(&at).expect("the folder").count(), 0);
+        let known = store.compile(&[("a/b", "v1")], &[]);
+        assert!(matches!(known, Err(Error::Missing(_))));
+        store.store(&text).expect("stored at last");
+    }
+    let _ = fs::remove_dir_all(&at);
+}

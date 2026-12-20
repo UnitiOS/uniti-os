@@ -374,7 +374,13 @@ impl Kernel {
                 points.push((s, row.fact.valid.clone()));
             }
         }
-        points.sort_by_key(|p| p.0);
+        // Of one point written several ways the same is told, whatever came
+        // first: an instant before a date, so that where days are told no
+        // fact there says an instant.
+        points.sort_by(|(s, t), (u, v)| {
+            let key = |t: &Time| (matches!(t, Time::Date(_)), t.as_str().to_owned());
+            s.cmp(u).then_with(|| key(t).cmp(&key(v)))
+        });
         points.dedup_by_key(|p| p.0);
         let mut frames = Frames::new();
         let mut out = Vec::new();

@@ -175,10 +175,12 @@ pub fn within(x: &Value, y: &Value, zone: i64) -> Computed<bool> {
     }
 }
 
-/// The five ways members are combined, over the values given.
+/// The five ways members are combined, over the values given; `ordered`:
+/// whether the order they come in means something.
 pub fn combine(
     how: Combine,
     values: Vec<Value>,
+    ordered: bool,
     zone: i64,
     places: &Places<'_>,
 ) -> Computed<Value> {
@@ -199,13 +201,21 @@ pub fn combine(
             }
             Ok(Value::YesNo(result))
         }
-        Combine::Min | Combine::Max => pick(how == Combine::Max, values, zone, places),
+        Combine::Min | Combine::Max => pick(how == Combine::Max, values, ordered, zone, places),
     }
 }
 
 /// The smallest or the largest. A zero without a unit takes the unit of the
-/// others, also when it is the one chosen (`form/06` §2.8).
-pub fn pick(larger: bool, values: Vec<Value>, zone: i64, places: &Places<'_>) -> Computed<Value> {
+/// others, also when it is the one chosen (`form/06` §2.8). Of two that are
+/// equal and written otherwise — one instant at two offsets —, the first if
+/// they have an order, and the same one always if not.
+pub fn pick(
+    larger: bool,
+    values: Vec<Value>,
+    ordered: bool,
+    zone: i64,
+    places: &Places<'_>,
+) -> Computed<Value> {
     let what = if larger { "max" } else { "min" };
     let mut values = values.into_iter();
     let Some(first) = values.next() else {
@@ -226,7 +236,9 @@ pub fn pick(larger: bool, values: Vec<Value>, zone: i64, places: &Places<'_>) ->
             let (a, b) = (a.beside(b)?, b.beside(a)?);
             (x, best) = (Value::Number(a), Value::Number(b));
         }
-        if order(&x, &best, zone, places)? == wanted {
+        let found = order(&x, &best, zone, places)?;
+        let other = || !ordered && found.is_eq() && x != best && form(&x) < form(&best);
+        if found == wanted || other() {
             best = x;
         }
     }
@@ -235,20 +247,10 @@ pub fn pick(larger: bool, values: Vec<Value>, zone: i64, places: &Places<'_>) ->
 
 /// `group(k, by: …)`: records `{key, members}`, with no order.
 pub fn group(pairs: Vec<(Value, Value)>, ordered: bool, zone: i64) -> Computed<Value> {
-    let mut groups: Vec<(Value, Vec<Value>)> = Vec::new();
-    for (member, key) in pairs {
-        let mut found = None;
-        for (n, (k, _)) in groups.iter().enumerate() {
-            // Compared with every key: whichever came first decides nothing.
-            if equal(k, &key, zone)? && found.is_none() {
-                found = Some(n);
-            }
-        }
-        match found {
-            Some(n) => groups[n].1.push(member),
-            None => groups.push((key, vec![member])),
-        }
-    }
+    let groups = match ordered {
+        true => by_the_first(pairs, zone)?,
+        false => by_every(pairs, zone)?,
+    };
     let records = groups.into_iter().map(|(key, members)| {
         record(vec![
             ("key", key),
@@ -258,9 +260,102 @@ pub fn group(pairs: Vec<(Value, Value)>, ordered: bool, zone: i64) -> Computed<V
     Ok(Value::collection(records.collect(), false))
 }
 
+type Groups = Vec<(Value, Vec<Value>)>;
+
+/// Of members with an order: the first key of each group is its key.
+fn by_the_first(pairs: Vec<(Value, Value)>, zone: i64) -> Computed<Groups> {
+    let mut groups: Groups = Vec::new();
+    for (member, key) in pairs {
+        let mut found = None;
+        for (n, (k, _)) in groups.iter().enumerate() {
+            if equal(k, &key, zone)? && found.is_none() {
+                found = Some(n);
+            }
+        }
+        match found {
+            Some(n) => groups[n].1.push(member),
+            None => groups.push((key, vec![member])),
+        }
+    }
+    Ok(groups)
+}
+
+/// Of members with none, the answer hangs on no order of theirs (CALC-52):
+/// every two keys that differ are compared, so that a zero between two
+/// units joins them by no accident; and of keys that are equal and written
+/// otherwise — 0 and 0 IDR — [`form`] chooses the one told.
+fn by_every(pairs: Vec<(Value, Value)>, zone: i64) -> Computed<Groups> {
+    let mut keys: Vec<&Value> = Vec::new();
+    for (_, key) in &pairs {
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    // Of each key, the first it is equal to.
+    let mut first: Vec<usize> = Vec::new();
+    let (mut failed, mut apart) = (Vec::new(), false);
+    for (n, key) in keys.iter().enumerate() {
+        let mut same = vec![false; n];
+        for (m, other) in keys[..n].iter().enumerate() {
+            match equal(other, key, zone) {
+                Ok(x) => same[m] = x,
+                Err(e) => failed.push(e),
+            }
+        }
+        let of = same.iter().position(|x| *x).unwrap_or(n);
+        apart |= (0..n).any(|m| same[m] != (first[m] == of));
+        first.push(of);
+    }
+    if !failed.is_empty() {
+        return Err(topmost(failed));
+    }
+    if apart {
+        let why = "two keys that differ are both equal to a third";
+        return not(Reason::UndefinedOrder, why);
+    }
+    let mut groups: Vec<(usize, Value, Vec<Value>)> = Vec::new();
+    for (n, key) in keys.iter().enumerate() {
+        match groups.iter_mut().find(|g| g.0 == first[n]) {
+            Some(g) if form(key) < form(&g.1) => g.1 = (*key).clone(),
+            Some(_) => {}
+            None => groups.push((n, (*key).clone(), Vec::new())),
+        }
+    }
+    for (member, key) in &pairs {
+        let of = keys.iter().position(|k| *k == key).map(|n| first[n]);
+        if let Some(g) = groups.iter_mut().find(|g| Some(g.0) == of) {
+            g.2.push(member.clone());
+        }
+    }
+    Ok(groups.into_iter().map(|g| (g.1, g.2)).collect())
+}
+
+/// How a value is written, to choose always the same one of several that are
+/// equal: with a unit before without, a date before an instant, with an
+/// order before with none.
+fn form(v: &Value) -> String {
+    let all = |of: &[Value]| -> Vec<String> { of.iter().map(form).collect() };
+    match v {
+        Value::Number(n) => format!("{}{n}", u8::from(n.unit.is_none())),
+        Value::Time(t) => format!("{}{t:?}", u8::from(matches!(t, Time::Instant(_)))),
+        Value::Record(parts) => {
+            let mut of: Vec<_> = parts.iter().map(|(n, v)| (n, form(v))).collect();
+            of.sort();
+            format!("{of:?}")
+        }
+        Value::Collection(m) => {
+            let mut of = all(&m.of);
+            if !m.ordered {
+                of.sort();
+            }
+            format!("{}{of:?}", u8::from(!m.ordered))
+        }
+        v => format!("{v:?}"),
+    }
+}
+
 pub fn record(parts: Vec<(&str, Value)>) -> Value {
-    let parts = parts.into_iter().map(|(n, v)| (n.into(), v)).collect();
-    Value::Record(Rc::new(parts))
+    Value::record(parts.into_iter().map(|(n, v)| (n.into(), v)).collect())
 }
 
 fn single(k: Value) -> Computed<Value> {
@@ -370,7 +465,7 @@ pub fn with(r: Value, name: &str, value: Value) -> Computed<Value> {
                 Some(p) => p.1 = value,
                 None => parts.push((name.into(), value)),
             }
-            Ok(Value::Record(Rc::new(parts)))
+            Ok(Value::record(parts))
         }
         v => wrong(format!("`with` takes a record, not {}", v.word())),
     }
