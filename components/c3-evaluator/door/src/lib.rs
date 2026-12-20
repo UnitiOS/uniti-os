@@ -109,9 +109,10 @@ pub mod door_1 {
         compute(kernel, graph, set, &asks)
     }
 
-    /// The value of one property of one entity, and every recorded property
-    /// that gave a value on the way to it, of whomever: more may be read than
-    /// the value shows, and never less.
+    /// The value of one property of one entity, or the fault that stopped
+    /// it, and every property, recorded or computed, that gave a value on the
+    /// way to it, of whomever: more may be read than the value shows, and
+    /// never less.
     pub fn value_and_read(
         kernel: &Kernel,
         graph: &ModelStore,
@@ -119,7 +120,7 @@ pub mod door_1 {
         entity: &Id,
         property: &str,
         (t, r): (&Time, AsOf),
-    ) -> Result<(Answer, Read), Error> {
+    ) -> Result<(Result<Answer, Fault>, Read), Error> {
         let ask = Ask {
             rule: property,
             entity,

@@ -89,12 +89,13 @@ pub fn compute(kernel: &Kernel, plans: &Plans, asks: &[Ask<'_>]) -> Result<Vec<A
     Ok(out)
 }
 
-/// One question, with what was really read for it.
+/// One question, with what was really read for it, also where its computing
+/// failed.
 pub fn compute_and_read(
     kernel: &Kernel,
     plans: &Plans,
     a: &Ask<'_>,
-) -> Result<(Answer, Read), Fault> {
+) -> Result<(Result<Answer, Fault>, Read), Fault> {
     let zone = zone(kernel)?;
     let question_time = a.question_time.map(|t| time(t.as_str())).transpose()?;
     let mut evaluator = Evaluator::new(plans, Facts::new(kernel, a.r, None, zone), zone);
@@ -103,7 +104,7 @@ pub fn compute_and_read(
         question_time: question_time.as_ref(),
     };
     let env = Env::at(time(a.t.as_str())?, false);
-    let found = Answer::of(evaluator.of_entity(&env, a.entity, a.rule, &[]))?;
+    let found = Answer::of(evaluator.of_entity(&env, a.entity, a.rule, &[]));
     Ok((found, evaluator.read()))
 }
 

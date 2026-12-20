@@ -376,6 +376,12 @@ impl<'a> Evaluator<'a> {
                 n.remove();
             }
         }
+        if let (RuleKind::Computed { .. }, Some(e)) = (rule.kind, entity)
+            && (keep.is_none() || found.is_err())
+            && !matches!(&found, Ok(v) if v.is_empty())
+        {
+            self.facts(env)?.note(e, address);
+        }
         let found = found?;
         let result = match (rule.kind, &rule.result) {
             (RuleKind::Constraint { .. } | RuleKind::Condition, _) => {
