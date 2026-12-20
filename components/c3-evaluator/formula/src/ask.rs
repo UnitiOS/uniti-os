@@ -11,7 +11,7 @@ use model_store::door_14::{Node, Plans};
 use model_store::door_16::{Expected, Question};
 
 use crate::compute::{Asker, Env, Evaluator};
-use crate::facts::{Facts, TypeFact};
+use crate::facts::{Facts, Read, TypeFact};
 use crate::value::{Computed, Fault, Place, Stop, Value, wrong};
 
 /// What a question gives: a value, empty among them, or why there is none.
@@ -87,6 +87,24 @@ pub fn compute(kernel: &Kernel, plans: &Plans, asks: &[Ask<'_>]) -> Result<Vec<A
         }
     }
     Ok(out)
+}
+
+/// One question, with what was really read for it.
+pub fn compute_and_read(
+    kernel: &Kernel,
+    plans: &Plans,
+    a: &Ask<'_>,
+) -> Result<(Answer, Read), Fault> {
+    let zone = zone(kernel)?;
+    let question_time = a.question_time.map(|t| time(t.as_str())).transpose()?;
+    let mut evaluator = Evaluator::new(plans, Facts::new(kernel, a.r, None, zone), zone);
+    evaluator.asker = Asker {
+        reader: a.reader,
+        question_time: question_time.as_ref(),
+    };
+    let env = Env::at(time(a.t.as_str())?, false);
+    let found = Answer::of(evaluator.of_entity(&env, a.entity, a.rule, &[]))?;
+    Ok((found, evaluator.read()))
 }
 
 /// What an entity is at `t`, as known at `r`: its concepts.

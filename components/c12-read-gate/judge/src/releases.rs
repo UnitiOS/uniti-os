@@ -6,7 +6,8 @@
 //! time, and only added to: one line a
 //! request, the canonical writing of one object (F-42) —
 //! `{"at": …, "format": "1", "read": [{"entity": …, "properties": […]}],
-//! "reader": …}`.
+//! "reader": …, "used": […]}`. `used`, as `read` and only where there are
+//! any: the personal values of others that what was shown was computed from.
 //!
 //! *Not yet:* reading it (stage 8); one writing to the disk for several
 //! requests at once.
@@ -19,6 +20,9 @@ use kernel::{Id, Kernel, Time, door_13};
 use shared::json::Json;
 
 const NAME: &str = "releases.jsonl";
+
+/// Properties of one entity.
+pub type Of<'a> = (&'a Id, Vec<&'a str>);
 
 #[derive(Debug)]
 pub struct Releases {
@@ -59,21 +63,32 @@ impl Releases {
     }
 
     /// On the disk when it returns; on an error nothing may leave.
-    pub fn write(&mut self, at: &Time, reader: &Id, read: &[(&Id, Vec<&str>)]) -> io::Result<()> {
+    pub fn write(
+        &mut self,
+        at: &Time,
+        reader: &Id,
+        read: &[Of<'_>],
+        used: &[Of<'_>],
+    ) -> io::Result<()> {
         let text = |s: &str| Json::Text(s.to_owned());
-        let one = |(entity, properties): &(&Id, Vec<&str>)| {
+        let one = |(entity, properties): &Of<'_>| {
             let properties = properties.iter().copied().map(text).collect();
             Json::Object(vec![
                 ("entity".into(), text(entity.as_str())),
                 ("properties".into(), Json::List(properties)),
             ])
         };
-        let mut line = shared::canonical::canonical(&Json::Object(vec![
+        let all = |of: &[Of<'_>]| Json::List(of.iter().map(one).collect());
+        let mut line = vec![
             ("at".into(), text(at.as_str())),
             ("format".into(), text("1")),
-            ("read".into(), Json::List(read.iter().map(one).collect())),
+            ("read".into(), all(read)),
             ("reader".into(), text(reader.as_str())),
-        ]));
+        ];
+        if !used.is_empty() {
+            line.push(("used".into(), all(used)));
+        }
+        let mut line = shared::canonical::canonical(&Json::Object(line));
         line.push(b'\n');
         // Over what a writing that failed may have left.
         self.file.set_len(self.end)?;
@@ -130,7 +145,7 @@ mod tests {
         let mut r = open().expect("opened");
         assert!(open().is_err(), "open once at a time");
         let of = [(&id, vec!["a/b/c"])];
-        r.write(&time, &id, &of).expect("one");
+        r.write(&time, &id, &of, &[]).expect("one");
         drop(r);
         let whole = read();
         let mut cut = whole.clone();
@@ -138,7 +153,7 @@ mod tests {
         std::fs::write(at.join(NAME), &cut).expect("cut");
         let mut r = open().expect("opened again");
         assert_eq!(read(), whole);
-        r.write(&time, &id, &of).expect("two");
+        r.write(&time, &id, &of, &[]).expect("two");
         assert_eq!(read(), whole.repeat(2));
         let _ = std::fs::remove_dir_all(&at);
     }

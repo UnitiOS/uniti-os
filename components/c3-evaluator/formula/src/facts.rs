@@ -2,7 +2,7 @@
 //! each question asked once for one answer.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use evaluator_value::{Number, Range, Reason, Time, Unit};
@@ -25,6 +25,9 @@ pub struct TypeFact {
 
 type Types = Rc<BTreeMap<Id, Vec<TypeFact>>>;
 
+/// The properties whose values were read, by the entity they are of.
+pub type Read = BTreeMap<Id, BTreeSet<String>>;
+
 type Kept<T> = RefCell<HashMap<(Id, String, Time), T>>;
 
 /// What is known at one point: what is recorded up to *R*, with, for a
@@ -37,6 +40,8 @@ pub struct Facts<'a> {
     holds: Kept<Rc<Vec<Holding>>>,
     /// Every entity with a type, at a time.
     every: RefCell<HashMap<Time, Types>>,
+    /// What was read as a history.
+    histories: RefCell<Read>,
     /// Computed properties without parameters, worked out.
     pub results: RefCell<HashMap<(String, Id, Time), Value>>,
 }
@@ -50,6 +55,7 @@ impl<'a> Facts<'a> {
             zone,
             holds: RefCell::default(),
             every: RefCell::default(),
+            histories: RefCell::default(),
             results: RefCell::default(),
         }
     }
@@ -71,6 +77,20 @@ impl<'a> Facts<'a> {
         let found = Rc::new(found.pop().unwrap_or_default());
         self.holds.borrow_mut().insert(key, found.clone());
         Ok(found)
+    }
+
+    /// Every property that gave a value so far, but the types: whether it
+    /// was shown, compared, or only counted.
+    pub fn read(&self) -> Read {
+        let mut out = self.histories.borrow().clone();
+        for ((entity, property, _), held) in self.holds.borrow().iter() {
+            if property != TYPE && !held.is_empty() {
+                out.entry(entity.clone())
+                    .or_default()
+                    .insert(property.clone());
+            }
+        }
+        out
     }
 
     fn type_fact(&self, h: &Holding) -> Computed<TypeFact> {
@@ -152,6 +172,12 @@ impl<'a> Facts<'a> {
             self.r,
             self.plus,
         )?;
+        if periods.iter().any(|p| !p.holding.is_empty()) {
+            let mut read = self.histories.borrow_mut();
+            read.entry(entity.clone())
+                .or_default()
+                .insert(property.to_owned());
+        }
         // The range as it was asked, at its two ends.
         let mut points = vec![range.start().clone()];
         for p in periods.iter().skip(1) {

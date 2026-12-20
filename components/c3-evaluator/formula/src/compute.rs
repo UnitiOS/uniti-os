@@ -174,6 +174,11 @@ impl<'a> Evaluator<'a> {
         }
     }
 
+    /// What was read up to now, for every question asked of it.
+    pub fn read(&self) -> facts::Read {
+        self.now.read()
+    }
+
     fn facts(&self, env: &Env<'_>) -> Computed<&Facts<'a>> {
         match (env.before, &self.before) {
             (false, _) => Ok(&self.now),

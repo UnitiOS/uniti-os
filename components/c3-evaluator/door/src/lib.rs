@@ -59,16 +59,19 @@ pub mod start {
 
 /// **Door 1 — ask**, as far as slice 1 of stage 1: what an entity is, every
 /// entity there is, and the value of a property, recorded or computed, at
-/// two times (D-101). Called by the read gate (C12) alone, which judges what
-/// of it may leave. *Not yet:* a free formula, the head and the marks of an
-/// answer, what was really read (D-102, D-107), and whose statement a value
-/// is.
+/// two times (D-101), and what was really read for it (D-102, D-107). Called
+/// by the read gate (C12) alone, which judges what of it may leave. *Not
+/// yet:* a free formula, the head and the marks of an answer, and whose
+/// statement a value is.
 pub mod door_1 {
+    pub use evaluator_formula::Read;
+
     use std::collections::BTreeMap;
 
     use kernel::{AsOf, Id, Kernel, Time};
     use model_store::ModelStore;
     use model_store::door_1::SetFingerprint;
+    use model_store::door_14::plans;
 
     use crate::door_4::{Answer, Ask, compute};
     use crate::{Error, Fault};
@@ -104,6 +107,29 @@ pub mod door_1 {
         };
         let asks: Vec<Ask<'_>> = properties.iter().copied().map(ask).collect();
         compute(kernel, graph, set, &asks)
+    }
+
+    /// The value of one property of one entity, and every recorded property
+    /// that gave a value on the way to it, of whomever: more may be read than
+    /// the value shows, and never less.
+    pub fn value_and_read(
+        kernel: &Kernel,
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        entity: &Id,
+        property: &str,
+        (t, r): (&Time, AsOf),
+    ) -> Result<(Answer, Read), Error> {
+        let ask = Ask {
+            rule: property,
+            entity,
+            t,
+            r,
+            reader: None,
+            question_time: None,
+        };
+        let plans = plans(graph, set)?;
+        Ok(evaluator_formula::compute_and_read(kernel, &plans, &ask)?)
     }
 }
 

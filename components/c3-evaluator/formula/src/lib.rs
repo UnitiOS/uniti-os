@@ -11,9 +11,10 @@ mod operations;
 mod value;
 mod written;
 
-pub use ask::{Answer, Ask, Asked, compute, concepts, entities, questions};
+pub use ask::{Answer, Ask, Asked, compute, compute_and_read, concepts, entities, questions};
 pub use check::{Checked, NotMet, check};
 pub use compute::with_room;
+pub use facts::Read;
 pub use value::{Fault, Members, Place, Value};
 
 #[cfg(test)]
