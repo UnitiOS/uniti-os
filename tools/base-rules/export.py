@@ -67,6 +67,7 @@ def with_forms(d: dict) -> dict:
     """The forms a module beside the base modules uses, stated as its
     document must."""
     used = {"module", *(c["form"] for c in d["content"].values())} | ({"applies_to"} if d["applies_to"] else set())
+    used |= {"setting"} if any(c.get("setting") for c in d["content"].values()) else set()
     return {**{k: v for k, v in d.items() if v}, "forms": {f: "1" for f in sorted(used)}}
 
 
