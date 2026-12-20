@@ -325,7 +325,9 @@ fn a_request_key_is_used_once_per_actor_and_finds_its_action() {
     again.actor = id(2);
     assert_eq!(k.add(1, &[again]), Ok(2));
     assert_eq!(
-        k.by_request_key(&id(1), "sale-17").unwrap(),
+        k.by_request_key(&id(1), "sale-17")
+            .unwrap()
+            .map(|f| (f.0, f.1)),
         Some((1, first.id))
     );
 }

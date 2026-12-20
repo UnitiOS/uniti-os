@@ -11,7 +11,7 @@ use model_store::door_14::{Node, Plans};
 use model_store::door_16::{Expected, Question};
 
 use crate::compute::{Asker, Env, Evaluator};
-use crate::facts::Facts;
+use crate::facts::{Facts, TypeFact};
 use crate::value::{Computed, Fault, Place, Stop, Value, wrong};
 
 /// What a question gives: a value, empty among them, or why there is none.
@@ -87,6 +87,42 @@ pub fn compute(kernel: &Kernel, plans: &Plans, asks: &[Ask<'_>]) -> Result<Vec<A
         }
     }
     Ok(out)
+}
+
+/// What an entity is at `t`, as known at `r`: its concepts.
+pub fn concepts(
+    kernel: &Kernel,
+    entity: &Id,
+    t: &kernel::Time,
+    r: AsOf,
+) -> Result<Vec<String>, Fault> {
+    let facts = Facts::new(kernel, r, None, zone(kernel)?);
+    Ok(names(&known(facts.types(entity, &time(t.as_str())?))?))
+}
+
+/// Every entity there is at `t`, as known at `r`, with its concepts.
+pub fn entities(
+    kernel: &Kernel,
+    t: &kernel::Time,
+    r: AsOf,
+) -> Result<BTreeMap<Id, Vec<String>>, Fault> {
+    let facts = Facts::new(kernel, r, None, zone(kernel)?);
+    let every = known(facts.every(&time(t.as_str())?))?;
+    let of = every.iter().filter(|(_, types)| !types.is_empty());
+    Ok(of.map(|(id, types)| (id.clone(), names(types))).collect())
+}
+
+fn names(types: &[TypeFact]) -> Vec<String> {
+    types.iter().map(|f| f.concept.to_string()).collect()
+}
+
+/// What an entity is is stated by facts alone: no rule leaves it without an
+/// answer.
+fn known<T>(types: Computed<T>) -> Result<T, Fault> {
+    types.map_err(|stop| match stop {
+        Stop::Fault(f) => f,
+        Stop::Reason { detail, .. } => Fault::Wrong(detail),
+    })
 }
 
 /// One question of an example, and what came of it.

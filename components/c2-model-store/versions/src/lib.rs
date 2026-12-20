@@ -246,6 +246,12 @@ impl Versions {
 }
 
 impl Compiled {
+    /// Who may read what of the set.
+    pub fn readable(&self) -> model_store_link::Readable {
+        let store: Vec<&Module> = self.members.iter().map(Arc::as_ref).collect();
+        model_store_link::readable(&self.set, &store)
+    }
+
     /// Every recorded property of the set, as a kernel is told of it.
     pub fn recorded(&self) -> BTreeMap<Address, model_store_link::Recorded> {
         let store: Vec<&Module> = self.members.iter().map(Arc::as_ref).collect();

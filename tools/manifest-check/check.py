@@ -91,6 +91,9 @@ CROSSINGS = {
     ("c1-kernel", 1), ("c2-model-store", 49),
     ("c3-evaluator", 1), ("c3-evaluator", 2), ("c3-evaluator", 5), ("c3-evaluator", 6),
 }
+# Who submits an action says so in the call (B-9, 5), and some kinds of action
+# are taken only from one of them (F-26, D-41): so only that one may say it.
+SAYS_WHO = {"Doors": None, "Identity": "c7", "Birth": "c10"}
 CALLERS = tomllib.loads((Path(__file__).parent / "callers.toml").read_text(encoding="utf-8"))
 PROGRAM = "program"
 SHELL = "c14-web-shell"
@@ -303,6 +306,10 @@ class Checker:
                     elif not part[:1].isupper():
                         self.refuse("use.not_readable", self.at(path),
                                     f"`{'::'.join(p)}`: name the door, `{p[0]}::door_<number>`, with no other name, no `*`, and no macro")
+                for p in source.paths:
+                    said = p[p.index("By") + 1:][:1] if p[0] == "write_gate" and "By" in p else ()
+                    if said and SAYS_WHO.get(said[0], "") not in (None, number):
+                        self.refuse("use.not_a_caller", self.at(path), f"says `By::{said[0]}`: an action is submitted so only by {SAYS_WHO.get(said[0], 'its own')}")
                 for use in source.uses:
                     if use.public and use.path[0] in names and not use.path[-1][:1].isupper():
                         self.refuse("use.passed_on", self.at(path), f"`pub use {'::'.join(use.path)}`: a door is offered by its own component only")

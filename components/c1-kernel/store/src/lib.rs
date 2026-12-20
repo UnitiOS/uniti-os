@@ -587,7 +587,7 @@ impl Kernel {
     /// result to a request sent again. `None` — never used — is answered
     /// only while writing is open: past a break, or while it is not known
     /// whether a group was stored, the action may be there (F-30).
-    pub fn by_request_key(&self, actor: &Id, key: &str) -> Result<Option<(u64, Id)>, Error> {
+    pub fn by_request_key(&self, actor: &Id, key: &str) -> Result<Option<(u64, Id, i64)>, Error> {
         self.ready()?;
         let found = self
             .index

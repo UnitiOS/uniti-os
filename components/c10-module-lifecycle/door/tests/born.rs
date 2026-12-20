@@ -158,6 +158,7 @@ fn an_organisation_is_born_and_a_person_recorded() {
     let same = Answer::First {
         action: first.action.clone(),
         position: 2,
+        recorded: first.recorded.clone(),
     };
     assert_eq!(second, same);
     assert_eq!(

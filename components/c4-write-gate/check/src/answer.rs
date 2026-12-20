@@ -243,12 +243,37 @@ pub enum Answer {
     First {
         action: Id,
         position: u64,
+        recorded: String,
     },
     /// An action before it was rejected, and the writer chose to stop.
     NotTried,
     /// Not an attempt at all (D-92): what is wrong with the request.
     Door(String),
     Fault(Fault),
+}
+
+impl Answer {
+    /// The code of what is neither an outcome of checking nor a reason of
+    /// its own, in the one catalogue (§4).
+    pub fn word(&self) -> Option<&'static str> {
+        match self {
+            Answer::Recorded(_) | Answer::Rejected(_) | Answer::First { .. } => None,
+            Answer::NotTried => Some("not_tried"),
+            Answer::Door(_) => Some("not_readable"),
+            Answer::Fault(f) => Some(f.word()),
+        }
+    }
+
+    /// Whether it may be tried again; `None` for what is recorded.
+    pub fn again(&self) -> Option<Again> {
+        Some(match self {
+            Answer::Recorded(_) | Answer::First { .. } => return None,
+            Answer::Rejected(r) => r.again(),
+            Answer::NotTried => Again::AsIs,
+            Answer::Door(_) => Again::AfterChange,
+            Answer::Fault(f) => f.again(),
+        })
+    }
 }
 
 /// Why checking ended without passing.

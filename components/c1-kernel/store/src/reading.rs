@@ -11,7 +11,7 @@
 
 use std::collections::HashMap;
 
-use kernel_form::{Action, Fact, Id, Time, Value};
+use kernel_form::{Action, Fact, Id, Time, Use, Value};
 use kernel_index::Row;
 use kernel_read::{AsOf, Entry, Question, holds};
 
@@ -259,9 +259,9 @@ impl Kernel {
         named.iter().map(&mut one).collect()
     }
 
-    /// **Door 2, an identifier alone**: whether it is used for anything
-    /// (FACT-5, B-9).
-    pub fn used(&self, id: &Id) -> Result<bool, Error> {
+    /// **Door 2, an identifier alone**: what it is used for, if for
+    /// anything (FACT-5, B-9).
+    pub fn used(&self, id: &Id) -> Result<Option<Use>, Error> {
         self.ready_at(LATEST)?;
         self.index.used(id).map_err(Error::Index)
     }

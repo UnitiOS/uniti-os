@@ -18,3 +18,5 @@ reactions-and-clock = { path = "../../c5-reactions-and-clock/door" }
 [dev-dependencies]
 shared = { path = "../../../shared" }
 write-gate = { path = "../../c4-write-gate/door" }
+read-gate = { path = "../../c12-read-gate/door" }
+evaluator = { path = "../../c3-evaluator/door" }

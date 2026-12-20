@@ -11,8 +11,8 @@ use model_store_ir::{
 };
 
 use crate::plan::{
-    Combine, ExampleAction, ExampleFact, Expected, Node, Operation, Plans, Question, Read, Rule,
-    RuleKind, Type,
+    Closed, Combine, ExampleAction, ExampleFact, Expected, Node, Operation, Plans, Question, Read,
+    Rule, RuleKind, Seen, Sees, Type,
 };
 use crate::rules::UNITS;
 use crate::set::{Address, Found, Kind, LinkedType, Linker, Set};
@@ -55,8 +55,8 @@ pub fn plans(set: &Set, store: &[&Module]) -> Plans {
     out
 }
 
-/// The examples of `module`, a member of `set`, that compute, accept, or
-/// reject (door 16). One of a kind built later, or replaced, is left out.
+/// The examples of `module`, a member of `set`, that compute, accept,
+/// reject, or say who sees (door 16). One of a kind built later, or replaced, is left out.
 pub fn examples(
     set: &Set,
     store: &[&Module],
@@ -525,7 +525,7 @@ impl Emitter<'_> {
         let kind = e.kind?;
         if !matches!(
             kind,
-            ExampleKind::Compute | ExampleKind::Accept | ExampleKind::Reject
+            ExampleKind::Compute | ExampleKind::Accept | ExampleKind::Reject | ExampleKind::Sees
         ) || e.status == Some(model_store_ir::Status::Replaced)
         {
             return None;
@@ -565,7 +565,12 @@ impl Emitter<'_> {
         };
         let all = facts.iter().chain(action.iter().flat_map(|a| &a.facts));
         *self.entities.borrow_mut() = all.map(|f| f.entity.clone()).collect();
-        let questions = e.questions.iter().flatten().map(|q| {
+        let sees = match kind {
+            ExampleKind::Sees => Some(self.sees(e)?),
+            _ => None,
+        };
+        let computed = e.questions.iter().flatten().filter(|_| sees.is_none());
+        let questions = computed.map(|q| {
             let property = match self.read(q.property.as_ref()?) {
                 Read::Property(a) | Read::Rule(a) => a,
                 Read::Part => return None,
@@ -590,6 +595,39 @@ impl Emitter<'_> {
             questions: questions.collect::<Option<_>>()?,
             facts,
             action,
+            sees,
+        })
+    }
+
+    fn sees(&self, e: &Example) -> Option<Sees> {
+        let questions = e.questions.iter().flatten().map(|q| {
+            Some(Seen {
+                entity: q.entity.clone()?,
+                property: match &q.property {
+                    None => None,
+                    Some(p) => match self.read(p) {
+                        Read::Property(a) | Read::Rule(a) => Some(a),
+                        Read::Part => return None,
+                    },
+                },
+                t: q.t.clone()?,
+                r: q.r.clone()?,
+                closed: match q.result.as_ref()? {
+                    Outcome::Visible => None,
+                    Outcome::Closed(why) => Some(Closed::Why(*why)),
+                    Outcome::ClosedBy(rule) => match self.l.lookup(self.m, rule, Kind::Other) {
+                        Found::One(a, _) => Some(Closed::By(a)),
+                        _ => return None,
+                    },
+                    _ => return None,
+                },
+            })
+        });
+        Some(Sees {
+            reader: e.reader.clone()?,
+            read_at: e.read_at.clone()?,
+            of_an_agent: e.on_behalf_of.is_some() || e.workflow.is_some(),
+            questions: questions.collect::<Option<_>>()?,
         })
     }
 

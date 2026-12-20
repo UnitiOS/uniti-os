@@ -151,6 +151,21 @@ class TestChecker(unittest.TestCase):
                           deps=["kernel"], lib_rs="use kernel::door_1;\n")
         self.assertIn("crossing.not_judge", self.ws.codes())
 
+    def test_only_identity_says_it_is_identity(self):
+        def says(folder, name, code):
+            self.ws = Workspace()
+            self.ws.replace("write-gate", lib_rs="pub mod door_1 { pub enum By { Doors, Identity, Birth } }\n")
+            self.ws.component(folder, name, extra=uses("c4-write-gate", 1), deps=["write-gate"], lib_rs=code)
+            return self.ws.codes()
+        for code in ("use write_gate::door_1::By;\nfn f() { let _ = By::Identity; }\n",
+                     "fn f() { let _ = write_gate::door_1::By::Birth; }\n",
+                     "use write_gate::door_1::By::{Doors, Identity};\n",
+                     "use write_gate::door_1::By as Who;\nfn f() { let _ = Who::Identity; }\n",
+                     "use write_gate::door_1::By::*;\n"):
+            self.assertIn("use.not_a_caller", says("c6-doors-in", "doors-in", code), code)
+        self.assertNotIn("use.not_a_caller", says("c7-identity", "identity", "use write_gate::door_1::By;\nfn f() { let _ = By::Identity; }\n"))
+        self.assertNotIn("use.not_a_caller", says("c6-doors-in", "doors-in", "use write_gate::door_1::By;\nfn f() { let _ = By::Doors; }\n"))
+
     def test_doors_in_never_ask_the_evaluator_for_meaning(self):
         self.ws.component("c3-evaluator", "evaluator",
                           extra='[[offers]]\ndoor = 1\nname = "Ask"\n', lib_rs="pub mod door_1 {}\n")

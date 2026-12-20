@@ -15,13 +15,35 @@ addresses = []
 #   door = 1
 #   name = "..."
 
+[[offers]]
+door = 1
+name = "Release a reading"
+
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]
 #   component = "c1-kernel"
 #   doors = [1, 2]
 
+[[uses]]
+component = "c1-kernel"
+doors = [13]
+
+[[uses]]
+component = "c2-model-store"
+doors = [1, 13, 33]
+
+[[uses]]
+component = "c3-evaluator"
+doors = [1, 4]
+
+[[uses]]
+component = "c5-reactions-and-clock"
+doors = [1]
+
 # Its reach outside the process; an empty list means none.
 [reach]
-files = []
+files = [
+    "the record of releases, in the organisation's folder",
+]
 tables = []
 network = []

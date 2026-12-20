@@ -10,11 +10,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kernel::{Action, Fact, FactKind, Holding, Id, Time, door_4, door_7};
+use kernel::{Action, Fact, FactKind, Holding, Id, Time, door_7};
 
-use crate::answer::{Checked, Code, Reason, Source, Stop, fault};
+use crate::answer::{Checked, Code, Reason, Source, Stop};
 use crate::call::misfit;
-use crate::sent::By;
+use crate::sent::{By, Content, Sent};
 use crate::state::{Frame, TYPE, concept, touched};
 
 const MAY_ADD_FACTS: &str = "uniti-base/permissions/may_add_facts_directly";
@@ -40,6 +40,51 @@ const CONFIRMED: [&str; 6] = [
     "uniti-base/system/revoke_passkey",
 ];
 
+fn refuse(code: Code, why: &str) -> Reason {
+    Reason::new(Source::Code(code), 3, why)
+}
+
+/// **Who may try at all, asked before anything else**: what rests on the one
+/// who sends and the kind of action alone, not on what is recorded. A kind
+/// is turned into facts, and their form checked, against what the kernel
+/// holds; so one who may not try would learn of it from the refusal — what
+/// somebody's e-mail is, by guessing it (D-93, point 1; F-13, 9; F-43).
+///
+/// Every kernel but that of an example, and after its birth.
+pub fn may_try(frame: &Frame<'_>, by: &By, sent: &Sent) -> Checked<()> {
+    let responsible = &sent.actor;
+    let reason = match &sent.content {
+        // No approval can be given yet: the confirmation page comes with
+        // slice 3 of stage 1, approving with slice 4. Until then, naming one
+        // opens nothing.
+        _ if sent.approver.is_some() => {
+            let why = "no approval by the one named is recorded";
+            refuse(Code::ApprovalMissing, why).part("approver")
+        }
+        Content::Facts(_) if !frame.may(MAY_ADD_FACTS, responsible)? => refuse(
+            Code::NoRightAddFacts,
+            "facts are added directly only by one who has the right",
+        ),
+        Content::Call(c) if c.kind == FOUND => misfit(FOUND, "only at the birth of a kernel"),
+        Content::Call(c) if CONFIRMED.contains(&c.kind.as_str()) && !matches!(by, By::Identity) => {
+            refuse(
+                Code::NotConfirmed,
+                "confirmed only on the system's own page",
+            )
+        }
+        Content::Call(c)
+            if REPAIRS.contains(&c.kind.as_str()) && !frame.may(MAY_REPAIR, responsible)? =>
+        {
+            refuse(
+                Code::NoRightRepair,
+                "a value is repaired by an administrator",
+            )
+        }
+        _ => return Ok(()),
+    };
+    Err(Stop::Rejected(vec![reason]))
+}
+
 pub fn check(
     frame: &Frame<'_>,
     action: &Action,
@@ -47,28 +92,6 @@ pub fn check(
     targets: &BTreeMap<Id, Holding>,
 ) -> Checked<()> {
     let mut out = Vec::new();
-    let refuse = |code, why: &str| Reason::new(Source::Code(code), 3, why);
-    let responsible = action.approver.as_ref().unwrap_or(&action.actor);
-    match action.kind.as_deref() {
-        // Before the birth of a kernel, nobody may do anything yet.
-        _ if matches!(by, By::Birth { .. }) => {}
-        None if !frame.may(MAY_ADD_FACTS, responsible)? => out.push(refuse(
-            Code::NoRightAddFacts,
-            "facts are added directly only by one who has the right",
-        )),
-        Some(FOUND) => out.push(misfit(FOUND, "only at the birth of a kernel")),
-        Some(k) if CONFIRMED.contains(&k) && !matches!(by, By::Identity) => out.push(refuse(
-            Code::NotConfirmed,
-            "confirmed only on the system's own page",
-        )),
-        Some(k) if REPAIRS.contains(&k) && !frame.may(MAY_REPAIR, responsible)? => {
-            out.push(refuse(
-                Code::NoRightRepair,
-                "a value is repaired by an administrator",
-            ))
-        }
-        _ => {}
-    }
     for f in &action.facts {
         if INSTALLED.contains(&f.property.as_str()) && !matches!(by, By::Birth { .. }) {
             let why = "which modules are installed is changed only by installing";
@@ -106,19 +129,9 @@ type Periods = Vec<(Time, BTreeSet<String>)>;
 /// The concepts of the configuration layer an entity is of, over the whole of
 /// valid time: from each time, up to the next.
 fn history(frame: &Frame<'_>, entity: &Id, plus: Option<&Action>) -> Checked<Periods> {
-    let day = |n| shared::written::write_date(n).and_then(|d| Time::parse(&d));
-    let (first, last) = shared::written::DAYS;
-    let ends = day(first).zip(day(last));
-    let (from, until) = ends.ok_or_else(|| fault("the calendar has no ends"))?;
-    let r = frame.known(plus);
-    let periods = door_4::history(frame.kernel, entity, TYPE, &from, &until, r, plus)?;
-    let mut out = Vec::new();
-    for p in periods {
-        let stated = p.holding.iter().filter_map(|h| concept(&h.fact.value));
-        let types: Vec<String> = stated.collect();
-        out.push((p.from, frame.of_the_configuration(&types)?));
-    }
-    Ok(out)
+    let periods = frame.types_over_time(entity, plus)?;
+    let of = |(from, types): (Time, Vec<String>)| Ok((from, frame.of_the_configuration(&types)?));
+    periods.into_iter().map(of).collect()
 }
 
 fn at<'p>(frame: &Frame<'_>, periods: &'p Periods, t: &Time) -> Option<&'p BTreeSet<String>> {

@@ -11,7 +11,7 @@ use crate::answer::{
     Answer, Checked, Code, Fault, NotComputable, Reason, Recorded, Rejection, Source, Stop,
     Warning, fault,
 };
-use crate::call::{Who, expand};
+use crate::call::{Who, expand, misfit};
 use crate::ids::Ids;
 use crate::sent::{By, Content, Given, Sent};
 use crate::state::Frame;
@@ -71,7 +71,16 @@ pub fn identifier() -> Result<Id, Fault> {
 /// The result of an action sent before, by its request key (door 2).
 pub fn by_key(kernel: &Kernel, actor: &Id, key: &str) -> Result<Option<Answer>, Fault> {
     match door_1::by_request_key(kernel, actor, key) {
-        Ok(found) => Ok(found.map(|(position, action)| Answer::First { action, position })),
+        Ok(None) => Ok(None),
+        Ok(Some((position, action, at))) => {
+            let offset = shared::written::offset_seconds(&door_13::state(kernel).zone);
+            let recorded = offset.and_then(|o| shared::written::write_instant(at, o));
+            Ok(Some(Answer::First {
+                action,
+                position,
+                recorded: recorded.ok_or_else(|| Fault::System("a time not of a date".into()))?,
+            }))
+        }
         Err(e) => Err(closed(kernel).unwrap_or_else(|| Fault::System(e.to_string()))),
     }
 }
@@ -138,7 +147,8 @@ fn not_added(e: door_1::AddError) -> Fault {
     match e {
         AddError::Unknown(_) => Fault::RecordingUnknown,
         AddError::WritingClosed(c) => why_closed(&c),
-        // What the kernel guards was checked before: no fault of the writer.
+        // What the kernel guards was checked before, each as a rejection of
+        // its own: one that reaches it is missing here.
         AddError::Refused(e) => Fault::System(format!("the kernel refuses it: {e}")),
         AddError::Disk(why) => Fault::System(format!("the disk refused: {why}")),
     }
@@ -166,6 +176,9 @@ type Passed = (Action, Vec<(String, Id)>);
 fn check(frame: &Frame<'_>, by: &By, sent: &Sent, warnings: &mut Vec<Warning>) -> Checked<Passed> {
     let birth = matches!(by, By::Birth { .. });
     may_enter(frame, birth, sent)?;
+    if !birth && !frame.example {
+        fences::may_try(frame, by, sent)?;
+    }
     let (mut action, new) = as_facts(frame, by, sent)?;
 
     // 2. The form of facts; 3. fences: each stops.
@@ -174,7 +187,8 @@ fn check(frame: &Frame<'_>, by: &By, sent: &Sent, warnings: &mut Vec<Warning>) -
         fences::check(frame, &action, by, &targets)?;
     }
 
-    // 4. Structure; 5. constraints; 6. the proof of approval: gathered.
+    // 4. Structure; 5. constraints: gathered. *Not yet:* 6. the proof of
+    // approval, with approving itself (slice 4 of stage 1).
     let retracted = |f: &&kernel::Fact| f.kind == FactKind::Retraction;
     for f in action.facts.iter().filter(retracted) {
         let target = f.target.as_ref().and_then(|t| targets.get(t));
@@ -187,18 +201,12 @@ fn check(frame: &Frame<'_>, by: &By, sent: &Sent, warnings: &mut Vec<Warning>) -
     }
     let mut reasons = structure::check(frame, &action, &targets, warnings)?;
     constraints(frame, &action, &mut reasons, warnings)?;
-    if !frame.example && action.approver.is_some() {
-        // No approval can be given yet: the confirmation page comes with
-        // slice 3 of stage 1, approving with slice 4.
-        let by = Source::Code(Code::ApprovalMissing);
-        let why = "no approval by the one named is recorded";
-        reasons.push(Reason::new(by, 6, why).part("approver"));
-    }
     if !reasons.is_empty() {
         return Err(Stop::Rejected(reasons));
     }
     if !birth && !frame.example && action.facts.iter().any(|f| f.property == TIME_ZONE) {
-        return Err(fault("the time zone cannot be corrected yet"));
+        let why = "the time zone cannot be corrected yet";
+        return Err(Stop::Rejected(vec![misfit(TIME_ZONE, why)]));
     }
     Ok((action, new))
 }

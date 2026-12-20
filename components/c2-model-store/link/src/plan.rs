@@ -275,6 +275,36 @@ pub struct Example {
     pub facts: Vec<ExampleFact>,
     pub action: Option<ExampleAction>,
     pub questions: Vec<Question>,
+    /// Of an example `sees`, whose questions are all here.
+    pub sees: Option<Sees>,
+}
+
+/// What a reader sees, and why not the rest (D-181).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sees {
+    pub reader: String,
+    pub read_at: String,
+    /// For an agent: the person it acts for, or a workflow is named.
+    pub of_an_agent: bool,
+    pub questions: Vec<Seen>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seen {
+    pub entity: String,
+    /// None: whether the entity is there.
+    pub property: Option<Address>,
+    pub t: String,
+    pub r: String,
+    /// None where it is visible.
+    pub closed: Option<Closed>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Closed {
+    Why(model_store_ir::ClosedWhy),
+    /// The rule that closes it, by its address.
+    By(Address),
 }
 
 #[derive(Clone, Debug, PartialEq)]

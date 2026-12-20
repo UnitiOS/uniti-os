@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use kernel::{Action, FactKind, Holding, Id, Time, Value, door_4, door_10};
 
 use crate::answer::{Checked, Code, Reason, Source, Warning};
-use crate::state::{Frame, TYPE, touched};
+use crate::state::{Frame, TYPE, concept, touched};
 
 fn broken(by: Source, why: &str, entity: &Id, at: &Time, property: &str) -> Reason {
     Reason::new(by, 4, why).at(entity, at).part(property)
@@ -39,11 +39,45 @@ pub fn check(
             out.push(broken(rule, why, &f.entity, &f.valid, &f.property));
         }
     }
+    one_line_of_types(frame, action, &mut out)?;
     required(frame, action, targets, &mut out, warnings)?;
     if !frame.example {
         types_gone(frame, action, targets, &mut out)?;
     }
     Ok(out)
+}
+
+/// CONCEPT-15: no type an action states is, at any time, a parent or a child
+/// of another the entity has. The standard's calculator does not ask it
+/// (F-40).
+fn one_line_of_types(frame: &Frame<'_>, action: &Action, out: &mut Vec<Reason>) -> Checked<()> {
+    for f in action.facts.iter().filter(|f| f.property == TYPE) {
+        let Some(stated) = concept(&f.value) else {
+            continue;
+        };
+        for (from, types) in frame.types_over_time(&f.entity, Some(action))? {
+            if !types.contains(&stated) {
+                continue;
+            }
+            let mut of_one_line = false;
+            for other in types.iter().filter(|o| **o != stated) {
+                let (a, b) = (std::slice::from_ref(&stated), std::slice::from_ref(other));
+                of_one_line |= frame.is_a(a, other)? || frame.is_a(b, &stated)?;
+            }
+            if of_one_line {
+                let at = if frame.seconds(&from) < frame.seconds(&f.valid) {
+                    &f.valid
+                } else {
+                    &from
+                };
+                let why = "it is something above or below this already";
+                let rule = Source::Rule("CONCEPT-15");
+                out.push(broken(rule, why, &f.entity, at, TYPE));
+                break;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// VALUE-16: the entity referred to is, at `t`, of the concept the property

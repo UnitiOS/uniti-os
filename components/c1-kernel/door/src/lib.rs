@@ -67,13 +67,13 @@ pub mod door_1 {
         kernel.0.add(follows, actions)
     }
 
-    /// The action of `actor` that holds the request key `key`: its position
-    /// and identifier.
+    /// The action of `actor` that holds the request key `key`: its position,
+    /// its identifier, and when it was recorded, in seconds.
     pub fn by_request_key(
         kernel: &Kernel,
         actor: &Id,
         key: &str,
-    ) -> Result<Option<(u64, Id)>, Error> {
+    ) -> Result<Option<(u64, Id, i64)>, Error> {
         kernel.0.by_request_key(actor, key)
     }
 }
@@ -87,6 +87,7 @@ pub mod door_1 {
 /// "plus this action" (D-104; B-8). It is known from the position after the
 /// last; nothing of it is kept.
 pub mod door_2 {
+    pub use kernel_form::Use;
     pub use kernel_store::Ask;
 
     use crate::{Action, AsOf, Error, Holding, Id, Kernel};
@@ -97,9 +98,9 @@ pub mod door_2 {
         kernel.0.facts(named)
     }
 
-    /// Whether an identifier is used for anything — an action, a fact, or an
-    /// entity —, so that a new one never is (FACT-5; B-9).
-    pub fn used(kernel: &Kernel, id: &Id) -> Result<bool, Error> {
+    /// What an identifier is used for, if for anything — an action, a fact,
+    /// or an entity —, so that a new one never is (FACT-5; B-9).
+    pub fn used(kernel: &Kernel, id: &Id) -> Result<Option<Use>, Error> {
         kernel.0.used(id)
     }
 
@@ -303,7 +304,7 @@ pub mod door_11 {
 /// **Door 13 — the kernel's state**, from memory: its kind, whether
 /// writing is open, its default time zone, its last position (D-364).
 pub mod door_13 {
-    pub use kernel_store::State;
+    pub use kernel_store::{Kind, State};
 
     use crate::{Error, Kernel};
 

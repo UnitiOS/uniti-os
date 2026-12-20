@@ -11,7 +11,7 @@ mod operations;
 mod value;
 mod written;
 
-pub use ask::{Answer, Ask, Asked, compute, questions};
+pub use ask::{Answer, Ask, Asked, compute, concepts, entities, questions};
 pub use check::{Checked, NotMet, check};
 pub use compute::with_room;
 pub use value::{Fault, Members, Place, Value};
