@@ -46,7 +46,7 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 | Slice | Done when | Status |
 |---|---|---|
 | **0. The seams** | What slices 1 and 2 ask between components is written, and what the specification leaves open tried on a small example | Done — the question which module set a kernel uses ([B-7](docs/decisions.md)); the page description, with four sample pages ([F-35](docs/findings.md)) |
-| **1. Born and remembered** | By tests: an organisation is born, a person is recorded, a member reads them, an outsider does not | **Done but for the last separate check** — the evaluator over facts ([B-8](docs/decisions.md)); the write gate, the birth, and the clock ([B-9](docs/decisions.md)); the read gate ([B-10](docs/decisions.md)); [what it leaves out](#what-slice-1-leaves-out) |
+| **1. Born and remembered** | By tests: an organisation is born, a person is recorded, a member reads them, an outsider does not | **Under way** — built and tried: a member reads Budi, one from outside does not; the evaluator over facts ([B-8](docs/decisions.md)); the write gate, the birth, and the clock ([B-9](docs/decisions.md)); the read gate ([B-10](docs/decisions.md)); [what it leaves out](#what-slice-1-leaves-out). **The separate checks found what must be repaired first:** [below](#to-repair-before-slice-1-is-done) |
 | **2. Shown** | A view module changes, the page changes, the shell does not | — |
 | **3. Who you are** | A real person records and reads through the shell | — |
 | **4. An agent** | An agent proposes, a person approves, it is recorded | — |
@@ -64,6 +64,18 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 | 1g | The API and MCP generated; no person's free writing taken as an action's source or request key ([F-31](docs/findings.md)) | — |
 | 1h | The shell with the generated base; the visual prototype, judged by the system's owner by looking (started early, beside the others) | Under way — the first prototype not accepted (20 December): its concept settled with the system's owner on 20 December: a renderer of what modules say ([B-6](docs/decisions.md)); built in slice 2, with one small view module |
 | 1i | The example of the capability, the outside agent's test, the report | — |
+
+### To repair before slice 1 is done
+
+Found by the separate checks of 20 December.
+
+| Part | Fault |
+|---|---|
+| Base modules | "Change a person" confirms a guessed e-mail ([F-44](docs/findings.md)): to be decided |
+| Evaluator | A zero, or a number, without a unit passes as an exchange rate. A member that has no type yet changes the reason told. A value nested very deep stops the program. The keys of `group` and `fold` hang on the order of a collection that has none. A computed property with many values gives empty members. [F-40](docs/findings.md) does not state every difference from the calculator |
+| Graph | A draft that could not be read whole can be used; two cases of the store have no test |
+| Write gate | A party recorded too broadly can never become a person; small corrections of what the writer is told; the cases the second check could not run |
+| Read gate | Its first separate check is under way |
 
 ### What slice 1 leaves out
 

@@ -161,7 +161,13 @@ class TestChecker(unittest.TestCase):
                      "fn f() { let _ = write_gate::door_1::By::Birth; }\n",
                      "use write_gate::door_1::By::{Doors, Identity};\n",
                      "use write_gate::door_1::By as Who;\nfn f() { let _ = Who::Identity; }\n",
-                     "use write_gate::door_1::By::*;\n"):
+                     "use write_gate::door_1::By::*;\nfn f() { let _ = Identity; }\n",
+                     "type Who = write_gate::door_1::By;\nfn f() { let _ = Who::Identity; }\n",
+                     "use write_gate::door_1::*;\nfn f() { let _ = By::Identity; }\n",
+                     "mod a { pub use write_gate::door_1::By; }\nfn f() { let _ = crate::a::By::Identity; }\n",
+                     "use write_gate::door_1::By;\nmod a { fn f() { let _ = super::By::Identity; } }\n",
+                     "use write_gate::door_1::By;\nfn f() { let _ = crate::By::Birth; }\n",
+                     "fn f() { let _ = <write_gate::door_1::By>::Identity; }\n"):
             self.assertIn("use.not_a_caller", says("c6-doors-in", "doors-in", code), code)
         self.assertNotIn("use.not_a_caller", says("c7-identity", "identity", "use write_gate::door_1::By;\nfn f() { let _ = By::Identity; }\n"))
         self.assertNotIn("use.not_a_caller", says("c6-doors-in", "doors-in", "use write_gate::door_1::By;\nfn f() { let _ = By::Doors; }\n"))
