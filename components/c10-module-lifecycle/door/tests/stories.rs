@@ -68,6 +68,11 @@ const EARLIER: &[(&str, &[&str])] = &[
         "Sari says she was a club in 2019, with an e-mail",
         &["before_its_concept"],
     ),
+    // A setting is changed by "change a setting" alone (C2, settings, 5).
+    (
+        "Rina sets the club fee by the club's own kind",
+        &["action_not_fitting_kind"],
+    ),
     // So there is no such person.
     ("and the friend records a person", &["FACT-20"]),
     // Founding is no kind of action the doors take (F-10).

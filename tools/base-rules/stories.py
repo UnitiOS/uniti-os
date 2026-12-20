@@ -116,12 +116,21 @@ MAIL = {"module": "a/mail", "version": "v1", "uses": {"uniti-base/system": "v1",
 # modules of a concept of its own: allowed (CONCEPT-7).
 CLUB = {"module": "a/club", "version": "v1", "uses": {"uniti-base/system": "v1", "uniti/party": "v1",
         "uniti-base/permissions": "v1"}, "forms": {}, "applies_to": {"Club": {
-            "members": {}, "administrators": {}, "email": {}, "client_kind": {}, "revoked": {}, "used_by": {}}},
+            "members": {}, "administrators": {}, "email": {}, "client_kind": {}, "revoked": {}, "used_by": {},
+            "time_zone": {}}, "Organisation": {"club_fee": {}}},
         "content": {"Club": {"form": "concept", "label": {"en": "Club"}, "definition": {"en": "A club."},
                              "includes": {"en": ["Sport: a football club."]},
                              "excludes": {"en": ["Shop: a list of regular customers."]}},
                     "found_club": {"form": "action_kind", "entities": {"club": {"is": "new", "concept": "Club"}},
                                    "given": {"email": {"entity": "club", "property": "email"}}},
+                    "club_fee": {"form": "property", "label": {"en": "Club fee"}, "personal": False, "setting": True,
+                                 "definition": {"en": "What a member of a club pays, said by the organisation."},
+                                 "type": {"type": "text"}},
+                    "set_club_fee": {"form": "action_kind", "entities": {
+                        "organisation": {"is": "existing", "concept": "Organisation"}},
+                        "given": {"fee": {"entity": "organisation", "property": "club_fee", "required": True}}},
+                    "set_club_zone": {"form": "action_kind", "entities": {"club": {"is": "existing", "concept": "Club"}},
+                                      "given": {"zone": {"entity": "club", "property": "time_zone", "required": True}}},
                     "write_club_mail": {"form": "action_kind", "entities": {"club": {"is": "existing", "concept": "Club"}},
                                         "given": {"email": {"entity": "club", "property": "email"}}},
                     "enrol": {"form": "action_kind", "entities": {"club": {"is": "existing", "concept": "Club"},
@@ -512,7 +521,13 @@ STORIES = [
         ("She enrols", call("enrol", "rina", at(4), club="sport", person="rina"), []),
         ("Dewi imports a club with its administrator", direct(
             "dewi", at(5), fact("chess", "type", a("Club")), fact("chess", "administrators", to("rina")),
-            fact("chess", "email", text("c@club.example"))), []),
+            fact("chess", "email", text("c@club.example")), fact("chess", "time_zone", text("+08:00"))), []),
+        ("Rina gives her club a time zone of its own", call("set_club_zone", "rina", at(6), club=("sport", {
+            "zone": text("+09:00")})), []),
+        # A setting of the organisation has one way to change: "change a
+        # setting" (C2, settings, point 5).
+        ("Rina sets the club fee by the club's own kind", call("set_club_fee", "rina", at(6), organisation=(
+            "nusantara", {"fee": text("10")})), []),
     ]),
     ("Erasing a person's details", ALONE, [
         FOUNDED, passkey("sari", 1), *importer("dewi", 2), *member("rina", 2),

@@ -104,6 +104,17 @@ impl Expansion<'_> {
         self.wrong.push(misfit(part, why));
     }
 
+    /// **A setting has one way to change, "change a setting"** (C2, settings,
+    /// point 5; F-13, point 9): never a part, or a fixed fact, of another
+    /// kind that names it on its card. Whether it is refused.
+    fn setting(&mut self, part: &str, property: &str) -> Checked<bool> {
+        let setting = door_10::is_setting(self.frame.graph, &self.frame.set, property)?;
+        if setting {
+            self.wrong(part, "a setting is changed by \"change a setting\" only");
+        }
+        Ok(setting)
+    }
+
     fn fresh(&mut self) -> Checked<Id> {
         self.ids.fresh().map_err(fault)
     }
@@ -226,6 +237,7 @@ impl Expansion<'_> {
                     let listed = g.mode.is_none() && self.many(property)?.unwrap_or(false);
                     self.record(i, property, &values, listed, g.mode, name)?;
                 }
+                (_, Some(p), _) if self.setting(name, p)? => {}
                 (Part::Value(v), Some(p), _) if !g.many => {
                     self.record(i, p, std::slice::from_ref(v), false, g.mode, name)?;
                 }
@@ -246,6 +258,9 @@ impl Expansion<'_> {
             }
         }
         for (property, f) in kind.fixed.get(i.role).into_iter().flatten() {
+            if self.setting(property, property)? {
+                continue;
+            }
             let values: Vec<Option<Value>> = match &f.value {
                 None => vec![None],
                 Some(FixedValue::Value(v)) => match held(v) {

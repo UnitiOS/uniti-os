@@ -20,6 +20,7 @@ use crate::{fences, form, structure};
 /// What the correction of the time zone does beside recording it is not
 /// built yet (D-54; slice 5 of stage 1).
 const TIME_ZONE: &str = "uniti-base/system/time_zone";
+const ORGANISATION: &str = "uniti-base/system/Organisation";
 
 /// What follows one that is not recorded (D-93, point 4).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -204,7 +205,16 @@ fn check(frame: &Frame<'_>, by: &By, sent: &Sent, warnings: &mut Vec<Warning>) -
     if !reasons.is_empty() {
         return Err(Stop::Rejected(reasons));
     }
-    if !birth && !frame.example && action.facts.iter().any(|f| f.property == TIME_ZONE) {
+    // The organisation's alone: a time zone of a concept of a module's own is
+    // ordinary (CONCEPT-7).
+    let mut zone = false;
+    for f in action.facts.iter().filter(|f| f.property == TIME_ZONE) {
+        let periods = frame.types_over_time(&f.entity, Some(&action))?;
+        for (_, types) in periods {
+            zone |= frame.is_a(&types, ORGANISATION)?;
+        }
+    }
+    if !birth && !frame.example && zone {
         let why = "the time zone cannot be corrected yet";
         return Err(Stop::Rejected(vec![misfit(TIME_ZONE, why)]));
     }
