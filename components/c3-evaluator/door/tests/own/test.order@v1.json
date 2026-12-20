@@ -568,6 +568,174 @@
         "type": "number"
       }
     },
+    "least_of_unlike_kids": {
+      "concept": "Thing",
+      "form": "computed",
+      "formula": {
+        "args": [
+          {
+            "from": {
+              "op": "this"
+            },
+            "name": "kids",
+            "op": "get"
+          },
+          {
+            "bind": [
+              "k"
+            ],
+            "body": {
+              "condition": {
+                "a": {
+                  "from": {
+                    "name": "k",
+                    "op": "name"
+                  },
+                  "name": "n",
+                  "op": "get"
+                },
+                "b": {
+                  "op": "value",
+                  "value": {
+                    "number": "1"
+                  }
+                },
+                "op": "equal"
+              },
+              "else": {
+                "condition": {
+                  "a": {
+                    "from": {
+                      "name": "k",
+                      "op": "name"
+                    },
+                    "name": "n",
+                    "op": "get"
+                  },
+                  "b": {
+                    "op": "value",
+                    "value": {
+                      "number": "2"
+                    }
+                  },
+                  "op": "equal"
+                },
+                "else": {
+                  "op": "value",
+                  "value": {
+                    "number": "5",
+                    "unit": {
+                      "kg": "1"
+                    }
+                  }
+                },
+                "op": "if",
+                "then": {
+                  "op": "value",
+                  "value": {
+                    "number": "0"
+                  }
+                }
+              },
+              "op": "if",
+              "then": {
+                "op": "value",
+                "value": {
+                  "number": "1"
+                }
+              }
+            }
+          }
+        ],
+        "name": "min",
+        "op": "call"
+      },
+      "open": false,
+      "result": {
+        "direction": "position",
+        "type": "number"
+      }
+    },
+    "least_of_unlike_score": {
+      "concept": "Thing",
+      "form": "computed",
+      "formula": {
+        "args": [
+          {
+            "from": {
+              "op": "this"
+            },
+            "name": "score",
+            "op": "get"
+          },
+          {
+            "bind": [
+              "k"
+            ],
+            "body": {
+              "condition": {
+                "a": {
+                  "name": "k",
+                  "op": "name"
+                },
+                "b": {
+                  "op": "value",
+                  "value": {
+                    "number": "1"
+                  }
+                },
+                "op": "equal"
+              },
+              "else": {
+                "condition": {
+                  "a": {
+                    "name": "k",
+                    "op": "name"
+                  },
+                  "b": {
+                    "op": "value",
+                    "value": {
+                      "number": "2"
+                    }
+                  },
+                  "op": "equal"
+                },
+                "else": {
+                  "op": "value",
+                  "value": {
+                    "number": "5",
+                    "unit": {
+                      "kg": "1"
+                    }
+                  }
+                },
+                "op": "if",
+                "then": {
+                  "op": "value",
+                  "value": {
+                    "number": "0"
+                  }
+                }
+              },
+              "op": "if",
+              "then": {
+                "op": "value",
+                "value": {
+                  "number": "1"
+                }
+              }
+            }
+          }
+        ],
+        "name": "min",
+        "op": "call"
+      },
+      "open": false,
+      "result": {
+        "direction": "position",
+        "type": "number"
+      }
+    },
     "months_of_weight": {
       "concept": "Thing",
       "form": "computed",
@@ -644,6 +812,180 @@
           }
         ],
         "name": "count",
+        "op": "call"
+      },
+      "open": false,
+      "result": {
+        "direction": "position",
+        "type": "number"
+      }
+    },
+    "most_of_unlike_kids": {
+      "concept": "Thing",
+      "form": "computed",
+      "formula": {
+        "args": [
+          {
+            "from": {
+              "op": "this"
+            },
+            "name": "kids",
+            "op": "get"
+          },
+          {
+            "bind": [
+              "k"
+            ],
+            "body": {
+              "condition": {
+                "a": {
+                  "from": {
+                    "name": "k",
+                    "op": "name"
+                  },
+                  "name": "n",
+                  "op": "get"
+                },
+                "b": {
+                  "op": "value",
+                  "value": {
+                    "number": "1"
+                  }
+                },
+                "op": "equal"
+              },
+              "else": {
+                "condition": {
+                  "a": {
+                    "from": {
+                      "name": "k",
+                      "op": "name"
+                    },
+                    "name": "n",
+                    "op": "get"
+                  },
+                  "b": {
+                    "op": "value",
+                    "value": {
+                      "number": "2"
+                    }
+                  },
+                  "op": "equal"
+                },
+                "else": {
+                  "op": "value",
+                  "value": {
+                    "number": "0",
+                    "unit": {
+                      "kg": "1"
+                    }
+                  }
+                },
+                "op": "if",
+                "then": {
+                  "op": "value",
+                  "value": {
+                    "number": "0"
+                  }
+                }
+              },
+              "op": "if",
+              "then": {
+                "op": "negate",
+                "x": {
+                  "op": "value",
+                  "value": {
+                    "number": "1"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "name": "max",
+        "op": "call"
+      },
+      "open": false,
+      "result": {
+        "direction": "position",
+        "type": "number"
+      }
+    },
+    "most_of_unlike_score": {
+      "concept": "Thing",
+      "form": "computed",
+      "formula": {
+        "args": [
+          {
+            "from": {
+              "op": "this"
+            },
+            "name": "score",
+            "op": "get"
+          },
+          {
+            "bind": [
+              "k"
+            ],
+            "body": {
+              "condition": {
+                "a": {
+                  "name": "k",
+                  "op": "name"
+                },
+                "b": {
+                  "op": "value",
+                  "value": {
+                    "number": "1"
+                  }
+                },
+                "op": "equal"
+              },
+              "else": {
+                "condition": {
+                  "a": {
+                    "name": "k",
+                    "op": "name"
+                  },
+                  "b": {
+                    "op": "value",
+                    "value": {
+                      "number": "2"
+                    }
+                  },
+                  "op": "equal"
+                },
+                "else": {
+                  "op": "value",
+                  "value": {
+                    "number": "0",
+                    "unit": {
+                      "kg": "1"
+                    }
+                  }
+                },
+                "op": "if",
+                "then": {
+                  "op": "value",
+                  "value": {
+                    "number": "0"
+                  }
+                }
+              },
+              "op": "if",
+              "then": {
+                "op": "negate",
+                "x": {
+                  "op": "value",
+                  "value": {
+                    "number": "1"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "name": "max",
         "op": "call"
       },
       "open": false,
@@ -840,6 +1182,274 @@
         "direction": "position",
         "many": true,
         "type": "number"
+      }
+    },
+    "sum_of_unlike_kids": {
+      "concept": "Thing",
+      "form": "computed",
+      "formula": {
+        "args": [
+          {
+            "from": {
+              "op": "this"
+            },
+            "name": "kids",
+            "op": "get"
+          },
+          {
+            "bind": [
+              "k"
+            ],
+            "body": {
+              "condition": {
+                "a": {
+                  "from": {
+                    "name": "k",
+                    "op": "name"
+                  },
+                  "name": "n",
+                  "op": "get"
+                },
+                "b": {
+                  "op": "value",
+                  "value": {
+                    "number": "1"
+                  }
+                },
+                "op": "equal"
+              },
+              "else": {
+                "condition": {
+                  "a": {
+                    "from": {
+                      "name": "k",
+                      "op": "name"
+                    },
+                    "name": "n",
+                    "op": "get"
+                  },
+                  "b": {
+                    "op": "value",
+                    "value": {
+                      "number": "2"
+                    }
+                  },
+                  "op": "equal"
+                },
+                "else": {
+                  "op": "value",
+                  "value": {
+                    "number": "5",
+                    "unit": {
+                      "kg": "1"
+                    }
+                  }
+                },
+                "op": "if",
+                "then": {
+                  "op": "negate",
+                  "x": {
+                    "op": "value",
+                    "value": {
+                      "number": "1"
+                    }
+                  }
+                }
+              },
+              "op": "if",
+              "then": {
+                "op": "value",
+                "value": {
+                  "number": "1"
+                }
+              }
+            }
+          }
+        ],
+        "name": "sum",
+        "op": "call"
+      },
+      "open": false,
+      "result": {
+        "direction": "position",
+        "type": "number"
+      }
+    },
+    "sum_of_unlike_score": {
+      "concept": "Thing",
+      "form": "computed",
+      "formula": {
+        "args": [
+          {
+            "from": {
+              "op": "this"
+            },
+            "name": "score",
+            "op": "get"
+          },
+          {
+            "bind": [
+              "k"
+            ],
+            "body": {
+              "condition": {
+                "a": {
+                  "name": "k",
+                  "op": "name"
+                },
+                "b": {
+                  "op": "value",
+                  "value": {
+                    "number": "1"
+                  }
+                },
+                "op": "equal"
+              },
+              "else": {
+                "condition": {
+                  "a": {
+                    "name": "k",
+                    "op": "name"
+                  },
+                  "b": {
+                    "op": "value",
+                    "value": {
+                      "number": "2"
+                    }
+                  },
+                  "op": "equal"
+                },
+                "else": {
+                  "op": "value",
+                  "value": {
+                    "number": "5",
+                    "unit": {
+                      "kg": "1"
+                    }
+                  }
+                },
+                "op": "if",
+                "then": {
+                  "op": "negate",
+                  "x": {
+                    "op": "value",
+                    "value": {
+                      "number": "1"
+                    }
+                  }
+                }
+              },
+              "op": "if",
+              "then": {
+                "op": "value",
+                "value": {
+                  "number": "1"
+                }
+              }
+            }
+          }
+        ],
+        "name": "sum",
+        "op": "call"
+      },
+      "open": false,
+      "result": {
+        "direction": "position",
+        "type": "number"
+      }
+    },
+    "sum_with_a_zero": {
+      "concept": "Thing",
+      "form": "computed",
+      "formula": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "this"
+              },
+              "name": "score",
+              "op": "get"
+            },
+            {
+              "bind": [
+                "k"
+              ],
+              "body": {
+                "condition": {
+                  "a": {
+                    "name": "k",
+                    "op": "name"
+                  },
+                  "b": {
+                    "op": "value",
+                    "value": {
+                      "number": "1"
+                    }
+                  },
+                  "op": "equal"
+                },
+                "else": {
+                  "condition": {
+                    "a": {
+                      "name": "k",
+                      "op": "name"
+                    },
+                    "b": {
+                      "op": "value",
+                      "value": {
+                        "number": "2"
+                      }
+                    },
+                    "op": "equal"
+                  },
+                  "else": {
+                    "op": "value",
+                    "value": {
+                      "number": "3",
+                      "unit": {
+                        "kg": "1"
+                      }
+                    }
+                  },
+                  "op": "if",
+                  "then": {
+                    "op": "value",
+                    "value": {
+                      "number": "2",
+                      "unit": {
+                        "kg": "1"
+                      }
+                    }
+                  }
+                },
+                "op": "if",
+                "then": {
+                  "op": "value",
+                  "value": {
+                    "number": "0"
+                  }
+                }
+              }
+            }
+          ],
+          "name": "sum",
+          "op": "call"
+        },
+        "b": {
+          "op": "value",
+          "value": {
+            "number": "5",
+            "unit": {
+              "kg": "1"
+            }
+          }
+        },
+        "op": "equal"
+      },
+      "open": false,
+      "result": {
+        "type": "yes_no"
       }
     },
     "three_keys": {
@@ -1336,6 +1946,74 @@
         {
           "R": "2026-12-02",
           "T": "2026-12-01",
+          "entity": "a",
+          "property": "sum_with_a_zero",
+          "result": {
+            "value": {
+              "op": "value",
+              "value": {
+                "yes_no": true
+              }
+            }
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "a",
+          "property": "sum_of_unlike_score",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "a",
+          "property": "sum_of_unlike_kids",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "a",
+          "property": "least_of_unlike_score",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "a",
+          "property": "least_of_unlike_kids",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "a",
+          "property": "most_of_unlike_score",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "a",
+          "property": "most_of_unlike_kids",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
           "entity": "b",
           "property": "three_keys",
           "result": {
@@ -1395,6 +2073,74 @@
         {
           "R": "2026-12-02",
           "T": "2026-12-01",
+          "entity": "b",
+          "property": "sum_with_a_zero",
+          "result": {
+            "value": {
+              "op": "value",
+              "value": {
+                "yes_no": true
+              }
+            }
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "b",
+          "property": "sum_of_unlike_score",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "b",
+          "property": "sum_of_unlike_kids",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "b",
+          "property": "least_of_unlike_score",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "b",
+          "property": "least_of_unlike_kids",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "b",
+          "property": "most_of_unlike_score",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "b",
+          "property": "most_of_unlike_kids",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
           "entity": "c",
           "property": "three_keys",
           "result": {
@@ -1449,6 +2195,74 @@
           "property": "by_an_empty_member",
           "result": {
             "not_computable": "empty value"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "c",
+          "property": "sum_with_a_zero",
+          "result": {
+            "value": {
+              "op": "value",
+              "value": {
+                "yes_no": true
+              }
+            }
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "c",
+          "property": "sum_of_unlike_score",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "c",
+          "property": "sum_of_unlike_kids",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "c",
+          "property": "least_of_unlike_score",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "c",
+          "property": "least_of_unlike_kids",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "c",
+          "property": "most_of_unlike_score",
+          "result": {
+            "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "c",
+          "property": "most_of_unlike_kids",
+          "result": {
+            "not_computable": "unit mismatch"
           }
         },
         {

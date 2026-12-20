@@ -187,8 +187,16 @@ pub fn combine(
     match how {
         Combine::Sum => {
             let mut total = Number::plain(Fraction::ZERO);
+            let (mut numbers, mut mixed) = (Vec::with_capacity(values.len()), false);
             for v in values {
-                total = total.add(&v.number("sum")?)?;
+                let n = v.number("sum")?;
+                total = total.add(&n)?;
+                mixed |= numbers.first().is_some_and(|m: &Number| m.unit != n.unit);
+                numbers.push(n);
+            }
+            if mixed {
+                let numbers: Vec<Value> = numbers.into_iter().map(Value::Number).collect();
+                alike(&numbers, zone, places)?;
             }
             Ok(Value::Number(total))
         }
@@ -211,13 +219,13 @@ pub fn combine(
 /// they have an order, and the same one always if not.
 pub fn pick(
     larger: bool,
-    values: Vec<Value>,
+    all: Vec<Value>,
     ordered: bool,
     zone: i64,
     places: &Places<'_>,
 ) -> Computed<Value> {
     let what = if larger { "max" } else { "min" };
-    let mut values = values.into_iter();
+    let mut values = all.iter().cloned();
     let Some(first) = values.next() else {
         return not(
             Reason::EmptyCollection,
@@ -242,7 +250,19 @@ pub fn pick(
             best = x;
         }
     }
+    alike(&all, zone, places)?;
     Ok(best)
+}
+
+/// Whether every one of these can be compared with every other, as the
+/// members of a summary must be (CALC-24). Asked once the result is there:
+/// on the way to it a zero may have stood between two that cannot — 1 − 1,
+/// then 5 kg — in one order of the members, and not in another.
+fn alike(values: &[Value], zone: i64, places: &Places<'_>) -> Computed<()> {
+    match unlike(values.iter(), &|a, b| order(a, b, zone, places)) {
+        Some(why) => Err(why),
+        None => Ok(()),
+    }
 }
 
 /// `group(k, by: …)`: records `{key, members}`, with no order.
