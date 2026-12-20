@@ -35,6 +35,7 @@ const ROLES: Guarded = Guarded {
         "uniti-base/permissions/administrators",
         "uniti-base/permissions/direct_writers",
         "uniti-base/permissions/members",
+        "uniti-base/system/time_zone",
     ],
     rule: "uniti-base/permissions/who_changes_the_organisation",
     words: "Only an administrator may do this.",
@@ -67,6 +68,22 @@ const CONFIRMED: [&str; 6] = [
 ];
 
 /// What a constraint guards by who acts alone, and how it refuses.
+const SETTINGS: Guarded = Guarded {
+    concept: "uniti-base/system/Organisation",
+    themselves: false,
+    properties: &["uniti-base/system/language"],
+    rule: "uniti-base/permissions/who_changes_settings",
+    words: "Only an administrator may change this setting.",
+};
+const CLIENTS: Guarded = Guarded {
+    concept: "uniti-base/system/Client",
+    themselves: false,
+    properties: &["uniti-base/system/client_kind"],
+    rule: "uniti-base/permissions/client_kind_by_administrators",
+    words: "Only an administrator may do this.",
+};
+/// Every value whose constraint asks who changes it (F-44, F-47).
+const GUARDED: [&Guarded; 4] = [&ROLES, &DETAILS, &SETTINGS, &CLIENTS];
 struct Guarded {
     /// Of whom: the concept the constraint is written for.
     concept: &'static str,
@@ -122,8 +139,9 @@ pub fn may_try(frame: &Frame<'_>, by: &By, sent: &Sent) -> Checked<()> {
     Err(Stop::Rejected(vec![reason]))
 }
 
-/// **Who may change the roles, and a person's details, is asked of the one
-/// who acts, whatever the value** (F-44): in the words of the constraint that
+/// **Who may change the roles, a person's details, the organisation's
+/// language and time zone, and a client's kind, is asked of the one who acts,
+/// whatever the value** (F-44, F-47): in the words of the constraint that
 /// says so, before anything is compared with what is recorded. Asked by the
 /// constraint alone, "no such value is in force" would tell a member who
 /// guesses wrong from one who guesses right. It looks at what is stated, not
@@ -132,7 +150,7 @@ pub fn may_try(frame: &Frame<'_>, by: &By, sent: &Sent) -> Checked<()> {
 fn may_change(frame: &Frame<'_>, sent: &Sent) -> Checked<()> {
     for (entity, property) in stated(frame, &sent.content)? {
         let guards = |g: &&Guarded| g.properties.contains(&property.as_str());
-        let Some(guarded) = [&ROLES, &DETAILS].into_iter().find(guards) else {
+        let Some(guarded) = GUARDED.into_iter().find(guards) else {
             continue;
         };
         // Of a concept of a module's own — a club has members too —, and of a

@@ -30,10 +30,13 @@ use package::{folder, package, store};
 /// Refused before the constraints are read, in its words: by a fence (stage
 /// 3), or by the form (stages 2 and 4).
 const EARLIER: &[(&str, &[&str])] = &[
-    // The founding states the language, which the calculator's stories leave
-    // out: a second value beside the first. (Taken away: `refused.rs`.)
-    ("Dewi changes the language", &["FACT-14"]),
-    // Who may change a role, or a person's details, is asked first (F-44).
+    // Who may change a role, a person's details, a setting, or a client's
+    // kind, is asked first (F-44, F-47).
+    ("Dewi changes the language", &["who_changes_settings"]),
+    (
+        "Dewi changes the time zone",
+        &["who_changes_the_organisation"],
+    ),
     (
         "Budi appoints himself, dated the day he was one",
         &["who_changes_the_organisation"],
