@@ -31,6 +31,7 @@ mod examples;
 mod loops;
 mod operations;
 pub mod plan;
+mod reads;
 mod rules;
 mod set;
 mod system;
@@ -40,5 +41,6 @@ mod value;
 mod written;
 
 pub use emit::{Recorded, examples, plans, recorded};
+pub use reads::{ReadRule, Readable, readable};
 pub use set::*;
 pub use system::{LinkedActionKind, LinkedEntity, LinkedFixed, LinkedGiven, LinkedReadRule};

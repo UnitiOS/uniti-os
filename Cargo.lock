@@ -291,10 +291,12 @@ dependencies = [
 name = "module-lifecycle"
 version = "0.0.0"
 dependencies = [
+ "evaluator",
  "kernel",
  "model-store",
  "module-lifecycle-birth",
  "reactions-and-clock",
+ "read-gate",
  "shared",
  "write-gate",
 ]
@@ -361,6 +363,25 @@ version = "0.0.0"
 [[package]]
 name = "read-gate"
 version = "0.0.0"
+dependencies = [
+ "evaluator",
+ "kernel",
+ "model-store",
+ "reactions-and-clock",
+ "read-gate-judge",
+ "shared",
+]
+
+[[package]]
+name = "read-gate-judge"
+version = "0.0.0"
+dependencies = [
+ "evaluator",
+ "kernel",
+ "model-store",
+ "reactions-and-clock",
+ "shared",
+]
 
 [[package]]
 name = "rusqlite"

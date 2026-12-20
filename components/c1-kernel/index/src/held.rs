@@ -74,20 +74,26 @@ impl Index {
 }
 
 impl Index {
-    /// Whether an identifier is used for anything: an action, a fact, or an
-    /// entity with a fact or named by an action (FACT-5).
-    pub fn used(&self, id: &Id) -> Result<bool, Error> {
-        for ask in [
-            "SELECT 1 FROM indexed_fact WHERE entity = ?1 LIMIT 1",
-            "SELECT 1 FROM indexed_named WHERE entity = ?1 LIMIT 1",
-            "SELECT 1 FROM indexed_fact WHERE id = ?1",
-            "SELECT 1 FROM indexed_action WHERE id = ?1",
+    /// What an identifier is used for, if for anything: an action, a fact,
+    /// or an entity with a fact or named by an action (FACT-5).
+    pub fn used(&self, id: &Id) -> Result<Option<Use>, Error> {
+        for (ask, use_of) in [
+            (
+                "SELECT 1 FROM indexed_fact WHERE entity = ?1 LIMIT 1",
+                Use::Entity,
+            ),
+            (
+                "SELECT 1 FROM indexed_named WHERE entity = ?1 LIMIT 1",
+                Use::Entity,
+            ),
+            ("SELECT 1 FROM indexed_fact WHERE id = ?1", Use::Fact),
+            ("SELECT 1 FROM indexed_action WHERE id = ?1", Use::Action),
         ] {
             if self.db.prepare(ask)?.exists(params![id.as_str()])? {
-                return Ok(true);
+                return Ok(Some(use_of));
             }
         }
-        Ok(false)
+        Ok(None)
     }
 
     /// Every fact of a property, of any entity, the last recorded first:

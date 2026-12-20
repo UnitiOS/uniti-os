@@ -77,7 +77,7 @@ fn run(
 #[test]
 fn every_example_gives_what_it_expects() {
     let (mut kinds, mut form) = ([0; 3], 0);
-    let problems = each("evaluator", |graph, set, module, e, at| {
+    let problems = each("evaluator", "standard/", |graph, set, module, e, at| {
         if e.action.as_ref().is_some_and(by_form) {
             form += 1;
             return Vec::new();

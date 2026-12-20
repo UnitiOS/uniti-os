@@ -60,6 +60,10 @@ door = 16
 name = "A module's examples"
 
 [[offers]]
+door = 33
+name = "Effective read rules"
+
+[[offers]]
 door = 36
 name = "One value or many"
 

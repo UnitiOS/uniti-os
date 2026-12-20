@@ -1,5 +1,5 @@
 //! The examples of the standard's corpus, each prepared in a kernel of its
-//! own: shared by the tests of the evaluator and of the write gate.
+//! own: shared by the tests of the evaluator and of the two gates.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -62,6 +62,10 @@ impl<'a> Run<'a> {
             names.extend(a.approver.as_deref());
         }
         names.extend(e.questions.iter().map(|q| q.entity.as_str()));
+        if let Some(sees) = &e.sees {
+            names.insert(&sees.reader);
+            names.extend(sees.questions.iter().map(|q| q.entity.as_str()));
+        }
         let names = names.iter().enumerate();
         Run {
             names: names.map(|(n, e)| ((*e).to_owned(), id(n + 1))).collect(),
@@ -205,10 +209,12 @@ pub fn by_form(a: &ExampleAction) -> bool {
     })
 }
 
-/// Runs `one` on every example of the corpus; gives what went otherwise.
+/// Runs `one` on every example of the cases of the corpus whose folder
+/// begins with `which`; gives what went otherwise.
 /// `None` where there is no corpus, and no need of one.
 pub fn each(
     name: &str,
+    which: &str,
     mut one: impl FnMut(&ModelStore, &SetFingerprint, &str, &Example, &Path) -> Vec<String>,
 ) -> Option<Vec<String>> {
     let Some(corpus) = std::env::var_os("UNITI_CORPUS") else {
@@ -231,7 +237,7 @@ pub fn each(
     let library: Vec<(String, String)> = LIBRARY.iter().filter_map(of).flatten().collect();
     let at = folder(name);
     let mut problems = Vec::new();
-    for (case, modules) in cases.iter().filter(|c| c.0.starts_with("standard/")) {
+    for (case, modules) in cases.iter().filter(|c| c.0.starts_with(which)) {
         let others = library.iter().filter(|l| !modules.contains(l));
         let others: Vec<&str> = others.map(|m| &*m.1).collect();
         problems.extend(examples(&at.join(case), case, modules, &others, &mut one));

@@ -1,0 +1,390 @@
+//! **What is released, and how** (D-183): one entity, or a page of a list,
+//! with what is closed said to be closed — never empty, never 0 — and an
+//! entity not there answered as one that does not exist.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Display;
+
+use evaluator::door_4::Answer;
+use evaluator::{Reason, Value, door_1 as ask};
+use kernel::{AsOf, Id, Kernel, Time, door_13};
+use model_store::door_1::{At, SetFingerprint, SetResolver};
+use model_store::door_33::{Readable, readable};
+use model_store::{ModelStore, door_13 as actors};
+use reactions_and_clock::{Clock, door_1 as clock};
+
+use crate::judge::{Judge, Why};
+use crate::{Error, Releases};
+
+/// Who asks, and about when.
+#[derive(Clone, Copy, Debug)]
+pub struct Asked<'a> {
+    /// From identity, carried by the doors in (D-172); never from the
+    /// request.
+    pub reader: &'a Id,
+    /// The time of reading, where the caller read it already for the whole
+    /// request, or page (D-355, D-368).
+    pub now: Option<i64>,
+    /// The valid time asked about; left out, the time of reading.
+    pub t: Option<&'a Time>,
+    /// As known at; left out, all that is known.
+    pub r: Option<AsOf>,
+}
+
+/// What an answer ranges over, always said (D-186).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// "As far as you may see."
+    AsFarAsYouMaySee,
+}
+
+/// A value as one reader is shown it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shown {
+    Value(Value),
+    /// A reference to an entity not there for the reader, without its
+    /// identity.
+    Closed,
+    Record(Vec<(String, Shown)>),
+    List {
+        of: Vec<Shown>,
+        ordered: bool,
+    },
+}
+
+/// One property of an entity, for one reader.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cell {
+    Shown(Shown),
+    /// There is none, and why. The details may hold values: not given.
+    /// *Redacted* among them: its value is never given (the floor).
+    NotComputable(Reason),
+    /// "Closed to you."
+    Closed,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entity {
+    pub id: Id,
+    /// What it is, as far as this reader may know.
+    pub concepts: Vec<String>,
+    pub properties: BTreeMap<String, Cell>,
+}
+
+/// Which part of a list.
+#[derive(Clone, Copy, Debug)]
+pub struct Page<'a> {
+    /// The last one of the page before.
+    pub after: Option<&'a Id>,
+    pub most: usize,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct List {
+    pub of: Vec<Entity>,
+    /// Whether more are there for the reader after these.
+    pub more: bool,
+    pub scope: Scope,
+}
+
+/// One request: the judge, and the point it asks about.
+struct Request<'a> {
+    judge: Judge<'a>,
+    example: bool,
+    r: AsOf,
+    /// The set as it was at *R*, with what there is to read in it; `None`
+    /// before the birth.
+    then: Option<(SetFingerprint, Readable)>,
+    /// Whether an entity a value refers to is there for the reader.
+    there: RefCell<HashMap<Id, bool>>,
+}
+
+impl<'a> Request<'a> {
+    /// `None` where nothing is installed: nobody sees anything.
+    fn new<S>(
+        (kernel, graph): (&'a Kernel, &'a ModelStore),
+        (sets, the_clock): (&S, &Clock),
+        asked: &Asked<'a>,
+    ) -> Result<Option<Request<'a>>, Error>
+    where
+        S: SetResolver<Kernel>,
+        S::Error: Display,
+    {
+        let state = door_13::state(kernel);
+        let example = state.kind == door_13::Kind::Example;
+        let mut now = asked.now.unwrap_or_else(|| clock::instant(the_clock));
+        let latest = if example {
+            // An example is read as known at the time it reads (D-365).
+            AsOf::Instant(now)
+        } else {
+            // A clock gone back brings no right back that was taken away.
+            now = now.max(door_13::last_recorded(kernel)?.unwrap_or(now));
+            AsOf::Position(state.last)
+        };
+        let set_at = |at| {
+            let set = sets.set(kernel, at);
+            set.map_err(|e| Error::Resolver(e.to_string()))
+        };
+        let Some(set) = set_at(At::Current)? else {
+            return Ok(None);
+        };
+        let offset = shared::written::offset_seconds(&state.zone);
+        let written = offset.and_then(|o| shared::written::write_instant(now, o));
+        let now = written.as_deref().and_then(Time::parse);
+        let now = now.ok_or_else(|| Error::Wrong("the clock is past the calendar".into()))?;
+
+        let is = ask::concepts(kernel, asked.reader, &now, latest)?;
+        let is: Vec<&str> = is.iter().map(String::as_str).collect();
+        if actors::actor(graph, &set, &is)? == Some(actors::Actor::Agent) {
+            return Err(Error::Agent);
+        }
+        let then = set_at(match asked.r {
+            None => At::Current,
+            Some(AsOf::Instant(i)) => At::Known(i),
+            Some(AsOf::Position(p)) => At::Position(p),
+        })?;
+        let then = match then {
+            Some(set) => Some((set.clone(), readable(graph, &set)?)),
+            None => None,
+        };
+        Ok(Some(Request {
+            r: asked.r.unwrap_or(latest),
+            then,
+            example,
+            judge: Judge {
+                kernel,
+                graph,
+                readable: readable(graph, &set)?,
+                set,
+                reader: asked.reader,
+                t: asked.t.cloned().unwrap_or_else(|| now.clone()),
+                now,
+                latest,
+                kept: RefCell::default(),
+            },
+            there: RefCell::default(),
+        }))
+    }
+
+    fn concepts(&self, entity: &Id) -> Result<Vec<String>, Error> {
+        Ok(ask::concepts(
+            self.judge.kernel,
+            entity,
+            &self.judge.t,
+            self.r,
+        )?)
+    }
+
+    /// Whether an entity a value refers to is there for the reader.
+    fn is_there(&self, entity: &Id) -> Result<bool, Error> {
+        if let Some(known) = self.there.borrow().get(entity) {
+            return Ok(*known);
+        }
+        let concepts = self.concepts(entity)?;
+        let there = self.judge.there(entity, &concepts)?.is_ok();
+        self.there.borrow_mut().insert(entity.clone(), there);
+        Ok(there)
+    }
+
+    fn shown(&self, v: &Value) -> Result<Shown, Error> {
+        Ok(match v {
+            Value::Entity(e) if !self.is_there(e)? => Shown::Closed,
+            Value::Record(parts) => {
+                let mut of = Vec::new();
+                for (name, v) in parts.iter() {
+                    of.push((name.to_string(), self.shown(v)?));
+                }
+                Shown::Record(of)
+            }
+            Value::Collection(m) => {
+                let of: Result<_, Error> = m.of.iter().map(|v| self.shown(v)).collect();
+                Shown::List {
+                    of: of?,
+                    ordered: m.ordered,
+                }
+            }
+            _ => Shown::Value(v.clone()),
+        })
+    }
+
+    /// An entity as the reader is shown it; `None` where it is not there.
+    /// `properties`: those asked for; none named, every one it may have.
+    fn entity(
+        &self,
+        id: &Id,
+        concepts: &[String],
+        properties: Option<&[&str]>,
+    ) -> Result<Option<Entity>, Error> {
+        let Some((set, readable)) = &self.then else {
+            return Ok(None);
+        };
+        if self.judge.there(id, concepts)?.is_err() {
+            return Ok(None);
+        }
+        let shown_as = self.judge.shown_as(id, concepts)?;
+        let all = || {
+            let of = shown_as.iter().filter_map(|c| readable.of.get(c));
+            of.flatten().map(String::as_str).collect()
+        };
+        let asked: Vec<&str> = properties.map_or_else(all, <[&str]>::to_vec);
+        let mut cells = BTreeMap::new();
+        let mut open = Vec::new();
+        for p in asked {
+            let has = |c: &String| readable.of.get(c).is_some_and(|of| of.contains(p));
+            let may = concepts.iter().any(has);
+            if may && self.judge.open(id, concepts, p)?.is_ok() {
+                open.push(p);
+            } else {
+                cells.insert(p.to_owned(), Cell::Closed);
+            }
+        }
+        let (kernel, graph) = (self.judge.kernel, self.judge.graph);
+        let values = ask::values(kernel, graph, set, id, &open, (&self.judge.t, self.r))?;
+        for (p, value) in open.into_iter().zip(values) {
+            let cell = match value {
+                Answer::Value(v) => Cell::Shown(self.shown(&v)?),
+                Answer::NotComputable { reason, .. } => Cell::NotComputable(reason),
+            };
+            cells.insert(p.to_owned(), cell);
+        }
+        Ok(Some(Entity {
+            id: id.clone(),
+            concepts: shown_as,
+            properties: cells,
+        }))
+    }
+
+    /// Writes down the personal values these hold, before they leave
+    /// (D-179, D-185). An example holds no one's data.
+    fn release(&self, releases: &mut Releases, of: &[Entity]) -> Result<(), Error> {
+        if self.example {
+            return Ok(());
+        }
+        let Some((_, readable)) = &self.then else {
+            return Ok(());
+        };
+        // Personal as it is now, or as it was then.
+        let now = &self.judge.readable.personal;
+        let personal = |p: &String| now.contains(p) || readable.personal.contains(p);
+        let held = |c: &Cell| matches!(c, Cell::Shown(v) if *v != Shown::Value(Value::Empty));
+        let mut read = Vec::new();
+        for e in of {
+            let cells = e.properties.iter();
+            let cells = cells.filter(|(p, c)| personal(p) && held(c));
+            let names: Vec<&str> = cells.map(|(p, _)| p.as_str()).collect();
+            if !names.is_empty() {
+                read.push((&e.id, names));
+            }
+        }
+        if read.is_empty() {
+            return Ok(());
+        }
+        let written = releases.write(&self.judge.now, self.judge.reader, &read);
+        written.map_err(Error::Releases)
+    }
+}
+
+/// One entity; `None` where it is not there for the reader, which is all
+/// they are told (D-82, point 6).
+pub fn one<S>(
+    at: (&Kernel, &ModelStore),
+    from: (&S, &Clock),
+    releases: &mut Releases,
+    asked: &Asked<'_>,
+    entity: &Id,
+    properties: Option<&[&str]>,
+) -> Result<Option<Entity>, Error>
+where
+    S: SetResolver<Kernel>,
+    S::Error: Display,
+{
+    let Some(request) = Request::new(at, from, asked)? else {
+        return Ok(None);
+    };
+    let concepts = request.concepts(entity)?;
+    let found = request.entity(entity, &concepts, properties)?;
+    request.release(releases, found.as_slice())?;
+    Ok(found)
+}
+
+/// The entities of a concept, and of those below it, that are there for the
+/// reader: filtered before they are counted into pages (D-119, D-183). In
+/// the order of their identifiers. *Not yet:* the sort asked for.
+pub fn list<S>(
+    at: (&Kernel, &ModelStore),
+    from: (&S, &Clock),
+    releases: &mut Releases,
+    asked: &Asked<'_>,
+    (concept, properties): (&str, Option<&[&str]>),
+    page: Page<'_>,
+) -> Result<List, Error>
+where
+    S: SetResolver<Kernel>,
+    S::Error: Display,
+{
+    let mut out = List {
+        of: Vec::new(),
+        more: false,
+        scope: Scope::AsFarAsYouMaySee,
+    };
+    let Some(request) = Request::new(at, from, asked)? else {
+        return Ok(out);
+    };
+    let Some((_, readable)) = &request.then else {
+        return Ok(out);
+    };
+    let is = |c: &String| {
+        let above = readable.above.get(c);
+        above.is_some_and(|a| a.iter().any(|a| a == concept))
+    };
+    for (id, concepts) in ask::entities(at.0, &request.judge.t, request.r)? {
+        if page.after.is_some_and(|a| id <= *a) || !concepts.iter().any(is) {
+            continue;
+        }
+        if request.judge.there(&id, &concepts)?.is_err() {
+            continue;
+        }
+        // Of this concept for the reader too: never told by the list that it
+        // is one they may not know of.
+        let shown_as = request.judge.shown_as(&id, &concepts)?;
+        if !shown_as.iter().any(is) {
+            continue;
+        }
+        if out.of.len() == page.most {
+            out.more = true;
+            break;
+        }
+        out.of.extend(request.entity(&id, &concepts, properties)?);
+    }
+    request.release(releases, &out.of)?;
+    Ok(out)
+}
+
+/// Why something is closed, or that it is not: of an example kernel, which
+/// holds no one's data, and to no one else (D-355, D-365). With no
+/// property, whether the entity is there.
+pub fn why<S>(
+    at: (&Kernel, &ModelStore),
+    from: (&S, &Clock),
+    asked: &Asked<'_>,
+    entity: &Id,
+    property: Option<&str>,
+) -> Result<Option<Why>, Error>
+where
+    S: SetResolver<Kernel>,
+    S::Error: Display,
+{
+    if door_13::state(at.0).kind != door_13::Kind::Example {
+        return Err(Error::NotAnExample);
+    }
+    let Some(request) = Request::new(at, from, asked)? else {
+        return Ok(Some(Why::NoOpening));
+    };
+    let concepts = request.concepts(entity)?;
+    let judged = match property {
+        None => request.judge.there(entity, &concepts)?,
+        Some(p) => request.judge.open(entity, &concepts, p)?,
+    };
+    Ok(judged.err())
+}

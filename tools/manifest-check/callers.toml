@@ -41,7 +41,7 @@
 10 = { callers = ["c4"] }
 11 = { callers = ["c4", "c10"] }
 12 = { callers = ["c4"] }
-13 = { callers = ["c4"] }
+13 = { callers = ["c4"], sheet = ["c12"] }  # whether a reader is an agent (D-182)
 14 = { callers = ["c3"] }
 15 = { callers = ["c3"] }
 16 = { callers = ["c3"] }

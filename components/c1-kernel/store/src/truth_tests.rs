@@ -685,7 +685,7 @@ fn a_key_is_not_called_unused_while_that_is_not_known() {
         Err(Error::WritingClosed(Closed::Storing(_)))
     ));
     let found = k.by_request_key(&id(1), "r-1").unwrap();
-    assert_eq!(found, Some((1, id(1001))));
+    assert_eq!(found.map(|f| (f.0, f.1)), Some((1, id(1001))));
 }
 
 #[test]

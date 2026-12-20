@@ -111,7 +111,7 @@ fn run(
 #[test]
 fn every_action_has_the_outcome_it_expects() {
     let (mut accepted, mut rejected, mut form) = (0, 0, 0);
-    let problems = each("write-gate", |graph, set, module, e, at| {
+    let problems = each("write-gate", "standard/", |graph, set, module, e, at| {
         match &e.action {
             Some(a) if by_form(a) => form += 1,
             Some(a) if a.rejected_by.is_some() => rejected += 1,

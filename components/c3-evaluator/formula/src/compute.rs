@@ -314,8 +314,11 @@ impl<'a> Evaluator<'a> {
             return wrong(format!("{address} takes {} parameters", rule.parameters));
         }
         if let Some(concept) = &rule.concept {
-            // CALC-54: for an entity that is not of its concept, empty.
+            // CALC-54: for an entity that is not of its concept, empty. Of a
+            // read rule that is asked at the times of the question, not of
+            // reading (the read rule, rule 8), by the read gate.
             match entity {
+                Some(_) if rule.kind == RuleKind::Condition => {}
                 Some(e) if self.is_a(env, e, concept)? => {}
                 _ => return Ok(Value::Empty),
             }

@@ -57,6 +57,56 @@ pub mod start {
     }
 }
 
+/// **Door 1 — ask**, as far as slice 1 of stage 1: what an entity is, every
+/// entity there is, and the value of a property, recorded or computed, at
+/// two times (D-101). Called by the read gate (C12) alone, which judges what
+/// of it may leave. *Not yet:* a free formula, the head and the marks of an
+/// answer, what was really read (D-102, D-107), and whose statement a value
+/// is.
+pub mod door_1 {
+    use std::collections::BTreeMap;
+
+    use kernel::{AsOf, Id, Kernel, Time};
+    use model_store::ModelStore;
+    use model_store::door_1::SetFingerprint;
+
+    use crate::door_4::{Answer, Ask, compute};
+    use crate::{Error, Fault};
+
+    pub fn concepts(kernel: &Kernel, entity: &Id, t: &Time, r: AsOf) -> Result<Vec<String>, Fault> {
+        evaluator_formula::concepts(kernel, entity, t, r)
+    }
+
+    pub fn entities(
+        kernel: &Kernel,
+        t: &Time,
+        r: AsOf,
+    ) -> Result<BTreeMap<Id, Vec<String>>, Fault> {
+        evaluator_formula::entities(kernel, t, r)
+    }
+
+    /// The value of each property of one entity, in the same order.
+    pub fn values(
+        kernel: &Kernel,
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        entity: &Id,
+        properties: &[&str],
+        (t, r): (&Time, AsOf),
+    ) -> Result<Vec<Answer>, Error> {
+        let ask = |rule| Ask {
+            rule,
+            entity,
+            t,
+            r,
+            reader: None,
+            question_time: None,
+        };
+        let asks: Vec<Ask<'_>> = properties.iter().copied().map(ask).collect();
+        compute(kernel, graph, set, &asks)
+    }
+}
+
 /// **Door 3 — check constraints, plus this action**: an action not yet
 /// recorded, as if it followed the last one → every constraint it does not
 /// meet (`form/06` §2.12; D-104, D-109). Called by the write gate (C4)

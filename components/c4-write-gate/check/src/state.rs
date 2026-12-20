@@ -87,6 +87,26 @@ impl<'a> Frame<'a> {
         Ok(held.iter().filter_map(|h| concept(&h.fact.value)).collect())
     }
 
+    /// The same over the whole of valid time: from each time, up to the
+    /// next.
+    pub fn types_over_time(
+        &self,
+        entity: &Id,
+        plus: Option<&Action>,
+    ) -> Checked<Vec<(Time, Vec<String>)>> {
+        let day = |n| shared::written::write_date(n).and_then(|d| Time::parse(&d));
+        let (first, last) = shared::written::DAYS;
+        let ends = day(first).zip(day(last));
+        let (from, until) = ends.ok_or_else(|| fault("the calendar has no ends"))?;
+        let r = self.known(plus);
+        let periods = kernel::door_4::history(self.kernel, entity, TYPE, &from, &until, r, plus)?;
+        let of = |p: kernel::door_4::Period| {
+            let stated = p.holding.iter().filter_map(|h| concept(&h.fact.value));
+            (p.from, stated.collect())
+        };
+        Ok(periods.into_iter().map(of).collect())
+    }
+
     pub fn is_a(&self, concepts: &[String], of: &str) -> Checked<bool> {
         for c in concepts {
             if door_6::is_a(self.graph, &self.set, c, of)? {

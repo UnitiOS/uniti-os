@@ -298,10 +298,13 @@ pub mod door_14 {
 
 /// **Door 16 — a module's examples**, for the evaluator (C3) to run; the
 /// caller names the module's own set (D-77, PROOF-6). *As far as stage 1:*
-/// those that compute, accept, and reject.
+/// those that compute, accept, reject, and say who sees.
 pub mod door_16 {
+    pub use model_store_ir::ClosedWhy;
     pub use model_store_ir::{ExampleKind, FactKind};
-    pub use model_store_link::plan::{Example, ExampleAction, ExampleFact, Expected, Question};
+    pub use model_store_link::plan::{
+        Closed, Example, ExampleAction, ExampleFact, Expected, Question, Seen, Sees,
+    };
 
     use std::collections::BTreeMap;
 
@@ -315,6 +318,20 @@ pub mod door_16 {
         module: &str,
     ) -> Result<BTreeMap<Address, Example>, Error> {
         Ok(graph.0.compiled(set.as_str())?.examples(module))
+    }
+}
+
+/// **Door 33 — the effective read rules** of a set, and what there is to read
+/// of an entity of each concept (D-82, D-110, D-181). Called by the read
+/// gate (C12). *Not yet:* those of the model itself, through the meta view.
+pub mod door_33 {
+    pub use model_store_link::{ReadRule, Readable};
+
+    use crate::door_1::SetFingerprint;
+    use crate::{Error, ModelStore};
+
+    pub fn readable(graph: &ModelStore, set: &SetFingerprint) -> Result<Readable, Error> {
+        Ok(graph.0.compiled(set.as_str())?.readable())
     }
 }
 

@@ -16,6 +16,10 @@ addresses = ["uniti/unit"]
 #   name = "..."
 
 [[offers]]
+door = 1
+name = "Ask"
+
+[[offers]]
 door = 3
 name = "Check constraints, plus this action"
 

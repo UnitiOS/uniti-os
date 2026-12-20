@@ -89,7 +89,9 @@ fn facts_come_back_by_entity_and_property() {
     let frame = ix.frame(1).unwrap().unwrap();
     assert!(frame.has[0] && frame.action.facts.is_empty() && frame.action.name.is_none());
     assert_eq!(
-        ix.by_request_key(&id(1), "r-1").unwrap(),
+        ix.by_request_key(&id(1), "r-1")
+            .unwrap()
+            .map(|f| (f.0, f.1)),
         Some((1, id(100)))
     );
     assert_eq!(ix.by_request_key(&id(2), "r-1").unwrap(), None);

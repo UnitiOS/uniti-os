@@ -3,12 +3,12 @@
 //! broken, checking stops: the state after a wrong action has no defined
 //! reading.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use kernel::{Action, Fact, FactKind, Holding, Id, door_2};
 use model_store::{door_6, door_7, door_13};
 
-use crate::answer::{Checked, Reason, Source, Stop, fault};
+use crate::answer::{Checked, Reason, Source, Stop};
 use crate::state::{Frame, TYPE, concept, written};
 
 fn broken(rule: &'static str, why: impl Into<String>) -> Reason {
@@ -25,8 +25,20 @@ pub fn check(
 ) -> Checked<BTreeMap<Id, Holding>> {
     let mut out: Vec<Reason> = Vec::new();
     for (name, id) in new {
-        if door_2::used(frame.kernel, id)? {
+        if door_2::used(frame.kernel, id)?.is_some() {
             out.push(broken("FACT-5", "the identifier of a new entity is used").part(name));
+        }
+    }
+    let mut entities: BTreeSet<&Id> = action.facts.iter().map(|f| &f.entity).collect();
+    for (_, id) in new {
+        entities.remove(id);
+    }
+    for id in entities {
+        use door_2::Use;
+        if let Some(Use::Action | Use::Fact) = door_2::used(frame.kernel, id)? {
+            out.push(
+                broken("FACT-5", "the identifier is that of something else").part(id.as_str()),
+            );
         }
     }
     let targets = targets(frame, action)?;
@@ -57,6 +69,13 @@ pub fn check(
                 "a value is stated exactly where its kind states one",
             ),
         }
+        use FactKind::{Correction, Ending, Redaction, Replacement, Retraction};
+        if f.property == TYPE && matches!(f.kind, Replacement | Ending) {
+            say(
+                "CONCEPT-14",
+                "a type is never replaced or ended: it is corrected or retracted",
+            );
+        }
         if f.kind == FactKind::Statement {
             if f.target.is_some() {
                 say("FACT-9", "a statement touches no fact");
@@ -70,7 +89,6 @@ pub fn check(
             );
             continue; // a target that does not count says nothing more
         };
-        use FactKind::{Correction, Ending, Redaction, Replacement, Retraction};
         if matches!(f.kind, Replacement | Ending)
             && frame.seconds(&f.valid) <= frame.seconds(&t.valid)
         {
@@ -125,8 +143,10 @@ fn versions(
     for f in &mut action.facts {
         let target = f.target.as_ref().and_then(|t| targets.get(t));
         let version = if f.property == TYPE {
-            let target = target.and_then(|h| concept(&h.fact.value));
-            match concept(&f.value).or(target) {
+            // One that states a value states a concept of its own.
+            let target = target.filter(|_| !f.kind.has_value());
+            let of_target = target.and_then(|h| concept(&h.fact.value));
+            match concept(&f.value).or(of_target) {
                 Some(c) => door_6::version(frame.graph, &frame.set, &c)?,
                 None => None,
             }
@@ -226,11 +246,8 @@ fn provenance(
     if actor == Some(door_13::Actor::Person) {
         return Ok(());
     }
-    if action.approver.is_some() {
-        // Agents, outside systems, and the system itself act from slice 4 of
-        // stage 1 on: their fences are not here yet.
-        return Err(fault("one who is no person cannot act yet"));
-    }
+    // Agents, outside systems, and the system itself act from slice 4 of
+    // stage 1 on: an approver named is refused before (the fences).
     let why = "the actor is not responsible alone: an approver is named";
     out.push(broken("FACT-20", why).part("approver"));
     Ok(())

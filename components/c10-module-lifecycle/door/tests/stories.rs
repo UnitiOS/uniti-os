@@ -6,8 +6,9 @@
 //! refuses it first: those are listed here, one by one.
 //!
 //! *Not yet:* what an agent does, and every step after one that needs it
-//! (slice 4 of stage 1); a value made unreadable (stage 3); what a reader
-//! sees, which is the read gate's.
+//! (slice 4 of stage 1) — but in the story of who sees what, where only what
+//! is asked of an agent or its task is left out; a value made unreadable
+//! (stage 3).
 
 mod package;
 
@@ -19,6 +20,7 @@ use model_store::{ModelStore, door_44};
 use module_lifecycle::door_2::{Founding, found};
 use module_lifecycle::start;
 use reactions_and_clock::door_1 as the_clock;
+use read_gate::door_1::{Asked, Cell, one};
 use shared::json::Json;
 use write_gate::door_1::{After, By, Call, Content, Given, One, Part, Sent, submit};
 use write_gate::{Answer, Source};
@@ -28,26 +30,24 @@ use package::{folder, package, store};
 /// Refused before the constraints are read, in its words: by a fence (stage
 /// 3), or by the form (stages 2 and 4).
 const EARLIER: &[(&str, &[&str])] = &[
+    // The founding states the language, which the calculator's stories leave
+    // out: a second value beside the first. (Taken away: `refused.rs`.)
+    ("Dewi changes the language", &["FACT-14"]),
     // The call does not fit the state it meets: one that day already.
     (
         "Budi appoints himself, dated the day he was one",
         &["action_not_fitting_kind"],
     ),
-    // The founding states the language, which the calculator's stories leave
-    // out: a second value beside the first.
-    ("Dewi changes the language", &["FACT-14"]),
-    // What the system rests on stays what it is (F-18, F-27).
-    (
-        "Dewi ends the organisation itself",
-        &["action_not_fitting_kind", "before_its_concept"],
-    ),
+    // A type is never ended, and what the system rests on stays what it is
+    // (F-18, F-27).
+    ("Dewi ends the organisation itself", &["CONCEPT-14"]),
     (
         "Dewi ends the organisation, the system, and founds her own in one action",
-        &["action_not_fitting_kind", "before_its_concept"],
+        &["CONCEPT-14"],
     ),
     (
         "Dewi ends the types of the organisation and the system from 2030",
-        &["action_not_fitting_kind", "before_its_concept"],
+        &["CONCEPT-14"],
     ),
     (
         "Dewi says Sari was a club in 2020, with an e-mail",
@@ -313,20 +313,52 @@ fn tell(
     }
     story.recorded(&kernel, 1);
 
-    let mut run = 1;
+    let mut releases = read_gate::start::releases(at).expect("the record of releases");
+    let reads = steps
+        .iter()
+        .any(|s| s.get("step").is_some_and(|s| s.get("sees").is_some()));
+    let (mut run, mut left) = (1, 0);
     for (n, told) in steps.iter().enumerate().skip(1) {
         let s = told.get("step").expect("a step");
         let words = word(told, "words").expect("its words");
         let expected = list(told, "expected").iter().filter_map(Json::as_text);
         let mut expected: BTreeSet<String> = expected.map(str::to_owned).collect();
-        if s.get("sees").is_some() {
+        if let Some(sees) = s.get("sees") {
+            let name = |part: &str| word(sees, part).and_then(|n| story.names.get(n).cloned());
+            let (Some(reader), Some(entity)) = (name("reader"), name("entity")) else {
+                left += 1;
+                continue;
+            };
+            let at = word(sees, "when").expect("when it is read");
+            let clock = the_clock::set(shared::written::instant_seconds(at).expect("an instant"));
+            let asked = Asked {
+                reader: &reader,
+                now: None,
+                t: None,
+                r: None,
+            };
+            let (of, from) = ((&kernel, graph), (&with, &clock));
+            let found = one(of, from, &mut releases, &asked, &entity, None).expect("read");
+            let mut open: BTreeSet<String> = BTreeSet::new();
+            if let Some(e) = &found {
+                open.insert("there".into());
+                let shown = e.properties.iter().filter(|(_, c)| **c != Cell::Closed);
+                open.extend(shown.map(|(p, _)| p.rsplit('/').next().unwrap_or(p).to_owned()));
+            }
+            run += 1;
+            if open != expected {
+                problems.push(format!(
+                    "{title} — {words}: expected {expected:?}, got {open:?}"
+                ));
+            }
             continue;
         }
         if of_an_agent(s) || (erases(s) && expected.is_empty()) {
             // Refused, it changed nothing, and the story goes on without it.
-            if expected.is_empty() {
+            if expected.is_empty() && !reads {
                 return (run, steps.len() - n);
             }
+            left += 1;
             continue;
         }
         if let Some((_, earlier)) = EARLIER.iter().find(|(w, _)| *w == words) {
@@ -367,7 +399,7 @@ fn tell(
             story.recorded(&kernel, r.position);
         }
     }
-    (run, 0)
+    (run, left)
 }
 
 #[test]

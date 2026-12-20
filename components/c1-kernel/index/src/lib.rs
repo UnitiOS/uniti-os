@@ -524,18 +524,19 @@ impl Index {
 
     /// The action of `actor` that holds `key`: its position and identifier
     /// (D-28, D-97).
-    pub fn by_request_key(&self, actor: &Id, key: &str) -> Result<Option<(u64, Id)>, Error> {
-        let found: Option<(i64, String)> = self
+    pub fn by_request_key(&self, actor: &Id, key: &str) -> Result<Option<(u64, Id, i64)>, Error> {
+        let found: Option<(i64, String, i64)> = self
             .db
             .prepare(
-                "SELECT position, id FROM indexed_action
+                "SELECT position, id, recorded FROM indexed_action
                  WHERE actor = ?1 AND request_key = ?2 ORDER BY position LIMIT 1",
             )?
             .query_row(params![actor.as_str(), key], |row| {
-                Ok((row.get(0)?, row.get(1)?))
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             })
             .optional()?;
-        found.map(|(p, i)| Ok((uint(p), id(&i)?))).transpose()
+        let found = found.map(|(p, i, at)| Ok((uint(p), id(&i)?, at)));
+        found.transpose()
     }
 
     /// The positions of the actions that name a file, in order.
