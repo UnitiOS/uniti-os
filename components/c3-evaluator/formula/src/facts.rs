@@ -40,7 +40,7 @@ pub struct Facts<'a> {
     holds: Kept<Rc<Vec<Holding>>>,
     /// Every entity with a type, at a time.
     every: RefCell<HashMap<Time, Types>>,
-    /// What was read as a history, or computed and not kept below.
+    /// What was read as a history, or computed.
     noted: RefCell<Read>,
     /// Computed properties without parameters, worked out.
     pub results: RefCell<HashMap<(String, Id, Time), Value>>,
@@ -79,29 +79,21 @@ impl<'a> Facts<'a> {
         Ok(found)
     }
 
-    /// Every property that gave a value, or a reason why there is none, so
-    /// far, recorded or computed, but the types: whether it was shown,
-    /// compared, or only counted.
+    /// Every property asked for so far, recorded or computed, but the types:
+    /// whether it was shown, compared, or only counted, and also where it has
+    /// no value, which may be what is told.
     pub fn read(&self) -> Read {
         let mut out = self.noted.borrow().clone();
-        let mut add = |entity: &Id, property: &str| {
-            let of = out.entry(entity.clone()).or_default();
-            of.insert(property.to_owned());
-        };
-        for ((entity, property, _), held) in self.holds.borrow().iter() {
-            if property != TYPE && !held.is_empty() {
-                add(entity, property);
-            }
-        }
-        for ((property, entity, _), value) in self.results.borrow().iter() {
-            if !value.is_empty() {
-                add(entity, property);
+        for (entity, property, _) in self.holds.borrow().keys() {
+            if property != TYPE {
+                let of = out.entry(entity.clone()).or_default();
+                of.insert(property.clone());
             }
         }
         out
     }
 
-    /// One read that is kept nowhere else here.
+    /// One read otherwise than by [`Facts::holds`].
     pub fn note(&self, entity: &Id, property: &str) {
         let mut noted = self.noted.borrow_mut();
         let of = noted.entry(entity.clone()).or_default();
@@ -187,9 +179,7 @@ impl<'a> Facts<'a> {
             self.r,
             self.plus,
         )?;
-        if periods.iter().any(|p| !p.holding.is_empty()) {
-            self.note(entity, property);
-        }
+        self.note(entity, property);
         // The range as it was asked, at its two ends.
         let mut points = vec![range.start().clone()];
         for p in periods.iter().skip(1) {

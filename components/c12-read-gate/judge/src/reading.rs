@@ -15,7 +15,6 @@ use model_store::{ModelStore, door_13 as actors};
 use reactions_and_clock::{Clock, door_1 as clock};
 
 use crate::judge::{Judge, Why};
-use crate::releases::Of;
 use crate::{Error, Releases};
 
 /// Who asks, and about when.
@@ -113,6 +112,8 @@ struct Request<'a> {
     there: RefCell<HashMap<Id, bool>>,
     /// Personal values of others that what is shown was computed from.
     used: RefCell<ask::Read>,
+    /// The personal properties of which the reader is told something.
+    told: RefCell<ask::Read>,
 }
 
 impl Shown {
@@ -214,6 +215,7 @@ impl<'a> Request<'a> {
             },
             there: RefCell::default(),
             used: RefCell::default(),
+            told: RefCell::default(),
         }))
     }
 
@@ -299,7 +301,15 @@ impl<'a> Request<'a> {
         for p in personal {
             let (value, read) = ask::value_and_read(kernel, graph, set, id, p, at)?;
             let cell = self.cell(tried(value.map_err(Unanswered::Computing))?)?;
-            if says(&cell) {
+            // An empty one tells something too where it was computed from a
+            // personal value: it may be empty for one value alone.
+            let from = |(of, names): (&Id, &BTreeSet<String>)| {
+                let mut names = names.iter().filter(|n| of != id || *n != p);
+                names.any(|n| self.personal(n))
+            };
+            if says(&cell) || read.iter().any(from) {
+                let mut told = self.told.borrow_mut();
+                told.entry(id.clone()).or_default().insert(p.to_owned());
                 self.carries(id, read);
             }
             cells.insert(p.to_owned(), cell);
@@ -357,32 +367,18 @@ impl<'a> Request<'a> {
         }
     }
 
-    /// Writes down the personal values these hold, before they leave
+    /// Writes down what is told of personal values, before it leaves
     /// (D-179, D-185). An example holds no one's data.
-    fn release(&self, releases: &mut Releases, of: &[Entity]) -> Result<(), Error> {
-        if self.example {
-            return Ok(());
-        }
-        let mut read = Vec::new();
-        for e in of {
-            let cells = e.properties.iter();
-            let cells = cells.filter(|(p, c)| says(c) && self.personal(p));
-            let names: Vec<&str> = cells.map(|(p, _)| p.as_str()).collect();
-            if !names.is_empty() {
-                read.push((&e.id, names));
-            }
-        }
-        if read.is_empty() {
+    fn release(&self, releases: &mut Releases) -> Result<(), Error> {
+        // Nothing is noted of an example.
+        let (told, used) = (self.told.borrow(), self.used.borrow());
+        if told.is_empty() {
             return Ok(());
         }
         if !releases.is_of(self.judge.kernel) {
             return Err(Error::Wrong("the record of another kernel".into()));
         }
-        let used = self.used.borrow();
-        let used = used.iter();
-        let used = used.map(|(id, of)| (id, of.iter().map(String::as_str).collect()));
-        let used: Vec<Of<'_>> = used.collect();
-        let written = releases.write(&self.judge.now, self.judge.reader, &read, &used);
+        let written = releases.write(&self.judge.now, self.judge.reader, &told, &used);
         written.map_err(Error::Releases)
     }
 }
@@ -410,7 +406,7 @@ where
     };
     let concepts = request.concepts(entity)?;
     out.of = request.entity(entity, &concepts, properties)?;
-    request.release(releases, out.of.as_slice())?;
+    request.release(releases)?;
     Ok(out)
 }
 
@@ -463,7 +459,7 @@ where
         }
         out.of.extend(request.entity(&id, &concepts, properties)?);
     }
-    request.release(releases, &out.of)?;
+    request.release(releases)?;
     Ok(out)
 }
 
