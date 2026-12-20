@@ -244,6 +244,36 @@
    },
    "form": "read_rule"
   },
+  "everyone_guesses": {
+   "applies_to": {
+    "concept": "Notice",
+    "properties": [
+     "guess"
+    ]
+   },
+   "condition": {
+    "op": "value",
+    "value": {
+     "yes_no": true
+    }
+   },
+   "form": "read_rule"
+  },
+  "everyone_knows_the_risk": {
+   "applies_to": {
+    "concept": "Notice",
+    "properties": [
+     "risk_to_know"
+    ]
+   },
+   "condition": {
+    "op": "value",
+    "value": {
+     "yes_no": true
+    }
+   },
+   "form": "read_rule"
+  },
   "everyone_sees_blood": {
    "applies_to": {
     "concept": "Patient",
@@ -285,6 +315,62 @@
     }
    },
    "form": "read_rule"
+  },
+  "guess": {
+   "concept": "Notice",
+   "form": "computed",
+   "formula": {
+    "condition": {
+     "a": {
+      "from": {
+       "from": {
+        "op": "this"
+       },
+       "name": "whose",
+       "op": "get"
+      },
+      "name": "phone",
+      "op": "get"
+     },
+     "b": {
+      "op": "value",
+      "value": {
+       "number": "500"
+      }
+     },
+     "op": "equal"
+    },
+    "else": {
+     "op": "value",
+     "value": {
+      "number": "5"
+     }
+    },
+    "op": "if",
+    "then": {
+     "args": [
+      {
+       "op": "value",
+       "value": {
+        "number": "10"
+       }
+      },
+      {
+       "op": "value",
+       "value": {
+        "number": "1000000"
+       }
+      }
+     ],
+     "name": "power",
+     "op": "call"
+    }
+   },
+   "personal": true,
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
   },
   "illness": {
    "form": "property",
@@ -349,6 +435,51 @@
    "form": "property",
    "personal": true,
    "type": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "risk": {
+   "concept": "Employee",
+   "form": "computed",
+   "formula": {
+    "a": {
+     "from": {
+      "op": "this"
+     },
+     "name": "desk",
+     "op": "get"
+    },
+    "b": {
+     "op": "value",
+     "value": {
+      "number": "10"
+     }
+    },
+    "op": "multiply"
+   },
+   "personal": true,
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "risk_to_know": {
+   "concept": "Notice",
+   "form": "computed",
+   "formula": {
+    "from": {
+     "from": {
+      "op": "this"
+     },
+     "name": "whose",
+     "op": "get"
+    },
+    "name": "risk",
+    "op": "get"
+   },
+   "personal": true,
+   "result": {
     "direction": "position",
     "type": "number"
    }

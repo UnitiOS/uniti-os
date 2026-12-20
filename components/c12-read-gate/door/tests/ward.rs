@@ -309,26 +309,39 @@ fn what_was_personal_then_or_is_now_is_written_down() {
 #[test]
 fn whose_a_value_is_that_another_carries_is_written_down() {
     let mut w = Ward::new("carries");
-    let seen = w.one(false, OUTSIDE, NOTICE, None, None).expect("there");
-    assert_eq!(shown(&seen, "to_call").as_deref(), Some("500"));
-    assert_eq!(shown(&seen, "desk_to_find").as_deref(), Some("12"));
-    let record = shared::json::read(w.record().trim()).expect("one line");
-    let of = |part: &str, e: usize, p: &str| {
-        let written = format!(
-            r#"[{{"entity":"{}","properties":["{}"]}}]"#,
-            id(e).as_str(),
-            address(p)
-        );
-        let found = record.get(part).expect(part);
-        let found = shared::canonical::canonical(found);
-        assert_eq!(String::from_utf8(found).expect("text"), written);
-    };
-    of("read", NOTICE, "to_call");
-    of("used", BOTH, "phone");
+    let desk = address("desk_to_find");
+    // Read, computed and personal itself, and told only by its failing.
+    for (carries, of, value) in [
+        ("to_call", "phone", Some("500")),
+        ("risk_to_know", "risk", Some("120")),
+        ("guess", "phone", None),
+    ] {
+        let named = address(carries);
+        let named = Some(&[named.as_str(), desk.as_str()][..]);
+        let seen = w.one(false, OUTSIDE, NOTICE, None, named).expect("there");
+        match value {
+            Some(v) => assert_eq!(shown(&seen, carries).as_deref(), Some(v)),
+            None => assert_eq!(seen.properties[&address(carries)], Cell::Failed),
+        }
+        assert_eq!(shown(&seen, "desk_to_find").as_deref(), Some("12"));
+        let record = w.record();
+        let line = record.lines().last().expect("a line");
+        let line = shared::json::read(line).expect("an object");
+        for (part, e, p) in [("read", NOTICE, carries), ("used", BOTH, of)] {
+            let written = format!(
+                r#"[{{"entity":"{}","properties":["{}"]}}]"#,
+                id(e).as_str(),
+                address(p)
+            );
+            let found = shared::canonical::canonical(line.get(part).expect(part));
+            assert_eq!(String::from_utf8(found).expect("text"), written);
+        }
+    }
     // One with no number carries nobody's.
-    let seen = w.one(false, NOTICE, OUTSIDE, None, None).expect("there");
-    assert!(seen.properties.contains_key(&address("to_call")));
-    assert_eq!(w.record().lines().count(), 1);
+    let named = address("to_call");
+    let seen = w.one(false, NOTICE, OUTSIDE, None, Some(&[&named]));
+    assert!(seen.expect("there").properties.contains_key(&named));
+    assert_eq!(w.record().lines().count(), 3);
 }
 
 /// The record is one file, open once, and of one organisation.

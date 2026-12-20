@@ -116,21 +116,27 @@ struct Request<'a> {
 }
 
 impl Shown {
-    /// Whether it holds a value at all: not one that is empty, closed, or a
-    /// collection of those alone.
+    /// Whether it says anything but that there is nothing: one closed to the
+    /// reader still says that it is there, and how many are.
     fn says(&self) -> bool {
         match self {
             Shown::Value(v) => *v != Value::Empty,
-            Shown::Closed => false,
+            Shown::Closed => true,
             Shown::Record(parts) => parts.iter().any(|(_, v)| v.says()),
             Shown::List { of, .. } => of.iter().any(Shown::says),
         }
     }
 }
 
-/// Whether a value is shown at all.
+/// Whether the reader is told anything of the value, to be written down: why
+/// there is none, and that its computing failed, may tell it too — "division
+/// by zero" where somebody's number is the one guessed (F-42, 7).
 fn says(cell: &Cell) -> bool {
-    matches!(cell, Cell::Shown(v) if v.says())
+    match cell {
+        Cell::Shown(v) => v.says(),
+        Cell::NotComputable(_) | Cell::Failed => true,
+        Cell::Closed => false,
+    }
 }
 
 /// `None` where the computing failed; a kernel that cannot be read stops the
@@ -291,9 +297,8 @@ impl<'a> Request<'a> {
         let alone = |p: &&str| !self.example && self.personal(p);
         let (personal, open): (Vec<&str>, Vec<&str>) = open.into_iter().partition(alone);
         for p in personal {
-            let found = tried(ask::value_and_read(kernel, graph, set, id, p, at))?;
-            let (value, read) = found.map_or((None, ask::Read::new()), |(v, r)| (Some(v), r));
-            let cell = self.cell(value)?;
+            let (value, read) = ask::value_and_read(kernel, graph, set, id, p, at)?;
+            let cell = self.cell(tried(value.map_err(Unanswered::Computing))?)?;
             if says(&cell) {
                 self.carries(id, read);
             }

@@ -40,8 +40,8 @@ pub struct Facts<'a> {
     holds: Kept<Rc<Vec<Holding>>>,
     /// Every entity with a type, at a time.
     every: RefCell<HashMap<Time, Types>>,
-    /// What was read as a history.
-    histories: RefCell<Read>,
+    /// What was read as a history, or computed and not kept below.
+    noted: RefCell<Read>,
     /// Computed properties without parameters, worked out.
     pub results: RefCell<HashMap<(String, Id, Time), Value>>,
 }
@@ -55,7 +55,7 @@ impl<'a> Facts<'a> {
             zone,
             holds: RefCell::default(),
             every: RefCell::default(),
-            histories: RefCell::default(),
+            noted: RefCell::default(),
             results: RefCell::default(),
         }
     }
@@ -79,18 +79,33 @@ impl<'a> Facts<'a> {
         Ok(found)
     }
 
-    /// Every property that gave a value so far, but the types: whether it
-    /// was shown, compared, or only counted.
+    /// Every property that gave a value, or a reason why there is none, so
+    /// far, recorded or computed, but the types: whether it was shown,
+    /// compared, or only counted.
     pub fn read(&self) -> Read {
-        let mut out = self.histories.borrow().clone();
+        let mut out = self.noted.borrow().clone();
+        let mut add = |entity: &Id, property: &str| {
+            let of = out.entry(entity.clone()).or_default();
+            of.insert(property.to_owned());
+        };
         for ((entity, property, _), held) in self.holds.borrow().iter() {
             if property != TYPE && !held.is_empty() {
-                out.entry(entity.clone())
-                    .or_default()
-                    .insert(property.clone());
+                add(entity, property);
+            }
+        }
+        for ((property, entity, _), value) in self.results.borrow().iter() {
+            if !value.is_empty() {
+                add(entity, property);
             }
         }
         out
+    }
+
+    /// One read that is kept nowhere else here.
+    pub fn note(&self, entity: &Id, property: &str) {
+        let mut noted = self.noted.borrow_mut();
+        let of = noted.entry(entity.clone()).or_default();
+        of.insert(property.to_owned());
     }
 
     fn type_fact(&self, h: &Holding) -> Computed<TypeFact> {
@@ -173,10 +188,7 @@ impl<'a> Facts<'a> {
             self.plus,
         )?;
         if periods.iter().any(|p| !p.holding.is_empty()) {
-            let mut read = self.histories.borrow_mut();
-            read.entry(entity.clone())
-                .or_default()
-                .insert(property.to_owned());
+            self.note(entity, property);
         }
         // The range as it was asked, at its two ends.
         let mut points = vec![range.start().clone()];
