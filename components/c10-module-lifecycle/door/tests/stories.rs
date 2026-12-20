@@ -42,16 +42,12 @@ const EARLIER: &[(&str, &[&str])] = &[
         "Dewi writes herself in, dated before the founding",
         &["who_changes_the_organisation"],
     ),
-    (
-        "Dewi founds a second organisation",
-        &["who_changes_the_organisation"],
-    ),
     // A type is never ended, and what the system rests on stays what it is
     // (F-18, F-27).
     ("Dewi ends the organisation itself", &["CONCEPT-14"]),
     (
         "Dewi ends the organisation, the system, and founds her own in one action",
-        &["who_changes_the_organisation"],
+        &["CONCEPT-14"],
     ),
     (
         "Dewi ends the types of the organisation and the system from 2030",
@@ -64,6 +60,10 @@ const EARLIER: &[(&str, &[&str])] = &[
     (
         "Dewi says the organisation was one, a friend of hers its member and administrator",
         &["who_changes_the_organisation"],
+    ),
+    (
+        "Sari says she was a club in 2019, with an e-mail",
+        &["before_its_concept"],
     ),
     // So there is no such person.
     ("and the friend records a person", &["FACT-20"]),

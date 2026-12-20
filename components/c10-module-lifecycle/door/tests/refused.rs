@@ -177,6 +177,13 @@ fn one_who_may_not_try_learns_nothing() {
             ["uniti-base/permissions/who_changes_a_person"]
         );
     }
+    // Sent as a new one, with an identifier that is used: told that alone,
+    // and not that she has a name and an e-mail.
+    let parts = [("name", "x"), ("email", "x@example")];
+    let parts = parts.map(|(part, v)| (part.to_owned(), Part::Value(text(v))));
+    let one = [("person", &sari, BTreeMap::from(parts))];
+    let answer = n.send(&budi, None, call("uniti-base/system/record_person", one));
+    assert_eq!(refused(&answer), ["FACT-5"]);
     // They themselves, and an administrator, may.
     let own = BTreeMap::from([("own_language".to_owned(), Part::Value(text("en")))]);
     for who in [&budi, &sari] {

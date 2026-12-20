@@ -15,7 +15,7 @@ use model_store::door_8;
 
 use crate::answer::{Checked, Code, Reason, Source, Stop};
 use crate::call::misfit;
-use crate::sent::{By, Call, Content, Part, Sent};
+use crate::sent::{By, Call, Content, One, Part, Sent};
 use crate::state::{Frame, TYPE, concept, touched};
 
 const MAY_ADD_FACTS: &str = "uniti-base/permissions/may_add_facts_directly";
@@ -29,6 +29,8 @@ pub const FOUND: &str = "uniti-base/permissions/found";
 const IS_ADMINISTRATOR: &str = "uniti-base/permissions/is_administrator";
 /// The roles, with the rule that says who changes them, and its words.
 const ROLES: Guarded = Guarded {
+    concept: "uniti-base/system/Organisation",
+    themselves: false,
     properties: &[
         "uniti-base/permissions/administrators",
         "uniti-base/permissions/direct_writers",
@@ -39,6 +41,8 @@ const ROLES: Guarded = Guarded {
 };
 /// The details of a person already recorded, which they may change too.
 const DETAILS: Guarded = Guarded {
+    concept: "uniti/party/Person",
+    themselves: true,
     properties: &[
         "uniti-base/system/email",
         "uniti-base/system/own_language",
@@ -64,6 +68,10 @@ const CONFIRMED: [&str; 6] = [
 
 /// What a constraint guards by who acts alone, and how it refuses.
 struct Guarded {
+    /// Of whom: the concept the constraint is written for.
+    concept: &'static str,
+    /// Whether each may change their own.
+    themselves: bool,
     properties: &'static [&'static str],
     rule: &'static str,
     words: &'static str,
@@ -122,23 +130,19 @@ pub fn may_try(frame: &Frame<'_>, by: &By, sent: &Sent) -> Checked<()> {
 /// at the name of the kind (F-14); the constraint stays, for the birth and
 /// for whatever this does not see.
 fn may_change(frame: &Frame<'_>, sent: &Sent) -> Checked<()> {
-    let of = |g: &Guarded, p: &str| g.properties.contains(&p);
-    let stated = stated(frame, &sent.content)?;
-    let stated = stated
-        .iter()
-        .filter(|(e, p)| of(&ROLES, p) || of(&DETAILS, p) && e.as_ref() != Some(&sent.actor));
-    for (entity, property) in stated {
-        let guarded = if of(&ROLES, property) {
-            &ROLES
-        } else {
-            &DETAILS
+    for (entity, property) in stated(frame, &sent.content)? {
+        let guards = |g: &&Guarded| g.properties.contains(&property.as_str());
+        let Some(guarded) = [&ROLES, &DETAILS].into_iter().find(guards) else {
+            continue;
         };
-        // A new person is recorded with their details (F-23, 2).
-        if of(&DETAILS, property) {
-            let Some(person) = entity else { continue };
-            if history(frame, person, None)?.iter().all(|p| p.1.is_empty()) {
-                continue;
-            }
+        // Of a concept of a module's own — a club has members too —, and of a
+        // new person (F-23, 2), the rule says nothing.
+        let is = history(frame, &entity, None)?;
+        if !is.iter().any(|p| p.1.contains(guarded.concept)) {
+            continue;
+        }
+        if guarded.themselves && entity == sent.actor {
+            continue;
         }
         // The module of the rule, where it is installed.
         let Some((_, module)) = frame.property(ROLES.properties[0])? else {
@@ -151,34 +155,31 @@ fn may_change(frame: &Frame<'_>, sent: &Sent) -> Checked<()> {
             address: guarded.rule.to_owned(),
             module,
         };
-        let mut reason = Reason::new(by, 3, guarded.words);
-        if let Some(entity) = entity {
-            reason = reason.at(entity, &frame.recorded);
-        }
-        return Err(Stop::Rejected(vec![reason]));
+        let reason = Reason::new(by, 3, guarded.words);
+        return Err(Stop::Rejected(vec![reason.at(&entity, &frame.recorded)]));
     }
     Ok(())
 }
 
 /// Which properties of whom this is to state or end, from the declaration of
-/// its kind alone; no entity where it is a new one.
-fn stated(frame: &Frame<'_>, content: &Content) -> Checked<Vec<(Option<Id>, String)>> {
+/// its kind alone; nothing of a new one.
+fn stated(frame: &Frame<'_>, content: &Content) -> Checked<Vec<(Id, String)>> {
     let call: &Call = match content {
         Content::Facts(facts) => {
-            let of = facts
-                .iter()
-                .map(|f| (Some(f.entity.clone()), f.property.clone()));
+            let of = facts.iter().map(|f| (f.entity.clone(), f.property.clone()));
             return Ok(of.collect());
         }
         Content::Call(call) => call,
     };
+    let is_new = |of: &door_8::LinkedEntity| of.is == Some(door_8::EntityIs::New);
     let mut out = Vec::new();
     let Some(kind) = door_8::kind(frame.graph, &frame.set, &call.kind)? else {
         return Ok(out);
     };
     for (role, ones) in &call.entities {
-        for one in ones {
-            let id = one.id.clone().filter(|_| !one.new);
+        let new = |one: &One| one.new || kind.entities.get(role).is_some_and(is_new);
+        for one in ones.iter().filter(|one| !new(one)) {
+            let Some(id) = &one.id else { continue };
             let fixed = kind.fixed.get(role).into_iter().flat_map(|of| of.keys());
             let given = one.given.iter().filter_map(|(part, value)| match value {
                 Part::Of(property, _) => Some(property),
