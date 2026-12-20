@@ -3,7 +3,7 @@
 //! broken, checking stops: the state after a wrong action has no defined
 //! reading.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use kernel::{Action, Fact, FactKind, Holding, Id, door_2};
 use model_store::{door_6, door_7, door_13};
@@ -26,19 +26,23 @@ pub fn check(
     let mut out: Vec<Reason> = Vec::new();
     for (name, id) in new {
         if door_2::used(frame.kernel, id)?.is_some() {
-            out.push(broken("FACT-5", "the identifier of a new entity is used").part(name));
+            let reason = broken("FACT-5", "the identifier of a new entity is used");
+            out.push(reason.at(id, &frame.recorded).part(name));
         }
     }
-    let mut entities: BTreeSet<&Id> = action.facts.iter().map(|f| &f.entity).collect();
+    // Each with the first fact that names it.
+    let mut entities: BTreeMap<&Id, &Fact> = BTreeMap::new();
+    for f in &action.facts {
+        entities.entry(&f.entity).or_insert(f);
+    }
     for (_, id) in new {
         entities.remove(id);
     }
-    for id in entities {
+    for (id, f) in entities {
         use door_2::Use;
         if let Some(Use::Action | Use::Fact) = door_2::used(frame.kernel, id)? {
-            out.push(
-                broken("FACT-5", "the identifier is that of something else").part(id.as_str()),
-            );
+            let reason = broken("FACT-5", "the identifier is that of something else");
+            out.push(reason.at(id, &f.valid).part(&f.property));
         }
     }
     let targets = targets(frame, action)?;

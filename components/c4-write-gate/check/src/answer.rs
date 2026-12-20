@@ -166,7 +166,8 @@ impl Rejection {
 /// What is told beside an outcome, and never recorded (D-76, D-99).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Warning {
-    /// A correction was retracted: the value before it holds again.
+    /// A correction was retracted: no value is left there, neither its own
+    /// nor the one it corrected (D-76).
     CorrectionRetracted { entity: Id, property: String },
     /// A required property without a value before the action too.
     OldGap {

@@ -17,9 +17,10 @@ pub struct Releases(read_gate_judge::Releases);
 pub mod start {
     use crate::Releases;
 
-    /// The record kept in the organisation's folder, made if it is not there.
-    pub fn releases(folder: &std::path::Path) -> std::io::Result<Releases> {
-        read_gate_judge::Releases::open(folder).map(Releases)
+    /// The record of the organisation whose kernel this is, kept beside it,
+    /// made if it is not there. It is open once at a time.
+    pub fn releases(kernel: &kernel::Kernel) -> std::io::Result<Releases> {
+        read_gate_judge::Releases::open(kernel).map(Releases)
     }
 }
 
@@ -30,7 +31,7 @@ pub mod start {
 ///
 /// [`why`]: door_1::why
 pub mod door_1 {
-    pub use read_gate_judge::{Asked, Cell, Entity, List, Page, Scope, Shown, Why};
+    pub use read_gate_judge::{Asked, Cell, Entity, List, One, Page, Scope, Shown, Why};
 
     use std::fmt::Display;
 
@@ -41,9 +42,8 @@ pub mod door_1 {
 
     use crate::{Error, Releases};
 
-    /// `None` where it is not there for the reader, or not at all: never
-    /// said which. `properties`: those asked for; none named, every one it
-    /// may have.
+    /// One entity. `properties`: those asked for; none named, every one it
+    /// has that some rule may open.
     pub fn one<S>(
         at: (&Kernel, &ModelStore),
         from: (&S, &Clock),
@@ -51,7 +51,7 @@ pub mod door_1 {
         asked: &Asked<'_>,
         entity: &Id,
         properties: Option<&[&str]>,
-    ) -> Result<Option<Entity>, Error>
+    ) -> Result<One, Error>
     where
         S: SetResolver<Kernel>,
         S::Error: Display,

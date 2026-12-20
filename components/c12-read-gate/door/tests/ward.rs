@@ -1,0 +1,321 @@
+//! **What no example says of who sees what**, on a kernel of our own: an
+//! entity of two concepts, a rule that cannot tell because its computing
+//! fails, what is told of a property no rule opens, and what is personal
+//! only then or only now.
+
+use evaluator::Value as Computed;
+use kernel::{Action, AsOf, Fact, FactKind, Id, Kernel, Time, Value, door_1, door_9};
+use model_store::door_1::{At, SetFingerprint, SetResolver};
+use model_store::{ModelStore, door_44};
+use reactions_and_clock::door_1 as the_clock;
+use read_gate::door_1::{Asked, Cell, Entity, Page, Scope, Shown, list, one};
+use read_gate::{Error, Releases, start};
+
+const FIRST: &str = include_str!("own/test.ward@v1.json");
+const SECOND: &str = include_str!("own/test.ward@v2.json");
+const UNITS: &str =
+    r#"{"content":{},"forms":{"module":"1"},"module":"uniti/unit","uses":{},"version":"v1"}"#;
+
+/// 1 December 2026, 09:00 in Jakarta, and an hour later.
+const THEN: i64 = 1_796_090_400;
+const NOW: i64 = THEN + 3600;
+
+/// A doctor; a colleague who is a patient too; one from outside.
+const DOCTOR: usize = 1;
+const BOTH: usize = 2;
+const OUTSIDE: usize = 3;
+const VAULT: usize = 4;
+const NOTICE: usize = 5;
+const CANNOT_TELL: usize = 6;
+
+fn id(n: usize) -> Id {
+    Id::parse(&format!("00000000-0000-4000-8000-{n:012x}")).expect("an identifier")
+}
+
+fn address(name: &str) -> String {
+    format!("test/ward/{name}")
+}
+
+/// The first version until `NOW`, the second since.
+struct Sets(SetFingerprint, SetFingerprint);
+
+impl SetResolver<Kernel> for Sets {
+    type Error = std::convert::Infallible;
+
+    fn set(&self, _: &Kernel, at: At) -> Result<Option<SetFingerprint>, Self::Error> {
+        Ok(Some(match at {
+            At::Current => self.1.clone(),
+            At::Known(t) if t >= NOW => self.1.clone(),
+            _ => self.0.clone(),
+        }))
+    }
+}
+
+struct Ward {
+    at: std::path::PathBuf,
+    kernel: Kernel,
+    graph: ModelStore,
+    first: Sets,
+    both: Sets,
+    releases: Releases,
+}
+
+impl Ward {
+    fn new(name: &str) -> Ward {
+        let at = std::env::temp_dir().join(format!("uniti-ward-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&at);
+        let graph = model_store::start::open(&at.join("models")).expect("a store");
+        let set = |version, text| {
+            let set = door_44::compile(&graph, &[("test/ward", version)], &[text, UNITS]);
+            let set = set.expect("a set");
+            assert_eq!(set.findings, []);
+            set.set
+        };
+        let (v1, v2) = (set("v1", FIRST), set("v2", SECOND));
+        let kernel = kernel(&at.join("kernel"));
+        let releases = start::releases(&kernel).expect("the record");
+        Ward {
+            at,
+            kernel,
+            graph,
+            first: Sets(v1.clone(), v1.clone()),
+            both: Sets(v1, v2),
+            releases,
+        }
+    }
+
+    fn one(
+        &mut self,
+        later: bool,
+        reader: usize,
+        of: usize,
+        r: Option<AsOf>,
+        named: Option<&[&str]>,
+    ) -> Option<Entity> {
+        let (reader, clock) = (id(reader), the_clock::set(NOW));
+        let asked = Asked {
+            reader: &reader,
+            now: None,
+            t: None,
+            r,
+        };
+        let sets = if later { &self.both } else { &self.first };
+        let at = (&self.kernel, &self.graph);
+        let found = one(
+            at,
+            (sets, &clock),
+            &mut self.releases,
+            &asked,
+            &id(of),
+            named,
+        );
+        let found = found.expect("read");
+        assert_eq!(found.scope, Scope::AsFarAsYouMaySee);
+        found.of
+    }
+
+    /// Who of a concept is there for a reader.
+    fn list(&mut self, reader: usize, concept: &str) -> Vec<Id> {
+        let (reader, clock) = (id(reader), the_clock::set(NOW));
+        let asked = Asked {
+            reader: &reader,
+            now: None,
+            t: None,
+            r: None,
+        };
+        let concept = address(concept);
+        let page = Page {
+            after: None,
+            most: 10,
+        };
+        let found = list(
+            (&self.kernel, &self.graph),
+            (&self.first, &clock),
+            &mut self.releases,
+            &asked,
+            (&concept, None),
+            page,
+        );
+        found.expect("read").of.into_iter().map(|e| e.id).collect()
+    }
+
+    fn record(&self) -> String {
+        std::fs::read_to_string(self.at.join("kernel/releases.jsonl")).expect("the record")
+    }
+}
+
+impl Drop for Ward {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.at);
+    }
+}
+
+fn kernel(at: &std::path::Path) -> Kernel {
+    let mut kernel = door_9::birth(at, door_9::Kind::Main, "+07:00").expect("a kernel");
+    let number = |n: &str| Value::Number {
+        number: n.into(),
+        unit: None,
+    };
+    let is = |c: &str| Value::Choice(address(c));
+    let rows = [
+        (DOCTOR, "type", is("Employee")),
+        (DOCTOR, "doctor", Value::YesNo(true)),
+        (BOTH, "type", is("Employee")),
+        (BOTH, "type", is("Patient")),
+        (BOTH, "desk", number("12")),
+        (BOTH, "phone", number("500")),
+        (BOTH, "badge", number("7")),
+        (BOTH, "ward", number("3")),
+        (BOTH, "illness", number("41")),
+        (OUTSIDE, "type", is("Notice")),
+        (OUTSIDE, "about", number("3")),
+        (VAULT, "type", is("Vault")),
+        (NOTICE, "type", is("Notice")),
+        (NOTICE, "about", number("2")),
+        (CANNOT_TELL, "type", is("Notice")),
+        (CANNOT_TELL, "about", number("1")),
+    ];
+    let named = |p: &str| match p {
+        "type" => "standard/type".to_owned(),
+        p => address(p),
+    };
+    let known = [
+        "type", "doctor", "desk", "phone", "badge", "ward", "illness", "notes", "about",
+    ];
+    let known = known.map(|p| door_9::Property {
+        address: named(p),
+        many: matches!(p, "type" | "notes"),
+        searchable: false,
+    });
+    door_9::register(&mut kernel, &known).expect("registered");
+    let facts = rows.into_iter().enumerate().map(|(n, (e, p, v))| Fact {
+        id: id(0x1000 + n),
+        entity: id(e),
+        property: named(p),
+        value: Some(v),
+        valid: Time::parse("2026-11-01").expect("a date"),
+        kind: FactKind::Statement,
+        target: None,
+        version: "test/ward@v1".into(),
+    });
+    let action = Action {
+        id: id(0x9000),
+        recorded: "2026-12-01T09:00:00+07:00".into(),
+        actor: id(DOCTOR),
+        on_behalf_of: None,
+        approver: None,
+        approval: None,
+        source: "test".into(),
+        name: None,
+        reason: None,
+        confidence: None,
+        authority: None,
+        task: None,
+        request_key: None,
+        kind: None,
+        attachments: Vec::new(),
+        facts: facts.collect(),
+    };
+    door_1::add(&mut kernel, 0, &[action]).expect("recorded");
+    kernel
+}
+
+fn shown(e: &Entity, name: &str) -> Option<String> {
+    match e.properties.get(&address(name)) {
+        Some(Cell::Shown(Shown::Value(Computed::Number(n)))) => Some(n.to_string()),
+        Some(Cell::Closed) => None,
+        other => panic!("{name}: {other:?}"),
+    }
+}
+
+/// F-45: whom an employee may see as a colleague is not seen as a patient.
+#[test]
+fn a_rule_for_one_concept_opens_nothing_of_another() {
+    let mut w = Ward::new("two");
+    let seen = w.one(false, BOTH, BOTH, None, None).expect("there");
+    assert_eq!(seen.concepts, [address("Employee")]);
+    assert_eq!(shown(&seen, "desk").as_deref(), Some("12"));
+    // Nothing says that they are a patient, nor that there is a badge, which
+    // no rule opens.
+    for hidden in ["ward", "illness", "notes", "badge"] {
+        assert!(!seen.properties.contains_key(&address(hidden)), "{hidden}");
+    }
+    let named = [address("ward"), address("badge"), address("no_such")];
+    let names: Vec<&str> = named.iter().map(String::as_str).collect();
+    let seen = w.one(false, BOTH, BOTH, None, Some(&names)).expect("there");
+    assert!(seen.properties.values().all(|c| *c == Cell::Closed));
+    assert_eq!(seen.properties.len(), 3);
+
+    // A doctor is a colleague too, and sees both.
+    let seen = w.one(false, DOCTOR, BOTH, None, None).expect("there");
+    assert_eq!(seen.concepts.len(), 2);
+    assert_eq!(shown(&seen, "ward").as_deref(), Some("3"));
+    assert_eq!(shown(&seen, "illness").as_deref(), Some("41"));
+    assert_eq!(shown(&seen, "phone"), None);
+    assert_eq!(w.list(DOCTOR, "Patient"), [id(BOTH)]);
+    assert_eq!(w.list(BOTH, "Patient"), []);
+    // An empty collection is no value that was shown.
+    let record = w.record();
+    assert!(record.contains("illness") && !record.contains("notes"));
+    assert!(!record.contains("test/ward/ward"), "{record}");
+}
+
+/// Rule 6: one that cannot tell does not open, and closes — and an error
+/// told instead would say that something is there.
+#[test]
+fn a_condition_whose_computing_fails_tells_nothing() {
+    let mut w = Ward::new("fails");
+    assert_eq!(w.one(false, DOCTOR, VAULT, None, None), None);
+    assert_eq!(w.list(DOCTOR, "Vault"), []);
+    assert_eq!(w.one(false, OUTSIDE, CANNOT_TELL, None, None), None);
+    assert!(w.one(false, OUTSIDE, NOTICE, None, None).is_some());
+    // One that fails does not stop the others.
+    assert_eq!(w.list(OUTSIDE, "Notice"), [id(OUTSIDE), id(NOTICE)]);
+}
+
+/// F-42, 2: personal as the card says it now, or said it then.
+#[test]
+fn what_was_personal_then_or_is_now_is_written_down() {
+    let mut w = Ward::new("then");
+    let then = Some(AsOf::Instant(THEN));
+    let ward = address("ward");
+    let seen = w.one(true, DOCTOR, BOTH, then, Some(&[&ward]));
+    assert_eq!(shown(&seen.expect("there"), "ward").as_deref(), Some("3"));
+    assert!(w.record().contains(&ward), "personal now");
+    let phone = address("phone");
+    let seen = w.one(true, BOTH, BOTH, then, Some(&[&phone]));
+    assert_eq!(
+        shown(&seen.expect("there"), "phone").as_deref(),
+        Some("500")
+    );
+    assert!(w.record().contains(&phone), "personal then");
+}
+
+/// The record is one file, open once, and of one organisation.
+#[test]
+fn nothing_is_released_into_another_record() {
+    let mut w = Ward::new("record");
+    assert!(start::releases(&w.kernel).is_err());
+    let other = kernel(&w.at.join("other"));
+    let mut releases = start::releases(&other).expect("its own record");
+    let (reader, clock) = (id(DOCTOR), the_clock::set(NOW));
+    let asked = Asked {
+        reader: &reader,
+        now: None,
+        t: None,
+        r: None,
+    };
+    let at = (&w.kernel, &w.graph);
+    let found = one(
+        at,
+        (&w.first, &clock),
+        &mut releases,
+        &asked,
+        &id(BOTH),
+        None,
+    );
+    assert!(matches!(found, Err(Error::Wrong(_))), "{found:?}");
+    let written = std::fs::read(w.at.join("other/releases.jsonl")).expect("the record");
+    assert_eq!(written, b"");
+    assert!(w.one(false, DOCTOR, BOTH, None, None).is_some());
+}

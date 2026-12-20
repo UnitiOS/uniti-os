@@ -1,0 +1,307 @@
+{
+ "applies_to": {
+  "Employee": {
+   "badge": {},
+   "desk": {},
+   "doctor": {},
+   "phone": {}
+  },
+  "Notice": {
+   "about": {}
+  },
+  "Patient": {
+   "illness": {},
+   "notes": {},
+   "ward": {}
+  }
+ },
+ "content": {
+  "Employee": {
+   "form": "concept"
+  },
+  "Notice": {
+   "form": "concept"
+  },
+  "Patient": {
+   "form": "concept"
+  },
+  "Vault": {
+   "form": "concept"
+  },
+  "a_notice_that_cannot_tell": {
+   "applies_to": {
+    "concept": "Notice"
+   },
+   "closes": true,
+   "condition": {
+    "condition": {
+     "a": {
+      "from": {
+       "op": "this"
+      },
+      "name": "about",
+      "op": "get"
+     },
+     "b": {
+      "op": "value",
+      "value": {
+       "number": "1"
+      }
+     },
+     "op": "equal"
+    },
+    "else": {
+     "op": "value",
+     "value": {
+      "yes_no": false
+     }
+    },
+    "op": "if",
+    "then": {
+     "a": {
+      "args": [
+       {
+        "op": "value",
+        "value": {
+         "number": "10"
+        }
+       },
+       {
+        "op": "value",
+        "value": {
+         "number": "1000000"
+        }
+       }
+      ],
+      "name": "power",
+      "op": "call"
+     },
+     "b": {
+      "op": "value",
+      "value": {
+       "number": "1"
+      }
+     },
+     "op": "equal"
+    }
+   },
+   "form": "read_rule"
+  },
+  "a_vault_that_cannot_tell": {
+   "applies_to": {
+    "concept": "Vault"
+   },
+   "condition": {
+    "a": {
+     "args": [
+      {
+       "op": "value",
+       "value": {
+        "number": "10"
+       }
+      },
+      {
+       "op": "value",
+       "value": {
+        "number": "1000000"
+       }
+      }
+     ],
+     "name": "power",
+     "op": "call"
+    },
+    "b": {
+     "op": "value",
+     "value": {
+      "number": "1"
+     }
+    },
+    "op": "equal"
+   },
+   "form": "read_rule"
+  },
+  "about": {
+   "form": "property",
+   "personal": false,
+   "type": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "badge": {
+   "form": "property",
+   "named_only": true,
+   "personal": false,
+   "type": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "desk": {
+   "form": "property",
+   "personal": false,
+   "type": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "doctor": {
+   "form": "property",
+   "personal": false,
+   "type": {
+    "type": "yes_no"
+   }
+  },
+  "doctors_see_illness": {
+   "applies_to": {
+    "concept": "Patient",
+    "properties": [
+     "illness",
+     "notes"
+    ]
+   },
+   "condition": {
+    "args": [
+     {
+      "from": {
+       "op": "reader"
+      },
+      "name": "doctor",
+      "op": "get"
+     }
+    ],
+    "name": "exists",
+    "op": "call"
+   },
+   "form": "read_rule"
+  },
+  "doctors_see_patients": {
+   "applies_to": {
+    "concept": "Patient"
+   },
+   "condition": {
+    "args": [
+     {
+      "from": {
+       "op": "reader"
+      },
+      "name": "doctor",
+      "op": "get"
+     }
+    ],
+    "name": "exists",
+    "op": "call"
+   },
+   "form": "read_rule"
+  },
+  "employees_see_employees": {
+   "applies_to": {
+    "concept": "Employee"
+   },
+   "condition": {
+    "args": [
+     {
+      "from": {
+       "op": "reader"
+      },
+      "name": "works_here",
+      "op": "get"
+     }
+    ],
+    "name": "exists",
+    "op": "call"
+   },
+   "form": "read_rule"
+  },
+  "everyone_sees_notices": {
+   "applies_to": {
+    "concept": "Notice"
+   },
+   "condition": {
+    "op": "value",
+    "value": {
+     "yes_no": true
+    }
+   },
+   "form": "read_rule"
+  },
+  "illness": {
+   "form": "property",
+   "personal": true,
+   "type": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "notes": {
+   "form": "property",
+   "personal": true,
+   "type": {
+    "direction": "position",
+    "many": true,
+    "type": "number"
+   }
+  },
+  "own_phone": {
+   "applies_to": {
+    "concept": "Employee",
+    "properties": [
+     "phone"
+    ]
+   },
+   "condition": {
+    "a": {
+     "op": "reader"
+    },
+    "b": {
+     "op": "this"
+    },
+    "op": "equal"
+   },
+   "form": "read_rule"
+  },
+  "phone": {
+   "form": "property",
+   "personal": true,
+   "type": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "ward": {
+   "form": "property",
+   "personal": false,
+   "type": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "works_here": {
+   "concept": "Employee",
+   "form": "computed",
+   "formula": {
+    "op": "value",
+    "value": {
+     "yes_no": true
+    }
+   },
+   "result": {
+    "type": "yes_no"
+   }
+  }
+ },
+ "forms": {
+  "applies_to": "1",
+  "computed": "1",
+  "concept": "1",
+  "formula": "1",
+  "module": "1",
+  "property": "1",
+  "read_rule": "1"
+ },
+ "module": "test/ward",
+ "uses": {
+  "uniti/unit": "v1"
+ },
+ "version": "v1"
+}

@@ -80,6 +80,15 @@ pub struct Page<'a> {
     pub most: usize,
 }
 
+/// One entity asked about.
+#[derive(Clone, Debug, PartialEq)]
+pub struct One {
+    /// `None` where it is not there for the reader, or not at all: never
+    /// said which.
+    pub of: Option<Entity>,
+    pub scope: Scope,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct List {
     pub of: Vec<Entity>,
@@ -98,6 +107,19 @@ struct Request<'a> {
     then: Option<(SetFingerprint, Readable)>,
     /// Whether an entity a value refers to is there for the reader.
     there: RefCell<HashMap<Id, bool>>,
+}
+
+impl Shown {
+    /// Whether it holds a value at all: not one that is empty, closed, or a
+    /// collection of those alone.
+    fn says(&self) -> bool {
+        match self {
+            Shown::Value(v) => *v != Value::Empty,
+            Shown::Closed => false,
+            Shown::Record(parts) => parts.iter().any(|(_, v)| v.says()),
+            Shown::List { of, .. } => of.iter().any(Shown::says),
+        }
+    }
 }
 
 impl<'a> Request<'a> {
@@ -209,7 +231,8 @@ impl<'a> Request<'a> {
     }
 
     /// An entity as the reader is shown it; `None` where it is not there.
-    /// `properties`: those asked for; none named, every one it may have.
+    /// `properties`: those asked for; none named, every one it has that some
+    /// rule may open — of another not even the name is told.
     fn entity(
         &self,
         id: &Id,
@@ -225,7 +248,8 @@ impl<'a> Request<'a> {
         let shown_as = self.judge.shown_as(id, concepts)?;
         let all = || {
             let of = shown_as.iter().filter_map(|c| readable.of.get(c));
-            of.flatten().map(String::as_str).collect()
+            let of = of.flatten().map(String::as_str);
+            of.filter(|p| self.judge.may_open(concepts, p)).collect()
         };
         let asked: Vec<&str> = properties.map_or_else(all, <[&str]>::to_vec);
         let mut cells = BTreeMap::new();
@@ -267,7 +291,7 @@ impl<'a> Request<'a> {
         // Personal as it is now, or as it was then.
         let now = &self.judge.readable.personal;
         let personal = |p: &String| now.contains(p) || readable.personal.contains(p);
-        let held = |c: &Cell| matches!(c, Cell::Shown(v) if *v != Shown::Value(Value::Empty));
+        let held = |c: &Cell| matches!(c, Cell::Shown(v) if v.says());
         let mut read = Vec::new();
         for e in of {
             let cells = e.properties.iter();
@@ -280,13 +304,16 @@ impl<'a> Request<'a> {
         if read.is_empty() {
             return Ok(());
         }
+        if !releases.is_of(self.judge.kernel) {
+            return Err(Error::Wrong("the record of another kernel".into()));
+        }
         let written = releases.write(&self.judge.now, self.judge.reader, &read);
         written.map_err(Error::Releases)
     }
 }
 
-/// One entity; `None` where it is not there for the reader, which is all
-/// they are told (D-82, point 6).
+/// One entity; where it is not there for the reader, that is all they are
+/// told (D-82, point 6).
 pub fn one<S>(
     at: (&Kernel, &ModelStore),
     from: (&S, &Clock),
@@ -294,18 +321,22 @@ pub fn one<S>(
     asked: &Asked<'_>,
     entity: &Id,
     properties: Option<&[&str]>,
-) -> Result<Option<Entity>, Error>
+) -> Result<One, Error>
 where
     S: SetResolver<Kernel>,
     S::Error: Display,
 {
+    let mut out = One {
+        of: None,
+        scope: Scope::AsFarAsYouMaySee,
+    };
     let Some(request) = Request::new(at, from, asked)? else {
-        return Ok(None);
+        return Ok(out);
     };
     let concepts = request.concepts(entity)?;
-    let found = request.entity(entity, &concepts, properties)?;
-    request.release(releases, found.as_slice())?;
-    Ok(found)
+    out.of = request.entity(entity, &concepts, properties)?;
+    request.release(releases, out.of.as_slice())?;
+    Ok(out)
 }
 
 /// The entities of a concept, and of those below it, that are there for the
