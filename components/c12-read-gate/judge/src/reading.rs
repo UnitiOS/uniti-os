@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Display;
 
 use evaluator::door_4::Answer;
-use evaluator::{Reason, Value, door_1 as ask};
+use evaluator::{Error as Unanswered, Fault, Reason, Value, door_1 as ask};
 use kernel::{AsOf, Id, Kernel, Time, door_13};
 use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::door_33::{Readable, readable};
@@ -60,6 +60,9 @@ pub enum Cell {
     /// There is none, and why. The details may hold values: not given.
     /// *Redacted* among them: its value is never given (the floor).
     NotComputable(Reason),
+    /// Its computing failed: a fault of the system, told as such (F-39),
+    /// which stops neither the others nor a list.
+    Failed,
     /// "Closed to you."
     Closed,
 }
@@ -249,7 +252,7 @@ impl<'a> Request<'a> {
         let all = || {
             let of = shown_as.iter().filter_map(|c| readable.of.get(c));
             let of = of.flatten().map(String::as_str);
-            of.filter(|p| self.judge.may_open(concepts, p)).collect()
+            of.filter(|p| self.judge.may_open(&shown_as, p)).collect()
         };
         let asked: Vec<&str> = properties.map_or_else(all, <[&str]>::to_vec);
         let mut cells = BTreeMap::new();
@@ -264,11 +267,31 @@ impl<'a> Request<'a> {
             }
         }
         let (kernel, graph) = (self.judge.kernel, self.judge.graph);
-        let values = ask::values(kernel, graph, set, id, &open, (&self.judge.t, self.r))?;
-        for (p, value) in open.into_iter().zip(values) {
+        let at = (&self.judge.t, self.r);
+        let values = |of: &[&str]| match ask::values(kernel, graph, set, id, of, at) {
+            Ok(values) => Ok(Some(values)),
+            Err(Unanswered::Computing(Fault::Kernel(e))) => {
+                Err(Error::from(Unanswered::Computing(Fault::Kernel(e))))
+            }
+            Err(Unanswered::Computing(_)) => Ok(None),
+            Err(e) => Err(e.into()),
+        };
+        let mut found: Vec<Option<Answer>> = Vec::new();
+        match values(&open)? {
+            Some(all) => found.extend(all.into_iter().map(Some)),
+            // One of them fails: each is asked alone.
+            None => {
+                for p in &open {
+                    let one = values(std::slice::from_ref(p))?;
+                    found.push(one.and_then(|v| v.into_iter().next()));
+                }
+            }
+        }
+        for (p, value) in open.into_iter().zip(found) {
             let cell = match value {
-                Answer::Value(v) => Cell::Shown(self.shown(&v)?),
-                Answer::NotComputable { reason, .. } => Cell::NotComputable(reason),
+                Some(Answer::Value(v)) => Cell::Shown(self.shown(&v)?),
+                Some(Answer::NotComputable { reason, .. }) => Cell::NotComputable(reason),
+                None => Cell::Failed,
             };
             cells.insert(p.to_owned(), cell);
         }
