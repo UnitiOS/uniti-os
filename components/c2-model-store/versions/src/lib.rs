@@ -217,9 +217,8 @@ impl Versions {
             let Some((version, _)) = head(&module) else {
                 return Err(Error::NotADocument("it names no version".into()));
             };
-            if !findings.is_empty() {
-                half.insert(version.clone(), findings);
-            }
+            // Of a version given twice, the last is the one taken.
+            half.insert(version.clone(), findings);
             versions.insert(version, Arc::new(module));
         }
         for (module, version) in roots {

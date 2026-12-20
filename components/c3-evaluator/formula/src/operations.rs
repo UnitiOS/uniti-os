@@ -283,18 +283,31 @@ fn by_the_first(pairs: Vec<(Value, Value)>, zone: i64) -> Computed<Groups> {
 /// Of members with none, the answer hangs on no order of theirs (CALC-52):
 /// every two keys that differ are compared, so that a zero between two
 /// units joins them by no accident; and of keys that are equal and written
-/// otherwise — 0 and 0 IDR — [`form`] chooses the one told.
+/// otherwise — 0 and 0 IDR — [`form`] chooses the one told. One written the
+/// same twice is compared with itself: a part of it that is empty is then
+/// used, and told.
 fn by_every(pairs: Vec<(Value, Value)>, zone: i64) -> Computed<Groups> {
+    // Each key once, whether it came again, and which is each member's.
     let mut keys: Vec<&Value> = Vec::new();
+    let (mut again, mut whose) = (Vec::new(), Vec::new());
     for (_, key) in &pairs {
-        if !keys.contains(&key) {
-            keys.push(key);
+        let of = keys.iter().position(|k| *k == key);
+        match of {
+            Some(n) => again[n] = true,
+            None => {
+                keys.push(key);
+                again.push(false);
+            }
         }
+        whose.push(of.unwrap_or(keys.len() - 1));
     }
     // Of each key, the first it is equal to.
     let mut first: Vec<usize> = Vec::new();
     let (mut failed, mut apart) = (Vec::new(), false);
     for (n, key) in keys.iter().enumerate() {
+        if again[n] {
+            failed.extend(equal(key, key, zone).err());
+        }
         let mut same = vec![false; n];
         for (m, other) in keys[..n].iter().enumerate() {
             match equal(other, key, zone) {
@@ -321,9 +334,8 @@ fn by_every(pairs: Vec<(Value, Value)>, zone: i64) -> Computed<Groups> {
             None => groups.push((n, (*key).clone(), Vec::new())),
         }
     }
-    for (member, key) in &pairs {
-        let of = keys.iter().position(|k| *k == key).map(|n| first[n]);
-        if let Some(g) = groups.iter_mut().find(|g| Some(g.0) == of) {
+    for ((member, _), n) in pairs.iter().zip(whose) {
+        if let Some(g) = groups.iter_mut().find(|g| g.0 == first[n]) {
             g.2.push(member.clone());
         }
     }

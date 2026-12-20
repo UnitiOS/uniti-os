@@ -150,6 +150,12 @@ fn a_draft_not_wholly_read_is_not_used() {
         .compile(&[("c/d", "draft")], &[&text, &whole])
         .expect("a set");
     assert!(store.compiled(&set.set.fingerprint).is_ok());
+    // Nor does it stay with the whole one that takes its place.
+    let whole = document("a/b", "draft", "", "Thing");
+    let (set, _) = store
+        .compile(&[("a/b", "draft")], &[&text, &whole])
+        .expect("a set");
+    assert!(store.compiled(&set.set.fingerprint).is_ok());
     let _ = fs::remove_dir_all(&at);
 }
 
