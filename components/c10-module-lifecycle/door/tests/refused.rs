@@ -19,6 +19,10 @@ use package::text;
 const TYPE: &str = "standard/type";
 
 /// What refused it, in the words of its sources.
+const LANGUAGE: &str = "uniti-base/system/language";
+const ZONE: &str = "uniti-base/system/time_zone";
+const CLIENT_KIND: &str = "uniti-base/system/client_kind";
+
 fn refused(answer: &Answer) -> Vec<String> {
     let Answer::Rejected(r) = answer else {
         panic!("not rejected: {answer:?}")
@@ -132,6 +136,30 @@ fn one_who_may_not_try_learns_nothing() {
         ];
         call(&kind, of)
     };
+    // The organisation's language, its time zone, a client's kind (F-47).
+    let setting = |guess: &str| {
+        let part = Part::Of(LANGUAGE.into(), Some(text(guess)));
+        let given = BTreeMap::from([("setting".to_owned(), part)]);
+        call(
+            "uniti-base/system/change_setting",
+            [("subject", &organisation, given)],
+        )
+    };
+    let zone = |guess: &str| {
+        let given = BTreeMap::from([("time_zone".to_owned(), Part::Value(text(guess)))]);
+        call(
+            "uniti-base/system/correct_time_zone",
+            [("organisation", &organisation, given)],
+        )
+    };
+    let shell = n.born.shell.clone();
+    let kind = |guess: &str| {
+        let given = BTreeMap::from([("kind".to_owned(), Part::Value(concept(guess)))]);
+        call(
+            "uniti-base/system/mark_client_kind",
+            [("client", &shell, given)],
+        )
+    };
     let ones = [
         (
             "who_changes_a_person",
@@ -150,8 +178,11 @@ fn one_who_may_not_try_learns_nothing() {
                 role("allow_direct_writing", &budi),
                 role("allow_direct_writing", &dewi),
                 role("withdraw_direct_writing", &dewi),
+                zone("+07:00"),
+                zone("+09:00"),
             ],
         ),
+        ("who_changes_settings", vec![setting("en"), setting("id")]),
     ];
     for (rule, tried) in ones {
         for content in tried {
@@ -169,13 +200,50 @@ fn one_who_may_not_try_learns_nothing() {
             assert_eq!((&only.by, &only.message), (&by, &message(rule)), "{asked}");
         }
     }
-    for guess in ["wrong@example", "sari@nusantara.example"] {
-        let guess = vec![Given::statement(&sari, EMAIL, text(guess))];
-        let answer = n.facts(&dewi, guess);
-        assert_eq!(
-            refused(&answer),
-            ["uniti-base/permissions/who_changes_a_person"]
-        );
+    // A client's kind is marked on the system's own page alone.
+    for guess in ["own_application", "agent_platform"] {
+        let answer = n.send(&budi, None, kind(guess));
+        assert_eq!(refused(&answer), ["not_confirmed"]);
+    }
+    let directly = [
+        (&sari, EMAIL, text("wrong@example"), "who_changes_a_person"),
+        (
+            &sari,
+            EMAIL,
+            text("sari@nusantara.example"),
+            "who_changes_a_person",
+        ),
+        (&organisation, LANGUAGE, text("en"), "who_changes_settings"),
+        (&organisation, LANGUAGE, text("id"), "who_changes_settings"),
+        (
+            &organisation,
+            ZONE,
+            text("+07:00"),
+            "who_changes_the_organisation",
+        ),
+        (
+            &organisation,
+            ZONE,
+            text("+09:00"),
+            "who_changes_the_organisation",
+        ),
+        (
+            &shell,
+            CLIENT_KIND,
+            concept("own_application"),
+            "client_kind_by_administrators",
+        ),
+        (
+            &shell,
+            CLIENT_KIND,
+            concept("agent_platform"),
+            "client_kind_by_administrators",
+        ),
+    ];
+    for (of, property, guess, rule) in directly {
+        let answer = n.facts(&dewi, vec![Given::statement(of, property, guess)]);
+        let rule = format!("uniti-base/permissions/{rule}");
+        assert_eq!(refused(&answer), [rule], "{property}");
     }
     // Sent as a new one, with an identifier that is used: told that alone,
     // and not that she has a name and an e-mail.
@@ -235,7 +303,7 @@ fn a_type_stays_and_is_one_line_once() {
     assert_eq!(refused(&answer), ["CONCEPT-14"]);
     // Nor are the settings changed so: the language taken away (what the
     // stories cannot try, their founding stating none).
-    let (organisation, language) = (n.born.organisation.clone(), "uniti-base/system/language");
+    let (organisation, language) = (n.born.organisation.clone(), LANGUAGE);
     let stated = n.last(&organisation, language);
     let ends = touching(FactKind::Ending, &organisation, language, stated, None);
     let answer = n.facts(&dewi, vec![ends]);
