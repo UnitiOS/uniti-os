@@ -38,8 +38,9 @@ pub struct Readable {
 /// `store`: the modules of the set, with what each uses.
 pub fn readable(set: &Set, store: &[&Module]) -> Readable {
     // A recorded property whose card does not say is taken as personal, and
-    // never opened unnamed; a computed one as not — the compiler refuses it
-    // where it passes a personal value on and says that it is not.
+    // never opened unnamed; a computed one as not. Where that one passes a
+    // personal value on, the compiler refuses a card that says it is not,
+    // and a version is frozen only if it says: a draft alone may be silent.
     let personal = |p: &crate::set::Property| p.personal.unwrap_or(!p.computed);
     let mut out = Readable::default();
     for (address, p) in &set.properties {

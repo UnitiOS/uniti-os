@@ -167,6 +167,8 @@ fn kernel(at: &std::path::Path) -> Kernel {
         (BOTH, "badge", number("7")),
         (BOTH, "ward", number("3")),
         (BOTH, "illness", number("41")),
+        (BOTH, "blood", number("9")),
+        (BOTH, "locker", number("8")),
         (OUTSIDE, "type", is("Notice")),
         (OUTSIDE, "about", number("3")),
         (VAULT, "type", is("Vault")),
@@ -180,7 +182,8 @@ fn kernel(at: &std::path::Path) -> Kernel {
         p => address(p),
     };
     let known = [
-        "type", "doctor", "desk", "phone", "badge", "ward", "illness", "notes", "about",
+        "type", "doctor", "desk", "phone", "badge", "ward", "illness", "notes", "about", "blood",
+        "locker",
     ];
     let known = known.map(|p| door_9::Property {
         address: named(p),
@@ -237,20 +240,24 @@ fn a_rule_for_one_concept_opens_nothing_of_another() {
     assert_eq!(shown(&seen, "desk").as_deref(), Some("12"));
     // Nothing says that they are a patient, nor that there is a badge, which
     // no rule opens.
-    for hidden in ["ward", "illness", "notes", "badge"] {
+    for hidden in ["ward", "illness", "notes", "badge", "blood", "locker"] {
         assert!(!seen.properties.contains_key(&address(hidden)), "{hidden}");
     }
-    let named = [address("ward"), address("badge"), address("no_such")];
+    // A rule that names a property opens it to no one to whom none opens its
+    // concept (rule 4).
+    let named = ["ward", "badge", "blood", "locker", "no_such"].map(address);
     let names: Vec<&str> = named.iter().map(String::as_str).collect();
     let seen = w.one(false, BOTH, BOTH, None, Some(&names)).expect("there");
     assert!(seen.properties.values().all(|c| *c == Cell::Closed));
-    assert_eq!(seen.properties.len(), 3);
+    assert_eq!(seen.properties.len(), 5);
 
     // A doctor is a colleague too, and sees both.
     let seen = w.one(false, DOCTOR, BOTH, None, None).expect("there");
     assert_eq!(seen.concepts.len(), 2);
     assert_eq!(shown(&seen, "ward").as_deref(), Some("3"));
     assert_eq!(shown(&seen, "illness").as_deref(), Some("41"));
+    assert_eq!(shown(&seen, "blood").as_deref(), Some("9"));
+    assert_eq!(shown(&seen, "locker").as_deref(), Some("8"));
     assert_eq!(shown(&seen, "phone"), None);
     assert_eq!(w.list(DOCTOR, "Patient"), [id(BOTH)]);
     assert_eq!(w.list(BOTH, "Patient"), []);
@@ -268,7 +275,13 @@ fn a_condition_whose_computing_fails_tells_nothing() {
     assert_eq!(w.one(false, DOCTOR, VAULT, None, None), None);
     assert_eq!(w.list(DOCTOR, "Vault"), []);
     assert_eq!(w.one(false, OUTSIDE, CANNOT_TELL, None, None), None);
-    assert!(w.one(false, OUTSIDE, NOTICE, None, None).is_some());
+    // A value that fails says so in its own place, and stops no other.
+    let seen = w.one(false, OUTSIDE, NOTICE, None, None).expect("there");
+    assert_eq!(
+        seen.properties.get(&address("too_large")),
+        Some(&Cell::Failed)
+    );
+    assert_eq!(shown(&seen, "about").as_deref(), Some("2"));
     // One that fails does not stop the others.
     assert_eq!(w.list(OUTSIDE, "Notice"), [id(OUTSIDE), id(NOTICE)]);
 }

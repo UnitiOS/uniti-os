@@ -4,13 +4,16 @@
    "badge": {},
    "desk": {},
    "doctor": {},
+   "locker": {},
    "phone": {}
   },
   "Notice": {
    "about": {}
   },
   "Patient": {
+   "blood": {},
    "illness": {},
+   "locker": {},
    "notes": {},
    "ward": {}
   }
@@ -137,6 +140,14 @@
     "type": "number"
    }
   },
+  "blood": {
+   "form": "property",
+   "personal": true,
+   "type": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
   "desk": {
    "form": "property",
    "personal": false,
@@ -213,6 +224,21 @@
    },
    "form": "read_rule"
   },
+  "everyone_sees_blood": {
+   "applies_to": {
+    "concept": "Patient",
+    "properties": [
+     "blood"
+    ]
+   },
+   "condition": {
+    "op": "value",
+    "value": {
+     "yes_no": true
+    }
+   },
+   "form": "read_rule"
+  },
   "everyone_sees_notices": {
    "applies_to": {
     "concept": "Notice"
@@ -228,6 +254,15 @@
   "illness": {
    "form": "property",
    "personal": true,
+   "type": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "locker": {
+   "form": "property",
+   "named_only": true,
+   "personal": false,
    "type": {
     "direction": "position",
     "type": "number"
@@ -260,10 +295,51 @@
    },
    "form": "read_rule"
   },
+  "patients_have_lockers": {
+   "applies_to": {
+    "concept": "Patient",
+    "properties": [
+     "locker"
+    ]
+   },
+   "condition": {
+    "op": "value",
+    "value": {
+     "yes_no": true
+    }
+   },
+   "form": "read_rule"
+  },
   "phone": {
    "form": "property",
    "personal": true,
    "type": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "too_large": {
+   "concept": "Notice",
+   "form": "computed",
+   "formula": {
+    "args": [
+     {
+      "op": "value",
+      "value": {
+       "number": "10"
+      }
+     },
+     {
+      "op": "value",
+      "value": {
+       "number": "1000000"
+      }
+     }
+    ],
+    "name": "power",
+    "op": "call"
+   },
+   "result": {
     "direction": "position",
     "type": "number"
    }

@@ -85,9 +85,10 @@ impl Judge<'_> {
         rules.filter(move |(_, r)| concepts.iter().any(|c| r.concepts.contains(c)))
     }
 
-    /// Whether an opening may reach a property of an entity of these
-    /// concepts: one that its module knows, or that it names — of a concept
-    /// it is written for, never of another the entity is of too (F-45).
+    /// Whether an opening may reach a property of an entity that this reader
+    /// may see as these concepts: one that its module knows, or that it
+    /// names — of a concept it is written for, never of another the entity
+    /// is of too (F-45).
     fn reaches(&self, r: &ReadRule, concepts: &[String], property: &str) -> bool {
         let of = |c: &String| {
             let of = self.readable.of.get(c);
@@ -155,7 +156,10 @@ impl Judge<'_> {
             return Ok(Err(Why::NotThere));
         }
         let of = || self.rules(concepts);
-        let reach = of().filter(|(_, r)| self.reaches(r, concepts, property));
+        // Rule 4: where no rule opens a concept to them, one that names a
+        // property of it opens nothing.
+        let seen = self.shown_as(entity, concepts)?;
+        let reach = of().filter(|(_, r)| self.reaches(r, &seen, property));
         if !self.opened(reach, entity)? {
             return Ok(Err(Why::NoOpening));
         }
