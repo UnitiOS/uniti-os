@@ -174,6 +174,7 @@ fn kernel(at: &std::path::Path) -> Kernel {
         (VAULT, "type", is("Vault")),
         (NOTICE, "type", is("Notice")),
         (NOTICE, "about", number("2")),
+        (NOTICE, "whose", Value::Reference(id(BOTH))),
         (CANNOT_TELL, "type", is("Notice")),
         (CANNOT_TELL, "about", number("1")),
     ];
@@ -183,7 +184,7 @@ fn kernel(at: &std::path::Path) -> Kernel {
     };
     let known = [
         "type", "doctor", "desk", "phone", "badge", "ward", "illness", "notes", "about", "blood",
-        "locker",
+        "locker", "whose",
     ];
     let known = known.map(|p| door_9::Property {
         address: named(p),
@@ -302,6 +303,32 @@ fn what_was_personal_then_or_is_now_is_written_down() {
         Some("500")
     );
     assert!(w.record().contains(&phone), "personal then");
+}
+
+/// F-42, 8: a notice that shows somebody's number names them too.
+#[test]
+fn whose_a_value_is_that_another_carries_is_written_down() {
+    let mut w = Ward::new("carries");
+    let seen = w.one(false, OUTSIDE, NOTICE, None, None).expect("there");
+    assert_eq!(shown(&seen, "to_call").as_deref(), Some("500"));
+    assert_eq!(shown(&seen, "desk_to_find").as_deref(), Some("12"));
+    let record = shared::json::read(w.record().trim()).expect("one line");
+    let of = |part: &str, e: usize, p: &str| {
+        let written = format!(
+            r#"[{{"entity":"{}","properties":["{}"]}}]"#,
+            id(e).as_str(),
+            address(p)
+        );
+        let found = record.get(part).expect(part);
+        let found = shared::canonical::canonical(found);
+        assert_eq!(String::from_utf8(found).expect("text"), written);
+    };
+    of("read", NOTICE, "to_call");
+    of("used", BOTH, "phone");
+    // One with no number carries nobody's.
+    let seen = w.one(false, NOTICE, OUTSIDE, None, None).expect("there");
+    assert!(seen.properties.contains_key(&address("to_call")));
+    assert_eq!(w.record().lines().count(), 1);
 }
 
 /// The record is one file, open once, and of one organisation.

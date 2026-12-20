@@ -3,7 +3,7 @@
 //! entity not there answered as one that does not exist.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Display;
 
 use evaluator::door_4::Answer;
@@ -15,6 +15,7 @@ use model_store::{ModelStore, door_13 as actors};
 use reactions_and_clock::{Clock, door_1 as clock};
 
 use crate::judge::{Judge, Why};
+use crate::releases::Of;
 use crate::{Error, Releases};
 
 /// Who asks, and about when.
@@ -110,6 +111,8 @@ struct Request<'a> {
     then: Option<(SetFingerprint, Readable)>,
     /// Whether an entity a value refers to is there for the reader.
     there: RefCell<HashMap<Id, bool>>,
+    /// Personal values of others that what is shown was computed from.
+    used: RefCell<ask::Read>,
 }
 
 impl Shown {
@@ -122,6 +125,21 @@ impl Shown {
             Shown::Record(parts) => parts.iter().any(|(_, v)| v.says()),
             Shown::List { of, .. } => of.iter().any(Shown::says),
         }
+    }
+}
+
+/// Whether a value is shown at all.
+fn says(cell: &Cell) -> bool {
+    matches!(cell, Cell::Shown(v) if v.says())
+}
+
+/// `None` where the computing failed; a kernel that cannot be read stops the
+/// whole answer (F-45, 2).
+fn tried<T>(found: Result<T, Unanswered>) -> Result<Option<T>, Error> {
+    match found {
+        Ok(found) => Ok(Some(found)),
+        Err(Unanswered::Computing(f)) if !matches!(f, Fault::Kernel(_)) => Ok(None),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -189,6 +207,7 @@ impl<'a> Request<'a> {
                 kept: RefCell::default(),
             },
             there: RefCell::default(),
+            used: RefCell::default(),
         }))
     }
 
@@ -268,14 +287,19 @@ impl<'a> Request<'a> {
         }
         let (kernel, graph) = (self.judge.kernel, self.judge.graph);
         let at = (&self.judge.t, self.r);
-        let values = |of: &[&str]| match ask::values(kernel, graph, set, id, of, at) {
-            Ok(values) => Ok(Some(values)),
-            Err(Unanswered::Computing(Fault::Kernel(e))) => {
-                Err(Error::from(Unanswered::Computing(Fault::Kernel(e))))
+        // A personal one alone, to know what was read for it.
+        let alone = |p: &&str| !self.example && self.personal(p);
+        let (personal, open): (Vec<&str>, Vec<&str>) = open.into_iter().partition(alone);
+        for p in personal {
+            let found = tried(ask::value_and_read(kernel, graph, set, id, p, at))?;
+            let (value, read) = found.map_or((None, ask::Read::new()), |(v, r)| (Some(v), r));
+            let cell = self.cell(value)?;
+            if says(&cell) {
+                self.carries(id, read);
             }
-            Err(Unanswered::Computing(_)) => Ok(None),
-            Err(e) => Err(e.into()),
-        };
+            cells.insert(p.to_owned(), cell);
+        }
+        let values = |of: &[&str]| tried(ask::values(kernel, graph, set, id, of, at));
         let mut found: Vec<Option<Answer>> = Vec::new();
         match values(&open)? {
             Some(all) => found.extend(all.into_iter().map(Some)),
@@ -288,12 +312,7 @@ impl<'a> Request<'a> {
             }
         }
         for (p, value) in open.into_iter().zip(found) {
-            let cell = match value {
-                Some(Answer::Value(v)) => Cell::Shown(self.shown(&v)?),
-                Some(Answer::NotComputable { reason, .. }) => Cell::NotComputable(reason),
-                None => Cell::Failed,
-            };
-            cells.insert(p.to_owned(), cell);
+            cells.insert(p.to_owned(), self.cell(value)?);
         }
         Ok(Some(Entity {
             id: id.clone(),
@@ -302,23 +321,47 @@ impl<'a> Request<'a> {
         }))
     }
 
+    /// Personal as it is now, or as it was then.
+    fn personal(&self, property: &str) -> bool {
+        let of = |r: &Readable| r.personal.contains(property);
+        of(&self.judge.readable) || self.then.as_ref().is_some_and(|(_, r)| of(r))
+    }
+
+    /// A value as the reader is shown it; none where its computing failed.
+    fn cell(&self, value: Option<Answer>) -> Result<Cell, Error> {
+        Ok(match value {
+            Some(Answer::Value(v)) => Cell::Shown(self.shown(&v)?),
+            Some(Answer::NotComputable { reason, .. }) => Cell::NotComputable(reason),
+            None => Cell::Failed,
+        })
+    }
+
+    /// Whose personal values a personal one shown was computed from, where
+    /// they are of others: a department that shows the e-mails of its people
+    /// (F-42, 8).
+    fn carries(&self, entity: &Id, read: ask::Read) {
+        let mut used = self.used.borrow_mut();
+        for (of, properties) in read.into_iter().filter(|(of, _)| of != entity) {
+            let personal: BTreeSet<String> = properties
+                .into_iter()
+                .filter(|p| self.personal(p))
+                .collect();
+            if !personal.is_empty() {
+                used.entry(of).or_default().extend(personal);
+            }
+        }
+    }
+
     /// Writes down the personal values these hold, before they leave
     /// (D-179, D-185). An example holds no one's data.
     fn release(&self, releases: &mut Releases, of: &[Entity]) -> Result<(), Error> {
         if self.example {
             return Ok(());
         }
-        let Some((_, readable)) = &self.then else {
-            return Ok(());
-        };
-        // Personal as it is now, or as it was then.
-        let now = &self.judge.readable.personal;
-        let personal = |p: &String| now.contains(p) || readable.personal.contains(p);
-        let held = |c: &Cell| matches!(c, Cell::Shown(v) if v.says());
         let mut read = Vec::new();
         for e in of {
             let cells = e.properties.iter();
-            let cells = cells.filter(|(p, c)| personal(p) && held(c));
+            let cells = cells.filter(|(p, c)| says(c) && self.personal(p));
             let names: Vec<&str> = cells.map(|(p, _)| p.as_str()).collect();
             if !names.is_empty() {
                 read.push((&e.id, names));
@@ -330,7 +373,11 @@ impl<'a> Request<'a> {
         if !releases.is_of(self.judge.kernel) {
             return Err(Error::Wrong("the record of another kernel".into()));
         }
-        let written = releases.write(&self.judge.now, self.judge.reader, &read);
+        let used = self.used.borrow();
+        let used = used.iter();
+        let used = used.map(|(id, of)| (id, of.iter().map(String::as_str).collect()));
+        let used: Vec<Of<'_>> = used.collect();
+        let written = releases.write(&self.judge.now, self.judge.reader, &read, &used);
         written.map_err(Error::Releases)
     }
 }

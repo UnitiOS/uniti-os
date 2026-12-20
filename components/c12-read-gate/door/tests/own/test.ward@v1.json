@@ -8,7 +8,8 @@
    "phone": {}
   },
   "Notice": {
-   "about": {}
+   "about": {},
+   "whose": {}
   },
   "Patient": {
    "blood": {},
@@ -156,6 +157,25 @@
     "type": "number"
    }
   },
+  "desk_to_find": {
+   "concept": "Notice",
+   "form": "computed",
+   "formula": {
+    "from": {
+     "from": {
+      "op": "this"
+     },
+     "name": "whose",
+     "op": "get"
+    },
+    "name": "desk",
+    "op": "get"
+   },
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
   "doctor": {
    "form": "property",
    "personal": false,
@@ -251,6 +271,21 @@
    },
    "form": "read_rule"
   },
+  "everyone_sees_whom_to_call": {
+   "applies_to": {
+    "concept": "Notice",
+    "properties": [
+     "to_call"
+    ]
+   },
+   "condition": {
+    "op": "value",
+    "value": {
+     "yes_no": true
+    }
+   },
+   "form": "read_rule"
+  },
   "illness": {
    "form": "property",
    "personal": true,
@@ -318,6 +353,26 @@
     "type": "number"
    }
   },
+  "to_call": {
+   "concept": "Notice",
+   "form": "computed",
+   "formula": {
+    "from": {
+     "from": {
+      "op": "this"
+     },
+     "name": "whose",
+     "op": "get"
+    },
+    "name": "phone",
+    "op": "get"
+   },
+   "personal": true,
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
   "too_large": {
    "concept": "Notice",
    "form": "computed",
@@ -350,6 +405,14 @@
    "type": {
     "direction": "position",
     "type": "number"
+   }
+  },
+  "whose": {
+   "form": "property",
+   "personal": false,
+   "type": {
+    "to": "Employee",
+    "type": "reference"
    }
   },
   "works_here": {

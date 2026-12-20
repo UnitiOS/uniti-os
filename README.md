@@ -46,7 +46,7 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 | Slice | Done when | Status |
 |---|---|---|
 | **0. The seams** | What slices 1 and 2 ask between components is written, and what the specification leaves open tried on a small example | Done — the question which module set a kernel uses ([B-7](docs/decisions.md)); the page description, with four sample pages ([F-35](docs/findings.md)) |
-| **1. Born and remembered** | By tests: an organisation is born, a person is recorded, a member reads them, an outsider does not | **Under way** — built and tried: a member reads Budi, one from outside does not; the evaluator over facts ([B-8](docs/decisions.md)); the write gate, the birth, and the clock ([B-9](docs/decisions.md)); the read gate ([B-10](docs/decisions.md)); [what it leaves out](#what-slice-1-leaves-out). **What the separate checks found is repaired but for two matters to decide:** [below](#to-repair-before-slice-1-is-done) |
+| **1. Born and remembered** | By tests: an organisation is born, a person is recorded, a member reads them, an outsider does not | **Under way** — built and tried: a member reads Budi, one from outside does not; the evaluator over facts ([B-8](docs/decisions.md)); the write gate, the birth, and the clock ([B-9](docs/decisions.md)); the read gate ([B-10](docs/decisions.md)); [what it leaves out](#what-slice-1-leaves-out). **What the separate checks found is repaired; the two gates are to be checked once more:** [below](#to-repair-before-slice-1-is-done) |
 | **2. Shown** | A view module changes, the page changes, the shell does not | — |
 | **3. Who you are** | A real person records and reads through the shell | — |
 | **4. An agent** | An agent proposes, a person approves, it is recorded | — |
@@ -71,13 +71,13 @@ Found by the separate checks of 20 December. *Repaired* — with a test each; to
 
 | Part | Fault | Status |
 |---|---|---|
-| Base modules | "Change a person" confirms a guessed e-mail ([F-44](docs/findings.md)), tried on the gate | **To be decided** |
+| Base modules | "Change a person" confirmed a guessed e-mail ([F-44](docs/findings.md)), tried on the gate | Decided, 21 December, and repaired |
 | Evaluator | A zero, or a number, without a unit passed as an exchange rate. A member with no type yet changed the reason told. A value nested very deep stopped the program. The keys of `group` and `fold` hung on an order there is none of. A computed property with many values gave empty members ([F-39, F-40](docs/findings.md)) | Repaired |
 | Graph | A draft that could not be read whole could be used; a version missing in the middle was not seen at the start; two cases of the store had no test | Repaired |
 | Write gate | Small corrections of what the writer is told; the cases the second check could not run are run, and found nothing new but this: | Repaired |
 | | A party recorded too broadly never becomes a person ([F-46](docs/findings.md)) | Later: no base module records one |
 | Read gate | Of an entity of two concepts, a rule for one opened the properties of the other. A fault in a condition told that a hidden entity is there, and stopped a whole list. Read with no property named, it named what no rule opens. One entity was given without its scope ([F-45](docs/findings.md)). The record of releases lost entries if it was opened twice ([F-42](docs/findings.md)) | Repaired |
-| | The record of releases does not say whose a personal value is where a computed property of another entity carries it | **To be decided** |
+| | The record of releases did not say whose a personal value is where a computed property of another entity carries it ([F-42](docs/findings.md), 8) | Decided, 21 December, and repaired |
 
 ### What slice 1 leaves out
 
