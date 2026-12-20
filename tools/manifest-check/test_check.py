@@ -169,6 +169,14 @@ class TestChecker(unittest.TestCase):
                      "use write_gate::door_1::By;\nfn f() { let _ = crate::By::Birth; }\n",
                      "fn f() { let _ = <write_gate::door_1::By>::Identity; }\n"):
             self.assertIn("use.not_a_caller", says("c6-doors-in", "doors-in", code), code)
+        # Given on by an inner crate, which alone uses the write gate.
+        for given, code in (("pub use write_gate::door_1::By;\n", "fn f() { let _ = doors_in_gate::By::Identity; }\n"),
+                            ("pub type Who = write_gate::door_1::By;\n", "fn f() { let _ = doors_in_gate::Who::Identity; }\n")):
+            self.ws = Workspace()
+            self.ws.replace("write-gate", lib_rs="pub mod door_1 { pub enum By { Doors, Identity, Birth } }\n")
+            self.ws.component("c6-doors-in", "doors-in", extra=uses("c4-write-gate", 1), deps=["doors-in-gate"], lib_rs=code)
+            self.ws.crate("components/c6-doors-in/gate", "doors-in-gate", deps=["write-gate"], lib_rs=given)
+            self.assertIn("use.not_a_caller", self.ws.codes(), given)
         self.assertNotIn("use.not_a_caller", says("c7-identity", "identity", "use write_gate::door_1::By;\nfn f() { let _ = By::Identity; }\n"))
         self.assertNotIn("use.not_a_caller", says("c6-doors-in", "doors-in", "use write_gate::door_1::By;\nfn f() { let _ = By::Doors; }\n"))
 
@@ -335,7 +343,7 @@ class TestWaysPast(unittest.TestCase):
                 ("pub fn db() -> rusqlite::Connection {}", "", "door.open_handle"),
                 ("use rusqlite::Connection; pub fn db() -> Connection {}", "", "door.open_handle"),
                 ("", "pub struct Db { pub db: rusqlite::Connection }", "door.open_handle"),
-                ("", "pub struct Identity { pub waits: std::sync::Mutex<u8> }", "door.open_handle"),
+                ("", "pub struct Someone { pub waits: std::sync::Mutex<u8> }", "door.open_handle"),
                 ("", "use std::sync::RwLock; pub enum Waits { Yes(RwLock<u8>) }", "door.open_handle"),
                 ("use std::{cell::RefCell, sync::Arc}; pub fn waits() -> Arc<RefCell<u8>> {}", "", "door.open_handle"),
                 ("pub fn a() -> crate::Inner {}", "type Inner = kernel_store::Kernel;", "door.open_handle"),

@@ -19,6 +19,7 @@ addresses = [
     "uniti-base/permissions/members",
     "uniti-base/permissions/who_changes_a_person",
     "uniti-base/permissions/who_changes_the_organisation",
+    "uniti-base/system/Organisation",
     "uniti-base/system/allow_client",
     "uniti-base/system/correct_value",
     "uniti-base/system/email",
@@ -32,6 +33,7 @@ addresses = [
     "uniti-base/system/retract_value",
     "uniti-base/system/revoke_passkey",
     "uniti-base/system/time_zone",
+    "uniti/party/Person",
 ]
 
 # Its doors, one [[offers]] per door of its door crate, as each is built:

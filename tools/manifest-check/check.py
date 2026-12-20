@@ -93,8 +93,9 @@ CROSSINGS = {
 }
 # Who submits an action says so in the call (B-9, 5), and some kinds of action
 # are taken only from one of them (F-26, D-41): so only that one may say it.
-# The word alone is refused in any other component that uses the write gate:
-# a name given on, or a `*`, changes the path and never this word.
+# The word alone is refused in every other component but the write gate, and
+# in the program: a name given on — by a `*`, a type of one's own, or another
+# crate of the component — changes the path and never this word.
 SAYS_WHO = {"Identity": "c7", "Birth": "c10"}
 CALLERS = tomllib.loads((Path(__file__).parent / "callers.toml").read_text(encoding="utf-8"))
 PROGRAM = "program"
@@ -308,7 +309,7 @@ class Checker:
                     elif not part[:1].isupper():
                         self.refuse("use.not_readable", self.at(path),
                                     f"`{'::'.join(p)}`: name the door, `{p[0]}::door_<number>`, with no other name, no `*`, and no macro")
-                said = {w.text for w in source.words if w.kind == "word"} if "write_gate" in names else set()
+                said = {w.text for w in source.words if w.kind == "word"} if number != "c4" else set()
                 for who in sorted(said & set(SAYS_WHO)):
                     if SAYS_WHO[who] != number:
                         self.refuse("use.not_a_caller", self.at(path), f"says `{who}`: an action is submitted as `By::{who}` only by {SAYS_WHO[who]}; name anything else of yours otherwise")

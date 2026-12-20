@@ -30,6 +30,11 @@ pub fn check(
             out.push(reason.at(id, &frame.recorded).part(name));
         }
     }
+    // Told alone: that a value is in force too would say what is recorded of
+    // the one there is (D-93, point 1).
+    if !out.is_empty() {
+        return Err(Stop::Rejected(out));
+    }
     // Each with the first fact that names it.
     let mut entities: BTreeMap<&Id, &Fact> = BTreeMap::new();
     for f in &action.facts {

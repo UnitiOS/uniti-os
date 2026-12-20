@@ -119,7 +119,14 @@ CLUB = {"module": "a/club", "version": "v1", "uses": {"uniti-base/system": "v1",
             "members": {}, "administrators": {}, "email": {}, "client_kind": {}, "revoked": {}, "used_by": {}}},
         "content": {"Club": {"form": "concept", "label": {"en": "Club"}, "definition": {"en": "A club."},
                              "includes": {"en": ["Sport: a football club."]},
-                             "excludes": {"en": ["Shop: a list of regular customers."]}}}}
+                             "excludes": {"en": ["Shop: a list of regular customers."]}},
+                    "found_club": {"form": "action_kind", "entities": {"club": {"is": "new", "concept": "Club"}},
+                                   "given": {"email": {"entity": "club", "property": "email"}}},
+                    "write_club_mail": {"form": "action_kind", "entities": {"club": {"is": "existing", "concept": "Club"}},
+                                        "given": {"email": {"entity": "club", "property": "email"}}},
+                    "enrol": {"form": "action_kind", "entities": {"club": {"is": "existing", "concept": "Club"},
+                                                                  "person": {"is": "existing", "concept": "Person"}},
+                              "fixed": {"club": {"members": {"mode": "add", "value": {"entity": "person"}}}}}}}
 
 ALONE: list[dict] = []
 WITH_THE_SHOP = [SHOP]
@@ -491,6 +498,21 @@ STORIES = [
             fact("nusantara", "administrators", to("eko"), valid="2020-01-01")), []),
         ("and the friend records a person", call(
             "record_person", "eko", at(5), person=("joko", {"name": text("Joko")})), []),
+        # An administrator, who may change both, is held by the fence alone.
+        ("Sari lets herself add facts directly", role("allow_direct_writing", "sari", at(6), "sari"), []),
+        ("Sari says she was a club in 2019, with an e-mail", direct(
+            "sari", at(6, 12), fact("sari", "type", a("Club"), valid="2019-01-01"),
+            fact("sari", "email", text("old@nusantara.id"), valid="2019-01-01")), []),
+    ]),
+    ("A club has members and an e-mail of its own, which the rules of the base modules say nothing of", WITH_THE_CLUB, [
+        FOUNDED, passkey("sari", 1), *importer("dewi", 2), *member("rina", 2),
+        ("Rina founds a club", call("found_club", "rina", at(3), club=("sport", {"email": text("a@club.example")})), []),
+        ("She changes its e-mail", call("write_club_mail", "rina", at(4), club=("sport", {
+            "email": text("b@club.example")})), []),
+        ("She enrols", call("enrol", "rina", at(4), club="sport", person="rina"), []),
+        ("Dewi imports a club with its administrator", direct(
+            "dewi", at(5), fact("chess", "type", a("Club")), fact("chess", "administrators", to("rina")),
+            fact("chess", "email", text("c@club.example"))), []),
     ]),
     ("Erasing a person's details", ALONE, [
         FOUNDED, passkey("sari", 1), *importer("dewi", 2), *member("rina", 2),
