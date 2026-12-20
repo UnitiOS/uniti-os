@@ -33,6 +33,7 @@
 - **The units' fixed relations** are in one table, `shared/src/unit.rs`, for every component, since the standard states them in words only. *F-20:* a new unit needs the table extended, until the form of a list of units is decided.
 - *F-37:* an instant may lie between two seconds inside a rule, and is given as it is. **The quantity of a unit** (VALUE-5, CALC-24) counts each code: a card of the quantity `money/money` takes `IDR/USD`, an exchange rate, and a card with no quantity takes none (F-40, 2; `Unit::measures`).
 
+- *From building, 20 December:* **`group` compares every key with every other**, so its time grows with the square of the keys that differ: 20,000 of them took 12 s. To be measured, and made faster without changing an answer, in the load test.
 - *From [honest answers](../../../specification/spec/3-components/c3-evaluator.md#honest-answers):* what is cheap, and the number of "too costly", are set in implementation, in the load test (D-91, D-155).
 - *From [what is kept ready](../../../specification/spec/3-components/c3-evaluator.md#what-is-kept-ready) (D-370):* the evaluator of an organisation is **long-lived in memory inside the one program** — not a process of the operating system — while the organisation is awake; its kept values in memory with a limit, on disk past it (D-150), with snapshots for sleep and recovery (D-155).
 

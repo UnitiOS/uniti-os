@@ -193,6 +193,181 @@
         "type": "number"
       }
     },
+    "by_an_empty_member": {
+      "concept": "Thing",
+      "form": "computed",
+      "formula": {
+        "args": [
+          {
+            "args": [
+              {
+                "from": {
+                  "op": "this"
+                },
+                "name": "score",
+                "op": "get"
+              }
+            ],
+            "name": "group",
+            "named": {
+              "by": {
+                "bind": [
+                  "k"
+                ],
+                "body": {
+                  "members": [
+                    {
+                      "from": {
+                        "op": "this"
+                      },
+                      "name": "n",
+                      "op": "get"
+                    }
+                  ],
+                  "op": "list"
+                }
+              }
+            },
+            "op": "call"
+          }
+        ],
+        "name": "count",
+        "op": "call"
+      },
+      "open": false,
+      "result": {
+        "direction": "position",
+        "type": "number"
+      }
+    },
+    "by_an_empty_part": {
+      "concept": "Thing",
+      "form": "computed",
+      "formula": {
+        "args": [
+          {
+            "args": [
+              {
+                "from": {
+                  "op": "this"
+                },
+                "name": "score",
+                "op": "get"
+              }
+            ],
+            "name": "group",
+            "named": {
+              "by": {
+                "bind": [
+                  "k"
+                ],
+                "body": {
+                  "op": "record",
+                  "parts": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "op": "value",
+                        "value": {
+                          "number": "1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "y",
+                      "value": {
+                        "from": {
+                          "op": "this"
+                        },
+                        "name": "n",
+                        "op": "get"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "op": "call"
+          }
+        ],
+        "name": "count",
+        "op": "call"
+      },
+      "open": false,
+      "result": {
+        "direction": "position",
+        "type": "number"
+      }
+    },
+    "by_an_empty_part_in_order": {
+      "concept": "Thing",
+      "form": "computed",
+      "formula": {
+        "args": [
+          {
+            "args": [
+              {
+                "members": [
+                  {
+                    "op": "value",
+                    "value": {
+                      "number": "1"
+                    }
+                  },
+                  {
+                    "op": "value",
+                    "value": {
+                      "number": "2"
+                    }
+                  }
+                ],
+                "op": "list"
+              }
+            ],
+            "name": "group",
+            "named": {
+              "by": {
+                "bind": [
+                  "k"
+                ],
+                "body": {
+                  "op": "record",
+                  "parts": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "op": "value",
+                        "value": {
+                          "number": "1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "y",
+                      "value": {
+                        "from": {
+                          "op": "this"
+                        },
+                        "name": "n",
+                        "op": "get"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "op": "call"
+          }
+        ],
+        "name": "count",
+        "op": "call"
+      },
+      "open": false,
+      "result": {
+        "direction": "position",
+        "type": "number"
+      }
+    },
     "each_n": {
       "concept": "Thing",
       "form": "computed",
@@ -1134,6 +1309,33 @@
         {
           "R": "2026-12-02",
           "T": "2026-12-01",
+          "entity": "a",
+          "property": "by_an_empty_part",
+          "result": {
+            "not_computable": "empty value"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "a",
+          "property": "by_an_empty_part_in_order",
+          "result": {
+            "not_computable": "empty value"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "a",
+          "property": "by_an_empty_member",
+          "result": {
+            "not_computable": "empty value"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
           "entity": "b",
           "property": "three_keys",
           "result": {
@@ -1166,6 +1368,33 @@
         {
           "R": "2026-12-02",
           "T": "2026-12-01",
+          "entity": "b",
+          "property": "by_an_empty_part",
+          "result": {
+            "not_computable": "empty value"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "b",
+          "property": "by_an_empty_part_in_order",
+          "result": {
+            "not_computable": "empty value"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "b",
+          "property": "by_an_empty_member",
+          "result": {
+            "not_computable": "empty value"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
           "entity": "c",
           "property": "three_keys",
           "result": {
@@ -1193,6 +1422,33 @@
           "property": "a_zero_between",
           "result": {
             "not_computable": "unit mismatch"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "c",
+          "property": "by_an_empty_part",
+          "result": {
+            "not_computable": "empty value"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "c",
+          "property": "by_an_empty_part_in_order",
+          "result": {
+            "not_computable": "empty value"
+          }
+        },
+        {
+          "R": "2026-12-02",
+          "T": "2026-12-01",
+          "entity": "c",
+          "property": "by_an_empty_member",
+          "result": {
+            "not_computable": "empty value"
           }
         },
         {
