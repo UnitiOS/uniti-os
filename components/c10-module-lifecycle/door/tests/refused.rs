@@ -58,8 +58,9 @@ fn one_who_may_not_try_learns_nothing() {
     }
     n.role("allow_direct_writing", &dewi);
 
-    // Sari's e-mail cannot be found out by guessing it, nor whether she has
-    // another detail at all.
+    // By the kinds that repair, Sari's e-mail is not found out by guessing
+    // it, nor whether she has another detail. By "change a person" it still
+    // is (F-44).
     for (kind, property, guess) in [
         ("retract_value", EMAIL, Some("wrong@example")),
         ("retract_value", EMAIL, Some("sari@nusantara.example")),
