@@ -75,7 +75,7 @@ Found by the separate checks of 20 December.
 | Evaluator | A zero, or a number, without a unit passes as an exchange rate. A member that has no type yet changes the reason told. A value nested very deep stops the program. The keys of `group` and `fold` hang on the order of a collection that has none. A computed property with many values gives empty members. [F-40](docs/findings.md) does not state every difference from the calculator |
 | Graph | A draft that could not be read whole can be used; two cases of the store have no test |
 | Write gate | A party recorded too broadly can never become a person; small corrections of what the writer is told; the cases the second check could not run |
-| Read gate | Its first separate check is under way |
+| Read gate | Found by reading, not yet tried. Of an entity of two concepts, a rule for one opens the properties of the other. The record of releases loses entries if it is opened twice, and does not say whose a personal value is where a computed property of another entity carries it. A fault in a condition tells that a hidden entity is there, and stops a whole list. Read with no property named, it names the closed ones. One entity is given without its scope |
 
 ### What slice 1 leaves out
 
@@ -83,7 +83,7 @@ On purpose, each closed until it is built: refused, or answered as a fault, neve
 
 | Left out | Until |
 |---|---|
-| Agents, outside systems, approvals, and proposals, at both gates | Slice 4 |
+| Agents, at both gates; outside systems, approvals, and proposals, at the write gate. *An outside system that reads is judged by the read rules, as anyone* | Slice 4 |
 | The records of rejections (door 8), and the first result of a request key whose action was rejected: such a key is checked again | Slice 3, before a door opens to the outside |
 | **Not closed:** a request key sent again with other content gets the first result, and nobody is told ([F-38](docs/findings.md)) | Slice 3, before a door opens to the outside |
 | Correcting the organisation's time zone | Slice 5 |
