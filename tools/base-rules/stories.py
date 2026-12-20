@@ -367,6 +367,14 @@ STORIES = [
          call("register_customer", "rina", at(5), person=("wati", {"name": text("Wati")})), []),
         ("Sari changes Joko's e-mail", call("change_person", "sari", at(6), person=("joko", {
             "email": text("j@example.com")})), []),
+        ("Sari states an e-mail of her own", call("change_person", "sari", at(7), person=("sari", {
+            "email": text("sari@nusantara.id")})), []),
+        ("Rina guesses it, rightly", call("change_person", "rina", at(8), person=("sari", {
+            "email": text("sari@nusantara.id")})), ["who_changes_a_person"]),
+        ("Rina guesses it through another module", call("set_mail", "rina", at(8), person=("sari", {
+            "email": text("sari@nusantara.id")})), ["who_changes_a_person"]),
+        ("Rina states Sari's name again", call("change_person", "rina", at(8), person=("sari", {
+            "name": text("Sari")})), ["who_changes_a_person"]),
         ("Rina records an outside system through another module",
          call("connect", "rina", at(6), system=("bank", {"name": text("Bank")})), [OWN + "outsidesystem"]),
     ]),

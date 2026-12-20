@@ -33,17 +33,25 @@ const EARLIER: &[(&str, &[&str])] = &[
     // The founding states the language, which the calculator's stories leave
     // out: a second value beside the first. (Taken away: `refused.rs`.)
     ("Dewi changes the language", &["FACT-14"]),
-    // The call does not fit the state it meets: one that day already.
+    // Who may change a role, or a person's details, is asked first (F-44).
     (
         "Budi appoints himself, dated the day he was one",
-        &["action_not_fitting_kind"],
+        &["who_changes_the_organisation"],
+    ),
+    (
+        "Dewi writes herself in, dated before the founding",
+        &["who_changes_the_organisation"],
+    ),
+    (
+        "Dewi founds a second organisation",
+        &["who_changes_the_organisation"],
     ),
     // A type is never ended, and what the system rests on stays what it is
     // (F-18, F-27).
     ("Dewi ends the organisation itself", &["CONCEPT-14"]),
     (
         "Dewi ends the organisation, the system, and founds her own in one action",
-        &["CONCEPT-14"],
+        &["who_changes_the_organisation"],
     ),
     (
         "Dewi ends the types of the organisation and the system from 2030",
@@ -51,11 +59,11 @@ const EARLIER: &[(&str, &[&str])] = &[
     ),
     (
         "Dewi says Sari was a club in 2020, with an e-mail",
-        &["before_its_concept"],
+        &["who_changes_a_person"],
     ),
     (
         "Dewi says the organisation was one, a friend of hers its member and administrator",
-        &["before_its_concept"],
+        &["who_changes_the_organisation"],
     ),
     // So there is no such person.
     ("and the friend records a person", &["FACT-20"]),
@@ -65,8 +73,6 @@ const EARLIER: &[(&str, &[&str])] = &[
         "Dewi founds her own from that day",
         &["action_not_fitting_kind"],
     ),
-    // Nothing is made unreadable before a person's presence can be proved.
-    ("Dewi erases it", &["redaction_not_present"]),
 ];
 
 /// The set of the birth package and the modules a story adds; installing
