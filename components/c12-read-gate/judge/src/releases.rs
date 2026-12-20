@@ -2,7 +2,8 @@
 //! of whom were shown to whom, and when — never the values. It is not
 //! facts, and is written before the answer leaves.
 //!
-//! One file in the organisation's folder, only added to: one line a
+//! One file in the organisation's folder, beside its kernel, open once at a
+//! time, and only added to: one line a
 //! request, the canonical writing of one object (F-42) —
 //! `{"at": …, "format": "1", "read": [{"entity": …, "properties": […]}],
 //! "reader": …}`.
@@ -12,35 +13,49 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use kernel::{Id, Time};
+use kernel::{Id, Kernel, Time, door_13};
 use shared::json::Json;
 
 const NAME: &str = "releases.jsonl";
 
 #[derive(Debug)]
 pub struct Releases {
+    /// Whose releases: those of the kernel kept there.
+    folder: PathBuf,
+    /// Locked until it is dropped.
     file: File,
     /// Where the next line goes: all before it is whole, and on the disk.
     end: u64,
 }
 
 impl Releases {
-    /// The record kept in the organisation's `folder`, made if it is not
-    /// there. A last line cut short by a crash is taken away: its answer
-    /// never left.
-    pub fn open(folder: &Path) -> io::Result<Releases> {
+    /// The record of this kernel's organisation, made if it is not there. A
+    /// last line cut short by a crash is taken away: its answer never left.
+    /// Opened twice, one would write over the other: the second is refused.
+    pub fn open(kernel: &Kernel) -> io::Result<Releases> {
+        Releases::open_in(door_13::state(kernel).folder)
+    }
+
+    /// Whether it is the record of this kernel: what another organisation
+    /// shows is never written here.
+    pub fn is_of(&self, kernel: &Kernel) -> bool {
+        self.folder == door_13::state(kernel).folder
+    }
+
+    fn open_in(folder: PathBuf) -> io::Result<Releases> {
         let mut options = OpenOptions::new();
         options.read(true).write(true).create(true).truncate(false);
         let mut file = options.open(folder.join(NAME))?;
-        sync_dir(folder)?;
+        file.try_lock()?;
+        sync_dir(&folder)?;
         let end = whole(&mut file)?;
         if file.metadata()?.len() != end {
             file.set_len(end)?;
             file.sync_all()?;
         }
-        Ok(Releases { file, end })
+        Ok(Releases { folder, file, end })
     }
 
     /// On the disk when it returns; on an error nothing may leave.
@@ -111,7 +126,9 @@ mod tests {
         let id = Id::parse("00000000-0000-4000-8000-000000000001").expect("an identifier");
         let time = Time::parse("2026-12-20T09:00:00+07:00").expect("a time");
         let read = || std::fs::read(at.join(NAME)).expect("read");
-        let mut r = Releases::open(&at).expect("opened");
+        let open = || Releases::open_in(at.clone());
+        let mut r = open().expect("opened");
+        assert!(open().is_err(), "open once at a time");
         let of = [(&id, vec!["a/b/c"])];
         r.write(&time, &id, &of).expect("one");
         drop(r);
@@ -119,7 +136,7 @@ mod tests {
         let mut cut = whole.clone();
         cut.extend(&whole[..20]);
         std::fs::write(at.join(NAME), &cut).expect("cut");
-        let mut r = Releases::open(&at).expect("opened again");
+        let mut r = open().expect("opened again");
         assert_eq!(read(), whole);
         r.write(&time, &id, &of).expect("two");
         assert_eq!(read(), whole.repeat(2));

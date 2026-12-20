@@ -313,7 +313,7 @@ fn tell(
     }
     story.recorded(&kernel, 1);
 
-    let mut releases = read_gate::start::releases(at).expect("the record of releases");
+    let mut releases = read_gate::start::releases(&kernel).expect("the record of releases");
     let reads = steps
         .iter()
         .any(|s| s.get("step").is_some_and(|s| s.get("sees").is_some()));
@@ -340,7 +340,7 @@ fn tell(
             let (of, from) = ((&kernel, graph), (&with, &clock));
             let found = one(of, from, &mut releases, &asked, &entity, None).expect("read");
             let mut open: BTreeSet<String> = BTreeSet::new();
-            if let Some(e) = &found {
+            if let Some(e) = &found.of {
                 open.insert("there".into());
                 let shown = e.properties.iter().filter(|(_, c)| **c != Cell::Closed);
                 open.extend(shown.map(|(p, _)| p.rsplit('/').next().unwrap_or(p).to_owned()));

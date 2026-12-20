@@ -17,7 +17,7 @@ mod reading;
 mod releases;
 
 pub use judge::Why;
-pub use reading::{Asked, Cell, Entity, List, Page, Scope, Shown, list, one, why};
+pub use reading::{Asked, Cell, Entity, List, One, Page, Scope, Shown, list, one, why};
 pub use releases::Releases;
 
 /// Why nothing is shown at all. Never told as "not there", nor as empty.

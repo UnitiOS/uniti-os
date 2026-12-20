@@ -46,7 +46,7 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 | Slice | Done when | Status |
 |---|---|---|
 | **0. The seams** | What slices 1 and 2 ask between components is written, and what the specification leaves open tried on a small example | Done — the question which module set a kernel uses ([B-7](docs/decisions.md)); the page description, with four sample pages ([F-35](docs/findings.md)) |
-| **1. Born and remembered** | By tests: an organisation is born, a person is recorded, a member reads them, an outsider does not | **Under way** — built and tried: a member reads Budi, one from outside does not; the evaluator over facts ([B-8](docs/decisions.md)); the write gate, the birth, and the clock ([B-9](docs/decisions.md)); the read gate ([B-10](docs/decisions.md)); [what it leaves out](#what-slice-1-leaves-out). **The separate checks found what must be repaired first:** [below](#to-repair-before-slice-1-is-done) |
+| **1. Born and remembered** | By tests: an organisation is born, a person is recorded, a member reads them, an outsider does not | **Under way** — built and tried: a member reads Budi, one from outside does not; the evaluator over facts ([B-8](docs/decisions.md)); the write gate, the birth, and the clock ([B-9](docs/decisions.md)); the read gate ([B-10](docs/decisions.md)); [what it leaves out](#what-slice-1-leaves-out). **What the separate checks found is repaired but for two matters to decide:** [below](#to-repair-before-slice-1-is-done) |
 | **2. Shown** | A view module changes, the page changes, the shell does not | — |
 | **3. Who you are** | A real person records and reads through the shell | — |
 | **4. An agent** | An agent proposes, a person approves, it is recorded | — |
@@ -67,15 +67,17 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 
 ### To repair before slice 1 is done
 
-Found by the separate checks of 20 December.
+Found by the separate checks of 20 December. *Repaired* — with a test each; to be checked again by a separate session before the request to merge.
 
-| Part | Fault |
-|---|---|
-| Base modules | "Change a person" confirms a guessed e-mail ([F-44](docs/findings.md)): to be decided |
-| Evaluator | A zero, or a number, without a unit passes as an exchange rate. A member that has no type yet changes the reason told. A value nested very deep stops the program. The keys of `group` and `fold` hang on the order of a collection that has none. A computed property with many values gives empty members. [F-40](docs/findings.md) does not state every difference from the calculator |
-| Graph | A draft that could not be read whole can be used; two cases of the store have no test |
-| Write gate | A party recorded too broadly can never become a person; small corrections of what the writer is told; the cases the second check could not run |
-| Read gate | Found by reading, not yet tried. Of an entity of two concepts, a rule for one opens the properties of the other. The record of releases loses entries if it is opened twice, and does not say whose a personal value is where a computed property of another entity carries it. A fault in a condition tells that a hidden entity is there, and stops a whole list. Read with no property named, it names the closed ones. One entity is given without its scope |
+| Part | Fault | Status |
+|---|---|---|
+| Base modules | "Change a person" confirms a guessed e-mail ([F-44](docs/findings.md)), tried on the gate | **To be decided** |
+| Evaluator | A zero, or a number, without a unit passed as an exchange rate. A member with no type yet changed the reason told. A value nested very deep stopped the program. The keys of `group` and `fold` hung on an order there is none of. A computed property with many values gave empty members ([F-39, F-40](docs/findings.md)) | Repaired |
+| Graph | A draft that could not be read whole could be used; a version missing in the middle was not seen at the start; two cases of the store had no test | Repaired |
+| Write gate | Small corrections of what the writer is told; the cases the second check could not run are run, and found nothing new but this: | Repaired |
+| | A party recorded too broadly never becomes a person ([F-46](docs/findings.md)) | Later: no base module records one |
+| Read gate | Of an entity of two concepts, a rule for one opened the properties of the other. A fault in a condition told that a hidden entity is there, and stopped a whole list. Read with no property named, it named what no rule opens. One entity was given without its scope ([F-45](docs/findings.md)). The record of releases lost entries if it was opened twice ([F-42](docs/findings.md)) | Repaired |
+| | The record of releases does not say whose a personal value is where a computed property of another entity carries it | **To be decided** |
 
 ### What slice 1 leaves out
 
@@ -86,7 +88,9 @@ On purpose, each closed until it is built: refused, or answered as a fault, neve
 | Agents, at both gates; outside systems, approvals, and proposals, at the write gate. *An outside system that reads is judged by the read rules, as anyone* | Slice 4 |
 | The records of rejections (door 8), and the first result of a request key whose action was rejected: such a key is checked again | Slice 3, before a door opens to the outside |
 | **Not closed:** a request key sent again with other content gets the first result, and nobody is told ([F-38](docs/findings.md)) | Slice 3, before a door opens to the outside |
-| Correcting the organisation's time zone | Slice 5 |
+| Correcting the organisation's time zone: refused, and told to try again after a change, which does not help yet | Slice 5 |
+| A line in the technical log where a rule's computing fails, and the thread the deepest answer needs ([F-39](docs/findings.md)) | Slice 3 |
+| In the local store: the freeze record, the owner's statements, and the check of the home's signature; a last version lost that nothing uses is not seen at the start | Step 1d, and stage 5 |
 | Making a value unreadable, and merging two records of one person | Stage 3 |
 | Free questions, the sort asked for, what refers to an entity, whose statement a value is, files, the model itself — at the read gate | Slices 2 – 5, and stage 2 |
 | The signature of the birth package, and installing anything after the birth | Step 1d, and stage 5 |

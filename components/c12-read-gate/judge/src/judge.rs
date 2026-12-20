@@ -9,7 +9,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use evaluator::{Value, door_4};
+use evaluator::{Error as Unanswered, Fault, Value, door_4};
 use kernel::{AsOf, Id, Kernel, Time};
 use model_store::ModelStore;
 use model_store::door_1::SetFingerprint;
@@ -49,7 +49,9 @@ pub struct Judge<'a> {
 type Judged = Result<Result<(), Why>, Error>;
 
 impl Judge<'_> {
-    /// The condition of a rule: yes, no, or it cannot tell.
+    /// The condition of a rule: yes, no, or it cannot tell. One whose
+    /// computing ends in a fault cannot tell either: an error in its place
+    /// would say that something is there.
     fn holds(&self, n: usize, entity: &Id) -> Result<Option<bool>, Error> {
         let key = (n, entity.clone());
         if let Some(known) = self.kept.borrow().get(&key) {
@@ -63,14 +65,15 @@ impl Judge<'_> {
             reader: Some(self.reader),
             question_time: Some(&self.t),
         };
-        let found = door_4::compute(self.kernel, self.graph, &self.set, &[ask])?;
-        let found = match found.as_slice() {
-            [door_4::Answer::Value(Value::YesNo(x))] => Some(*x),
-            [door_4::Answer::Value(Value::Empty) | door_4::Answer::NotComputable { .. }] => None,
-            other => {
-                let rule = &self.readable.rules[n].address;
-                return Err(Error::Wrong(format!("{rule}: no yes or no: {other:?}")));
-            }
+        let found = match door_4::compute(self.kernel, self.graph, &self.set, &[ask]) {
+            Ok(found) => match found.as_slice() {
+                [door_4::Answer::Value(Value::YesNo(x))] => Some(*x),
+                _ => None,
+            },
+            // What is recorded could not be read: nothing can be answered.
+            Err(e @ Unanswered::Computing(Fault::Kernel(_))) => return Err(e.into()),
+            Err(Unanswered::Computing(_)) => None,
+            Err(e) => return Err(e.into()),
         };
         self.kept.borrow_mut().insert(key, found);
         Ok(found)
@@ -80,6 +83,24 @@ impl Judge<'_> {
     fn rules(&self, concepts: &[String]) -> impl Iterator<Item = (usize, &ReadRule)> {
         let rules = self.readable.rules.iter().enumerate();
         rules.filter(move |(_, r)| concepts.iter().any(|c| r.concepts.contains(c)))
+    }
+
+    /// Whether an opening may reach a property of an entity of these
+    /// concepts: one that its module knows, or that it names — of a concept
+    /// it is written for, never of another the entity is of too (F-45).
+    fn reaches(&self, r: &ReadRule, concepts: &[String], property: &str) -> bool {
+        let of = |c: &String| {
+            let of = self.readable.of.get(c);
+            r.concepts.contains(c) && of.is_some_and(|of| of.contains(property))
+        };
+        r.properties.contains(property) && concepts.iter().any(of)
+    }
+
+    /// Whether some rule may open the property to some reader: if none may,
+    /// nothing says that there is one.
+    pub fn may_open(&self, concepts: &[String], property: &str) -> bool {
+        let mut rules = self.rules(concepts).filter(|(_, r)| !r.closes);
+        rules.any(|(_, r)| self.reaches(r, concepts, property))
     }
 
     /// Whether some rule of these opens it: one that cannot tell does not.
@@ -133,14 +154,12 @@ impl Judge<'_> {
         if !self.opened(whole(), entity)? {
             return Ok(Err(Why::NotThere));
         }
-        let of = || {
-            let rules = self.rules(concepts);
-            rules.filter(|(_, r)| r.properties.contains(property))
-        };
-        if !self.opened(of(), entity)? {
+        let of = || self.rules(concepts);
+        let reach = of().filter(|(_, r)| self.reaches(r, concepts, property));
+        if !self.opened(reach, entity)? {
             return Ok(Err(Why::NoOpening));
         }
-        let named = of().filter(|(_, r)| !r.whole);
+        let named = of().filter(|(_, r)| !r.whole && r.properties.contains(property));
         Ok(match self.closed(named, entity)? {
             Some(why) => Err(why),
             None => Ok(()),

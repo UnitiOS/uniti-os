@@ -15,7 +15,7 @@ use read_gate::door_1::{Asked, Cell, Entity, List, Page, Shown, list, one, why};
 use read_gate::{Error, Releases};
 use shared::json::Json;
 
-use nusantara::{EMAIL, NAME, Nusantara, PERSON};
+use nusantara::{EMAIL, NAME, NINE, Nusantara, PERSON};
 
 fn asked(reader: &Id) -> Asked<'_> {
     Asked {
@@ -39,7 +39,9 @@ impl Reading {
         let clock = the_clock::set(self.n.now);
         let at = (&self.n.kernel, self.n.graph);
         let from = (&self.n.sets, &clock);
-        one(at, from, &mut self.releases, asked, entity, of).expect("read")
+        one(at, from, &mut self.releases, asked, entity, of)
+            .expect("read")
+            .of
     }
 
     fn people(&mut self, reader: &Id, after: Option<&Id>, most: usize) -> List {
@@ -99,7 +101,7 @@ fn a_member_sees_him_and_one_from_outside_does_not() {
     n.role("add_member", &rina);
     let nobody = Id::parse("00000000-0000-4000-8000-000000000001").expect("an identifier");
     let before_rina_left = AsOf::Position(kernel::door_13::state(&n.kernel).last);
-    let releases = read_gate::start::releases(&n.at.join("kernel")).expect("the record");
+    let releases = read_gate::start::releases(&n.kernel).expect("the record");
     let mut r = Reading { n, releases };
 
     // Rina, a colleague: his name, and that there is more, closed to her.
@@ -165,6 +167,10 @@ fn a_member_sees_him_and_one_from_outside_does_not() {
     (past.t, past.r) = (Some(&then), Some(before_rina_left));
     assert_eq!(r.one(&past, &budi, None), None);
     assert_eq!(r.one(&asked(&rina), &budi, None), None);
+    // Nor does a clock gone back bring her right back.
+    let now = std::mem::replace(&mut r.n.now, NINE);
+    assert_eq!(r.one(&asked(&rina), &budi, None), None);
+    r.n.now = now;
 
     // What was shown of someone is written down: never the value, and not a
     // word of what was closed or empty.
