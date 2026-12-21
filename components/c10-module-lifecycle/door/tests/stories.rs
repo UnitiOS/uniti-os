@@ -76,7 +76,7 @@ const EARLIER: &[(&str, &[&str])] = &[
     ),
     (
         "Rina sets the club fee by the club's own kind",
-        &["action_not_fitting_kind"],
+        &["who_changes_settings"],
     ),
     // So there is no such person.
     ("and the friend records a person", &["FACT-20"]),
