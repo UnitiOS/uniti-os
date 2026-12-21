@@ -59,7 +59,7 @@
 | **2. Shown** | Presentation, the shell, the generated base, one small view module | The module changes, the page changes, the shell does not. The reader is an example person, on the local machine only |
 | **3. Who you are** | Founding, login, passkeys, invitations, the confirmation page | A real person records and reads through the shell |
 | **4. An agent** | The API and MCP, agents' login, approval at once | An agent proposes, a person approves, it is recorded |
-| **5. Whole** | The rest of every component for stage 1, corrections and files through the doors, the birth package frozen and signed, the outside agent's test | Stage 1 is done, as [the stages](#stages) say |
+| **5. Whole** | The rest of every component for stage 1, corrections and files through the doors, *B-11:* the view module of the base modules, its sample pages approved first, the birth package frozen and signed, the outside agent's test | Stage 1 is done, as [the stages](#stages) say |
 
 1. **A seam is agreed before what stands behind it is built.**
 2. **A slice ends with something that runs**, not with a component.
