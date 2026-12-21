@@ -46,7 +46,7 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 | Slice | Done when | Status |
 |---|---|---|
 | **0. The seams** | What slices 1 and 2 ask between components is written, and what the specification leaves open tried on a small example | Done — the question which module set a kernel uses ([B-7](docs/decisions.md)); the page description, with four sample pages ([F-35](docs/findings.md)) |
-| **1. Born and remembered** | By tests: an organisation is born, a person is recorded, a member reads them, an outsider does not | **Under way** — built and tried: a member reads Budi, one from outside does not; the evaluator over facts ([B-8](docs/decisions.md)); the write gate, the birth, and the clock ([B-9](docs/decisions.md)); the read gate ([B-10](docs/decisions.md)); [what it leaves out](#what-slice-1-leaves-out). **What the separate checks found is repaired:** [below](#to-repair-before-slice-1-is-done) |
+| **1. Born and remembered** | By tests: an organisation is born, a person is recorded, a member reads them, an outsider does not | **Built and checked; the request to merge waits for the system's owner** — a member reads Budi, one from outside does not; the evaluator over facts ([B-8](docs/decisions.md)); the write gate, the birth, and the clock ([B-9](docs/decisions.md)); the read gate ([B-10](docs/decisions.md)); [what it leaves out](#what-slice-1-leaves-out). **What the separate checks found is repaired, and checked again:** [below](#to-repair-before-slice-1-is-done) |
 | **2. Shown** | A view module changes, the page changes, the shell does not | — |
 | **3. Who you are** | A real person records and reads through the shell | — |
 | **4. An agent** | An agent proposes, a person approves, it is recorded | — |
@@ -67,7 +67,7 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 
 ### To repair before slice 1 is done
 
-Found by the separate checks of 20 December. *Repaired* — with a test each; to be checked again by a separate session before the request to merge.
+Found by the separate checks of 20 – 21 December. *Repaired* — with a test each, and checked again by the separate sessions until they found nothing more: the evaluator, the write gate, and the read gate conform, with the departures stated in the findings.
 
 | Part | Fault | Status |
 |---|---|---|
@@ -75,6 +75,7 @@ Found by the separate checks of 20 December. *Repaired* — with a test each; to
 | Evaluator | A zero, or a number, without a unit passed as an exchange rate. A member with no type yet changed the reason told. A value nested very deep stopped the program. The keys of `group` and `fold` hung on an order there is none of. A computed property with many values gave empty members ([F-39, F-40](docs/findings.md)) | Repaired |
 | Graph | A draft that could not be read whole could be used; a version missing in the middle was not seen at the start; two cases of the store had no test | Repaired |
 | Write gate | Small corrections of what the writer is told; the cases the second check could not run are run, and found nothing new but this: | Repaired |
+| | Who may change the organisation's language and time zone, a client's kind, and every setting of the organisation is asked first; a setting changes by "change a setting" alone, never by a fact added directly; a club's own time zone is its own ([F-43](docs/findings.md), [F-47](docs/findings.md)) | Decided, 21 December, and repaired |
 | | A party recorded too broadly never becomes a person ([F-46](docs/findings.md)) | Later: no base module records one |
 | | A module's own guarded values told by guessing: a limit to state ([F-47](docs/findings.md), 2) | Before the birth package is frozen |
 | Read gate | Of an entity of two concepts, a rule for one opened the properties of the other. A fault in a condition told that a hidden entity is there, and stopped a whole list. Read with no property named, it named what no rule opens. One entity was given without its scope ([F-45](docs/findings.md)). The record of releases lost entries if it was opened twice ([F-42](docs/findings.md)) | Repaired |
