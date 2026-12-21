@@ -77,7 +77,6 @@ Found by the separate checks of 20 December. *Repaired* — with a test each; to
 | Write gate | Small corrections of what the writer is told; the cases the second check could not run are run, and found nothing new but this: | Repaired |
 | | A party recorded too broadly never becomes a person ([F-46](docs/findings.md)) | Later: no base module records one |
 | | A module's own guarded values told by guessing: a limit to state ([F-47](docs/findings.md), 2) | Before the birth package is frozen |
-| | A setting of a module's own stated directly is judged only by its own constraint on who may change it; that every setting has one is a quality rule not built yet ([F-47](docs/findings.md), 3) | With the quality rules |
 | Read gate | Of an entity of two concepts, a rule for one opened the properties of the other. A fault in a condition told that a hidden entity is there, and stopped a whole list. Read with no property named, it named what no rule opens. One entity was given without its scope ([F-45](docs/findings.md)). The record of releases lost entries if it was opened twice ([F-42](docs/findings.md)) | Repaired |
 | | The record of releases did not say whose a personal value is where a computed property of another entity carries it ([F-42](docs/findings.md), 8) | Decided, 21 December, and repaired |
 

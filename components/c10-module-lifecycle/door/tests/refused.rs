@@ -88,7 +88,9 @@ fn one_who_may_not_try_learns_nothing() {
     for who in [&budi, &dewi] {
         n.role("add_member", who);
     }
-    n.role("allow_direct_writing", &dewi);
+    for who in [&dewi, &sari] {
+        n.role("allow_direct_writing", who);
+    }
 
     // By the kinds that repair, Sari's e-mail is not found out by guessing
     // it, nor whether she has another detail.
@@ -241,9 +243,16 @@ fn one_who_may_not_try_learns_nothing() {
         ),
     ];
     for (of, property, guess, rule) in directly {
-        let answer = n.facts(&dewi, vec![Given::statement(of, property, guess)]);
-        let rule = format!("uniti-base/permissions/{rule}");
-        assert_eq!(refused(&answer), [rule], "{property}");
+        // A setting by "change a setting" alone, whoever adds it (F-47, 3).
+        let setting = property == LANGUAGE;
+        for who in [&dewi, &sari].into_iter().take(1 + usize::from(setting)) {
+            let answer = n.facts(who, vec![Given::statement(of, property, guess.clone())]);
+            let rule = match setting {
+                true => "action_not_fitting_kind".to_owned(),
+                false => format!("uniti-base/permissions/{rule}"),
+            };
+            assert_eq!(refused(&answer), [rule], "{property}");
+        }
     }
     // Sent as a new one, with an identifier that is used: told that alone,
     // and not that she has a name and an e-mail.
@@ -301,14 +310,13 @@ fn a_type_stays_and_is_one_line_once() {
     let replaces = touching(FactKind::Replacement, &sari, TYPE, target.clone(), other);
     let answer = n.facts(&dewi, vec![replaces]);
     assert_eq!(refused(&answer), ["CONCEPT-14"]);
-    // Nor are the settings changed so: the language taken away (what the
-    // stories cannot try, their founding stating none).
+    // Nor are the settings changed so: the language taken away. A setting
+    // changes by "change a setting" alone (F-47, 3).
     let (organisation, language) = (n.born.organisation.clone(), LANGUAGE);
     let stated = n.last(&organisation, language);
     let ends = touching(FactKind::Ending, &organisation, language, stated, None);
     let answer = n.facts(&dewi, vec![ends]);
-    let by = "uniti-base/permissions/who_changes_settings".to_owned();
-    assert!(refused(&answer).contains(&by), "{answer:?}");
+    assert_eq!(refused(&answer), ["action_not_fitting_kind"]);
     // A type is a concept, also where it is corrected.
     for wrong in [text("Person"), kernel::Value::YesNo(true)] {
         let corrects = touching(

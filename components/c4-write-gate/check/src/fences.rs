@@ -11,11 +11,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kernel::{Action, Fact, FactKind, Holding, Id, Time, door_7};
-use model_store::door_8;
+use model_store::{door_8, door_10};
 
 use crate::answer::{Checked, Code, Reason, Source, Stop};
 use crate::call::misfit;
-use crate::sent::{By, Call, Content, One, Part, Sent};
+use crate::sent::{By, Call, Content, Given, One, Part, Sent};
 use crate::state::{Frame, TYPE, concept, touched};
 
 const MAY_ADD_FACTS: &str = "uniti-base/permissions/may_add_facts_directly";
@@ -119,6 +119,9 @@ pub fn may_try(frame: &Frame<'_>, by: &By, sent: &Sent) -> Checked<()> {
             Code::NoRightAddFacts,
             "facts are added directly only by one who has the right",
         ),
+        Content::Facts(facts) if let Some(p) = setting(frame, facts)? => {
+            misfit(&p, "a setting is changed by \"change a setting\" only")
+        }
         Content::Call(c) if c.kind == FOUND => misfit(FOUND, "only at the birth of a kernel"),
         Content::Call(c) if CONFIRMED.contains(&c.kind.as_str()) && !matches!(by, By::Identity) => {
             refuse(
@@ -137,6 +140,18 @@ pub fn may_try(frame: &Frame<'_>, by: &By, sent: &Sent) -> Checked<()> {
         _ => return may_change(frame, sent),
     };
     Err(Stop::Rejected(vec![reason]))
+}
+
+/// **A setting has one way to change, "change a setting"** (C2, settings,
+/// point 5; F-47, 3): never by a fact added directly, whoever adds it. Asked
+/// here, before what is recorded, so that nothing is told of its value.
+fn setting(frame: &Frame<'_>, facts: &[Given]) -> Checked<Option<String>> {
+    for f in facts {
+        if door_10::is_setting(frame.graph, &frame.set, &f.property)? {
+            return Ok(Some(f.property.clone()));
+        }
+    }
+    Ok(None)
 }
 
 /// **Who may change the roles, a person's details, the organisation's
