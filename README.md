@@ -46,8 +46,8 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 | Slice | Done when | Status |
 |---|---|---|
 | **0. The seams** | What slices 1 and 2 ask between components is written, and what the specification leaves open tried on a small example | Done — the question which module set a kernel uses ([B-7](docs/decisions.md)); the page description, with four sample pages ([F-35](docs/findings.md)) |
-| **1. Born and remembered** | By tests: an organisation is born, a person is recorded, a member reads them, an outsider does not | **Built and checked; the request to merge waits for the system's owner** — a member reads Budi, one from outside does not; the evaluator over facts ([B-8](docs/decisions.md)); the write gate, the birth, and the clock ([B-9](docs/decisions.md)); the read gate ([B-10](docs/decisions.md)); [what it leaves out](#what-slice-1-leaves-out). **What the separate checks found is repaired, and checked again:** [below](#to-repair-before-slice-1-is-done) |
-| **2. Shown** | A view module changes, the page changes, the shell does not | — |
+| 1. Born and remembered | By tests: an organisation is born, a person is recorded, a member reads them, an outsider does not | Done, 21 Dec 2026 — a member reads Budi, one from outside does not; the evaluator over facts ([B-8](docs/decisions.md)); the write gate, the birth, and the clock ([B-9](docs/decisions.md)); the read gate ([B-10](docs/decisions.md)); [what it leaves out](#what-slice-1-leaves-out). **What the separate checks found is repaired, and checked again:** [below](#to-repair-before-slice-1-is-done) |
+| **2. Shown** | A view module changes, the page changes, the shell does not | **Under way** — first, the order of a form's fields, which the specification says in two ways ([below](#the-review-of-16-december-2026)): for the system's owner, with sample forms |
 | **3. Who you are** | A real person records and reads through the shell | — |
 | **4. An agent** | An agent proposes, a person approves, it is recorded | — |
 | **5. Whole** | Stage 1 is done | — |
