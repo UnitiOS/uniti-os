@@ -50,7 +50,7 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 | **2. Shown** | A view module changes, the page changes, the shell does not | **Under way** — the order of a form's fields decided ([F-48](docs/findings.md)) |
 | **3. Who you are** | A real person records and reads through the shell | — |
 | **4. An agent** | An agent proposes, a person approves, it is recorded | — |
-| **5. Whole** | Stage 1 is done | — |
+| **5. Whole** | Stage 1 is done | — Holds also the view module of the base modules, its pages approved by the system's owner first ([B-11](docs/decisions.md)) |
 
 | Step | What | Status |
 |---|---|---|
