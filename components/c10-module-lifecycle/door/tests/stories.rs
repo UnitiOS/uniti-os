@@ -30,9 +30,8 @@ use package::{folder, package, store};
 /// Refused before the constraints are read, in its words: by a fence (stage
 /// 3), or by the form (stages 2 and 4).
 const EARLIER: &[(&str, &[&str])] = &[
-    // Who may change a role, a person's details, a setting, or a client's
-    // kind, is asked first (F-44, F-47).
-    ("Dewi changes the language", &["who_changes_settings"]),
+    // Who may change a role, a person's details, or a client's kind, is
+    // asked first (F-44, F-47).
     (
         "Dewi changes the time zone",
         &["who_changes_the_organisation"],
@@ -68,7 +67,13 @@ const EARLIER: &[(&str, &[&str])] = &[
         "Sari says she was a club in 2019, with an e-mail",
         &["before_its_concept"],
     ),
-    // A setting is changed by "change a setting" alone (C2, settings, 5).
+    // A setting is changed by "change a setting" alone (C2, settings, 5;
+    // F-47, 3), never directly.
+    ("Dewi changes the language", &["action_not_fitting_kind"]),
+    (
+        "Dewi states the club fee directly",
+        &["action_not_fitting_kind"],
+    ),
     (
         "Rina sets the club fee by the club's own kind",
         &["action_not_fitting_kind"],

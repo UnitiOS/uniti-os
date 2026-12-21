@@ -528,6 +528,7 @@ STORIES = [
         # setting" (C2, settings, point 5).
         ("Rina sets the club fee by the club's own kind", call("set_club_fee", "rina", at(6), organisation=(
             "nusantara", {"fee": text("10")})), []),
+        ("Dewi states the club fee directly", direct("dewi", at(6), fact("nusantara", "club_fee", text("20"))), ["FACT-14"]),
     ]),
     ("Erasing a person's details", ALONE, [
         FOUNDED, passkey("sari", 1), *importer("dewi", 2), *member("rina", 2),
