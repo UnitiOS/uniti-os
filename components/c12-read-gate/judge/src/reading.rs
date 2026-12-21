@@ -10,6 +10,7 @@ use evaluator::door_4::Answer;
 use evaluator::{Error as Unanswered, Fault, Reason, Value, door_1 as ask};
 use kernel::{AsOf, Id, Kernel, Time, door_13};
 use model_store::door_1::{At, SetFingerprint, SetResolver};
+use model_store::door_2::{self as cards, CardWords};
 use model_store::door_33::{Readable, readable};
 use model_store::{ModelStore, door_13 as actors};
 use reactions_and_clock::{Clock, door_1 as clock};
@@ -489,4 +490,55 @@ where
         Some(p) => request.judge.open(entity, &concepts, p)?,
     };
     Ok(judged.err())
+}
+
+/// What of the model itself a reader is told (D-82, point 7), as far as
+/// slice 2 of stage 1: the words of cards, and the set they are of.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Model {
+    /// The set read at the point asked; `None` before the birth, when
+    /// nothing is installed and nothing is told.
+    pub set: Option<SetFingerprint>,
+    /// The time of reading, as the organisation writes it: in its time zone.
+    pub at: Option<String>,
+    /// By address; a card not told is not in it.
+    pub words: BTreeMap<String, CardWords>,
+}
+
+/// **The model itself, through the meta view**, by the defaults of D-82,
+/// point 7: **a community module is open to every reader**. Every module a
+/// set can hold until stage 5 is one: the birth package, and what a trial
+/// installs; an organisation's own modules come with the Studio, with their
+/// default — open to its members — and with the read rules an organisation
+/// writes over the meta view. No value of a person is in it: nothing is
+/// recorded among the releases.
+pub fn model<S>(
+    at: (&Kernel, &ModelStore),
+    from: (&S, &Clock),
+    asked: &Asked<'_>,
+    addresses: &[&str],
+) -> Result<Model, Error>
+where
+    S: SetResolver<Kernel>,
+    S::Error: Display,
+{
+    let mut out = Model {
+        set: None,
+        at: None,
+        words: BTreeMap::new(),
+    };
+    let Some(request) = Request::new(at, from, asked)? else {
+        return Ok(out);
+    };
+    out.at = Some(request.judge.now.as_str().to_owned());
+    let Some((set, _)) = request.then else {
+        return Ok(out);
+    };
+    for address in addresses {
+        if let Some(words) = cards::words(at.1, &set, address)? {
+            out.words.insert((*address).to_owned(), words);
+        }
+    }
+    out.set = Some(set);
+    Ok(out)
 }

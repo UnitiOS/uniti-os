@@ -1,0 +1,570 @@
+//! C13 — Presentation: **composing a page** — door 1, as far as slice 2 of
+//! stage 1 (B-6): the generated base's list, detail, and form, and the
+//! views of the pattern list of a view module.
+//!
+//! Specification (v1.0.6): `specification/spec/3-components/c13-presentation/01-concept.md`,
+//! "Its doors", door 1; the generated base, `04-generated-base.md`; the
+//! form of a view, `02-form-of-a-view.md`. The page description is F-35; the
+//! order of a form's fields, F-48.
+//!
+//! Composed as path 7 of §2 says, steps 3 – 5: **the time read once**, and
+//! passed to every reading of the page (D-368); the structure from the
+//! graph (door 48); **every content, the model's words included, asked of
+//! the read gate as the reader** — what it closes is a locked signal, never
+//! left out in silence and never empty.
+//!
+//! **Heuristics, no promise** (the generated base, point 8; D-267): which
+//! columns a list shows, what goes in a detail's head, what a list and a
+//! detail offer to do, which concepts the navigation lists. A part is named
+//! by the address it points to, which is promised; its place is not.
+//!
+//! *Not yet:* "what refers to it" in a detail, the sort and search asked
+//! for, conditions for showing, named readings, things to handle, the
+//! language of a person (slice 3), and "would be rejected now" (stage 3).
+
+mod detail;
+mod form;
+mod list;
+
+use std::collections::BTreeMap;
+use std::fmt::Display;
+
+use kernel::{Id, Kernel};
+use model_store::ModelStore;
+use model_store::door_48::{self as structure, Base, SetFingerprint, SetResolver, View};
+use presentation_page as page;
+use reactions_and_clock::{Clock, door_1 as clock};
+use read_gate::Releases;
+use read_gate::door_1::{self as release, CardWords};
+
+pub use read_gate::Error as Unread;
+
+/// The page asked for, by whom.
+#[derive(Clone, Copy, Debug)]
+pub struct Asked<'a> {
+    /// Recognised by identity, carried by the doors in; never from the
+    /// request.
+    pub reader: &'a Id,
+    pub page: &'a page::Link,
+    /// The page of a list: the last entity of the page before.
+    pub after: Option<&'a Id>,
+    /// The language the reader reads in (D-225).
+    pub language: &'a str,
+}
+
+#[derive(Debug)]
+pub enum Error {
+    /// No page at that address in the set, or no entity there for the
+    /// reader: never said which.
+    NotThere,
+    /// Nothing is installed yet: the kernel was not born.
+    NotBorn,
+    Read(read_gate::Error),
+    Model(model_store::Error),
+}
+
+impl Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::NotThere => f.write_str("there is no such page"),
+            Error::NotBorn => f.write_str("nothing is installed yet"),
+            Error::Read(e) => write!(f, "{e}"),
+            Error::Model(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<read_gate::Error> for Error {
+    fn from(e: read_gate::Error) -> Error {
+        Error::Read(e)
+    }
+}
+
+impl From<model_store::Error> for Error {
+    fn from(e: model_store::Error) -> Error {
+        Error::Model(e)
+    }
+}
+
+/// How many rows a page of a list holds.
+const ROWS: usize = 25;
+
+/// Composes the page asked for, for its reader, at one instant.
+pub fn compose<S>(
+    at: (&Kernel, &ModelStore),
+    from: (&S, &Clock),
+    releases: &mut Releases,
+    asked: &Asked<'_>,
+) -> Result<page::Page, Error>
+where
+    S: SetResolver<Kernel>,
+    S::Error: Display,
+{
+    // One instant per page (D-368).
+    let now = clock::instant(from.1);
+    let read = release::Asked {
+        reader: asked.reader,
+        now: Some(now),
+        t: None,
+        r: None,
+    };
+    let first = release::model(at, from, &read, &[])?;
+    let (Some(set), Some(time)) = (first.set, first.at) else {
+        return Err(Error::NotBorn);
+    };
+    let base = structure::base(at.1, &set)?;
+    let views = structure::views(at.1, &set)?;
+    let mut c = Composer {
+        at,
+        from,
+        releases,
+        read,
+        set,
+        base,
+        views,
+        words: BTreeMap::new(),
+        language: asked.language,
+        titles: BTreeMap::new(),
+    };
+    c.words = c.all_words()?;
+    let (title, body) = match &asked.page.to {
+        page::Address::Model(address) => {
+            if c.base.concepts.contains_key(address) {
+                match &asked.page.on {
+                    Some(entity) => {
+                        let entity = Id::parse(entity).ok_or(Error::NotThere)?;
+                        detail::detail(&mut c, address, &entity)?
+                    }
+                    None => list::of_concept(&mut c, address, asked.after)?,
+                }
+            } else if c.base.kinds.contains_key(address) {
+                form::form(&mut c, address, asked.page.on.as_deref())?
+            } else {
+                return Err(Error::NotThere);
+            }
+        }
+        page::Address::View(address) => {
+            let view = c.views.get(address).cloned().ok_or(Error::NotThere)?;
+            list::of_view(&mut c, address, &view, asked.after)?
+        }
+    };
+    let frame = page::Frame {
+        page: asked.page.clone(),
+        title,
+        language: asked.language.to_owned(),
+        times: page::Times {
+            valid: time.clone(),
+            known: time,
+            now: true,
+        },
+        navigation: c.navigation(),
+    };
+    Ok(page::Page { frame, body })
+}
+
+/// What one page is composed with.
+pub(crate) struct Composer<'a, 'r, S> {
+    pub at: (&'a Kernel, &'a ModelStore),
+    pub from: (&'a S, &'a Clock),
+    pub releases: &'r mut Releases,
+    pub read: release::Asked<'a>,
+    #[allow(dead_code)]
+    pub set: SetFingerprint,
+    pub base: Base,
+    pub views: BTreeMap<String, View>,
+    /// The words of the model released to the reader, by address.
+    pub words: BTreeMap<String, CardWords>,
+    pub language: &'a str,
+    /// Entities referred to, once each: the concept, its label, the title.
+    pub titles: BTreeMap<Id, (Option<String>, page::Label, page::Title)>,
+}
+
+impl<S> Composer<'_, '_, S>
+where
+    S: SetResolver<Kernel>,
+    S::Error: Display,
+{
+    /// The words of every card the page may name, asked once.
+    fn all_words(&self) -> Result<BTreeMap<String, CardWords>, Error> {
+        let mut addresses: Vec<&str> = Vec::new();
+        for (a, c) in &self.base.concepts {
+            addresses.push(a);
+            addresses.extend(c.properties.iter().map(|p| p.address.as_str()));
+            for p in &c.properties {
+                addresses.extend(p.choices.iter().map(String::as_str));
+            }
+        }
+        addresses.extend(self.base.kinds.keys().map(String::as_str));
+        addresses.extend(self.views.keys().map(String::as_str));
+        addresses.sort_unstable();
+        addresses.dedup();
+        Ok(release::model(self.at, self.from, &self.read, &addresses)?.words)
+    }
+
+    /// Words in the reader's language, or in another, marked (D-281).
+    fn pick(&self, by: &BTreeMap<String, String>) -> Option<page::Label> {
+        if let Some(text) = by.get(self.language) {
+            return Some(page::Label {
+                text: text.clone(),
+                language: None,
+            });
+        }
+        // English is the main language (F-8).
+        let (language, text) = by.get_key_value("en").or_else(|| by.iter().next())?;
+        Some(page::Label {
+            text: text.clone(),
+            language: Some(language.clone()),
+        })
+    }
+
+    /// The label of a card; where it has none, or is not told, its name.
+    pub(crate) fn label(&self, address: &str) -> page::Label {
+        let told = self.words.get(address).and_then(|w| self.pick(&w.label));
+        told.unwrap_or_else(|| page::Label {
+            text: name(address).to_owned(),
+            language: None,
+        })
+    }
+
+    pub(crate) fn card(&self, address: &str) -> page::Card {
+        let definition = self
+            .words
+            .get(address)
+            .and_then(|w| self.pick(&w.definition));
+        page::Card {
+            address: address.to_owned(),
+            label: self.label(address),
+            definition: definition.unwrap_or_else(|| page::Label {
+                text: String::new(),
+                language: None,
+            }),
+        }
+    }
+
+    /// A part named by the address it points to (D-267).
+    pub(crate) fn part(&self, address: &str) -> page::Part {
+        page::Part {
+            name: address.to_owned(),
+            label: self.label(address),
+            card: Some(self.card(address)),
+        }
+    }
+
+    /// A module as a group of a page: its last name, as words.
+    pub(crate) fn module(&self, module: &str) -> page::Part {
+        let last = name(module).replace(['-', '_'], " ");
+        let mut chars = last.chars();
+        let text = match chars.next() {
+            Some(first) => first.to_uppercase().chain(chars).collect(),
+            None => last,
+        };
+        page::Part {
+            name: module.to_owned(),
+            label: page::Label {
+                text,
+                language: None,
+            },
+            card: None,
+        }
+    }
+
+    /// The navigation by default (the generated base, point 6): the lists
+    /// of concepts grouped by module, then the views of the view modules,
+    /// grouped by module. Which concepts, a heuristic: those a kind of
+    /// action records one at a time.
+    fn navigation(&self) -> Vec<page::Group<page::Entry>> {
+        let mut groups: BTreeMap<&str, Vec<page::Entry>> = BTreeMap::new();
+        for (address, c) in &self.base.concepts {
+            if !list::recorded_alone(&self.base, address) {
+                continue;
+            }
+            groups.entry(&c.module).or_default().push(page::Entry {
+                label: self.label(address),
+                link: page::Link {
+                    to: page::Address::Model(address.clone()),
+                    on: None,
+                },
+            });
+        }
+        let mut views: BTreeMap<&str, Vec<page::Entry>> = BTreeMap::new();
+        for (address, v) in &self.views {
+            views.entry(&v.module).or_default().push(page::Entry {
+                label: v
+                    .label
+                    .as_ref()
+                    .and_then(|l| self.pick(l))
+                    .unwrap_or_else(|| self.label(address)),
+                link: page::Link {
+                    to: page::Address::View(address.clone()),
+                    on: None,
+                },
+            });
+        }
+        let group = |(module, mut items): (&str, Vec<page::Entry>)| {
+            items.sort_by(|a, b| a.label.text.cmp(&b.label.text));
+            page::Group {
+                part: self.module(module),
+                items,
+            }
+        };
+        let mut out: Vec<page::Group<page::Entry>> = groups.into_iter().map(group).collect();
+        out.extend(views.into_iter().map(group));
+        out
+    }
+
+    /// The signal of a part closed to the reader.
+    pub(crate) fn closed() -> page::Signal {
+        page::Signal {
+            code: page::Code::Closed,
+            text: words("Closed to you."),
+        }
+    }
+
+    /// One place of a page, from what the read gate released: never empty
+    /// in silence (D-25, D-102).
+    pub(crate) fn cell(&mut self, released: Option<&release::Cell>) -> Result<page::Cell, Error> {
+        let not_computable = |why: String| {
+            page::Cell::Signal(page::Signal {
+                code: page::Code::NotComputable,
+                text: words(&why),
+            })
+        };
+        Ok(match released {
+            // A property the read gate gave nothing of: none of its rules
+            // opens it, or it is not of this entity.
+            None | Some(release::Cell::Closed) => page::Cell::Signal(Self::closed()),
+            Some(release::Cell::NotComputable(reason)) => {
+                not_computable(format!("Cannot be computed: {}.", reason.written()))
+            }
+            Some(release::Cell::Failed) => {
+                not_computable("Could not be computed: a fault of the system.".into())
+            }
+            Some(release::Cell::Shown(shown)) => {
+                let mut values = Vec::new();
+                self.values(shown, &mut values)?;
+                let mut values = values.into_iter();
+                match values.next() {
+                    None => page::Cell::Empty,
+                    Some(page::Value::Text(t)) if t.is_empty() && values.len() == 0 => {
+                        page::Cell::Empty
+                    }
+                    Some(first) => page::Cell::Values(first, values.collect()),
+                }
+            }
+        })
+    }
+
+    fn values(&mut self, shown: &release::Shown, out: &mut Vec<page::Value>) -> Result<(), Error> {
+        match shown {
+            release::Shown::Value(v) => {
+                if let Some(v) = self.value(v)? {
+                    out.push(v);
+                }
+            }
+            release::Shown::Closed => out.push(page::Value::Reference(page::Reference {
+                entity: String::new(),
+                concept: words("Something"),
+                title: page::Title::Signal(Self::closed()),
+                link: None,
+            })),
+            release::Shown::List { of, .. } => {
+                for v in of {
+                    self.values(v, out)?;
+                }
+            }
+            release::Shown::Record(parts) => {
+                let mut text = Vec::new();
+                for (name, v) in parts {
+                    let mut inner = Vec::new();
+                    self.values(v, &mut inner)?;
+                    let inner: Vec<String> = inner.iter().map(plain).collect();
+                    text.push(format!("{name}: {}", inner.join(", ")));
+                }
+                out.push(page::Value::Text(text.join("; ")));
+            }
+        }
+        Ok(())
+    }
+
+    fn value(&mut self, v: &release::Value) -> Result<Option<page::Value>, Error> {
+        Ok(Some(match v {
+            release::Value::Empty | release::Value::Action => return Ok(None),
+            release::Value::Text { text, .. } => page::Value::Text(text.to_string()),
+            release::Value::YesNo(b) => page::Value::YesNo(*b),
+            release::Value::Number(n) => {
+                let unit = (!n.unit.is_none()).then(|| {
+                    let written = n.unit.to_string();
+                    page::Choice {
+                        address: written.clone(),
+                        label: words(&written),
+                    }
+                });
+                page::Value::Number(n.value.to_string(), unit)
+            }
+            release::Value::Time(t) => match t {
+                release::Time::Date(_) => page::Value::Date(t.to_string()),
+                release::Time::Instant(_) => page::Value::Instant(t.to_string()),
+            },
+            release::Value::Choice(address) | release::Value::Kind(address) => {
+                page::Value::Choice(page::Choice {
+                    address: address.to_string(),
+                    label: self.label(address),
+                })
+            }
+            release::Value::Entity(id) => page::Value::Reference(self.reference(id)?),
+            other => page::Value::Text(format!("{other:?}")),
+        }))
+    }
+
+    /// Another entity, by its title (D-289), read as the reader.
+    fn reference(&mut self, id: &Id) -> Result<page::Reference, Error> {
+        if !self.titles.contains_key(id) {
+            let found = release::one(self.at, self.from, self.releases, &self.read, id, Some(&[]))?;
+            let (address, concept, title) = match found.of {
+                None => (
+                    None,
+                    words("Something"),
+                    page::Title::Signal(Self::closed()),
+                ),
+                Some(e) => {
+                    let concept = self.most_specific(&e.concepts);
+                    let title = concept.as_ref().and_then(|c| self.naming(c));
+                    let label = match &concept {
+                        Some(c) => self.label(c),
+                        None => words("Something"),
+                    };
+                    let title = match title {
+                        None => page::Title::None,
+                        Some(p) => {
+                            let read = release::one(
+                                self.at,
+                                self.from,
+                                self.releases,
+                                &self.read,
+                                id,
+                                Some(&[p.as_str()]),
+                            )?;
+                            let cell = read.of.and_then(|e| e.properties.get(&p).cloned());
+                            match cell {
+                                Some(release::Cell::Shown(release::Shown::Value(
+                                    release::Value::Text { text, .. },
+                                ))) => page::Title::Text(text.to_string()),
+                                Some(release::Cell::Shown(_)) => page::Title::None,
+                                _ => page::Title::Signal(Self::closed()),
+                            }
+                        }
+                    };
+                    (concept, label, title)
+                }
+            };
+            self.titles.insert(id.clone(), (address, concept, title));
+        }
+        let (address, concept, title) = self.titles[id].clone();
+        let link = match (&title, address) {
+            (page::Title::Signal(_), _) | (_, None) => None,
+            (_, Some(address)) => Some(page::Link {
+                to: page::Address::Model(address),
+                on: Some(id.as_str().to_owned()),
+            }),
+        };
+        Ok(page::Reference {
+            entity: id.as_str().to_owned(),
+            concept,
+            title,
+            link,
+        })
+    }
+
+    /// The concept an entity is of, below the others it is of.
+    pub(crate) fn most_specific(&self, concepts: &[String]) -> Option<String> {
+        let known = concepts
+            .iter()
+            .filter(|c| self.base.concepts.contains_key(*c));
+        let depth = |c: &String| {
+            let mut n = 0;
+            let mut at = self.base.concepts.get(c).and_then(|c| c.parent.clone());
+            while let Some(p) = at {
+                n += 1;
+                at = self.base.concepts.get(&p).and_then(|c| c.parent.clone());
+            }
+            n
+        };
+        known
+            .max_by_key(|c| (depth(c), std::cmp::Reverse((*c).clone())))
+            .cloned()
+    }
+
+    /// What names an entity of a concept: its title (D-289), or else, a
+    /// heuristic, the text a person must give when one is recorded alone —
+    /// a person's name.
+    pub(crate) fn naming(&self, concept: &str) -> Option<String> {
+        let shape = self.base.concepts.get(concept)?;
+        if shape.title.is_some() {
+            return shape.title.clone();
+        }
+        let text = |p: &String| {
+            let all = shape.properties.iter();
+            all.into_iter().any(|q| {
+                &q.address == p
+                    && q.of
+                        .as_ref()
+                        .is_some_and(|t| t.kind == model_store::door_48::TypeKind::Text && !t.many)
+            })
+        };
+        let kinds = self.base.kinds.iter();
+        let kinds = kinds.filter(|(k, _)| list::records_alone(&self.base, k, concept));
+        let mut asked: Vec<&String> = kinds
+            .flat_map(|(_, k)| k.given.values())
+            .filter(|g| g.required)
+            .filter_map(|g| g.property.as_ref())
+            .filter(|p| text(p))
+            .collect();
+        asked.sort();
+        asked.first().map(|p| (*p).clone())
+    }
+
+    /// Whether `a` is the concept `b`, or one below it.
+    pub(crate) fn is_a(&self, a: &str, b: &str) -> bool {
+        let mut at = Some(a.to_owned());
+        for _ in 0..=self.base.concepts.len() {
+            match at {
+                Some(c) if c == b => return true,
+                Some(c) => at = self.base.concepts.get(&c).and_then(|c| c.parent.clone()),
+                None => return false,
+            }
+        }
+        false
+    }
+}
+
+/// The last name of an address.
+pub(crate) fn name(address: &str) -> &str {
+    address.rsplit_once('/').map_or(address, |x| x.1)
+}
+
+/// The system's own words: English (F-8).
+pub(crate) fn words(text: &str) -> page::Label {
+    page::Label {
+        text: text.to_owned(),
+        language: None,
+    }
+}
+
+/// A value as plain text, inside a record.
+fn plain(v: &page::Value) -> String {
+    match v {
+        page::Value::Text(t) | page::Value::Date(t) | page::Value::Instant(t) => t.clone(),
+        page::Value::Number(n, unit) => match unit {
+            Some(u) => format!("{n} {}", u.label.text),
+            None => n.clone(),
+        },
+        page::Value::YesNo(b) => if *b { "yes" } else { "no" }.to_owned(),
+        page::Value::Choice(c) => c.label.text.clone(),
+        page::Value::Reference(r) => match &r.title {
+            page::Title::Text(t) => t.clone(),
+            _ => r.concept.text.clone(),
+        },
+    }
+}

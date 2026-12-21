@@ -15,10 +15,31 @@ addresses = []
 #   door = 1
 #   name = "..."
 
+[[offers]]
+door = 1
+name = "Compose a page"
+
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]
 #   component = "c1-kernel"
 #   doors = [1, 2]
+
+# Its types only: the kernel is lent to the read gate.
+[[uses]]
+component = "c1-kernel"
+doors = []
+
+[[uses]]
+component = "c2-model-store"
+doors = [48]
+
+[[uses]]
+component = "c5-reactions-and-clock"
+doors = [1]
+
+[[uses]]
+component = "c12-read-gate"
+doors = [1]
 
 # Its reach outside the process; an empty list means none.
 [reach]

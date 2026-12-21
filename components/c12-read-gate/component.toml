@@ -30,7 +30,7 @@ doors = [13]
 
 [[uses]]
 component = "c2-model-store"
-doors = [1, 13, 33]
+doors = [1, 2, 13, 33]
 
 [[uses]]
 component = "c3-evaluator"

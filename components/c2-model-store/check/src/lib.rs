@@ -13,7 +13,8 @@
 //! hole is reported at once, as data.
 //!
 //! **A card of a form read from a later stage is never complete here**: it
-//! is kept as written, and nothing has looked at it (`module.4`).
+//! is kept as written, and nothing has looked at it (`module.4`). A view is
+//! the exception: the linker reads it, as far as this build does.
 
 use model_store_ir::{
     Body, Card, Example, ExampleKind, Fact, FactKind, Module, Node, Outcome, Status,
@@ -151,6 +152,9 @@ pub fn complete(m: &Module) -> Vec<Finding> {
                 }
             }
             Body::Example(e) => example(e, &mut lack),
+            // A view is read where the set is known, by the linker, which
+            // refuses what this build does not read (slice 2, B-6).
+            Body::NotYetRead { form, .. } if form == "view" => {}
             Body::NotYetRead { form, .. } => lack(
                 "module.4",
                 &format!("the reader of the form `{form}`, of a later stage,"),
