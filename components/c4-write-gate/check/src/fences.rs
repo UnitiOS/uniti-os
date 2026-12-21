@@ -165,8 +165,13 @@ fn setting(frame: &Frame<'_>, facts: &[Given]) -> Checked<Option<String>> {
 fn may_change(frame: &Frame<'_>, sent: &Sent) -> Checked<()> {
     for (entity, property) in stated(frame, &sent.content)? {
         let guards = |g: &&Guarded| g.properties.contains(&property.as_str());
-        let Some(guarded) = GUARDED.into_iter().find(guards) else {
-            continue;
+        // Every setting of the organisation, a module's own too: its rule
+        // refuses each "change a setting" of it by one who is no
+        // administrator, whatever the setting.
+        let guarded = match GUARDED.into_iter().find(guards) {
+            Some(g) => g,
+            None if door_10::is_setting(frame.graph, &frame.set, &property)? => &SETTINGS,
+            None => continue,
         };
         // Of a concept of a module's own — a club has members too —, and of a
         // new person (F-23, 2), the rule says nothing.
