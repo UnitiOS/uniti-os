@@ -51,8 +51,9 @@ pub mod door_1 {
 
 /// **Door 2 — the birth of a kernel** (D-41, D-88, D-364): a main kernel just
 /// made, and who founds it → the organisation, born by its first action.
-/// Called by identity (C7). *Not yet:* the kernel of an example, and of a
-/// test.
+/// Called by identity (C7). *B-13:* a trial, in a test kernel on the local
+/// machine, with an application that holds a view module. *Not yet:* the
+/// kernel of an example.
 pub mod door_2 {
     pub use module_lifecycle_birth::{Born, Founding, NotBorn};
 
@@ -70,5 +71,18 @@ pub mod door_2 {
         founding: &Founding,
     ) -> Result<Born, NotBorn> {
         module_lifecycle_birth::found(kernel, graph, &sets.0, clock, founding)
+    }
+
+    /// `application`: `owner/module@version`, using all the birth package
+    /// uses.
+    pub fn trial(
+        kernel: &mut Kernel,
+        graph: &ModelStore,
+        sets: &Sets<'_>,
+        clock: &Clock,
+        founding: &Founding,
+        application: &str,
+    ) -> Result<Born, NotBorn> {
+        module_lifecycle_birth::trial(kernel, graph, &sets.0, clock, founding, application)
     }
 }

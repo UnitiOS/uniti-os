@@ -10,14 +10,18 @@
 //! **Closed unless opened** (discipline 3), and closed where it is not built:
 //! an agent is refused altogether until it may read (slice 4 of stage 1).
 //! *Not yet:* free questions and layer 2, traces, files, rejections,
-//! messages, whose statement a value is, and the model itself.
+//! messages, whose statement a value is. The model itself, as far as the
+//! words of its cards (slice 2).
 
 mod judge;
 mod reading;
 mod releases;
 
+pub use evaluator::{Number, Reason, Time, Value};
 pub use judge::Why;
-pub use reading::{Asked, Cell, Entity, List, One, Page, Scope, Shown, list, one, why};
+pub use reading::{
+    Asked, Cell, Entity, List, Model, One, Page, Scope, Shown, list, model, one, why,
+};
 pub use releases::Releases;
 
 /// Why nothing is shown at all. Never told as "not there", nor as empty.

@@ -30,6 +30,8 @@ pub struct Set {
     pub action_kinds: BTreeMap<Address, crate::LinkedActionKind>,
     /// The read rules, their names resolved (D-82).
     pub read_rules: BTreeMap<Address, crate::LinkedReadRule>,
+    /// The views of its view modules (D-287), as far as this build reads them.
+    pub views: BTreeMap<Address, crate::LinkedView>,
     pub helpers: BTreeMap<Address, LinkedHelper>,
     /// The level of every rule (CALC-11), 4 for bounded iteration (D-74).
     pub levels: BTreeMap<Address, u8>,
@@ -660,6 +662,7 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
     // The system's forms of stage 1, once effective lists and what applies
     // are known.
     crate::system::link(&mut l, &mut set, &members);
+    crate::views::link(&mut l, &mut set, &members);
     crate::examples::check(&mut l, &members);
     (set.warnings, set.levels) = with_room(|| crate::rules::check(&mut l, &set, &members));
     parents(&mut l, &set);
@@ -835,5 +838,12 @@ impl Set {
             }
         }
         out
+    }
+
+    /// The computed properties of a concept, its parents' included.
+    pub fn computed_of(&self, concept: &str) -> Vec<Address> {
+        let of = self.concept_of.iter();
+        let of = of.filter(|(_, c)| self.is_a(concept, c));
+        of.map(|(p, _)| p.clone()).collect()
     }
 }

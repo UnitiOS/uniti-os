@@ -13,7 +13,7 @@
 mod birth;
 mod sets;
 
-pub use birth::{Born, Founding, NotBorn, found};
+pub use birth::{Born, Founding, NotBorn, found, trial};
 pub use sets::{Error, Sets};
 
 use model_store::{ModelStore, door_49};

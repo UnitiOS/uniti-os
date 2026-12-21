@@ -16,6 +16,7 @@
 //! rules, their names resolved (`action_kind.1` – `action_kind.3`,
 //! `action_kind.6`, `read_rule.4`), and the default of a setting
 //! (`setting.1`); and the examples an example starts from (`example.1`).
+//! *Slice 2:* the views of the pattern list (`views.rs`, B-6).
 //!
 //! **The formulas are checked before any is computed** — box (b) of
 //! [modules](../../../../specification/spec/3-components/c2-model-store/05-rules-and-examples.md):
@@ -38,9 +39,11 @@ mod system;
 mod units;
 mod uses;
 mod value;
+mod views;
 mod written;
 
 pub use emit::{Recorded, examples, plans, recorded};
 pub use reads::{ReadRule, Readable, readable};
 pub use set::*;
 pub use system::{LinkedActionKind, LinkedEntity, LinkedFixed, LinkedGiven, LinkedReadRule};
+pub use views::{Column, LinkedView, ViewBody, Words};

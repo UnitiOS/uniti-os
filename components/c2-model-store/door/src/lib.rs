@@ -79,6 +79,26 @@ pub mod door_1 {
     }
 }
 
+/// **Door 2 — the card** of a concept, property, choice list, rule, kind of
+/// action, read rule, or view, **with its words by language** (D-61, D-70).
+/// Called by the read gate (C12), which releases the model through the meta
+/// view (D-82, point 7). *Not yet:* the other parts of a card.
+pub mod door_2 {
+    pub use model_store_versions::CardWords;
+
+    use crate::door_1::SetFingerprint;
+    use crate::{Error, ModelStore};
+
+    /// `None` for no card of the set.
+    pub fn words(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        address: &str,
+    ) -> Result<Option<CardWords>, Error> {
+        Ok(graph.0.compiled(set.as_str())?.words(address))
+    }
+}
+
 /// The modules of the **configuration layer** this build knows (D-85): what
 /// the mechanisms of the system rest on. Its other modules enter here as
 /// they are written.
@@ -423,6 +443,145 @@ pub mod door_44 {
             holes,
             warnings: compiled.set.warnings.clone(),
         })
+    }
+}
+
+/// **Door 48 — the views of a set, and the structure of the generated
+/// base**, for presentation (C13; D-354, D-366). Labels, help, and which
+/// parts a reader may see are not answered here: presentation asks them of
+/// the read gate. *As far as slice 2 of stage 1:* views of the pattern list
+/// (B-6); named readings and work lists come with them in stage 2.
+pub mod door_48 {
+    /// The set a page is of, and the question presentation hands on to
+    /// the read gate, never asks (B-7).
+    pub use crate::door_1::{SetFingerprint, SetResolver};
+    pub use model_store_ir::{EntityIs, TypeKind};
+    pub use model_store_link::{Column, LinkedType, LinkedView as View, ViewBody, Words};
+
+    use std::collections::BTreeMap;
+
+    use crate::door_14::Address;
+    use crate::{Error, ModelStore};
+
+    /// The structure of the generated base of a set.
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct Base {
+        pub concepts: BTreeMap<Address, Concept>,
+        pub kinds: BTreeMap<Address, Kind>,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Concept {
+        pub module: String,
+        pub parent: Option<Address>,
+        /// The property that names an entity of it (D-289).
+        pub title: Option<Address>,
+        /// What applies to it, its parents' included, and its computed
+        /// properties: by module, then by address.
+        pub properties: Vec<Property>,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Property {
+        pub address: Address,
+        /// The module that gives it.
+        pub module: String,
+        /// `None` for one whose type is not known.
+        pub of: Option<LinkedType>,
+        pub computed: bool,
+        /// Whether its value is personal, where its card says.
+        pub personal: Option<bool>,
+        pub required: bool,
+        /// The effective choices of its list, in order, for a choice.
+        pub choices: Vec<Address>,
+    }
+
+    /// A kind of action, as a form asks for it.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Kind {
+        pub module: String,
+        /// Its entities by name: the concept, and whether it is created.
+        pub entities: BTreeMap<String, (Option<Address>, Option<EntityIs>)>,
+        /// Its parts `given`, by name.
+        pub given: BTreeMap<String, Given>,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Given {
+        pub entity: Option<String>,
+        /// `None` where the caller names the property.
+        pub property: Option<Address>,
+        pub required: bool,
+        pub many: bool,
+        /// Given only where its entity is created.
+        pub when_new: bool,
+    }
+
+    pub fn base(graph: &ModelStore, set: &SetFingerprint) -> Result<Base, Error> {
+        let compiled = graph.0.compiled(set.as_str())?;
+        let s = &compiled.set;
+        let property = |address: &Address, required: bool| {
+            let p = s.properties.get(address);
+            let of = p.and_then(|p| p.value_type.clone());
+            let list = of.as_ref().filter(|t| t.kind == TypeKind::Choice);
+            let list = list.and_then(|t| s.choice_lists.get(t.to.as_ref()?));
+            Property {
+                address: address.clone(),
+                module: p.map(|p| p.module.clone()).unwrap_or_default(),
+                computed: p.is_some_and(|p| p.computed),
+                personal: p.and_then(|p| p.personal),
+                required,
+                choices: list.map(|l| l.choices.clone()).unwrap_or_default(),
+                of,
+            }
+        };
+        let mut out = Base::default();
+        for (address, c) in &s.concepts {
+            let mut properties: Vec<Property> = s
+                .applies_to(address)
+                .iter()
+                .map(|(p, required)| property(p, *required))
+                .collect();
+            let computed = s.computed_of(address);
+            properties.extend(computed.iter().map(|p| property(p, false)));
+            properties.sort_by(|a, b| (&a.module, &a.address).cmp(&(&b.module, &b.address)));
+            let concept = Concept {
+                module: c.module.clone(),
+                parent: c.parent.clone(),
+                title: c.title.clone(),
+                properties,
+            };
+            out.concepts.insert(address.clone(), concept);
+        }
+        for (address, k) in &s.action_kinds {
+            let entity = |e: &model_store_link::LinkedEntity| (e.concept.clone(), e.is);
+            let given = |g: &model_store_link::LinkedGiven| Given {
+                entity: g.entity.clone(),
+                property: g.property.clone(),
+                required: g.required,
+                many: g.many,
+                when_new: g.when_new,
+            };
+            let kind = Kind {
+                module: k.module.clone(),
+                entities: k
+                    .entities
+                    .iter()
+                    .map(|(n, e)| (n.clone(), entity(e)))
+                    .collect(),
+                given: k.given.iter().map(|(n, g)| (n.clone(), given(g))).collect(),
+            };
+            out.kinds.insert(address.clone(), kind);
+        }
+        Ok(out)
+    }
+
+    /// The views of the set's view modules, by address.
+    pub fn views(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+    ) -> Result<BTreeMap<Address, View>, Error> {
+        Ok(graph.0.compiled(set.as_str())?.set.views.clone())
     }
 }
 

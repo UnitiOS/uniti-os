@@ -24,14 +24,17 @@ pub mod start {
     }
 }
 
-/// **Door 1 — release a reading** (D-352, D-355), as far as slice 1 of stage
+/// **Door 1 — release a reading** (D-352, D-355), as far as slice 2 of stage
 /// 1: one entity, or a page of a list of a concept, as one reader may see
-/// it. Called by the doors in (C6) and presentation (C13); [`why`] by the
+/// it; and the words of the model, through the meta view. Called by the doors in (C6) and presentation (C13); [`why`] by the
 /// module lifecycle (C10), for the examples `sees`.
 ///
 /// [`why`]: door_1::why
 pub mod door_1 {
-    pub use read_gate_judge::{Asked, Cell, Entity, List, One, Page, Scope, Shown, Why};
+    pub use model_store::door_2::CardWords;
+    pub use read_gate_judge::{
+        Asked, Cell, Entity, List, Model, Number, One, Page, Reason, Scope, Shown, Time, Value, Why,
+    };
 
     use std::fmt::Display;
 
@@ -73,6 +76,22 @@ pub mod door_1 {
         S::Error: Display,
     {
         read_gate_judge::list(at, from, &mut releases.0, asked, of, page)
+    }
+
+    /// The model itself, through the meta view (D-82, point 7): the words of
+    /// the cards named, and the set they are of — by which presentation asks
+    /// the graph for the structure of a page (D-366).
+    pub fn model<S>(
+        at: (&Kernel, &ModelStore),
+        from: (&S, &Clock),
+        asked: &Asked<'_>,
+        addresses: &[&str],
+    ) -> Result<Model, Error>
+    where
+        S: SetResolver<Kernel>,
+        S::Error: Display,
+    {
+        read_gate_judge::model(at, from, asked, addresses)
     }
 
     /// Why something is closed, on an example kernel; `None` where it is

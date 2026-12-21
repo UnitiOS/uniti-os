@@ -47,7 +47,7 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 |---|---|---|
 | **0. The seams** | What slices 1 and 2 ask between components is written, and what the specification leaves open tried on a small example | Done — the question which module set a kernel uses ([B-7](docs/decisions.md)); the page description, with four sample pages ([F-35](docs/findings.md)) |
 | 1. Born and remembered | By tests: an organisation is born, a person is recorded, a member reads them, an outsider does not | Done, 21 Dec 2026 — a member reads Budi, one from outside does not; the evaluator over facts ([B-8](docs/decisions.md)); the write gate, the birth, and the clock ([B-9](docs/decisions.md)); the read gate ([B-10](docs/decisions.md)); [what it leaves out](#what-slice-1-leaves-out). **What the separate checks found is repaired, and checked again:** [below](#to-repair-before-slice-1-is-done) |
-| **2. Shown** | A view module changes, the page changes, the shell does not | **Under way** — the order of a form's fields decided ([F-48](docs/findings.md)) |
+| **2. Shown** | A view module changes, the page changes, the shell does not | **Under way** — the order of a form's fields decided ([F-48](docs/findings.md)); **2a done**: pages composed — the generated base's list, detail, and form, and a list of a view module, tried by tests on a trial organisation ([B-13](docs/decisions.md)); next, 2b, the doors in, then 2c, the shell ([B-12](docs/decisions.md)). [What it leaves out](#what-slice-2-leaves-out) |
 | **3. Who you are** | A real person records and reads through the shell | — |
 | **4. An agent** | An agent proposes, a person approves, it is recorded | — |
 | **5. Whole** | Stage 1 is done | — Holds also the view module of the base modules, its pages approved by the system's owner first ([B-11](docs/decisions.md)) |
@@ -96,6 +96,19 @@ On purpose, each closed until it is built: refused, or answered as a fault, neve
 | Making a value unreadable, and merging two records of one person | Stage 3 |
 | Free questions, the sort asked for, what refers to an entity, whose statement a value is, files, the model itself — at the read gate | Slices 2 – 5, and stage 2 |
 | The signature of the birth package, and installing anything after the birth | Step 1d, and stage 5 |
+
+### What slice 2 leaves out
+
+So far (2a). On purpose, each refused until it is built — never passed over.
+
+| Left out | Until |
+|---|---|
+| Views of every pattern but the list; a reading for a subject; items but a property; extensions of views | Stage 7 — refused, `module.4` |
+| "What refers to it" in a detail; the sort and search asked for; conditions for showing; named readings and work lists; things to handle | Slices 3 – 5, and stage 2 |
+| The reader's own language: every page is in the organisation's main language, English | Slice 3, with the person who logs in |
+| An organisation's own modules, read by its members only, and its read rules over the meta view: none can be installed yet | Stage 5 |
+| A form's first values, and the units a number is given in | Stage 3 |
+| A trial is a test kernel on the local machine, never the preview's server: there is no login yet | Slice 3 |
 
 ### The review of 16 December 2026
 

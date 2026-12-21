@@ -47,7 +47,8 @@ pub struct Born {
 /// Why none was born. Nothing is recorded then.
 #[derive(Debug)]
 pub enum NotBorn {
-    /// Only an empty main kernel is born so.
+    /// Only an empty main kernel is born so; a trial, in an empty test
+    /// kernel.
     NotEmpty,
     Error(Error),
     /// The write gate did not record the birth.
@@ -88,11 +89,54 @@ pub fn found(
     clock: &Clock,
     founding: &Founding,
 ) -> Result<Born, NotBorn> {
+    born(
+        kernel,
+        graph,
+        sets,
+        clock,
+        founding,
+        door_9::Kind::Main,
+        BIRTH_PACKAGE,
+    )
+}
+
+/// **A trial** (B-13): an organisation founded as in [`found`], in a test
+/// kernel just made, with an application that uses what the birth package
+/// uses and more — the view module a trial shows. On the local machine
+/// only; a main kernel is born with the birth package alone.
+pub fn trial(
+    kernel: &mut Kernel,
+    graph: &ModelStore,
+    sets: &Sets<'_>,
+    clock: &Clock,
+    founding: &Founding,
+    application: &str,
+) -> Result<Born, NotBorn> {
+    born(
+        kernel,
+        graph,
+        sets,
+        clock,
+        founding,
+        door_9::Kind::Test,
+        application,
+    )
+}
+
+fn born(
+    kernel: &mut Kernel,
+    graph: &ModelStore,
+    sets: &Sets<'_>,
+    clock: &Clock,
+    founding: &Founding,
+    kind: door_9::Kind,
+    application: &str,
+) -> Result<Born, NotBorn> {
     let state = door_13::state(kernel);
-    if state.kind != door_9::Kind::Main || state.last != 0 {
+    if state.kind != kind || state.last != 0 {
         return Err(NotBorn::NotEmpty);
     }
-    let set = sets.compile(BIRTH_PACKAGE)?;
+    let set = sets.compile(application)?;
     let mut properties = vec![door_9::Property {
         address: TYPE.to_owned(),
         many: true,
@@ -114,7 +158,7 @@ pub fn found(
     let (invitation, system, shell) = (new()?, new()?, new()?);
 
     let mut beside = vec![
-        Given::statement(&organisation, INSTALLED_APPLICATION, text(BIRTH_PACKAGE)),
+        Given::statement(&organisation, INSTALLED_APPLICATION, text(application)),
         Given::statement(&organisation, INSTALLED_SET, text(set.as_str())),
     ];
     for (setting, value) in door_40::defaults(graph, &set, ORGANISATION)? {

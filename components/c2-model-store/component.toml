@@ -32,6 +32,10 @@ door = 1
 name = "The set resolver"
 
 [[offers]]
+door = 2
+name = "The card, with its words"
+
+[[offers]]
 door = 6
 name = "What applies to an entity"
 
@@ -74,6 +78,10 @@ name = "The defaults of settings"
 [[offers]]
 door = 44
 name = "Compiling on demand"
+
+[[offers]]
+door = 48
+name = "The views of a set, and the structure of the generated base"
 
 [[offers]]
 door = 49

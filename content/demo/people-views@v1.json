@@ -1,0 +1,38 @@
+{
+  "content": {
+    "people": {
+      "form": "view",
+      "label": {
+        "en": "Colleagues"
+      },
+      "pattern": "list",
+      "regions": {
+        "columns": [
+          {
+            "label": {
+              "en": "Colleague"
+            },
+            "name": "colleague",
+            "property": "person_name"
+          },
+          {
+            "property": "email"
+          }
+        ]
+      },
+      "subject": {
+        "concept": "Person"
+      }
+    }
+  },
+  "forms": {
+    "module": "1",
+    "view": "1"
+  },
+  "module": "demo/people-views",
+  "uses": {
+    "uniti-base/system": "v1",
+    "uniti/party": "v1"
+  },
+  "version": "v1"
+}

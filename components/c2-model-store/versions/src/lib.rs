@@ -268,6 +268,14 @@ impl Versions {
     }
 }
 
+/// What a card says to people, by language.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CardWords {
+    pub module: String,
+    pub label: BTreeMap<String, String>,
+    pub definition: BTreeMap<String, String>,
+}
+
 impl Compiled {
     /// Who may read what of the set.
     pub fn readable(&self) -> model_store_link::Readable {
@@ -279,6 +287,34 @@ impl Compiled {
     pub fn recorded(&self) -> BTreeMap<Address, model_store_link::Recorded> {
         let store: Vec<&Module> = self.members.iter().map(Arc::as_ref).collect();
         model_store_link::recorded(&self.set, &store)
+    }
+
+    /// The words of a card of the set — its label and definition by
+    /// language — and the module it is of; `None` for no card of the set,
+    /// such as a choice written only in its list.
+    pub fn words(&self, address: &str) -> Option<CardWords> {
+        let (module, name) = address.rsplit_once('/')?;
+        let m = self
+            .members
+            .iter()
+            .find(|m| m.address.as_deref() == Some(module))?;
+        let card = m.cards.as_ref()?.get(name)?;
+        let (mut label, mut definition) = (card.text.label.clone(), card.text.definition.clone());
+        if let model_store_ir::Body::NotYetRead { parts, .. } = &card.body {
+            let by_language = |key: &str| {
+                let (_, x) = parts.iter().find(|(k, _)| k == key)?;
+                let words = x.as_object()?.iter();
+                let words = words.filter_map(|(l, t)| Some((l.clone(), t.as_text()?.to_owned())));
+                Some(words.collect::<BTreeMap<_, _>>())
+            };
+            label = label.or_else(|| by_language("label"));
+            definition = definition.or_else(|| by_language("definition"));
+        }
+        Some(CardWords {
+            module: module.to_owned(),
+            label: label.unwrap_or_default(),
+            definition: definition.unwrap_or_default(),
+        })
     }
 
     /// The examples of a module of the set.
