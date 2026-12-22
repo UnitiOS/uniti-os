@@ -145,6 +145,14 @@ where
     if !c.told(address) {
         return Err(Error::NotThere);
     }
+    // Before anything is read: what is refused releases nothing.
+    let list = match &asked.page.to {
+        page::Address::Model(a) => c.base.concepts.contains_key(a) && asked.page.on.is_none(),
+        page::Address::View(_) => true,
+    };
+    if asked.after.is_some() && !list {
+        return Err(Error::NotAsked("`after` is of a list"));
+    }
     let (title, body) = match &asked.page.to {
         page::Address::Model(address) => {
             if c.base.concepts.contains_key(address) {
@@ -169,9 +177,6 @@ where
             list::of_view(&mut c, address, &view, asked.after)?
         }
     };
-    if asked.after.is_some() && !matches!(body, page::Body::List(_)) {
-        return Err(Error::NotAsked("`after` is of a list"));
-    }
     let frame = page::Frame {
         page: asked.page.clone(),
         title,

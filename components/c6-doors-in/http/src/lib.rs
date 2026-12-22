@@ -218,7 +218,7 @@ impl Behind {
             After::Stop,
         );
         let Some(answer) = answers.pop() else {
-            return fault("action: the write gate gave no answer", request);
+            return unknown(request);
         };
         let failed = match &answer {
             Answer::Fault(Fault::System(_)) => Some("action: the write gate"),
