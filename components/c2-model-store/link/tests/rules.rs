@@ -260,7 +260,7 @@ fn a_module_marks_the_title_of_a_concept_of_another() {
 }
 
 /// `title.2`: what a parent is named by is not taken over for its children,
-/// whether the parent's card says it or another module's mark.
+/// where the parent's card says it; between two marks the nearest names it.
 #[test]
 fn a_title_a_concept_inherits_is_not_replaced_by_a_mark() {
     let text = r#"{"type":"text"}"#;
@@ -282,8 +282,10 @@ fn a_title_a_concept_inherits_is_not_replaced_by_a_mark() {
     let all = names("p/all", "Party");
     let both = [("o/names", "v1"), ("p/all", "v1")];
     let set = model_store_link::link(&both, &[&plain, &person, &all]);
-    let found: Vec<&str> = set.findings.iter().map(|f| f.check).collect();
-    assert_eq!(found, ["title.2"]);
+    assert!(set.findings.is_empty(), "{:?}", set.findings);
+    let title = |concept: &str| set.concepts[concept].title.as_deref();
+    assert_eq!(title("u/party/Person"), Some("o/names/name"));
+    assert_eq!(title("u/party/Party"), Some("p/all/name"));
 }
 
 #[test]

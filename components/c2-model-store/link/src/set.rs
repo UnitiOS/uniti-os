@@ -697,8 +697,9 @@ fn may_name(set: &Set, property: &str) -> bool {
 type Mark<'a> = (&'a Module, String, Address, Address);
 
 /// `title.2` (F-49): a module that applies a property to a concept of another
-/// module marks it as its title, where the concept has none — neither its own
-/// card nor a parent names one, nor another module by a mark.
+/// module marks it as its title, where no card names one — neither the
+/// concept's own nor a parent's; two modules never mark two for one concept.
+/// Of a mark on a parent and one on its child, the nearest names the child.
 fn foreign_titles(l: &mut Linker, set: &mut Set, marks: &[Mark<'_>]) {
     let mut marked: BTreeMap<&Address, &Address> = BTreeMap::new();
     for (m, at, concept, property) in marks {
@@ -723,8 +724,8 @@ fn foreign_titles(l: &mut Linker, set: &mut Set, marks: &[Mark<'_>]) {
         // A loop of parents is told apart (CONCEPT-10).
         while let Some(parent) = up.filter(|p| seen.insert(*p)) {
             let of = set.concepts.get(parent);
-            if marked.contains_key(parent) || of.is_some_and(|c| c.title.is_some()) {
-                let why = format!("{concept} has the title of {parent} already");
+            if let Some(title) = of.and_then(|c| c.title.as_ref()) {
+                let why = format!("{concept} is named as {parent} already, by {title}");
                 l.bad(m, at, "title.2", why);
                 break;
             }
