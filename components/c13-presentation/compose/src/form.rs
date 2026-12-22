@@ -39,7 +39,19 @@ impl<S> Composer<'_, '_, S> {
     /// Whether the kind can be offered: it has a door, and a whole form.
     pub(crate) fn has_form(&self, address: &str, on: Option<&str>) -> bool {
         !self.no_door.contains(&address)
-            && self.base.kinds.get(address).is_some_and(|k| whole(k, on))
+            && self.base.kinds.get(address).is_some_and(|k| {
+                let mut given = k.given.values();
+                whole(k, on) && !given.any(|g| g.required && self.is_reference(g))
+            })
+    }
+
+    /// Whether a part is another entity, which cannot be chosen before there
+    /// is a search: a form that requires one could never be sent.
+    fn is_reference(&self, g: &Given) -> bool {
+        let mut all = self.base.concepts.values().flat_map(|c| &c.properties);
+        let of = all.find(|p| Some(&p.address) == g.property.as_ref());
+        let of = of.and_then(|p| p.of.as_ref());
+        of.is_some_and(|t| t.kind == TypeKind::Reference)
     }
 }
 

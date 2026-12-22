@@ -95,7 +95,7 @@ Every component is designed, and none asks for what the stack cannot give: the d
 
 ## The web shell's technology
 
-*(D-301)* **The web shell in the browser: TypeScript and React**, with **React Aria** (Adobe, Apache-2.0) for the behaviour of components — the keyboard, screen readers, the patterns of ARIA. What it promises: [§5](../../specification/spec/5-technology.md#the-web-shell).
+*(D-301)* **The web shell in the browser: TypeScript and React**, with **React Aria** (Adobe, Apache-2.0) for the behaviour of components — the keyboard, screen readers, the patterns of ARIA. *B-15:* React Aria comes with the first part no element of HTML gives, in slice 3. What it promises: [§5](../../specification/spec/5-technology.md#the-web-shell).
 
 | | |
 |---|---|

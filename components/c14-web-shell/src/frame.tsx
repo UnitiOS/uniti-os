@@ -1,12 +1,12 @@
 /** The frame every page has, whatever its view says (D-254): the title, the
  *  time it is read at, what it ranges over, and the navigation. */
 
-import { useId, type ReactNode } from "react";
+import { useId, useSyncExternalStore, type ReactNode } from "react";
 import { written } from "./link";
 import type { Entry, Frame, Group } from "./page";
 import { Language, time, To, Words } from "./parts";
 
-export function Framed({ of, said, children }: { of: Frame; said?: string | undefined; children: ReactNode }) {
+export function Framed({ of, said, children }: { of: Frame; said?: Said | undefined; children: ReactNode }) {
   return (
     <Language value={of.language}>
       <a
@@ -31,9 +31,7 @@ export function Framed({ of, said, children }: { of: Frame; said?: string | unde
               <time dateTime={of.times.known}>{time(of.times.known, of.language)}</time>. <Words of={of.scope} />
             </p>
           </header>
-          <p role="status" className="said">
-            {said}
-          </p>
+          <Telling of={said} />
           {children}
         </main>
       </div>
@@ -41,11 +39,29 @@ export function Framed({ of, said, children }: { of: Frame; said?: string | unde
   );
 }
 
+/** Said once: what became of a form, and where it waits. */
+export type Said = { words: string; form?: string | undefined };
+
+export function Telling({ of }: { of?: Said | undefined }) {
+  return (
+    <p role="status" className="said">
+      {of?.words}
+      {of?.form !== undefined && (
+        <>
+          {" "}
+          <a href={of.form}>Open the form</a>
+        </>
+      )}
+    </p>
+  );
+}
+
 function Navigation({ of }: { of: Frame }) {
   const here = written({ link: of.page });
+  const phone = useSyncExternalStore(watch, narrow, () => false);
   return (
     <nav className="navigation" aria-label="Main">
-      <details key={here} open={!narrow()}>
+      <details key={`${here} ${phone}`} open={!phone}>
         <summary>Menu</summary>
         {of.navigation.map((g) => (
           <Module key={g.name} of={g} here={here} />
@@ -56,7 +72,13 @@ function Navigation({ of }: { of: Frame }) {
 }
 
 /** On a phone the menu waits to be opened. */
-const narrow = (): boolean => typeof matchMedia === "function" && matchMedia("(max-width: 48rem)").matches;
+const NARROW = "(max-width: 48rem)";
+const narrow = (): boolean => matchMedia(NARROW).matches;
+const watch = (changed: () => void) => {
+  const at = matchMedia(NARROW);
+  at.addEventListener("change", changed);
+  return () => at.removeEventListener("change", changed);
+};
 
 function Module({ of, here }: { of: Group<Entry>; here: string }) {
   const id = useId();

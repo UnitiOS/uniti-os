@@ -57,7 +57,13 @@ function About({ of }: { of: Related }) {
         <Term label={of.label} card={of.card} />
       </h2>
       {of.signal && <Locked signal={of.signal} />}
-      {of.list && <Table of={of.list} title={of.label} />}
+      {of.list && (
+        <>
+          <Actions of={of.list.actions} />
+          <Table of={of.list} title={of.label} />
+          {of.list.more !== undefined && <p className="none">There are more than these.</p>}
+        </>
+      )}
     </section>
   );
 }

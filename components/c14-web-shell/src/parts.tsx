@@ -95,7 +95,9 @@ export function time(text: string, language: string): string {
   const local = text.replace(/(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/, "");
   const at = new Date(local.includes("T") ? `${local}Z` : `${local}T00:00:00Z`);
   if (Number.isNaN(at.getTime())) return text;
-  const clock = local.includes("T") ? { timeStyle: "short" as const } : {};
+  // Its seconds, where they say something.
+  const timeStyle = at.getUTCSeconds() === 0 ? ("short" as const) : ("medium" as const);
+  const clock = local.includes("T") ? { timeStyle } : {};
   return new Intl.DateTimeFormat(language, { dateStyle: "medium", ...clock, timeZone: "UTC" }).format(at);
 }
 
@@ -114,7 +116,7 @@ export function Other({ of }: { of: Reference }) {
   const name = of.title ?? (of.entity === "" ? <Words of={of.concept} /> : <Unnamed {...of} />);
   return (
     <>
-      {of.link ? <To link={of.link}>{name}</To> : of.signal ? null : name}
+      {of.link ? <To link={of.link}>{name}</To> : of.signal && of.title === undefined ? <Words of={of.concept} /> : name}
       {of.signal && (
         <>
           {" "}
@@ -124,6 +126,9 @@ export function Other({ of }: { of: Reference }) {
     </>
   );
 }
+
+/** Said of what a later version of the system may send. */
+const UNKNOWN = "This version of the shell cannot show this value.";
 
 function One({ value: v }: { value: Value }): ReactNode {
   const language = useContext(Language);
@@ -146,7 +151,7 @@ function One({ value: v }: { value: Value }): ReactNode {
   if (at !== undefined) return <time dateTime={at}>{time(at, language)}</time>;
   if (v.choice) return <Words of={v.choice.label} />;
   if (v.reference) return <Other of={v.reference} />;
-  return "This version of the shell cannot show this value.";
+  return UNKNOWN;
 }
 
 /** One place of a page: never blank in silence (D-25). `link`: where its one
@@ -154,7 +159,8 @@ function One({ value: v }: { value: Value }): ReactNode {
 export function Shown({ cell, link }: { cell: Cell; link?: Link | undefined }) {
   if (cell.signal) return <Locked signal={cell.signal} />;
   const values = cell.values ?? [];
-  if (values.length === 0) return <span className="none">None</span>;
+  if (cell.empty) return <span className="none">None</span>;
+  if (values.length === 0) return UNKNOWN;
   const [first] = values;
   if (first && values.length === 1) {
     const one = <One value={first} />;
@@ -185,7 +191,11 @@ export function Actions({ of }: { of: Action[] }) {
               className="about"
               label={
                 <>
-                  ?<span className="hide"> About: {a.label.text}</span>
+                  ?
+                  <span className="hide">
+                    {" "}
+                    About: <Words of={a.label} />
+                  </span>
                 </>
               }
               note={<OfCard card={a.card} />}

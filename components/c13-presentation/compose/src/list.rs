@@ -160,6 +160,7 @@ where
             .unwrap_or_else(|| concept.to_owned());
         rows.push(page::Row {
             entity: e.id.as_str().to_owned(),
+            concept: c.label(&shown),
             link: Some(page::Link {
                 to: page::Address::Model(shown),
                 on: Some(e.id.as_str().to_owned()),

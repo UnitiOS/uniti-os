@@ -387,7 +387,8 @@ legend {
   display: grid;
   gap: 0.25rem;
 }
-.asked label {
+.asked label,
+.asked .label {
   font-weight: 600;
 }
 .asked p,
@@ -395,7 +396,7 @@ legend {
   font-size: 0.9375rem;
   font-weight: 400;
 }
-.asked p {
+.asked p:not(.label) {
   color: var(--soft);
 }
 .asked .fault {
@@ -433,6 +434,11 @@ textarea {
 .refused a {
   color: inherit;
   font-weight: 600;
+}
+
+/* Where the menu has no button, it is never closed. */
+.navigation details:not([open]) > summary {
+  display: list-item;
 }
 
 /* A phone */

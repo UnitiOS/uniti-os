@@ -112,9 +112,10 @@ On purpose, each refused until it is built, never passed over — but those mark
 | The sort and search asked for; conditions for showing; named readings and work lists; things to handle | Slices 3 – 5, and stage 2 |
 | The reader's own language: every page is in the organisation's main language, English | Slice 3, with the person who logs in |
 | An organisation's own modules, read by its members only, and its read rules over the meta view: none can be installed yet | Stage 5 |
-| A form's first values, and the units a number is given in | Stage 3 |
+| **Not refused:** a form's first values, and the units a number is given in: the field asks for a number and no unit, and the write gate refuses a number that lacks one. No kind of the base modules asks for such a number | Stage 3 |
 | An automated check of the rules of accessibility over every pattern in CI, and a run with a screen reader (D-370): **the usual tool, `axe-core`, is under MPL-2.0, which the rules of libraries refuse** without the system's owner's exception | Slice 5 — to decide |
-| A value of the type reference cannot be chosen in a form; the field says so | Slice 3, with the search for an entity |
+| **Not refused:** a part of a form that is another entity, and not required: the field says that it cannot be chosen yet. A form that requires one is not offered | Slice 3, with the search for an entity |
+| "Check only" while a form is typed (D-279): a refusal is told when it is sent | Slice 5 |
 | The notices of the browser's libraries in `NOTICES` | Before a release holds the shell, slice 3 |
 | A trial is a test kernel on the local machine, never the preview's server: there is no login yet, and whoever reaches it is its founder | Slice 3 |
 | **Before a door opens to the outside:** the limits of rate and of the number of connections, and the time a caller may take — a slow one is waited for without end | Slice 3 |

@@ -138,6 +138,7 @@ fn page(page: Link, title: &str, body: Body) -> Page {
 fn generated_list() -> Page {
     let row = |entity: &str, name| Row {
         entity: entity.into(),
+        concept: label("Person"),
         link: Some(one(entity)),
         cells: vec![name],
     };
@@ -162,6 +163,7 @@ fn generated_list() -> Page {
 fn list_of_a_view_module() -> Page {
     let row = |entity: &str, name, email| Row {
         entity: entity.into(),
+        concept: label("Person"),
         link: Some(one(entity)),
         cells: vec![name, email],
     };

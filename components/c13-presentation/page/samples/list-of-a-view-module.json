@@ -44,11 +44,13 @@
     "rows": [
       {
         "entity": "5f0c1f0e-3a52-4d0b-9a53-0b6f7c1d2e3f",
+        "concept": {"text": "Person"},
         "link": {"model": "uniti/party/Person", "on": "5f0c1f0e-3a52-4d0b-9a53-0b6f7c1d2e3f"},
         "cells": [{"values": [{"text": "Budi"}]}, {"values": [{"text": "budi@example.com"}]}]
       },
       {
         "entity": "9b2d7a44-6c1e-4f7a-8d90-1e2f3a4b5c6d",
+        "concept": {"text": "Person"},
         "link": {"model": "uniti/party/Person", "on": "9b2d7a44-6c1e-4f7a-8d90-1e2f3a4b5c6d"},
         "cells": [
           {"signal": {"code": "closed", "text": {"text": "Closed to you."}}},
