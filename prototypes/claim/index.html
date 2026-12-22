@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Claims desk — an example</title>
+<style>
+/* The colours and the plain style are those of the shell of slice 2. */
+:root{--page:#f3f6f4;--sheet:#fff;--ink:#14241d;--soft:#4a5b53;--line:#cfd9d3;--edge:#74867c;--hover:#e9efeb;--accent:#1e6b4f;--on-accent:#fff;--here:#dcebe3;--stop:#a8201a;--stop-wash:#fbe9e7;--wait:#7a4d00;--wait-wash:#fdf1d8;--prop:#4a3c9a;--prop-wash:#eceafb;--past:#2c3e94;--mark:#ffe58a;--focus:#2c3e94;--demo:#23303a;color-scheme:light dark;font:100%/1.5 system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+@media(prefers-color-scheme:dark){:root{--page:#0f1713;--sheet:#17211c;--ink:#e5ede8;--soft:#a9b8b0;--line:#2f3d36;--edge:#7d9086;--hover:#1f2b25;--accent:#74cfa8;--on-accent:#0f1713;--here:#20392f;--stop:#ff9d94;--stop-wash:#40211e;--wait:#f0c267;--wait-wash:#3a2d10;--prop:#c0b6ff;--prop-wash:#2a2547;--past:#34479f;--mark:#6b5a12;--focus:#a9b8ff;--demo:#070b09}}
+*,::before,::after{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p,dl,dd,ul,ol,figure{margin:0;padding:0}
+h1{font-size:1.75rem;line-height:1.25;text-wrap:balance}h2{font-size:1.05rem}h3{font-size:1rem}
+ul,ol{list-style:none}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--accent);text-underline-offset:.2em}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:3px}
+main:focus{outline:none}
+.soft{color:var(--soft)}.small{font-size:.9375rem}.num{text-align:right;white-space:nowrap}
+.hide{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+.demo{background:var(--demo);color:#e8eef0;padding:.7rem 1.25rem;display:flex;flex-wrap:wrap;gap:.6rem 1.75rem;align-items:end;font-size:.875rem;border-bottom:1px solid var(--edge)}
+.demo strong{align-self:center;max-width:13rem;line-height:1.3}
+.demo label.pick{display:grid;gap:.15rem}
+.demo select{background:#fff;color:#14241d;border:1px solid #74867c;border-radius:4px;padding:.3rem .5rem;min-height:2.25rem;max-width:100%}
+.demo .tick{display:flex;gap:.5rem;align-items:center;min-height:2.25rem}
+.demo input{width:1.1rem;height:1.1rem}
+
+.frame{display:grid;grid-template-columns:13rem minmax(0,1fr);min-height:calc(100vh - 4rem)}
+nav.side{border-right:1px solid var(--line);padding:1.25rem .75rem}
+nav.side h2{font-size:.875rem;font-weight:500;color:var(--soft);padding:0 .75rem;margin:1.25rem 0 .25rem}
+nav.side h2:first-child{margin-top:0}
+nav.side a{display:flex;justify-content:space-between;gap:.75rem;padding:.35rem .75rem;border-radius:4px;color:inherit;text-decoration:none}
+nav.side a:hover{background:var(--hover)}
+nav.side a[aria-current]{background:var(--here);font-weight:600;box-shadow:inset 3px 0 var(--accent)}
+main{padding:1.5rem 2rem 4rem;display:grid;grid-template-columns:minmax(0,1fr);gap:1.25rem;align-content:start;min-width:0;max-width:92rem}
+main>*{min-width:0}
+.top{display:flex;flex-wrap:wrap;gap:.5rem 2rem;justify-content:space-between;align-items:end}
+.time select{background:var(--sheet);border:1px solid var(--edge);border-radius:4px;min-height:2.25rem;padding:.25rem .5rem}
+.past{background:var(--past);color:#fff;padding:.6rem 1rem;border-radius:4px;font-weight:600}
+.said{background:var(--here);border-left:4px solid var(--accent);padding:.6rem 1rem;font-weight:600}
+.said:empty{display:none}
+
+.sheet{background:var(--sheet);border:1px solid var(--line);border-radius:6px}
+.sheet>header{padding:.7rem 1rem;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:.25rem .75rem;align-items:center;justify-content:space-between}
+.pad{padding:.9rem 1rem;display:grid;gap:.6rem}
+.from{display:none;font-size:.8125rem;border:1px dashed var(--prop);color:var(--prop);border-radius:3px;padding:0 .45rem;font-weight:500}
+.origins .from{display:inline-block}
+.origins [data-part]{outline:2px dashed var(--prop);outline-offset:3px}
+
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;vertical-align:baseline;padding:.6rem 1rem}
+th{font-weight:500;color:var(--soft);border-bottom:1px solid var(--edge);white-space:nowrap}
+th button{background:none;border:0;padding:0;cursor:pointer;color:inherit;font-weight:500}
+th.num,td.num{text-align:right}
+tbody tr+tr td,tfoot td{border-top:1px solid var(--line)}
+tfoot td{font-weight:600}
+tbody tr:hover{background:var(--hover)}
+tr.on td{background:var(--here)}
+
+.figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))}
+.figures>div{padding:.9rem 1rem}
+.figures>div+div{border-left:1px solid var(--line)}
+.figures dt{color:var(--soft);font-size:.9375rem}
+.figures dd{font-size:1.375rem;font-weight:600;line-height:1.35}
+.figures dd.main{color:var(--accent)}
+.two{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(19rem,1fr);gap:1.25rem;align-items:start}
+.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:1.25rem;min-width:0}
+.sticky{position:sticky;top:1rem}
+dl.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.6rem 1.5rem}
+dl.facts dt{color:var(--soft);font-size:.9375rem}
+dl.rows>div{display:grid;grid-template-columns:minmax(8rem,14rem) minmax(0,1fr);gap:.25rem 1rem;padding:.6rem 1rem}
+dl.rows>div+div{border-top:1px solid var(--line)}
+dl.rows dt{color:var(--soft)}
+
+.why{background:none;border:0;border-bottom:1px dotted var(--edge);padding:0;cursor:pointer;text-align:inherit}
+.why:hover{border-bottom-style:solid;color:var(--accent)}
+.why[aria-expanded=true]{color:var(--accent);border-bottom:2px solid}
+.sig{display:inline-block;border:1px solid;border-radius:3px;padding:0 .5rem;cursor:pointer;text-align:left;font-weight:500;font-size:.9375rem;white-space:normal}
+.sig.closed{color:var(--ink);border-color:var(--edge);background:repeating-linear-gradient(135deg,var(--hover) 0 4px,var(--sheet) 4px 8px)}
+.sig.uncomputed{color:var(--wait);background:var(--wait-wash);border-style:dashed}
+.sig.proposal{color:var(--prop);background:var(--prop-wash);border-style:dotted;border-width:2px}
+td.num .sig{white-space:nowrap}
+.sig:hover{text-decoration:underline}
+.note{max-width:min(24rem,calc(100vw - 2rem));border:1px solid var(--edge);border-radius:6px;background:var(--sheet);color:var(--ink);padding:.75rem 1rem;box-shadow:0 8px 24px rgb(10 25 18/.22)}
+.note strong{display:block}
+
+.button{display:inline-flex;align-items:center;min-height:2.5rem;padding:.35rem 1rem;border:1px solid var(--edge);border-radius:4px;background:var(--sheet);color:var(--ink);font-weight:500;text-decoration:none;cursor:pointer}
+.button:hover{background:var(--hover)}
+.button.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.button.main:hover{filter:brightness(.92)}
+.acts{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
+.would{color:var(--wait);font-weight:500}
+
+.proposal-box{border:2px dotted var(--prop);background:var(--prop-wash);border-radius:6px;padding:.9rem 1rem;display:grid;gap:.6rem}
+.tabs{display:flex;gap:.25rem}
+.tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:.35rem .6rem;cursor:pointer;font-weight:500}
+.tabs button[aria-selected=true]{border-color:var(--accent);font-weight:600}
+.paper{background:#fffdf7;color:#26241e;border:1px solid #cbc6b8;padding:1.1rem 1.15rem;font:.875rem/1.5 Georgia,serif}
+.paper table{font-size:.8125rem}.paper th,.paper td{padding:.3rem .3rem;border-color:#d8d3c4;color:inherit}
+.paper tbody tr:hover{background:none}
+.paper mark{background:#ffe58a;color:inherit;outline:2px solid #b78a00}
+.paper tr.mark td{background:#ffe58a}
+.steps li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.1rem 1rem;padding:.5rem 0;border-top:1px solid var(--line)}
+.steps li:first-child{border-top:0}
+.steps .clause{grid-column:1/-1;font-size:.9375rem;color:var(--soft)}
+.steps .total{font-weight:600}
+.history li{display:grid;grid-template-columns:8.5rem minmax(0,1fr);gap:.1rem 1rem;padding:.4rem 0}
+.bar{display:grid;grid-template-columns:9.5rem minmax(0,1fr) 7rem;gap:.75rem;align-items:center;font-size:.9375rem}
+.bar i{display:block;height:1.1rem;background:var(--edge);border-radius:0 3px 3px 0}
+.bar.this i{background:var(--accent)}
+form .field{display:grid;gap:.25rem}
+form label,form legend{font-weight:600}
+form input,form select,form textarea{width:100%;min-height:2.5rem;padding:.4rem .7rem;background:var(--sheet);border:1px solid var(--edge);border-radius:4px}
+fieldset{border:0;margin:0;padding:0}
+.check{border-left:4px solid var(--wait);background:var(--wait-wash);padding:.5rem .9rem}
+.check.ok{border-color:var(--accent);background:var(--here)}
+dialog{border:1px solid var(--edge);border-radius:8px;background:var(--sheet);color:var(--ink);max-width:28rem;padding:1.25rem 1.5rem}
+dialog::backdrop{background:rgb(8 18 13/.55)}
+dialog>div{display:grid;gap:.9rem}
+
+@media(max-width:68rem){.two{grid-template-columns:minmax(0,1fr)}.sticky{position:static}}
+@media(max-width:48rem){.frame{display:block}nav.side{border-right:0;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:.25rem;padding:.5rem 1rem}nav.side h2{display:none}main{padding:1.25rem 1rem 3rem}.figures>div+div{border-left:0;border-top:1px solid var(--line)}.figures{grid-template-columns:1fr}dl.rows>div,.history li{grid-template-columns:minmax(0,1fr)}.bar{grid-template-columns:minmax(0,1fr) auto}.bar i{grid-column:1/-1;grid-row:2}.time select{max-width:100%}th,td{padding:.55rem .7rem}}
+</style>
+</head>
+<body>
+<div class="demo" role="region" aria-label="Controls of this example">
+  <strong>Controls of this example, not part of Uniti</strong>
+  <label class="pick">View modules installed
+    <select id="views"><option value="0">None: the system's own pages</option><option value="1" selected>Claims desk</option><option value="2">Claims desk + Hospital partners</option></select></label>
+  <label class="pick">Rule: room limit for each night
+    <select id="rule"><option value="900000" selected>900,000 IDR</option><option value="1200000">1,200,000 IDR</option></select></label>
+  <label class="tick"><input type="checkbox" id="origins"> Show which module each part comes from</label>
+</div>
+<div class="frame"><nav class="side" id="nav" aria-label="Main"></nav><main id="main" tabindex="-1"></main></div>
+<dialog id="ask" aria-labelledby="ask-t"></dialog>
+<script>
+"use strict";
+/* The facts. `since`: the day a value was recorded, so that a page can be read
+   as it was known on an earlier day. */
+const T0 = "2026-12-23", PAST = "2026-12-18";
+const L = (kind, what, qty, price, more = {}) => ({ kind, what, qty: [].concat(qty), price, ...more });
+const CLAIMS = [
+  { no: "CLM-0412", who: "Budi Santoso", hospital: "RS Contoh Medika", partner: true, why: "Appendix surgery", policy: "Family Health, class 1", arrived: "2026-12-17", from: "14 Dec 2026", to: "17 Dec 2026", used: 12400000,
+    lines: [L("room", "Room, class 1", [{ v: 2, since: "2026-12-17" }, { v: 3, since: "2026-12-19" }], 1150000), L("surgery", "Appendix surgery", 1, 12500000), L("medicine", "Medicines", 1, 2340000), L("vitamin", "Vitamins", 1, 185000), L("lab", "Outside laboratory", 1, 640000, { tariff: null, found: 500000 })] },
+  { no: "CLM-0409", who: "Siti Rahma", hospital: "RS Contoh Medika", partner: true, why: "Dengue fever", policy: "Family Health, class 1", arrived: "2026-12-16", from: "11 Dec 2026", to: "15 Dec 2026", used: 3100000,
+    lines: [L("room", "Room, class 1", 4, 850000), L("medicine", "Medicines", 1, 1980000), L("lab", "Blood tests", 1, 720000, { tariff: 800000 })] },
+  { no: "CLM-0405", who: "Agus Pratama", hospital: "Klinik Sehat Contoh", partner: false, why: "Knee surgery", policy: "Family Health, class 1", arrived: "2026-12-15", from: "8 Dec 2026", to: "13 Dec 2026", used: 51200000,
+    lines: [L("room", "Room, class 1", 5, 1000000), L("surgery", "Knee surgery", 1, 21750000), L("medicine", "Medicines", 1, 3120000), L("vitamin", "Vitamins", 1, 240000)] },
+  { no: "CLM-0415", who: "Dewi Lestari", hospital: "RS Bunda Contoh", partner: true, why: "Giving birth", policy: "Family Health, class 1", arrived: "2026-12-21", from: "18 Dec 2026", to: "20 Dec 2026", used: 0,
+    lines: [L("room", "Room, class 1", 2, 900000), L("surgery", "Birth by surgery", 1, 14200000), L("medicine", "Medicines", 1, 1460000), L("vitamin", "Vitamins", 1, 310000)] },
+];
+/* What hospitals usually ask for the same treatment: of the module "Hospital partners". */
+const USUAL = { "Appendix surgery": 17600000, "Dengue fever": 6400000, "Knee surgery": 26900000, "Giving birth": 18900000 };
+const YEARLY = 60000000, SHARE = 10, SURGERY = 15000000;
+
+const S = { page: "work", no: null, views: 1, room: 900000, origins: false, past: false, panel: "bill", why: null, mark: null, said: "", sort: "waiting", tariffs: {}, decided: {}, draft: {} };
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const idr = (n) => n.toLocaleString("en-US");
+const day = (d) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const days = (d) => Math.round((Date.parse(S.past ? PAST : T0) - Date.parse(d)) / 864e5);
+const known = (all) => { const on = all.filter((q) => typeof q !== "object" || q.since <= (S.past ? PAST : T0)); const q = on.at(-1); return typeof q === "object" ? q.v : q; };
+const claims = () => CLAIMS.filter((c) => !S.past || c.arrived <= PAST);
+
+/* The rules, of the module of the policy: a page never holds one of these. */
+function judge(c) {
+  const lines = c.lines.map((l) => {
+    const qty = known(l.qty), billed = qty * l.price, say = (covered, clause, steps) => ({ ...l, qty, billed, covered, clause, steps });
+    if (l.kind === "room") { const most = qty * S.room; return say(Math.min(billed, most), "3.1 Room: up to " + idr(S.room) + " IDR for each night", [["Billed: " + qty + " nights × " + idr(l.price), billed], ["The most for " + qty + " nights: " + qty + " × " + idr(S.room), most], ["The lower of the two", Math.min(billed, most)]]); }
+    if (l.kind === "surgery") return say(Math.min(billed, SURGERY), "3.2 Surgery: up to " + idr(SURGERY) + " IDR for each operation", [["Billed", billed], ["The most for one operation", SURGERY], ["The lower of the two", Math.min(billed, SURGERY)]]);
+    if (l.kind === "medicine") return say(billed, "3.3 Medicines prescribed in hospital: in full", [["Billed", billed], ["Covered in full", billed]]);
+    if (l.kind === "vitamin") return say(0, "5.4 Not covered: vitamins and supplements", [["Billed", billed], ["Not covered", 0]]);
+    const tariff = !S.past && S.tariffs[c.no] ? l.found : l.tariff;
+    if (tariff === null) return { ...say(null, "3.5 Outside laboratories: up to the agreed tariff", [["Billed", billed], ["The agreed tariff of this laboratory", null]]), missing: "the agreed tariff of the outside laboratory" };
+    return say(Math.min(billed, tariff), "3.5 Outside laboratories: up to the agreed tariff", [["Billed", billed], ["The agreed tariff", tariff], ["The lower of the two", Math.min(billed, tariff)]]);
+  });
+  const billed = lines.reduce((a, l) => a + l.billed, 0), missing = lines.find((l) => l.missing)?.missing;
+  const covered = missing ? null : lines.reduce((a, l) => a + l.covered, 0), share = missing ? null : (covered * SHARE) / 100;
+  const left = YEARLY - c.used, pays = missing ? null : Math.min(covered - share, left);
+  return { lines, billed, missing, covered, share, left, pays, patient: missing ? null : billed - pays, capped: !missing && covered - share > left };
+}
+const status = (c) => (!S.past && S.decided[c.no]) || "To decide";
+
+/* Pieces every page is made of. */
+let notes = 0;
+const note = (cls, label, title, text) => { const id = "n" + ++notes; return `<button type="button" class="${cls}" popovertarget="${id}">${label}</button><span id="${id}" popover class="note"><strong>${title}</strong>${text}</span>`; };
+const closed = (what) => note("sig closed", "Closed to you", "Closed to you", `${what} You are not among those who may read it; that it exists is not hidden.`);
+const uncomputed = (m) => note("sig uncomputed", "Cannot be computed", "Cannot be computed", `Missing: ${m}. The system does not guess, and does not show 0.`);
+const from = (m) => `<span class="from">from ${m}</span>`;
+const CD = "Claims desk", HP = "Hospital partners";
+const money = (n, key, missing) => (n === null ? uncomputed(missing) : `<button type="button" class="why" data-why="${key}" aria-expanded="${S.why === key && S.panel === "why"}" title="Why this number?">${idr(n)}</button>`);
+const sheet = (title, body, module, extra = "") => `<section class="sheet" data-part><header><h2>${title}</h2>${extra}${from(module)}</header>${body}</section>`;
+const goto = (page, no, words, cls = "") => `<a href="#" class="${cls}" data-go="${page}" data-no="${no ?? ""}">${words}</a>`;
+
+function head(title, sub, back) {
+  return `<div class="top"><div>${back ?? ""}<h1>${title}</h1><p class="soft small">${sub ? sub + " " : ""}As far as you may see. Amounts in IDR.</p></div>
+  <label class="time small">Read as <select id="time"><option value="">Now, 23 Dec 2026</option><option value="1" ${S.past ? "selected" : ""}>As we knew it on 18 Dec 2026</option></select></label></div>
+  ${S.past ? `<p class="past">As we knew it on 18 Dec 2026. What was recorded later is not here, and nothing can be recorded from this page.</p>` : ""}<div class="said" role="status">${S.said}</div>`;
+}
+
+/* The work list: a reading, its columns chosen by the view module. */
+function work() {
+  const all = claims().filter((c) => status(c) === "To decide").map((c) => ({ c, j: judge(c) }));
+  const by = { waiting: (a, b) => a.c.arrived.localeCompare(b.c.arrived), billed: (a, b) => b.j.billed - a.j.billed, who: (a, b) => a.c.who.localeCompare(b.c.who) };
+  all.sort(by[S.sort]);
+  const sorts = (key, words, cls = "") => `<th scope="col" class="${cls}" aria-sort="${S.sort === key ? (key === "billed" ? "descending" : "ascending") : "none"}"><button type="button" data-sort="${key}">${words}${S.sort === key ? (key === "billed" ? " ↓" : " ↑") : ""}</button></th>`;
+  const ext = S.views === 2;
+  if (S.views === 0) return head("Claim", "") + `<div class="sheet scroll" data-part><table><thead><tr><th>Claim</th><th>Arrived</th><th>Policy</th><th class="num">Billed</th></tr></thead><tbody>${claims().map((c) => `<tr><td>${goto("claim", c.no, c.no)}</td><td>${day(c.arrived)}</td><td>${c.policy}</td><td class="num">${idr(judge(c).billed)}</td></tr>`).join("")}</tbody></table>${from("the system")}</div>`;
+  const ready = all.filter((x) => !x.j.missing), late = all.filter((x) => days(x.c.arrived) > 5);
+  return head("Claims to decide", "Yours, the longest waiting first.") +
+    `<section class="sheet" data-part><dl class="figures"><div><dt>Waiting for you</dt><dd>${all.length}</dd></div><div><dt>Ready to decide</dt><dd>${ready.length}</dd></div><div><dt>Waiting more than 5 days</dt><dd>${late.length}</dd></div><div><dt>We would pay, ready ones</dt><dd>${idr(ready.reduce((a, x) => a + x.j.pays, 0))}</dd></div></dl>${from(CD)}</section>` +
+    (all.length === 0 ? `<p class="sheet pad">Nothing waits for you.</p>` : `<section class="sheet" data-part><div class="scroll"><table><thead><tr><th scope="col">Claim</th>${sorts("who", "Patient")}<th scope="col">Treatment</th><th scope="col">Hospital</th>${ext ? `<th scope="col">Partner ${from(HP)}</th>` : ""}${sorts("billed", "Billed", "num")}<th scope="col" class="num">We pay</th>${sorts("waiting", "Waiting")}</tr></thead><tbody>${all.map(({ c, j }) => `<tr><td>${goto("claim", c.no, c.no)}</td><td>${c.who}</td><td>${c.why}</td><td>${c.hospital}</td>${ext ? `<td>${c.partner ? "Yes" : "No"}</td>` : ""}<td class="num">${idr(j.billed)}</td><td class="num">${j.pays === null ? uncomputed(j.missing) : idr(j.pays)}</td><td>${days(c.arrived)} days</td></tr>`).join("")}</tbody></table></div>${from(CD)}</section>`);
+}
+
+/* One claim. With no view module, the system shows it all the same. */
+function claim(c) {
+  const j = judge(c), st = status(c), back = `<p class="small">${goto("work", null, S.views ? "Claims to decide" : "Claim")}</p>`;
+  if (S.views === 0) {
+    const rows = [["Arrived", day(c.arrived)], ["Billed", idr(j.billed)], ["Covered", j.covered === null ? uncomputed(j.missing) : idr(j.covered)], ["Diagnosis", closed("The diagnosis is medical.")], ["Hospital", c.hospital], ["Patient", c.who], ["Patient pays", j.patient === null ? uncomputed(j.missing) : idr(j.patient)], ["Policy", c.policy], ["Status", st], ["Treatment", c.why], ["We pay", j.pays === null ? uncomputed(j.missing) : idr(j.pays)]];
+    return head(c.no, "", back) + (S.past || st !== "To decide" ? "" : `<div class="acts">${goto("form", c.no, "Decide a claim", "button")}</div>`) +
+      `<div class="sheet" data-part><dl class="rows">${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("")}</dl>${from("the system")}</div>
+      <section class="sheet" data-part><header><h2>Bill line</h2>${from("the system")}</header><div class="scroll"><table><thead><tr><th>Bill line</th><th class="num">Quantity</th><th class="num">Billed</th><th class="num">Covered</th></tr></thead><tbody>${j.lines.map((l) => `<tr><td>${l.what}</td><td class="num">${l.qty}</td><td class="num">${idr(l.billed)}</td><td class="num">${l.covered === null ? uncomputed(l.missing) : idr(l.covered)}</td></tr>`).join("")}</tbody></table></div></section>`;
+  }
+  const can = !S.past && st === "To decide";
+  const figures = `<section class="sheet" data-part><dl class="figures"><div><dt>Billed</dt><dd>${money(j.billed, "billed")}</dd></div><div><dt>Covered by the policy</dt><dd>${money(j.covered, "covered", j.missing)}</dd></div><div><dt>We pay</dt><dd class="main">${money(j.pays, "pays", j.missing)}</dd></div><div><dt>The patient pays</dt><dd>${money(j.patient, "patient", j.missing)}</dd></div></dl>${from(CD)}</section>`;
+  const acts = !can ? (st === "To decide" ? "" : `<p class="said">${st}</p>`) : `<div class="acts" data-part>${goto("form", c.no, "Decide this claim", "button main")}${j.missing ? `<span class="would">Paying would be refused now: ${j.missing} is missing.</span>` : ""}${from(CD)}</div>`;
+  const proposal = can && j.missing ? `<section class="proposal-box" data-part><h2>${note("sig proposal", "Proposal", "A proposal, not a fact", "An agent suggests it. It counts for nothing until a person who may do so approves it.")} The agreed tariff is ${idr(500000)}</h2><p>The claims assistant, an agent, read it in the price list this hospital sent with the bill, page 2.</p><div class="acts"><button type="button" class="button" data-mark="tariff">See the place in the document</button><button type="button" class="button main" data-approve>Approve the proposal</button></div>${from(CD)}</section>` : "";
+  const table = sheet("The bill, line by line", `<div class="scroll"><table><thead><tr><th scope="col">Line</th><th scope="col" class="num">Billed</th><th scope="col" class="num">Covered</th><th scope="col">Under</th></tr></thead><tbody>${j.lines.map((l, n) => `<tr class="${S.mark === n || S.why === "line" + n ? "on" : ""}"><td><button type="button" class="why" data-mark="${n}" title="See it in the bill">${l.what}</button>${l.kind === "room" ? `<div class="soft small">${l.qty} nights</div>` : ""}</td><td class="num">${idr(l.billed)}</td><td class="num">${money(l.covered, "line" + n, l.missing)}</td><td class="small">${l.clause.split(":")[0]}</td></tr>`).join("")}</tbody></table></div>`, CD);
+  const facts = sheet("The case", `<div class="pad"><dl class="facts">${[["Patient", c.who], ["Hospital", c.hospital], ["Stay", c.from + " to " + c.to], ["Treatment", c.why], ["Diagnosis", closed("The diagnosis is medical.")], ["Policy", c.policy], ["Left of this year's limit", idr(j.left)], ["Arrived", day(c.arrived)]].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("")}</dl></div>`, CD);
+  const usual = USUAL[c.why], most = Math.max(usual, j.billed), bar = (w, n, cls = "") => `<div class="bar ${cls}"><span>${w}</span><i style="width:${(n / most) * 100}%"></i><span class="num">${idr(n)}</span></div>`;
+  const ext = S.views === 2 ? sheet("Against other hospitals", `<div class="pad"><p>${c.why}: what is billed in all.</p>${bar("This claim", j.billed, "this")}${bar("Usual at partners", usual)}<p class="soft small">${c.partner ? c.hospital + " is a partner: agreed prices, checked each year." : c.hospital + " is not a partner: no agreed prices."}</p></div>`, HP) : "";
+  const h = [[c.arrived, "The bill arrived from the hospital, and was recorded."]];
+  if (c.no === "CLM-0412" && !S.past) h.push(["2026-12-19", `Corrected by the hospital: 3 nights, not 2. ${note("why", "See both", "Then and now", "Recorded 17 Dec: 2 nights. Recorded 19 Dec: 3 nights. The first is kept, so the page can still be read as it was known then.")}`]);
+  if (!S.past && S.tariffs[c.no]) h.push([T0, "The tariff of the laboratory: proposed by the claims assistant, approved by you."]);
+  if (!S.past && S.decided[c.no]) h.push([T0, S.decided[c.no] + "."]);
+  const history = sheet("What happened", `<div class="pad"><ol class="history">${h.map(([d, t]) => `<li><span class="soft">${day(d)}</span><span>${t}</span></li>`).join("")}</ol></div>`, CD);
+  return head(`${c.who}, ${c.why.toLowerCase()}`, `Claim ${c.no}.`, back) + figures + acts + `<div class="two"><div class="stack">${proposal}${table}${ext}${facts}${history}</div><div class="sticky">${panel(c, j)}</div></div>`;
+}
+
+/* Beside the claim: the document, or why a number is what it is. */
+function panel(c, j) {
+  const tab = (key, words) => `<button type="button" role="tab" aria-selected="${S.panel === key}" data-panel="${key}">${words}</button>`;
+  return `<section class="sheet" id="panel" data-part tabindex="-1"><header><div class="tabs" role="tablist">${tab("bill", "Document")}${tab("why", "Why this number")}</div>${from(CD)}</header><div class="pad">${S.panel === "bill" ? paper(c, j) : why(c, j)}</div></section>`;
+}
+function paper(c, j) {
+  if (S.mark === "tariff") return `<p class="small">Price list, page 2 of 2. The place the proposal points to is marked.</p><div class="paper"><p><b>${c.hospital}</b><br>Agreed prices, outside services</p><table><tbody><tr><td>X-ray, chest</td><td class="num">310,000</td></tr><tr><td><mark>Outside laboratory, one visit</mark></td><td class="num"><mark>500,000</mark></td></tr><tr><td>Ambulance, in the city</td><td class="num">450,000</td></tr></tbody></table></div><div><button type="button" class="button" data-mark="">Back to the bill</button></div>`;
+  return `<p class="small">The hospital's bill, page 1 of 1.${S.mark === null ? " Choose a line to see its place here." : " The line chosen is marked."}</p><div class="paper"><p><b>${c.hospital}</b><br>Bill for ${c.who}<br>${c.from} to ${c.to}</p><table><tbody>${j.lines.map((l, n) => `<tr class="${S.mark === n ? "mark" : ""}"><td>${l.what}</td><td class="num">${l.qty} × ${idr(l.price)}</td><td class="num">${idr(l.billed)}</td></tr>`).join("")}</tbody><tfoot><tr><td colspan="2">Total</td><td class="num">${idr(j.billed)}</td></tr></tfoot></table></div>`;
+}
+function why(c, j) {
+  const k = S.why;
+  if (!k) return `<p>Choose any number on the left: here stands how it was worked out, from which facts, under which clause.</p>`;
+  const steps = (title, all, clause) => `<h3>${title}</h3><ol class="steps">${all.map(([w, n, cl], i) => `<li class="${i === all.length - 1 ? "total" : ""}"><span>${w}</span><span class="num">${n === null ? "missing" : idr(n)}</span>${cl ? `<span class="clause">${cl}</span>` : ""}</li>`).join("")}</ol>${clause ? `<p class="soft small">Policy wording, clause ${clause}.</p>` : ""}<p class="soft small">Worked out by the rules in force on ${day(S.past ? PAST : T0)}.</p>`;
+  if (k.startsWith("line")) { const l = j.lines[+k.slice(4)]; return steps(`${l.what}: ${idr(l.covered)} covered`, l.steps, l.clause); }
+  if (k === "billed") return steps(`Billed: ${idr(j.billed)}`, [...j.lines.map((l) => [l.what, l.billed]), ["Together", j.billed]]);
+  if (j.missing) return `<p>${uncomputed(j.missing)}</p>`;
+  if (k === "covered") return steps(`Covered: ${idr(j.covered)}`, [...j.lines.map((l) => [l.what, l.covered, "Clause " + l.clause]), ["Together", j.covered]]);
+  if (k === "pays") return steps(`We pay: ${idr(j.pays)}`, [["Covered by the policy", j.covered], [`The patient's own share, ${SHARE}%`, -j.share, "Clause 4.1 Own share: 10% of what is covered"], ["Left of this year's limit", j.left, "Clause 2.2 Yearly limit: 60,000,000 IDR"], [j.capped ? "No more than what is left" : "Covered, less the own share", j.pays]]);
+  return steps(`The patient pays: ${idr(j.patient)}`, [["Billed", j.billed], ["We pay", -j.pays], ["The rest", j.patient]]);
+}
+
+/* A form: one kind of action. The checks are the rules', told while typing. */
+function form(c) {
+  const j = judge(c), d = S.draft, back = `<p class="small">${goto("claim", c.no, "Back to the claim")}</p>`;
+  return head("Decide a claim", `${c.no}, ${c.who}.`, back) + `<div class="two"><form class="stack" id="form" novalidate><section class="sheet" data-part><div class="pad">
+    <div class="field"><label for="what">Decision</label><select id="what"><option value="">Not chosen</option>${["Pay", "Refuse", "Ask the hospital for a document"].map((w) => `<option ${d.what === w ? "selected" : ""}>${w}</option>`).join("")}</select></div>
+    <div class="field"><label for="amount">Amount we pay</label><p class="soft small" id="amount-h">Proposed from the rules. You may change it, and then a reason is needed.</p><input id="amount" inputmode="numeric" aria-describedby="amount-h" value="${esc(d.amount ?? (j.pays === null ? "" : idr(j.pays)))}"></div>
+    <div class="field"><label for="reason">Reason</label><textarea id="reason" rows="3">${esc(d.reason ?? "")}</textarea></div>
+    <div id="check" role="status">${check(c)}</div><div class="acts"><button class="button main">Record the decision</button>${goto("claim", c.no, "Cancel", "button")}</div></div>${from(S.views ? CD : "the system")}</section></form>
+    ${S.views ? sheet("Beside the form, to read only", `<div class="pad"><dl class="facts"><div><dt>Billed</dt><dd>${idr(j.billed)}</dd></div><div><dt>We pay, by the rules</dt><dd>${j.pays === null ? uncomputed(j.missing) : idr(j.pays)}</dd></div><div><dt>The patient pays</dt><dd>${j.patient === null ? uncomputed(j.missing) : idr(j.patient)}</dd></div></dl></div>`, CD) : ""}</div>`;
+}
+function faults(c) {
+  const j = judge(c), { what = "", reason = "", amount } = S.draft, given = amount ?? (j.pays === null ? "" : idr(j.pays)), n = Number(given.replaceAll(/[, ]/g, "")), out = [];
+  if (!what) out.push("Choose a decision.");
+  if (what === "Pay" && j.missing) out.push(`Paying needs ${j.missing}, which is not recorded.`);
+  if (what === "Pay" && !j.missing && (!given || !Number.isFinite(n) || n <= 0)) out.push("The amount is not a number above 0.");
+  if (what === "Pay" && !j.missing && n > j.left) out.push(`More than what is left of this year's limit, ${idr(j.left)} (clause 2.2).`);
+  if (what === "Pay" && !j.missing && n !== j.pays && !reason.trim()) out.push("The amount differs from the rules: give a reason.");
+  if (what && what !== "Pay" && !reason.trim()) out.push("Give a reason: the patient is told it.");
+  return { out, n };
+}
+const check = (c) => { const { out } = faults(c); return out.length ? `<div class="check"><strong>It would be refused now</strong><ul>${out.map((o) => `<li>${o}</li>`).join("")}</ul></div>` : `<div class="check ok">It would be accepted.</div>`; };
+
+function draw(focus) {
+  notes = 0;
+  const c = CLAIMS.find((x) => x.no === S.no), waiting = claims().filter((x) => status(x) === "To decide").length;
+  document.body.classList.toggle("origins", S.origins);
+  $("nav").innerHTML = S.views ? `<h2>${CD}</h2><a href="#" data-go="work" ${S.page === "work" ? 'aria-current="page"' : ""}><span>Claims to decide</span><span>${waiting}</span></a>` : `<h2>Claims</h2><a href="#" data-go="work" ${S.page === "work" ? 'aria-current="page"' : ""}>Claim</a>`;
+  $("main").innerHTML = S.page === "work" ? work() : S.page === "claim" ? claim(c) : form(c);
+  S.said = "";
+  document.querySelectorAll("#main .from").forEach((f) => { if (f.parentElement.matches("section.sheet,div.sheet,.proposal-box")) f.style.margin = "0 0 .6rem 1rem"; });
+  if (focus) (typeof focus === "string" ? document.querySelector(focus) : $("main"))?.focus();
+}
+const go = (page, no) => { Object.assign(S, { page, no: no || S.no, draft: {} }, page === "form" ? {} : { panel: "bill", why: null, mark: null }); if (page === "form") S.past = false; draw(true); scrollTo(0, 0); };
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-go],[data-why],[data-mark],[data-panel],[data-sort],[data-approve]");
+  if (!t) return;
+  const d = t.dataset;
+  if (d.go) { e.preventDefault(); go(d.go, d.no); }
+  else if (d.why) { Object.assign(S, { panel: "why", why: d.why, mark: null }); draw(`[data-why="${d.why}"]`); reveal(); }
+  else if (d.mark !== undefined) { Object.assign(S, { panel: "bill", why: null, mark: d.mark === "" ? null : d.mark === "tariff" ? "tariff" : +d.mark }); draw(d.mark === "" ? "#panel" : `[data-mark="${d.mark}"]`); reveal(); }
+  else if (d.panel) { S.panel = d.panel; draw(`[data-panel="${d.panel}"]`); }
+  else if (d.sort) { S.sort = d.sort; draw(`[data-sort="${d.sort}"]`); }
+  else confirmed();
+});
+/* On a phone the panel stands below: it is brought into sight. */
+const reveal = () => { if (matchMedia("(max-width:68rem)").matches) $("panel").scrollIntoView({ block: "start" }); };
+
+/* An approval is an act of will: confirmed on a page of its own. */
+function confirmed() {
+  $("ask").innerHTML = `<div><h2 id="ask-t">Approve this fact?</h2><p>The agreed tariff of the outside laboratory at RS Contoh Medika is <b>500,000 IDR</b>.</p><p class="soft small">Proposed by the claims assistant, from the price list, page 2. In Uniti you confirm here with your passkey: an agent can never do it for you.</p><div class="acts"><button type="button" class="button main" id="yes">Approve</button><button type="button" class="button" id="no">Not now</button></div></div>`;
+  $("yes").onclick = () => { S.tariffs[S.no] = true; S.mark = null; S.said = "Recorded. Every number that waited for it is worked out."; $("ask").close(); draw(true); scrollTo(0, 0); };
+  $("no").onclick = () => $("ask").close();
+  $("ask").showModal();
+}
+document.addEventListener("input", (e) => { const id = e.target.id; if (["what", "amount", "reason"].includes(id)) { S.draft[id] = e.target.value; $("check").innerHTML = check(CLAIMS.find((x) => x.no === S.no)); } });
+document.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const c = CLAIMS.find((x) => x.no === S.no), { out, n } = faults(c);
+  if (out.length) { $(S.draft.what ? "reason" : "what").focus(); return; }
+  S.decided[c.no] = { Pay: `Decided: ${idr(n)} IDR is paid`, Refuse: "Decided: refused" }[S.draft.what] ?? "Waiting for a document from the hospital";
+  S.said = `Recorded for ${c.who}. ${S.decided[c.no]}.`; go("work");
+});
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.id === "time") { S.past = t.value !== ""; if (S.past && S.page === "form") S.page = "claim"; if (!claims().some((c) => c.no === S.no) && S.page === "claim") S.page = "work"; draw("#time"); }
+  if (t.id === "views") { S.views = +t.value; draw(); }
+  if (t.id === "rule") { S.room = +t.value; S.draft = {}; draw(); }
+  if (t.id === "origins") { S.origins = t.checked; draw(); }
+});
+draw();
+</script>
+</body>
+</html>
