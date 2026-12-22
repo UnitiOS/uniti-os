@@ -5,7 +5,8 @@
 //! alone.
 //!
 //! In a new folder the organisation is founded, and its founder's link shown
-//! once, with which they register a passkey; a folder with a trial in it is
+//! once, with which they register a passkey — another in its place where the
+//! trial was stopped before; a folder with a trial in it is
 //! opened again, its people logging in with the passkeys they have.
 
 use std::net::TcpListener;
@@ -28,6 +29,10 @@ fn nusantara(address: &str) -> door_13::Founding {
         founder_email: Some("sari@nusantara.example".into()),
         shell: format!("{address}/"),
     }
+}
+
+fn founder(address: &str, invitation: &str) -> String {
+    format!("{address}/login#invitation={invitation}")
 }
 
 /// Serves until the program is stopped; or says why it does not.
@@ -88,7 +93,9 @@ pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
     let mut people = identity::start::open(folder, &address, pages)?;
     let (kernel, link) = if again {
         let kernel = kernel::start::open(&at).map_err(|e| e.to_string())?;
-        (kernel, format!("{address}/"))
+        let again = door_13::invite_again(&mut people).map_err(|e| format!("{e:?}"))?;
+        let link = again.map_or(format!("{address}/"), |i| founder(&address, &i));
+        (kernel, link)
     } else {
         let all: Vec<&str> = documents.iter().map(String::as_str).collect();
         module_lifecycle::start::bring_in(graph, &all).map_err(|e| e.to_string())?;
@@ -96,7 +103,7 @@ pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         let of = nusantara(&address);
         let founded = door_13::trial(&mut people, &at, with, &of, APPLICATION);
         let founded = founded.map_err(|e| e.to_string())?;
-        let link = format!("{address}/login#invitation={}", founded.invitation);
+        let link = founder(&address, &founded.invitation);
         (founded.kernel, link)
     };
     let releases = read_gate::start::releases(&kernel).map_err(|e| e.to_string())?;
@@ -118,7 +125,7 @@ pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
     identity::start::catch_up(&mut opened.people, &mut with).map_err(|e| format!("{e:?}"))?;
 
     eprintln!("uniti: build {build}, a trial in {}", folder.display());
-    if !again {
+    if link.contains('#') {
         eprintln!("uniti: for its founder, once and within 72 hours:");
     }
     eprintln!("uniti: open {link}");

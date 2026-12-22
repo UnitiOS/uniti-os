@@ -2,6 +2,10 @@
 //! system's owner): in a cookie that no script of a page can read, sent to
 //! this address alone and by no page of another site. Its value is
 //! identity's; nothing of it is kept or read here.
+//!
+//! **A browser tells no port of a machine from another**: on `localhost` a
+//! program listening on another port is sent the cookie too. A trial lives
+//! with it; an organisation has an address of its own (D-174, point 5).
 
 use axum::http::{HeaderMap, HeaderValue, header};
 
@@ -9,12 +13,16 @@ use crate::Answered;
 
 /// The longest a session lives (D-391): the browser forgets it then.
 const LONGEST: i64 = 7 * 24 * 60 * 60;
+/// How many cookies of our name are looked at.
+const MOST: usize = 8;
 /// The person a page was drawn for, as the page says it.
 pub const PERSON: &str = "uniti-person";
 
 /// What a request shows of who it is of.
 pub struct Shown {
-    pub session: Option<String>,
+    /// Every value kept under our cookie's name: one, but where another put
+    /// its own there.
+    pub sessions: Vec<String>,
     pub person: Option<String>,
 }
 
@@ -50,14 +58,12 @@ pub fn shown(name: &str, headers: &HeaderMap) -> Shown {
         all.filter_map(|v: &HeaderValue| v.to_str().ok())
     };
     let pairs = texts(header::COOKIE.as_str()).flat_map(|v| v.split(';'));
-    let mut ours = pairs
+    let ours = pairs
         .filter_map(|p| p.trim().split_once('='))
         .filter(|(k, _)| *k == name);
-    let session = ours.next().map(|(_, v)| v.to_owned());
-    // Two of the same name: one was put there by someone else.
-    let session = session.filter(|_| ours.next().is_none());
+    let sessions = ours.take(MOST).map(|(_, v)| v.to_owned()).collect();
     let person = texts(PERSON).next().map(str::to_owned);
-    Shown { session, person }
+    Shown { sessions, person }
 }
 
 pub fn kept(name: &str, session: &Session) -> Option<HeaderValue> {
@@ -79,10 +85,10 @@ mod tests {
             let mut headers = HeaderMap::new();
             let value = HeaderValue::from_str(cookies).expect("a header");
             headers.insert(header::COOKIE, value);
-            shown(&name(8081), &headers).session
+            shown(&name(8081), &headers).sessions
         };
-        assert_eq!(read("a=b; uniti_8081=x; c=d"), Some("x".into()));
-        assert_eq!(read("uniti_8082=x; uniti=y"), None);
-        assert_eq!(read("uniti_8081=x; uniti_8081=y"), None);
+        assert_eq!(read("a=b; uniti_8081=x; c=d"), ["x"]);
+        assert!(read("uniti_8082=x; uniti=y").is_empty());
+        assert_eq!(read("uniti_8081=x; uniti_8081=y"), ["x", "y"]);
     }
 }

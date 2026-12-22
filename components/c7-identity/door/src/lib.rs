@@ -48,7 +48,7 @@ pub mod door_1 {
 /// for, and shown → a session, its value told once; and logging out. Carried
 /// by the doors in (C6).
 pub mod door_8 {
-    use crate::{Pages, People, Question, Refused};
+    use crate::{Pages, People, Question, Refused, With};
 
     pub fn pages(people: &People) -> &Pages {
         people.0.pages()
@@ -58,13 +58,14 @@ pub mod door_8 {
         people.0.ask(now)
     }
 
+    /// `answered`: the question's number, and what the browser gave.
     pub fn answer(
         people: &mut People,
-        question: &str,
-        answer: &str,
+        with: &mut With<'_>,
+        answered: (&str, &str),
         now: i64,
     ) -> Result<String, Refused> {
-        people.0.answer(question, answer, now)
+        people.0.answer(with, answered, now)
     }
 
     pub fn out(people: &mut People, session: &str) -> Result<(), Refused> {
@@ -109,7 +110,13 @@ pub mod door_13 {
     use module_lifecycle::Sets;
     use reactions_and_clock::Clock;
 
-    use crate::People;
+    use crate::{People, Refused};
+
+    /// The founder's link once more, for a trial stopped before it was used;
+    /// it ends when the first would have. `None` once someone can log in.
+    pub fn invite_again(people: &mut People) -> Result<Option<String>, Refused> {
+        people.0.invite_again()
+    }
 
     /// A trial organisation, its test kernel made in `at`.
     pub fn trial(

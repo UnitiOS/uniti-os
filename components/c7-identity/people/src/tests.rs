@@ -134,7 +134,9 @@ impl Trial {
     fn logs_in(&mut self, phone: &Device) -> Result<String, Refused> {
         let asked = self.people.ask(self.now).expect("asked");
         let answer = phone.show(&asked.ask);
-        self.people.answer(&asked.question, &answer, self.now)
+        let now = self.now;
+        let (people, mut with) = self.with();
+        people.answer(&mut with, (&asked.question, &answer), now)
     }
 
     fn last(&self) -> u64 {
@@ -152,8 +154,6 @@ fn a_passkey_kept_before_a_crash_is_registered_at_the_next_start() {
     let mut phone = Device::new(1, HERE);
     let of = t.waiting(&mut phone, KEY);
     t.people.logins.wait(&of).expect("kept");
-    assert_eq!(t.logs_in(&phone), Err(Refused::NotRecognised), "not yet");
-
     // The crash; and the start after it, twice.
     t.people = people(&t.at);
     for _ in 0..2 {
@@ -170,6 +170,31 @@ fn a_passkey_kept_before_a_crash_is_registered_at_the_next_start() {
     assert_eq!(again, Err(Refused::NotRecognised), "used");
 }
 
+/// Not known whether the first was recorded: she logs in with it, or is told
+/// to; a second, which her device would put in its place, is not made.
+#[test]
+fn a_passkey_not_known_to_be_recorded_is_known_before_another_is_made() {
+    let Some(mut t) = Trial::new("unknown") else {
+        return;
+    };
+    let mut phone = Device::new(1, HERE);
+    let of = t.waiting(&mut phone, KEY);
+    t.people.logins.wait(&of).expect("kept");
+    let (now, secret) = (t.now, t.invitation.clone());
+    let (people, mut with) = t.with();
+    let second = people.invited(&mut with, &secret, now);
+    assert_eq!(second, Err(Refused::NotRecognised), "the first is recorded");
+    assert_eq!(t.last(), 2);
+    assert!(t.logs_in(&phone).is_ok());
+
+    let Some(mut t) = Trial::new("unknown-login") else {
+        return;
+    };
+    let of = t.waiting(&mut phone, KEY);
+    t.people.logins.wait(&of).expect("kept");
+    assert!(t.logs_in(&phone).is_ok(), "logging in settles it too");
+}
+
 #[test]
 fn one_recorded_before_the_crash_is_not_recorded_again() {
     let Some(mut t) = Trial::new("recorded") else {
@@ -178,9 +203,9 @@ fn one_recorded_before_the_crash_is_not_recorded_again() {
     let mut phone = Device::new(1, HERE);
     let of = t.waiting(&mut phone, KEY);
     // As a crash leaves it: recorded, and not yet kept as recorded.
-    t.people.logins.wait(&of).expect("kept");
     let mut laptop = Device::new(2, HERE);
     let second = t.waiting(&mut laptop, KEY);
+    t.people.logins.wait(&of).expect("kept");
     let (people, mut with) = t.with();
     people
         .carry_out(&mut with, &second, false)

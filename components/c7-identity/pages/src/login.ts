@@ -46,7 +46,7 @@ function why(told: Told): string {
         ? "This passkey is not known here. Try another one, or ask an administrator for a new invitation."
         : "This invitation was used already, or is too old. If you made your passkey, log in with it; otherwise ask for a new invitation.";
     case "recording_unknown":
-      return "It is not known whether your passkey was kept. Try to log in with it; if that fails, make it again.";
+      return "It is not known whether your passkey was kept. Wait a little, then log in with it, or open your invitation again: a second one is made only if the first was not kept.";
     default:
       return NO_ANSWER;
   }
@@ -109,6 +109,9 @@ function press(id: string, act: () => Promise<string | undefined>): void {
     if (words !== undefined && invitation !== null) part("log-in").hidden = false;
   });
 }
+
+// Another link opened in this tab changes only what stands after the `#`.
+addEventListener("hashchange", () => location.reload());
 
 if (typeof PublicKeyCredential === "undefined" || !("parseRequestOptionsFromJSON" in PublicKeyCredential)) {
   part("said").textContent = "This browser is too old for passkeys. Use a newer one.";

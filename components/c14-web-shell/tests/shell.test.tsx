@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { call, marked } from "../src/call";
+import { all, of as comesIn, send } from "../src/drafts";
 import { outcome } from "../src/outcome";
 import { Framed } from "../src/frame";
 import { read, written } from "../src/link";
@@ -162,4 +163,34 @@ test("a page's link goes into the address and back", () => {
   }
   assert.equal(read("#main"), undefined);
   assert.equal(read("#model=a/b/C&view=a/b/c"), undefined);
+});
+
+test("what one person sent never comes back to the next", async () => {
+  const form = sample("form").regions;
+  const here = "#model=uniti-base/system/record_person";
+  globalThis.location = { hash: here };
+  let sentAs;
+  let answer;
+  globalThis.fetch = (_, asked) => {
+    sentAs = asked.headers["uniti-person"];
+    return new Promise((r) => {
+      answer = (said) => r({ json: async () => said });
+    });
+  };
+  const refused = { outcome: "refused", code: "not_readable" };
+  const sending = () => send(here, "Record a person", form, {}, () => assert.fail("told to the next"));
+
+  comesIn("sari");
+  let sent = sending();
+  answer(refused);
+  await sent;
+  assert.equal(sentAs, "sari");
+  assert.equal(all().size, 1, "it comes back to who sent it");
+
+  sent = sending();
+  comesIn("budi");
+  assert.equal(all().size, 0);
+  answer({ outcome: "recorded", new: [] });
+  await sent;
+  assert.equal(all().size, 0);
 });

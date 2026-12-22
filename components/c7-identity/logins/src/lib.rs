@@ -9,10 +9,13 @@
 //! as its fingerprint, so a copy of this file opens nothing. Every instant is
 //! given by the caller, in seconds since 1970 UTC.
 //!
-//! **A session's value is short-lived** (D-391: 15 minutes): the first
-//! request after that gets a new one. The one before still opens until the
-//! new one has been used, for an answer may be lost on its way; used later
-//! than that, two hold what one was given, and the session ends.
+//! **A session's value is replaced** by the first request 15 minutes after it
+//! was given (D-391). The one before still opens for a minute, for requests
+//! already on their way, and never gives another; shown later than that, two
+//! hold what one was given, and the session ends.
+//!
+//! **A clock set back** never lengthens what is kept: an instant that lies
+//! ahead is brought back to now, before it is judged.
 
 use std::path::Path;
 
@@ -32,12 +35,16 @@ pub const SESSION: i64 = 7 * DAY;
 const IDLE: i64 = 12 * HOUR;
 const VALUE: i64 = 15 * MINUTE;
 const LONGEST_WAIT: i64 = 15 * MINUTE;
-/// Requests already on their way when a new value was first used.
+/// Requests already on their way when a new value was given.
 const LATE: i64 = MINUTE;
+
+/// The form of the file (B-18); one of a later form is not opened.
+const FORM: i64 = 1;
 
 const TABLES: &str = "
 CREATE TABLE IF NOT EXISTS login (
-    id TEXT PRIMARY KEY, failures INTEGER NOT NULL DEFAULT 0, wait_until INTEGER NOT NULL DEFAULT 0
+    id TEXT PRIMARY KEY, failures INTEGER NOT NULL DEFAULT 0,
+    wait_from INTEGER NOT NULL DEFAULT 0, wait_until INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE TABLE IF NOT EXISTS mapped (
     login TEXT NOT NULL REFERENCES login(id), kernel TEXT NOT NULL, entity TEXT NOT NULL,
@@ -54,7 +61,7 @@ CREATE TABLE IF NOT EXISTS passkey (
 ) STRICT;
 CREATE TABLE IF NOT EXISTS session (
     id INTEGER PRIMARY KEY, login TEXT NOT NULL REFERENCES login(id),
-    value TEXT NOT NULL UNIQUE, made INTEGER NOT NULL, first_used INTEGER,
+    value TEXT NOT NULL UNIQUE, made INTEGER NOT NULL,
     before TEXT UNIQUE, since INTEGER NOT NULL, used INTEGER NOT NULL
 ) STRICT;
 ";
@@ -117,7 +124,12 @@ impl Logins {
         db.pragma_update(None, "synchronous", "FULL")?;
         db.pragma_update(None, "secure_delete", "ON")?;
         db.pragma_update(None, "foreign_keys", "ON")?;
+        let form: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if form > FORM {
+            return Err(Error::InvalidQuery);
+        }
         db.execute_batch(TABLES)?;
+        db.pragma_update(None, "user_version", FORM)?;
         Ok(Logins(db))
     }
 
@@ -156,6 +168,8 @@ impl Logins {
     /// `None`: no such invitation, one used, or one past its 72 hours —
     /// never said which.
     pub fn invited(&self, secret: &str, now: i64) -> Result<Option<Invited>> {
+        let back = "UPDATE invitation SET until = ?1 WHERE until > ?1";
+        self.0.execute(back, [now + INVITATION])?;
         let find = "SELECT login, entity FROM invitation
                     WHERE secret = ?1 AND used = 0 AND until > ?2";
         let of = params![fingerprint(secret), now];
@@ -166,6 +180,16 @@ impl Logins {
             })
         });
         found.optional()
+    }
+
+    /// A new link in place of one never used, where nobody can log in yet; it
+    /// ends when the first would have.
+    pub fn invite_again(&mut self) -> Result<Option<String>> {
+        let secret = secret()?;
+        let again = "UPDATE invitation SET secret = ?1 WHERE used = 0
+                     AND NOT EXISTS (SELECT 1 FROM passkey) AND (SELECT count(*) FROM invitation) = 1";
+        let changed = self.0.execute(again, [fingerprint(&secret)])?;
+        Ok((changed == 1).then_some(secret))
     }
 
     /// Before its registering is submitted, so that after a crash it is
@@ -243,11 +267,12 @@ impl Logins {
     /// The seconds a login still waits after failed passkeys: never locked,
     /// only slowed (D-199, D-391).
     pub fn held_back(&self, login: &str, now: i64) -> Result<Option<i64>> {
+        let back = "UPDATE login SET wait_until = ?2 + wait_until - wait_from, wait_from = ?2
+                    WHERE id = ?1 AND wait_from > ?2";
+        self.0.execute(back, params![login, now])?;
         let find = "SELECT wait_until - ?2 FROM login WHERE id = ?1 AND wait_until > ?2";
         let found = self.0.query_row(find, params![login, now], |r| r.get(0));
-        let left: Option<i64> = found.optional()?;
-        // A clock set back never makes the wait longer than the longest.
-        Ok(left.map(|left| left.min(LONGEST_WAIT)))
+        found.optional()
     }
 
     /// From the third failure in a row a second, doubled at each more.
@@ -256,9 +281,9 @@ impl Logins {
         let failures: Option<i64> = self.0.query_row(count, [login], |r| r.get(0)).optional()?;
         if let Some(more) = failures.map(|f| f - 3).filter(|m| *m >= 0) {
             let wait = 1_i64 << more.min(20);
-            let keep = "UPDATE login SET wait_until = ?2 WHERE id = ?1";
+            let keep = "UPDATE login SET wait_from = ?2, wait_until = ?3 WHERE id = ?1";
             let until = now + wait.min(LONGEST_WAIT);
-            self.0.execute(keep, params![login, until])?;
+            self.0.execute(keep, params![login, now, until])?;
         }
         Ok(())
     }
@@ -268,7 +293,7 @@ impl Logins {
     pub fn begin(&mut self, login: &str, now: i64) -> Result<String> {
         let value = secret()?;
         let all = self.0.transaction()?;
-        let clear = "UPDATE login SET failures = 0, wait_until = 0 WHERE id = ?1";
+        let clear = "UPDATE login SET failures = 0, wait_from = 0, wait_until = 0 WHERE id = ?1";
         all.execute(clear, [login])?;
         // Those that ended are not kept.
         let ended = "DELETE FROM session WHERE used <= ?1 OR since <= ?2";
@@ -282,50 +307,45 @@ impl Logins {
 
     /// Whose session a value opens; `None` where it opens none.
     pub fn session(&mut self, value: &str, now: i64) -> Result<Option<Session>> {
+        let back = "UPDATE session SET made = min(made, ?1), since = min(since, ?1),
+                    used = min(used, ?1) WHERE used > ?1 OR since > ?1 OR made > ?1";
+        self.0.execute(back, [now])?;
         let of = fingerprint(value);
-        let find = "SELECT id, login, value = ?1, made, first_used, since, used
+        let find = "SELECT id, login, value = ?1, made, since, used
                     FROM session WHERE value = ?1 OR before = ?1";
         let found = self.0.query_row(find, [&of], |r| {
-            let one: (i64, String, bool, i64, Option<i64>, i64, i64) = (
+            let one: (i64, String, bool, i64, i64, i64) = (
                 r.get(0)?,
                 r.get(1)?,
                 r.get(2)?,
                 r.get(3)?,
                 r.get(4)?,
                 r.get(5)?,
-                r.get(6)?,
             );
             Ok(one)
         });
-        let Some((id, login, newest, made, first_used, since, used)) = found.optional()? else {
+        let Some((id, login, newest, made, since, used)) = found.optional()? else {
             return Ok(None);
         };
-        let late = !newest && first_used.is_some_and(|at| now > at + LATE);
+        let late = !newest && now > made + LATE;
         if now >= used + IDLE || now >= since + SESSION || late {
             self.0.execute("DELETE FROM session WHERE id = ?1", [id])?;
             return Ok(None);
-        }
-        if newest && first_used.is_none() {
-            let seen = "UPDATE session SET first_used = ?2 WHERE id = ?1";
-            self.0.execute(seen, params![id, now])?;
         }
         // Once a minute is enough to know when it was last used.
         if now >= used + MINUTE {
             let seen = "UPDATE session SET used = ?2 WHERE id = ?1";
             self.0.execute(seen, params![id, now])?;
         }
-        // One whose new value never arrived is given another.
-        let lost = !newest && first_used.is_none() && now >= made + LATE;
-        let renewed = if (newest && now >= made + VALUE) || lost {
-            let next = secret()?;
-            let renew = "UPDATE session SET before = ?2, value = ?3, made = ?4, first_used = NULL
-                         WHERE id = ?1";
-            let with = params![id, of, fingerprint(&next), now];
-            self.0.execute(renew, with)?;
-            Some(next)
-        } else {
-            None
-        };
+        if !newest || now < made + VALUE {
+            let renewed = None;
+            return Ok(Some(Session { login, renewed }));
+        }
+        let next = secret()?;
+        let renew = "UPDATE session SET before = ?2, value = ?3, made = ?4 WHERE id = ?1";
+        self.0
+            .execute(renew, params![id, of, fingerprint(&next), now])?;
+        let renewed = Some(next);
         Ok(Some(Session { login, renewed }))
     }
 
@@ -404,7 +424,11 @@ mod tests {
         let doubled = [0, 0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 900, 900];
         assert_eq!(waits, doubled);
         assert_eq!(l.held_back(&sari, 1900), Ok(None));
-        assert_eq!(l.held_back(&sari, 0), Ok(Some(900)), "a clock set back");
+        // A clock set back a day: she waits no longer than she would have.
+        l.failed(&sari, 100_000).expect("counted");
+        assert_eq!(l.held_back(&sari, 13_600), Ok(Some(900)));
+        assert_eq!(l.held_back(&sari, 14_499), Ok(Some(1)));
+        assert_eq!(l.held_back(&sari, 14_500), Ok(None));
         l.begin(&sari, 1900).expect("a session");
         l.failed(&sari, 1900).expect("counted");
         assert_eq!(l.held_back(&sari, 1900), Ok(None), "cleared by a success");
@@ -433,7 +457,7 @@ mod tests {
     }
 
     #[test]
-    fn a_value_is_renewed_and_the_one_before_does_not_live_on() {
+    fn a_value_is_renewed_and_two_who_hold_one_session_lose_it() {
         let (mut l, sari) = logins("renewed");
         let open = |l: &mut Logins, value: &str, now| l.session(value, now).expect("read");
         let first = l.begin(&sari, 0).expect("a session");
@@ -442,19 +466,52 @@ mod tests {
         let second = open(&mut l, &first, VALUE).and_then(|s| s.renewed);
         let second = second.expect("a new value");
 
-        // Sent beside it, the first still opens; where the second never
-        // arrived, another is given.
-        assert_eq!(open(&mut l, &first, VALUE + 1).expect("open").renewed, None);
-        let third = open(&mut l, &first, VALUE + LATE).and_then(|s| s.renewed);
-        let third = third.expect("another");
-        assert!(open(&mut l, &second, VALUE + LATE).is_none(), "never used");
+        // On its way beside it, the first still opens, and gives nothing.
+        let beside = open(&mut l, &first, VALUE + LATE).expect("open");
+        assert_eq!(beside.renewed, None);
+        // Later than that, whether the second was used or not, both end.
+        assert!(open(&mut l, &first, VALUE + LATE + 1).is_none());
+        assert!(open(&mut l, &second, VALUE + LATE + 1).is_none());
+    }
 
-        // Once the third is used, the first is late, then stolen.
-        let now = VALUE + LATE + 1;
-        assert!(open(&mut l, &third, now).is_some());
-        assert!(open(&mut l, &first, now + LATE).is_some());
-        assert!(open(&mut l, &first, now + LATE + 1).is_none());
-        assert!(open(&mut l, &third, now + LATE + 1).is_none(), "both ended");
+    #[test]
+    fn a_clock_set_back_lengthens_nothing() {
+        let (mut l, sari) = logins("clock");
+        // Made while the clock ran a year ahead, then set right.
+        let ahead = 365 * DAY;
+        let secret = l.invite(&sari, "invitation 1", ahead).expect("invited");
+        let value = l.begin(&sari, ahead).expect("a session");
+        assert!(l.invited(&secret, 0).expect("read").is_some());
+        assert_eq!(l.invited(&secret, INVITATION), Ok(None));
+        assert!(l.session(&value, 0).expect("read").is_some());
+        assert_eq!(l.session(&value, IDLE), Ok(None));
+    }
+
+    #[test]
+    fn a_link_never_used_is_made_again_while_nobody_can_log_in() {
+        let (mut l, sari) = logins("again");
+        let first = l.invite(&sari, "invitation 1", 0).expect("invited");
+        let again = l.invite_again().expect("made").expect("a link");
+        assert_eq!(l.invited(&first, 1), Ok(None));
+        assert!(l.invited(&again, 1).expect("read").is_some());
+        assert_eq!(
+            l.invited(&again, INVITATION),
+            Ok(None),
+            "no longer than the first"
+        );
+        l.wait(&passkey(&sari, "1", Some("invitation 1")))
+            .expect("kept");
+        assert_eq!(l.invite_again(), Ok(None));
+    }
+
+    #[test]
+    fn a_file_of_a_later_form_is_not_opened() {
+        let at = std::env::temp_dir().join(format!("uniti-logins-form-{}", std::process::id()));
+        std::fs::create_dir_all(&at).expect("a folder");
+        let l = Logins::open(&at).expect("open");
+        l.0.pragma_update(None, "user_version", FORM + 1)
+            .expect("set");
+        assert!(Logins::open(&at).is_err());
     }
 
     #[test]
