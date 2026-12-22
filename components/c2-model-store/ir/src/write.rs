@@ -40,6 +40,7 @@ pub fn document(m: &Module) -> Json {
                             .map(|(p, a)| {
                                 let mut x = Obj::default();
                                 x.flag("required", a.required);
+                                x.flag("title", a.title);
                                 (p.clone(), x.done())
                             })
                             .collect();

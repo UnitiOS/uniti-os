@@ -211,6 +211,54 @@ fn a_title_is_a_property_of_one_value_the_module_applies() {
     assert_eq!(checks("u/t", &[&not_applied]), ["title.1"]);
 }
 
+/// `title.2` (F-49): a person is of the standard's module, their name of
+/// another.
+#[test]
+fn a_module_marks_the_title_of_a_concept_of_another() {
+    let head = |name: &str, uses: &str| {
+        format!(
+            r#""module":"{name}","version":"v1","uses":{{{uses}}},"forms":{{"module":"1","concept":"1","property":"1","applies_to":"1","title":"1"}}"#
+        )
+    };
+    let party = |title: &str| {
+        module(&format!(
+            r#"{{{},"content":{{"Person":{{"form":"concept"{title}}},"number":{{"form":"property",{TEXT}}}}},"applies_to":{{"Person":{{"number":{{}}}}}}}}"#,
+            head("u/party", "").replace(
+                if title.is_empty() {
+                    ",\"title\":\"1\""
+                } else {
+                    "~"
+                },
+                ""
+            )
+        ))
+    };
+    let names = |module_name: &str, property: &str, of: &str| {
+        module(&format!(
+            r#"{{{},"content":{{"{property}":{{"form":"property","type":{of}}}}},"applies_to":{{"Person":{{"{property}":{{"title":true}}}}}}}}"#,
+            head(module_name, r#""u/party":"v1""#).replace("\"concept\":\"1\",", "")
+        ))
+    };
+    let text = r#"{"type":"text"}"#;
+    let (plain, titled) = (party(""), party(r#","title":"number""#));
+    let name = names("o/names", "name", text);
+    let set = model_store_link::link(&[("o/names", "v1")], &[&plain, &name]);
+    assert!(set.findings.is_empty(), "{:?}", set.findings);
+    let title = set.concepts["u/party/Person"].title.as_deref();
+    assert_eq!(title, Some("o/names/name"));
+
+    assert_eq!(checks("o/names", &[&titled, &name]), ["title.2"]);
+    let yes = names("o/names", "name", r#"{"type":"yes_no"}"#);
+    assert_eq!(checks("o/names", &[&plain, &yes]), ["title.2"]);
+    let other = names("p/nicks", "nick", text);
+    let set = model_store_link::link(
+        &[("o/names", "v1"), ("p/nicks", "v1")],
+        &[&plain, &name, &other],
+    );
+    let found: Vec<&str> = set.findings.iter().map(|f| f.check).collect();
+    assert_eq!(found, ["title.2"]);
+}
+
 #[test]
 fn the_set_fingerprint_is_the_map_of_fingerprints() {
     use model_store_link::{Member, set_fingerprint};

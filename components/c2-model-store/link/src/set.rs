@@ -504,6 +504,7 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
     // What needs every card of the set: added choices, contributions,
     // applies to, titles, helpers', constraints' concepts, bridges.
     let mut added: Vec<(Address, Address, &Module)> = Vec::new();
+    let mut marks: Vec<Mark<'_>> = Vec::new();
     for m in &members {
         let module = m.address.clone().unwrap_or_default();
         for (name, card) in m.cards.iter().flatten() {
@@ -576,6 +577,10 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
                         ),
                     );
                 }
+                if a.title {
+                    let at = format!("{path}.{prop}.title");
+                    marks.push((m, at, concept_address.clone(), prop_address.clone()));
+                }
                 let entry = set
                     .applies
                     .entry(concept_address.clone())
@@ -625,21 +630,7 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
                     .get(&concept)
                     .and_then(|a| a.get(p))
                     .is_some_and(|a| a.stated_by.contains(&module));
-                let kind_ok = set
-                    .properties
-                    .get(p)
-                    .and_then(|p| p.value_type.as_ref())
-                    .is_some_and(|t| {
-                        !t.many
-                            && matches!(
-                                t.kind,
-                                TypeKind::Text
-                                    | TypeKind::Number
-                                    | TypeKind::Date
-                                    | TypeKind::Instant
-                            )
-                    });
-                stated && kind_ok
+                stated && may_name(&set, p)
             });
             if !fits {
                 l.bad(
@@ -653,6 +644,7 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
             }
         }
     }
+    foreign_titles(&mut l, &mut set, &marks);
     for (concept, props) in &set.applies {
         for p in props.keys() {
             let concepts = set.stated_of.entry(p.clone()).or_default();
@@ -686,6 +678,50 @@ fn with_room<T: Send>(f: impl FnOnce() -> T + Send) -> T {
             .join()
             .unwrap_or_else(|why| std::panic::resume_unwind(why))
     })
+}
+
+/// Whether a property may name an entity: one value, of a type that reads as
+/// a name (`title.1`).
+fn may_name(set: &Set, property: &str) -> bool {
+    let of = set.properties.get(property);
+    of.and_then(|p| p.value_type.as_ref()).is_some_and(|t| {
+        !t.many
+            && matches!(
+                t.kind,
+                TypeKind::Text | TypeKind::Number | TypeKind::Date | TypeKind::Instant
+            )
+    })
+}
+
+/// A title marked in `applies_to`: by whom, where, the concept, the property.
+type Mark<'a> = (&'a Module, String, Address, Address);
+
+/// `title.2` (F-49): a module that applies a property to a concept of another
+/// module marks it as its title, where the concept's own card names none; two
+/// modules never mark two.
+fn foreign_titles(l: &mut Linker, set: &mut Set, marks: &[Mark<'_>]) {
+    let mut marked: BTreeMap<&Address, &Address> = BTreeMap::new();
+    for (m, at, concept, property) in marks {
+        let own = concept.rsplit_once('/').map(|x| x.0) == m.address.as_deref();
+        let named = set.concepts.get(concept).and_then(|c| c.title.as_ref());
+        let why = if own {
+            format!("{concept} is of this module: its own card names its title")
+        } else if let Some(named) = named {
+            format!("the card of {concept} names its title already: {named}")
+        } else if !may_name(set, property) {
+            format!("{property} has not one value — text, number, date, or instant")
+        } else if let Some(other) = marked.insert(concept, property).filter(|o| *o != property) {
+            format!("another module marks {other} as the title of {concept}")
+        } else {
+            continue;
+        };
+        l.bad(m, at, "title.2", why);
+    }
+    for (concept, property) in marked {
+        if let Some(c) = set.concepts.get_mut(concept) {
+            c.title = Some(property.clone());
+        }
+    }
 }
 
 /// Parents: no loop (CONCEPT-10).

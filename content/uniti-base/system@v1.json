@@ -56,7 +56,9 @@
     "Person": {
       "email": {},
       "own_language": {},
-      "person_name": {}
+      "person_name": {
+        "title": true
+      }
     },
     "System": {
       "name": {

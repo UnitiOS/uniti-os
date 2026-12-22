@@ -54,6 +54,9 @@ pub struct Module {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Applies {
     pub required: bool,
+    /// The property names an entity of a concept of another module, whose
+    /// own card names none (F-49).
+    pub title: bool,
 }
 
 /// A card: the parts every card may have, and the parts of its form.

@@ -111,7 +111,9 @@ def in_the_notation(doc: dict) -> str:
         for mark in ("setting", "default", "searchable", "title", "named_only"):
             card.pop(mark, None)
         content[name] = card
-    return N.module({**doc, "content": content})
+    applies = {c: {p: {k: v for k, v in a.items() if k != "title"} for p, a in props.items()}
+               for c, props in doc["applies_to"].items()}
+    return N.module({**doc, "content": content, "applies_to": applies})
 
 
 def without_new_parts(kind: dict, call: dict) -> dict:
