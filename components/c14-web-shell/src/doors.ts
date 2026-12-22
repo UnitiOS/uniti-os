@@ -14,12 +14,19 @@ export type Reason = {
   message?: Label;
 };
 
+export type Warning = {
+  code: string;
+  entity?: Told;
+  part?: { name?: string; address?: string };
+  constraint?: string;
+};
+
 export type Answer =
-  | { outcome: "recorded"; new: { entity: string; id: string }[] }
+  | { outcome: "recorded"; new: { entity: string; id: string }[]; warnings?: Warning[] }
   | { outcome: "first_result" }
-  | { outcome: "rejected"; reasons: Reason[] }
+  | { outcome: "rejected"; reasons: Reason[]; warnings?: Warning[] }
   | { outcome: "refused" | "closed" | "not_tried"; code: string; message?: Label }
-  | { outcome: "fault"; code: string; request?: string }
+  | { outcome: "fault"; code: string; again?: string; request?: string }
   /** No answer came: whether it was carried out is not known. */
   | { outcome: "no_answer" };
 

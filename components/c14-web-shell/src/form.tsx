@@ -2,55 +2,101 @@
  *  the only thing the shell keeps, and it is no testimony (D-252). */
 
 import { useEffect, useId, useRef, useState } from "react";
-import { call, key, marked, offset, type Call, type Filled } from "./call";
-import { act, type Answer } from "./doors";
+import { call, key, offset, type Call, type Filled } from "./call";
+import { act } from "./doors";
+import { outcome, type Refused } from "./outcome";
 import type { Form, Input, Label, Link } from "./page";
 import { Other, Term, Words } from "./parts";
 
-type Refused = { at?: Input; words: Label }[];
+type Draft = {
+  filled: Filled;
+  reason: string;
+  refused: Refused;
+  /** Sent, and not known whether it was recorded: only the very same is sent
+   *  again, under the same key, so that it is recorded once (D-97, F-32). */
+  unknown?: { call: Call; words: string };
+};
 
-/** `done`: recorded, and the page that shows it, where one does. */
-export function FormPage({ of, now, done }: { of: Form; now: string; done: (to?: Link) => void }) {
-  const [filled, fill] = useState<Filled>({});
-  const [reason, setReason] = useState("");
-  const [refused, setRefused] = useState<Refused>([]);
+/** Forms left while what they sent was not known to be recorded, by their
+ *  page: opened again, they are as they were, and never sent under a new key. */
+const kept = new Map<string, Draft>();
+
+export type Told = {
+  /** Recorded: what to say, and the page that shows it, where one does. */
+  done: (words: string, to?: Link) => void;
+  /** Said of a form the person has left: `here`, where it waits for them. */
+  late: (words: string, here?: string) => void;
+};
+
+export function FormPage({ of, title, now, here, done, late }: { of: Form; title: Label; now: string; here: string } & Told) {
+  const [draft, setDraft] = useState<Draft>(() => kept.get(here) ?? { filled: {}, reason: "", refused: [] });
   const [sending, setSending] = useState(false);
-  // Sent, and not known whether it was recorded: only the very same is sent
-  // again, under the same key, so that it is recorded once (D-97, F-32).
-  const [unknown, setUnknown] = useState<Call>();
+  const { filled, reason, refused, unknown } = draft;
   const told = useRef<HTMLDivElement>(null);
+  const left = useRef(false);
   const id = useId();
-  const zone = offset(now);
 
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
   useEffect(() => {
     if (refused.length > 0 || unknown) told.current?.focus();
   }, [refused, unknown]);
+  // Closing the browser's page now would lose what may have to be sent again.
+  const open = sending || unknown !== undefined;
+  useEffect(() => {
+    if (!open) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener("beforeunload", ask);
+    return () => removeEventListener("beforeunload", ask);
+  }, [open]);
 
-  async function send() {
+  async function send(form: HTMLFormElement) {
     if (sending) return;
+    const unread = unknown ? [] : halfTyped(form);
+    if (unread.length > 0) {
+      const words = { text: "This is not whole, so it cannot be read. Complete it, or empty it." };
+      setDraft({ ...draft, refused: unread.map((at) => ({ at, words })) });
+      return;
+    }
+    const sent = unknown?.call ?? call(of, filled, reason, offset(now), crypto.randomUUID());
+    const waiting = { call: sent, words: "It was sent, and no answer has come yet. Sent again as it is, it will not be recorded twice." };
+    kept.set(here, { ...draft, refused: [], unknown: waiting });
     setSending(true);
-    const sent = unknown ?? call(of, filled, reason, zone, crypto.randomUUID());
-    const answer = await act(of.action, sent);
-    setSending(false);
-    if (answer.outcome === "recorded" || answer.outcome === "first_result") {
-      done(answer.outcome === "recorded" ? shows(of, answer.new) : acted(of));
-    } else if (lost(answer) || (unknown && answer.outcome === "fault")) {
-      setRefused([]);
-      setUnknown(sent);
+    const found = outcome(of, await act(of.action, sent), unknown !== undefined);
+    if ("recorded" in found) {
+      kept.delete(here);
+      if (left.current) late(`${title.text}: ${found.recorded}`);
+      else done(found.recorded, found.to);
+      return;
+    }
+    const next: Draft =
+      "unknown" in found
+        ? { filled, reason, refused: [], unknown: { call: sent, words: found.unknown } }
+        : { filled, reason, refused: found.refused };
+    if (next.unknown || left.current) kept.set(here, next);
+    else kept.delete(here);
+    if (left.current) {
+      late(`${title.text}: ${next.unknown ? "it is not known whether this was recorded." : "nothing was recorded."}`, here);
     } else {
-      setUnknown(undefined);
-      setRefused(why(of, answer));
+      setSending(false);
+      setDraft(next);
     }
   }
 
-  const field = (i: Input) => `${id}-${key(i)}`;
-  const faults = (i: Input) => refused.filter((r) => r.at === i).map((r) => r.words);
+  const field = (k: string) => `${id}-${k}`;
+  const inputs = of.groups.flatMap((g) => g.items);
+  const label = (at: string) => inputs.find((i) => key(i) === at)?.label ?? { text: at };
+  const faults = (i: Input) => refused.filter((r) => r.at === key(i)).map((r) => r.words);
   return (
     <form
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        void send();
+        void send(e.currentTarget);
       }}
     >
       <div ref={told} tabIndex={-1} role="alert" className="told">
@@ -60,19 +106,19 @@ export function FormPage({ of, now, done }: { of: Form; now: string; done: (to?:
             <ul>
               {refused.map((r, n) => (
                 <li key={n}>
-                  {r.at && (
+                  {r.at !== undefined && (
                     <a
                       href={`#${field(r.at)}`}
                       onClick={(e) => {
                         // A place in the page, and no page of its own.
                         e.preventDefault();
-                        document.getElementById(r.at ? field(r.at) : "")?.focus();
+                        document.getElementById(field(r.at ?? ""))?.focus();
                       }}
                     >
-                      <Words of={r.at.label} />
+                      <Words of={label(r.at)} />
                     </a>
                   )}
-                  {r.at && ": "}
+                  {r.at !== undefined && ": "}
                   <Words of={r.words} />
                 </li>
               ))}
@@ -82,7 +128,7 @@ export function FormPage({ of, now, done }: { of: Form; now: string; done: (to?:
         {unknown && (
           <div className="refused">
             <h2>It is not known whether this was recorded</h2>
-            <p>Wait a little, then send it again as it is: it will not be recorded twice.</p>
+            <p>{unknown.words}</p>
           </div>
         )}
       </div>
@@ -94,7 +140,7 @@ export function FormPage({ of, now, done }: { of: Form; now: string; done: (to?:
             </p>
           ),
       )}
-      <fieldset disabled={unknown !== undefined} className="whole">
+      <fieldset disabled={open} className="whole">
         {of.groups.map((g) => (
           <fieldset key={g.name}>
             <legend>
@@ -103,11 +149,11 @@ export function FormPage({ of, now, done }: { of: Form; now: string; done: (to?:
             {g.items.map((i) => (
               <Asked
                 key={key(i)}
-                id={field(i)}
+                id={field(key(i))}
                 of={i}
                 texts={filled[key(i)] ?? [""]}
                 faults={faults(i)}
-                fill={(texts) => fill({ ...filled, [key(i)]: texts })}
+                fill={(texts) => setDraft({ ...draft, filled: { ...filled, [key(i)]: texts } })}
               />
             ))}
           </fieldset>
@@ -123,7 +169,7 @@ export function FormPage({ of, now, done }: { of: Form; now: string; done: (to?:
             value={reason}
             aria-required={of.reason_required}
             aria-describedby={`${id}-reason-help`}
-            onChange={(e) => setReason(e.target.value)}
+            onChange={(e) => setDraft({ ...draft, reason: e.target.value })}
           />
         </div>
       </fieldset>
@@ -150,39 +196,11 @@ export function FormPage({ of, now, done }: { of: Form; now: string; done: (to?:
   );
 }
 
-/** Whether it may have been recorded all the same. A fault told as
- *  `system_error` recorded nothing — of what was sent that time. */
-const lost = (answer: Answer): boolean =>
-  answer.outcome === "no_answer" || (answer.outcome === "fault" && answer.code !== "system_error");
-
-function why(of: Form, answer: Answer): Refused {
-  if (answer.outcome === "rejected") {
-    return answer.reasons.map((r) => {
-      const at = marked(of, r);
-      const words = r.message ?? { text: `Refused by the rule ${r.name}.` };
-      return at ? { at, words } : { words };
-    });
-  }
-  if (answer.outcome === "fault") {
-    const request = answer.request === undefined ? "" : ` For whoever runs the system: request ${answer.request}.`;
-    return [{ words: { text: `Something in the system failed. It may be sent again.${request}` } }];
-  }
-  const message = "message" in answer ? answer.message : undefined;
-  return [{ words: message ?? { text: "The system refused this." } }];
-}
-
-/** Where what was recorded is seen: the one new entity, or the one acted on. */
-function shows(of: Form, made: { entity: string; id: string }[]): Link | undefined {
-  const [one] = made;
-  if (!one || made.length > 1) return acted(of);
-  const model = of.groups.find((g) => g.items.some((i) => i.entity === one.entity))?.card?.address;
-  return model === undefined ? undefined : { model, on: one.id };
-}
-
-function acted(of: Form): Link | undefined {
-  const one = of.entities.find((e) => e.on !== undefined);
-  const model = of.groups.find((g) => g.items.some((i) => i.entity === one?.name))?.card?.address;
-  return one?.on === undefined || model === undefined ? undefined : { model, on: one.on };
+/** The inputs that hold something the browser cannot read, as half a date:
+ *  it tells them as empty, which would leave them out in silence. */
+function halfTyped(form: HTMLFormElement): string[] {
+  const all = [...form.elements].filter((e) => e instanceof HTMLInputElement);
+  return [...new Set(all.filter((e) => e.validity.badInput).map((e) => e.name))];
 }
 
 function Need({ required }: { required: boolean }) {
@@ -202,11 +220,17 @@ function Asked({ id, of, texts, faults, fill }: AskedOf) {
   const help = of.card?.definition;
   const about = [help && `${id}-help`, faults.length > 0 && `${id}-fault`].filter(Boolean).join(" ");
   const set = (n: number, text: string) => fill(texts.map((t, m) => (m === n ? text : t)));
+  const asks = (
+    <>
+      <Words of={of.label} /> <Need required={of.required} />
+    </>
+  );
   return (
     <div className="asked">
-      <label htmlFor={id}>
-        <Words of={of.label} /> <Need required={of.required} />
-      </label>
+      {of.type === "reference" ? <p className="label">{asks}</p> : <label htmlFor={id}>{asks}</label>}
+      {((of.units ?? []).length > 0 || of.first.length > 0) && (
+        <p className="none">Its unit, or a value proposed for it, cannot be shown by this version of the shell.</p>
+      )}
       {help && (
         <p id={`${id}-help`}>
           <Words of={help} />
@@ -244,7 +268,11 @@ function Asked({ id, of, texts, faults, fill }: AskedOf) {
       ))}
       {of.many && of.type !== "reference" && (
         <button type="button" className="button" onClick={() => fill([...texts, ""])}>
-          Add another<span className="hide"> {of.label.text}</span>
+          Add another
+          <span className="hide">
+            {" "}
+            <Words of={of.label} />
+          </span>
         </button>
       )}
     </div>
@@ -260,7 +288,7 @@ type Said = {
 
 /** An input for each type of value (D-282, point 2). */
 function Typed({ of, id, text, set, said }: { of: Input; id: string; text: string; set: (t: string) => void; said: Said }) {
-  const common = { id, value: text, ...said };
+  const common = { id, name: key(of), value: text, ...said };
   switch (of.type) {
     case "yes_no":
     case "choice": {
@@ -276,7 +304,7 @@ function Typed({ of, id, text, set, said }: { of: Input; id: string; text: strin
           <option value="">Not given</option>
           {choices.map((c) => (
             <option key={c.address} value={c.address} lang={c.label.language}>
-              {c.label.text}
+              {c.label.language === undefined ? c.label.text : `${c.label.text} (${c.label.language})`}
             </option>
           ))}
         </select>

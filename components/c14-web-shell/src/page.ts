@@ -43,7 +43,8 @@ export type Action = Part & { link: Link };
 
 export type Field = Part & { cell: Cell };
 
-export type Row = { entity: string; link?: Link; cells: Cell[] };
+/** `concept`: the entity's own, which stands for it where it has no name. */
+export type Row = { entity: string; concept: Label; link?: Link; cells: Cell[] };
 
 export type List = { columns: Part[]; rows: Row[]; more?: string; actions: Action[] };
 

@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { call, marked } from "../src/call";
+import { outcome } from "../src/outcome";
 import { Framed } from "../src/frame";
 import { read, written } from "../src/link";
 import { Shown, time } from "../src/parts";
@@ -16,7 +17,7 @@ const sample = (name) => JSON.parse(readFileSync(`../c13-presentation/page/sampl
 const drawn = (of) =>
   renderToStaticMarkup(
     <Framed of={of.frame}>
-      <Pattern of={of} done={() => {}} />
+      <Pattern of={of} done={() => {}} late={() => {}} />
     </Framed>,
   );
 const count = (text, part) => text.split(part).length - 1;
@@ -103,6 +104,48 @@ test("a refusal marks its field, or none", () => {
   assert.equal(at({ part: { name: "name" } }), "name");
   assert.equal(at({ entity: person }), undefined);
   assert.equal(at({ entity: { signal: "closed" }, part: { name: "nothing" } }), undefined);
+});
+
+test("what may be recorded is never told as not recorded, nor the other way", () => {
+  const { regions: form } = sample("form");
+  const fault = (code, again) => ({ outcome: "fault", code, again, request: "7" });
+  assert.match(outcome(form, { outcome: "no_answer" }, false).unknown, /as it is/);
+  assert.match(outcome(form, fault("recording_unknown", "after_wait"), false).unknown, /as it is/);
+  // Refused for good, and never "wait"; but what was sent before may stand.
+  const closed = fault("writing_closed", "person_needed");
+  assert.match(outcome(form, closed, false).refused[0].words.text, /whoever runs it/);
+  assert.match(outcome(form, closed, true).unknown, /whoever runs it/);
+  assert.match(outcome(form, fault("system_error", "as_is"), false).refused[0].words.text, /sent again/);
+  assert.ok(outcome(form, fault("system_error", "as_is"), true).unknown);
+
+  const warnings = [{ code: "old_gap", entity: KEY, part: { address: "uniti-base/system/email" } }, { code: "of_later" }];
+  const told = outcome(form, { outcome: "recorded", new: [{ entity: "person", id: KEY }], warnings }, false);
+  assert.match(told.recorded, /^Recorded\. .*still is: E-mail \(8c21f0d4\)\. Warning: of_later\./);
+  assert.deepEqual(told.to, { model: "uniti/party/Person", on: KEY });
+  assert.equal(outcome(form, { outcome: "rejected", reasons: [], warnings }, false).refused.length, 2);
+});
+
+test("words of another language say which, wherever they stand", () => {
+  for (const name of ["list", "list-of-a-view-module", "detail", "form"]) {
+    const page = sample(name);
+    let n = 0;
+    const foreign = (of) => {
+      if (Array.isArray(of)) return of.forEach(foreign);
+      if (!of || typeof of !== "object") return;
+      for (const key of ["label", "title", "definition", "concept", "scope"]) if (of[key]?.text) [of[key].language, n] = ["id", n + 1];
+      Object.values(of).forEach(foreign);
+    };
+    foreign(page);
+    if (name === "form") {
+      const [input] = page.regions.groups[0].items;
+      page.regions.groups[0].items.push({ ...input, given: "size", type: "choice", choices: [{ address: "a", label: { text: "Besar", language: "id" } }] });
+      assert.match(drawn(page), /Besar \(id\)/);
+    }
+    const bare = drawn(page).replaceAll(/<span lang="id">[^<]* <span class="other">[^<]*<\/span><\/span>/g, "");
+    for (const text of ["Record a person", "Colleagues", "Person", "E-mail"]) {
+      assert.ok(!bare.includes(`>${text}<`), `${name}: ${text}`);
+    }
+  }
 });
 
 test("a page's link goes into the address and back", () => {

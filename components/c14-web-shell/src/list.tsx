@@ -2,7 +2,7 @@
 
 import { written } from "./link";
 import type { Label, Link, List, Row } from "./page";
-import { Actions, Shown, Term, To, Unnamed } from "./parts";
+import { Actions, Shown, Term, To, Unnamed, Words } from "./parts";
 
 export function ListPage({ of, title, page, after }: { of: List; title: Label; page: Link; after?: string | undefined }) {
   return (
@@ -28,7 +28,9 @@ export function Table({ of, title }: { of: List; title: Label }) {
       <table>
         <thead>
           <tr>
-            {!named && <th scope="col">{title.text}</th>}
+            {!named && <th scope="col">
+                <Words of={title} />
+              </th>}
             {of.columns.map((c) => (
               <th key={c.name} scope="col">
                 <Term label={c.label} card={c.card} />
@@ -43,10 +45,10 @@ export function Table({ of, title }: { of: List; title: Label }) {
                 <td>
                   {r.link ? (
                     <To link={r.link}>
-                      <Unnamed concept={title} entity={r.entity} />
+                      <Unnamed concept={r.concept} entity={r.entity} />
                     </To>
                   ) : (
-                    <Unnamed concept={title} entity={r.entity} />
+                    <Unnamed concept={r.concept} entity={r.entity} />
                   )}
                 </td>
               )}

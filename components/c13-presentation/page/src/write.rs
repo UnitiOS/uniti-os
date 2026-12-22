@@ -121,6 +121,7 @@ fn rows(l: &List) -> Json {
 fn row(r: &Row) -> Json {
     object([
         ("entity", text(&r.entity)),
+        ("concept", Some(label(&r.concept))),
         ("link", r.link.as_ref().map(link)),
         ("cells", list(&r.cells, cell)),
     ])

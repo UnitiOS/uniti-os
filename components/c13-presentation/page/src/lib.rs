@@ -141,6 +141,9 @@ pub struct List {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub entity: String,
+    /// Its own concept's label, which stands for it where it has no name to
+    /// show (D-289): a view's title does not.
+    pub concept: Label,
     /// The page that shows it whole.
     pub link: Option<Link>,
     /// One for each column, in their order.
