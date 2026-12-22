@@ -4,7 +4,7 @@
 
 import type { Call, Filled } from "./call";
 import { act } from "./doors";
-import { written } from "./link";
+import { read, written } from "./link";
 import { outcome, type Refused } from "./outcome";
 import type { Form, Link } from "./page";
 
@@ -72,10 +72,10 @@ export async function send(here: string, title: string, form: Form, call: Call, 
   if (draft.sent?.sending) return;
   const again = draft.sent !== undefined;
   keep(here, { ...draft, refused: [], sent: { call, title, sending: true, words: "" } });
-  // The address says at once where the person is; the page drawn, only later.
-  const from = location.hash;
   const found = outcome(form, await act(form.action, call), again);
-  const left = location.hash !== from;
+  // The address says where the person is; the page drawn follows it later.
+  const now = read(location.hash)?.link;
+  const left = now === undefined || place(now) !== here;
   if ("recorded" in found) {
     keep(here);
     done(left ? `${title}: ${found.recorded}` : found.recorded, found.to, left);

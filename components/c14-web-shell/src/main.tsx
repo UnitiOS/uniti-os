@@ -67,7 +67,8 @@ function Shell() {
   const done = (words: string, to: Link | undefined, left: boolean) => {
     // Gone on to another page: told there, and moved nowhere.
     if (left && !asking.current) return setShown((was) => was && { ...was, said: words });
-    toSay.current = words;
+    // Two told while one page is read are both said.
+    toSay.current = toSay.current === undefined ? words : `${toSay.current} ${words}`;
     if (left) return;
     // The form is left behind: going back does not lead into it again.
     const next = to ? written({ link: to }) : "#";
