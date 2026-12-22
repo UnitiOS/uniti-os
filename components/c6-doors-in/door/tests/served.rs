@@ -160,34 +160,52 @@ fn a_person_is_recorded_and_read_through_the_doors() {
     );
 
     // A number for an e-mail: carried on, and refused by the write gate,
-    // which names the part at fault. The person it would have made is not
-    // there: said as one closed is.
+    // which names the part at fault, and the person it would have made by
+    // the name the writer gave.
     let other = "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c12";
     let (status, answer) = post(to, RECORD, &budi(other, r#"{"number": "5"}"#));
     assert_eq!((status, at(&answer, &["outcome"])), (200, "rejected"));
-    assert_eq!(
-        at(&answer, &["reasons", "0", "part"]),
-        "uniti-base/system/email"
-    );
-    assert_eq!(at(&answer, &["reasons", "0", "entity", "signal"]), "closed");
+    let part = ["reasons", "0", "part", "address"];
+    assert_eq!(at(&answer, &part), "uniti-base/system/email");
+    assert_eq!(at(&answer, &["reasons", "0", "entity", "new"]), "person");
+    assert_eq!(at(&answer, &["reasons", "0", "entity", "place"]), "1");
+    let unknown = budi(other, email).replace("email", "e_mail");
+    let (_, answer) = post(to, RECORD, &unknown);
+    assert_eq!(at(&answer, &["reasons", "0", "part", "name"]), "e_mail");
 
-    // An act of identity comes from identity alone (F-26).
-    let invite = format!(
-        r#"{{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c13", "entities":
-            {{"invitation": [{{"given": {{"person": {{"entity": "{id}"}}}}}}]}}}}"#
-    );
-    let (_, answer) = post(to, "/api/action/uniti-base/system/invite", &invite);
-    assert_eq!(at(&answer, &["outcome"]), "rejected");
-    assert_eq!(at(&answer, &["reasons", "0", "name"]), "not_confirmed");
+    // An act of identity has no door, and no form (F-26).
+    let invite = r#"{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c13"}"#;
+    let (status, answer) = post(to, "/api/action/uniti-base/system/invite", invite);
+    assert_eq!((status, at(&answer, &["code"])), (400, "not_readable"));
+    let form = r#"{"page": {"model": "uniti-base/system/invite"}}"#;
+    let (status, answer) = post(to, "/api/page", form);
+    assert_eq!((status, at(&answer, &["code"])), (400, "not_readable"));
 
     // No such person, and no such page: one answer.
     let nobody = his.replace(&id, "00000000-0000-4000-8000-000000000001");
     let none = post(to, "/api/page", &nobody);
-    assert_eq!((none.0, at(&none.1, &["code"])), (404, "not_there"));
+    assert_eq!((none.0, at(&none.1, &["code"])), (404, "closed"));
     assert_eq!(
         none,
         post(to, "/api/page", r#"{"page": {"view": "no/such/view"}}"#)
     );
+
+    // What a page has no use for is refused, not passed over.
+    for asked in [
+        format!(r#"{{"page": {{"model": "uniti/party/Person", "on": "{id}"}}, "after": "{id}"}}"#),
+        format!(r#"{{"page": {{"view": "demo/people-views/people", "on": "{id}"}}}}"#),
+    ] {
+        assert_eq!(post(to, "/api/page", &asked).0, 400, "{asked}");
+    }
+
+    // A body that does not arrive whole, and an address that is no text.
+    let head = "host: localhost\r\ncontent-type: application/json\r\nconnection: close\r\n";
+    let cut = format!("POST /api/page HTTP/1.1\r\n{head}transfer-encoding: chunked\r\n\r\nzz\r\n");
+    let (status, _, body) = send(to, &cut);
+    assert!(status == 400 && body.contains("not_readable"), "{body}");
+    let odd = format!("POST /api/action/a/b/%ff HTTP/1.1\r\n{head}content-length: 2\r\n\r\n{{}}");
+    let (status, _, body) = send(to, &odd);
+    assert!(status == 400 && body.contains("not_readable"), "{body}");
 
     // Refused at the door.
     let (status, answer) = post(to, RECORD, r#"{"request_key": "Budi"}"#);

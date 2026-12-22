@@ -83,7 +83,7 @@ where
             Some(EntityIs::Existing) => of.as_ref().is_some_and(|of| c.is_a(concept, of)),
             _ => false,
         });
-        if fits && k.entities.len() == 1 && crate::form::whole(k, Some(entity.as_str())) {
+        if fits && k.entities.len() == 1 && c.has_form(address, Some(entity.as_str())) {
             actions.push(page::Action {
                 part: c.part(address),
                 link: page::Link {

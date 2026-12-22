@@ -30,8 +30,9 @@ fn words(by: &BTreeMap<String, String>, language: &str) -> Option<Json> {
     Some(object([("text", text(w)), ("language", text(other))]))
 }
 
-/// What an answer names of what is recorded: an entity, and the property at
-/// fault where it is one. In the order [`answer`] is told of them.
+/// What an answer names of what is recorded: an entity, and apart from it
+/// the property at fault where there is one, since one may be open and the
+/// other closed. In the order [`answer`] is told of them.
 pub fn mentions(answer: &Answer) -> Vec<(&Id, Option<&str>)> {
     let (reasons, warnings) = match answer {
         Answer::Recorded(r) => (&[][..], &r.warnings[..]),
@@ -50,7 +51,16 @@ pub fn mentions(answer: &Answer) -> Vec<(&Id, Option<&str>)> {
         } => (entity, Some(property.as_str())),
         Warning::OldViolation { entity, .. } => (entity, None),
     });
-    reasons.chain(warnings).collect()
+    let both = reasons.chain(warnings);
+    both.flat_map(|(e, p)| [(e, None), (e, p)]).collect()
+}
+
+/// What the read gate said of one place: whether the entity may be told, and
+/// whether the place in it.
+#[derive(Clone, Copy)]
+struct Open {
+    entity: bool,
+    place: bool,
 }
 
 /// The write gate's answer to a writer (D-98, D-196, point 4), and its HTTP
@@ -58,7 +68,14 @@ pub fn mentions(answer: &Answer) -> Vec<(&Id, Option<&str>)> {
 /// told of it, as the read gate says; one not said is closed.
 pub fn answer(answer: &Answer, open: &[bool], language: &str, request: u64) -> (u16, Json) {
     let mut open = open.iter().copied();
-    let mut next = || open.next().unwrap_or(false);
+    let mut next = || {
+        let entity = open.next().unwrap_or(false);
+        let place = open.next().unwrap_or(false);
+        Open {
+            entity,
+            place: entity && place,
+        }
+    };
     let again = answer.again().map(|a| Json::Text(a.word().to_owned()));
     match answer {
         Answer::Recorded(r) => {
@@ -93,8 +110,8 @@ pub fn answer(answer: &Answer, open: &[bool], language: &str, request: u64) -> (
         Answer::Rejected(r) => {
             let mut reasons = Vec::new();
             for of in &r.reasons {
-                let told = of.entity.is_some() && next();
-                reasons.push(reason(of, told, language));
+                let open = of.entity.as_ref().map(|_| next());
+                reasons.push(reason(of, open, &r.new, language));
             }
             let body = object([
                 ("outcome", text("rejected")),
@@ -143,7 +160,26 @@ fn told(open: bool, what: &str) -> Option<Json> {
     }
 }
 
-fn reason(r: &Reason, open: bool, language: &str) -> Json {
+/// The entity at fault. One the action would have made is told by its name in
+/// the call, and its place among the new ones of that name: it is the
+/// writer's own, and its identifier says nothing to them.
+fn at_fault(e: &Id, open: bool, new: &[(String, Id)]) -> Option<Json> {
+    let Some(n) = new.iter().position(|(_, id)| id == e) else {
+        return told(open, e.as_str());
+    };
+    let name = &new[n].0;
+    let place = new[..=n].iter().filter(|(of, _)| of == name).count();
+    Some(object([
+        ("new", text(name)),
+        ("place", text(place.to_string())),
+    ]))
+}
+
+fn reason(r: &Reason, open: Option<Open>, new: &[(String, Id)], language: &str) -> Json {
+    let open = open.unwrap_or(Open {
+        entity: false,
+        place: false,
+    });
     let (by, name, module) = match &r.by {
         Source::Constraint { address, module } => ("constraint", address.as_str(), Some(module)),
         Source::Rule(rule) => ("rule", *rule, None),
@@ -157,10 +193,15 @@ fn reason(r: &Reason, open: bool, language: &str) -> Json {
         ("again", text(r.again().word())),
         (
             "entity",
-            r.entity.as_ref().and_then(|e| told(open, e.as_str())),
+            r.entity
+                .as_ref()
+                .and_then(|e| at_fault(e, open.entity, new)),
         ),
-        ("at", r.at.as_ref().and_then(|t| told(open, t.as_str()))),
-        ("part", r.part.as_deref().and_then(text)),
+        (
+            "at",
+            r.at.as_ref().and_then(|t| told(open.place, t.as_str())),
+        ),
+        ("part", r.part.as_deref().map(part)),
         ("message", words(&r.message, language)),
         // Its details may hold values: not given.
         (
@@ -170,7 +211,16 @@ fn reason(r: &Reason, open: bool, language: &str) -> Json {
     ])
 }
 
-fn warnings(all: &[Warning], next: &mut impl FnMut() -> bool) -> Option<Json> {
+/// A part at fault: by its name in the call, as a form's input holds it, or
+/// by the address of its property or its kind.
+fn part(p: &str) -> Json {
+    match p.contains('/') {
+        true => object([("address", text(p))]),
+        false => object([("name", text(p))]),
+    }
+}
+
+fn warnings(all: &[Warning], next: &mut impl FnMut() -> Open) -> Option<Json> {
     let mut out = Vec::new();
     for w in all {
         let open = next();
@@ -191,10 +241,10 @@ fn warnings(all: &[Warning], next: &mut impl FnMut() -> bool) -> Option<Json> {
         };
         out.push(object([
             ("code", text(w.word())),
-            ("entity", told(open, entity.as_str())),
-            ("part", property.and_then(text)),
+            ("entity", told(open.entity, entity.as_str())),
+            ("part", property.map(|p| part(p))),
             ("constraint", constraint.and_then(text)),
-            ("at", at.and_then(|t| told(open, t.as_str()))),
+            ("at", at.and_then(|t| told(open.place, t.as_str()))),
         ]));
     }
     Some(Json::List(out))
@@ -202,7 +252,10 @@ fn warnings(all: &[Warning], next: &mut impl FnMut() -> bool) -> Option<Json> {
 
 /// A refusal at the door. A fault carries the request's number (D-240).
 pub fn refused(r: &Refusal, request: u64) -> (u16, Json) {
-    let fault = r.code == crate::Code::SystemError;
+    let fault = matches!(
+        r.code,
+        crate::Code::SystemError | crate::Code::RecordingUnknown
+    );
     let body = object([
         ("outcome", text(if fault { "fault" } else { "refused" })),
         ("code", text(r.code.word())),
@@ -214,12 +267,13 @@ pub fn refused(r: &Refusal, request: u64) -> (u16, Json) {
 }
 
 /// No page at that address, an entity that is not there, and one closed to
-/// the reader: the same answer exactly (D-186, D-198).
-pub fn not_there(why: &str) -> (u16, Json) {
+/// the reader: the same answer exactly, as of one closed (D-186).
+pub fn closed() -> (u16, Json) {
+    let why = "there is no such page, or it is closed to you";
     let body = object([
-        ("outcome", text("not_there")),
-        ("code", text("not_there")),
-        ("again", text("after_change")),
+        ("outcome", text("closed")),
+        ("code", text("closed")),
+        ("again", text("person_needed")),
         ("message", Some(object([("text", text(why))]))),
     ]);
     (404, body)

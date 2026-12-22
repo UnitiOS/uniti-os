@@ -1,7 +1,7 @@
 [package]
 name = "uniti"
 version = "0.0.0"
-description = "The Uniti OS program. It answers its address of health, so that a signed build can be installed and checked, and serves a trial organisation to its own machine."
+description = "The Uniti OS program. It answers its address of health, so that a signed build can be installed and checked, and, built with `trial`, serves a trial organisation to its own machine."
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
@@ -9,10 +9,22 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# A trial has no login (B-14): it is built on a developer's machine, and is
+# never part of a release.
+trial = [
+    "dep:doors-in",
+    "dep:kernel",
+    "dep:model-store",
+    "dep:module-lifecycle",
+    "dep:reactions-and-clock",
+    "dep:read-gate",
+]
+
 [dependencies]
-doors-in = { path = "../components/c6-doors-in/door" }
-kernel = { path = "../components/c1-kernel/door" }
-model-store = { path = "../components/c2-model-store/door" }
-module-lifecycle = { path = "../components/c10-module-lifecycle/door" }
-reactions-and-clock = { path = "../components/c5-reactions-and-clock/door" }
-read-gate = { path = "../components/c12-read-gate/door" }
+doors-in = { path = "../components/c6-doors-in/door", optional = true }
+kernel = { path = "../components/c1-kernel/door", optional = true }
+model-store = { path = "../components/c2-model-store/door", optional = true }
+module-lifecycle = { path = "../components/c10-module-lifecycle/door", optional = true }
+reactions-and-clock = { path = "../components/c5-reactions-and-clock/door", optional = true }
+read-gate = { path = "../components/c12-read-gate/door", optional = true }

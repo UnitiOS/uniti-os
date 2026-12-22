@@ -35,5 +35,6 @@ mod structure;
 pub use answer::{
     Again, Answer, Code, Fault, NotComputable, Reason, Recorded, Rejection, Source, Warning,
 };
+pub use fences::{CONFIRMED, FOUND};
 pub use gate::{After, by_key, identifier, submit};
 pub use sent::{By, Call, Content, Given, One, Part, Sent};

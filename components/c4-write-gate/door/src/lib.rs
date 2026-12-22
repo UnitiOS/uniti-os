@@ -18,6 +18,9 @@ pub use write_gate_check::{
 /// identity's acts, and the birth of a kernel.
 pub mod door_1 {
     pub use write_gate_check::{After, By, Call, Content, Given, One, Part, Sent};
+    /// The kinds no door to the outside is made for: identity's own acts
+    /// (F-26), and the founding, at a birth alone.
+    pub use write_gate_check::{CONFIRMED, FOUND};
 
     use kernel::{Id, Kernel};
     use model_store::ModelStore;

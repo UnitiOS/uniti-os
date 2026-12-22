@@ -151,6 +151,9 @@ impl Reason {
 pub struct Rejection {
     /// The order number of the state it was checked against (D-97).
     pub checked_at: u64,
+    /// The entities it would have made, by their names in the call, in the
+    /// order given: a reason that names one is about what the writer sent.
+    pub new: Vec<(String, Id)>,
     pub reasons: Vec<Reason>,
     pub warnings: Vec<Warning>,
 }

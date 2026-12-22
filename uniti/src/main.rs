@@ -5,8 +5,10 @@
 //! installing by pull can check that a new build runs before keeping it
 //! (implementation guide, *where v1 runs*, D-306 point 3). That answer rests
 //! on the standard library alone. **The components are not served there
-//! before there is a login** (slice 3); [`trial`] tries them on this machine.
+//! before there is a login** (slice 3), and no release holds them: `uniti
+//! trial`, built with the feature `trial`, tries them on a developer's machine.
 
+#[cfg(feature = "trial")]
 mod trial;
 
 use std::io::{Read, Write};
@@ -30,6 +32,7 @@ fn main() {
     let given: Vec<String> = std::env::args().skip(1).collect();
     match given.split_first() {
         None => {}
+        #[cfg(feature = "trial")]
         Some((command, given)) if command == "trial" => {
             if let Err(why) = trial::run(BUILD, given) {
                 eprintln!("uniti: {why}");
@@ -38,7 +41,7 @@ fn main() {
             return;
         }
         Some((command, _)) => {
-            eprintln!("uniti: no command {command:?}; there is: trial");
+            eprintln!("uniti: no command {command:?}");
             std::process::exit(2);
         }
     }
