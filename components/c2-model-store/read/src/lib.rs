@@ -105,9 +105,14 @@ pub fn read(doc: &Json) -> (Module, Vec<Finding>) {
                 if !written::name(prop) {
                     c.bad("formula.1", format!("not written as a name: {prop:?}"));
                 }
-                let q = c.object(a, &["required"], &[])?;
+                let q = c.object(a, &["required", "title"], &[])?;
+                let title = q.flag(c, "title");
+                if title {
+                    c.used.insert("title");
+                }
                 Some(Applies {
                     required: q.flag(c, "required"),
+                    title,
                 })
             })
         })
