@@ -15,9 +15,9 @@ pub mod door_1 {
     pub use presentation_compose::{Asked, Error};
     /// The page description: the contract with what renders a page (F-35).
     pub use presentation_page::{
-        Action, Address, Body, Card, Cell, Choice, Code, Detail, Entry, FORM, Field, Form, Frame,
-        Group, Input, Kind, Label, Link, List, Page, Part, Reference, Related, Row, Signal, Times,
-        Title, Value,
+        Action, Address, Body, Card, Cell, Choice, Code, Detail, Entity, Entry, FORM, Field, Form,
+        Frame, Group, Input, Kind, Label, Link, List, Page, Part, Reference, Related, Row, Signal,
+        Times, Title, Value,
     };
 
     use std::fmt::Display;

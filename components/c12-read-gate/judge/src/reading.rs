@@ -492,6 +492,35 @@ where
     Ok(judged.err())
 }
 
+/// Of what an answer to a writer names — an entity, or one property of it —,
+/// whether this reader may be told of it (D-98, point 4): one that does not
+/// exist is as one closed (D-186), so an entity an action refused would have
+/// made is not told either.
+pub fn told<S>(
+    at: (&Kernel, &ModelStore),
+    from: (&S, &Clock),
+    asked: &Asked<'_>,
+    of: &[(&Id, Option<&str>)],
+) -> Result<Vec<bool>, Error>
+where
+    S: SetResolver<Kernel>,
+    S::Error: Display,
+{
+    let Some(request) = Request::new(at, from, asked)? else {
+        return Ok(vec![false; of.len()]);
+    };
+    let mut out = Vec::new();
+    for (entity, property) in of {
+        let concepts = request.concepts(entity)?;
+        let judged = match property {
+            None => request.judge.there(entity, &concepts)?,
+            Some(p) => request.judge.open(entity, &concepts, p)?,
+        };
+        out.push(judged.is_ok());
+    }
+    Ok(out)
+}
+
 /// What of the model itself a reader is told (D-82, point 7), as far as
 /// slice 2 of stage 1: the words of cards, and the set they are of.
 #[derive(Clone, Debug, PartialEq)]
@@ -503,6 +532,7 @@ pub struct Model {
     pub at: Option<String>,
     /// By address; a card not told is not in it.
     pub words: BTreeMap<String, CardWords>,
+    pub scope: Scope,
 }
 
 /// **The model itself, through the meta view**, by the defaults of D-82,
@@ -526,6 +556,7 @@ where
         set: None,
         at: None,
         words: BTreeMap::new(),
+        scope: Scope::AsFarAsYouMaySee,
     };
     let Some(request) = Request::new(at, from, asked)? else {
         return Ok(out);

@@ -123,6 +123,7 @@ fn page(page: Link, title: &str, body: Body) -> Page {
                 known: at.into(),
                 now: true,
             },
+            scope: label("As far as you may see."),
             navigation: vec![
                 module("uniti/party", "Party", vec![people]),
                 module("demo/people-views", "People", vec![view]),
@@ -231,6 +232,7 @@ fn generated_detail() -> Page {
 fn generated_form() -> Page {
     let input = |part, given: &str, required| Input {
         part,
+        entity: "person".into(),
         given: given.into(),
         kind: Kind::Text,
         required,
@@ -239,6 +241,11 @@ fn generated_form() -> Page {
     };
     let form = Form {
         action: RECORD.into(),
+        entities: vec![Entity {
+            name: "person".into(),
+            on: None,
+        }],
+        reason_required: false,
         groups: vec![Group {
             part: from_card(person()),
             items: vec![input(name(), "name", true), input(email(), "email", false)],
@@ -372,6 +379,7 @@ fn the_seven_types_of_value_are_told_apart() {
 
         let input = Input {
             part: name(),
+            entity: "person".into(),
             given: "x".into(),
             kind,
             required: false,
@@ -380,6 +388,8 @@ fn the_seven_types_of_value_are_told_apart() {
         };
         let form = Form {
             action: RECORD.into(),
+            entities: vec![],
+            reason_required: false,
             groups: vec![Group {
                 part: name(),
                 items: vec![input],

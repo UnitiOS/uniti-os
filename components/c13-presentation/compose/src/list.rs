@@ -35,8 +35,9 @@ pub(crate) fn recorded_alone(base: &Base, concept: &str) -> bool {
     base.kinds.keys().any(|k| records_alone(base, k, concept))
 }
 
-/// The generated base's list of a concept. Its columns, a heuristic: the
-/// title, then what has one value — the required first, or asked when one
+/// The generated base's list of a concept. **A personal property is never a
+/// column but the title** (D-267, D-289); nor is one whose card does not say.
+/// The rest of its columns, a heuristic: the title, then what has one value — the required first, or asked when one
 /// is recorded, then the concept's own module's — up to four.
 pub(crate) fn of_concept<S>(
     c: &mut Composer<'_, '_, S>,
@@ -53,7 +54,10 @@ where
         .properties
         .iter()
         .filter(|p| {
-            !p.computed && !p.of.as_ref().is_some_and(|t| t.many) && !chosen.contains(&p.address)
+            p.personal == Some(false)
+                && !p.computed
+                && !p.of.as_ref().is_some_and(|t| t.many)
+                && !chosen.contains(&p.address)
         })
         .collect();
     // What is required first — of the concept, or when one is recorded —,
@@ -81,6 +85,7 @@ where
         .kinds
         .keys()
         .filter(|k| records_alone(&c.base, k, concept))
+        .filter(|k| crate::form::whole(&c.base.kinds[*k], None))
         .map(|k| page::Action {
             part: c.part(k),
             link: page::Link {
@@ -118,8 +123,7 @@ where
         })
         .collect();
     let properties: Vec<String> = columns.iter().map(|col| col.property.clone()).collect();
-    let title = view.label.as_ref().and_then(|l| c.pick(l));
-    let title = title.unwrap_or_else(|| c.label(address));
+    let title = c.label(address);
     let list = rows(c, concept, &properties, parts, after)?;
     Ok((title, page::Body::List(list)))
 }

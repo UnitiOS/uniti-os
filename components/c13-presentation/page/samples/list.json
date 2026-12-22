@@ -5,6 +5,7 @@
     "title": {"text": "Person"},
     "language": "en",
     "times": {"valid": "2026-12-20T09:00:00+07:00", "known": "2026-12-20T09:00:00+07:00", "now": true},
+    "scope": {"text": "As far as you may see."},
     "navigation": [
       {
         "name": "uniti/party",

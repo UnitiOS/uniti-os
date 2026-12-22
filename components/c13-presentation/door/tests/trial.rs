@@ -9,7 +9,9 @@ use kernel::{Id, Kernel, Value, door_9};
 use model_store::ModelStore;
 use module_lifecycle::door_2::{Born, Founding, trial};
 use module_lifecycle::{Sets, start};
-use presentation::door_1::{Address, Asked, Body, Cell, Kind, Link, Page, Value as Shown, compose};
+use presentation::door_1::{
+    Address, Asked, Body, Cell, Error, Kind, Link, Page, Value as Shown, compose,
+};
 use reactions_and_clock::door_1 as the_clock;
 use read_gate::Releases;
 use write_gate::Answer;
@@ -138,6 +140,13 @@ impl Trial {
     }
 
     fn page(&mut self, reader: &Id, to: Address, on: Option<&Id>) -> Page {
+        let page = self.asked(reader, to, on).expect("a page");
+        // Every page is written as the shell is sent it.
+        let _ = page.to_json();
+        page
+    }
+
+    fn asked(&mut self, reader: &Id, to: Address, on: Option<&Id>) -> Result<Page, Error> {
         let link = Link {
             to,
             on: on.map(|id| id.as_str().to_owned()),
@@ -149,16 +158,12 @@ impl Trial {
             language: "en",
         };
         let clock = the_clock::set(NINE + 120);
-        let page = compose(
+        compose(
             (&self.kernel, self.graph),
             (&self.sets, &clock),
             &mut self.releases,
             &asked,
         )
-        .expect("a page");
-        // Every page is written as the shell is sent it.
-        let _ = page.to_json();
-        page
     }
 }
 
@@ -183,9 +188,12 @@ fn a_page_is_composed_from_what_the_modules_say() {
         panic!("{page:?}")
     };
     assert_eq!(page.frame.title.text, "Person");
-    assert_eq!(list.columns[0].name, "uniti-base/system/person_name");
-    let names: Vec<String> = list.rows.iter().map(|r| texts(&r.cells[0])).collect();
-    assert!(names.contains(&"Budi".to_owned()), "{names:?}");
+    // Nothing personal is a column nobody asked for (D-267); and a person
+    // has no title yet, so each is shown by its identifier (D-289, F-49).
+    let columns: Vec<&str> = list.columns.iter().map(|c| c.name.as_str()).collect();
+    assert!(columns.is_empty(), "{columns:?}");
+    assert!(list.rows.iter().any(|r| r.entity == budi.as_str()));
+    assert_eq!(page.frame.scope.text, "As far as you may see.");
     let actions: Vec<&str> = list.actions.iter().map(|a| a.part.name.as_str()).collect();
     assert_eq!(actions, ["uniti-base/system/record_person"]);
     let navigation: Vec<&str> = page
@@ -223,13 +231,35 @@ fn a_page_is_composed_from_what_the_modules_say() {
     assert_eq!(texts(&row.cells[0]), "Budi");
     assert_eq!(texts(&row.cells[1]), "budi@nusantara.example");
 
-    // Budi's detail: his name in the head.
+    // Budi's detail: every property, his name and e-mail among them.
     let page = t.page(&sari, Address::Model(PERSON.into()), Some(&budi));
     let Body::Detail(detail) = &page.body else {
         panic!("{page:?}")
     };
-    assert_eq!(page.frame.title.text, "Budi");
-    assert_eq!(texts(&detail.head[0].cell), "Budi");
+    assert_eq!(page.frame.title.text, "Person");
+    let fields = detail.sections.iter().flat_map(|s| s.items.iter());
+    let shown: Vec<String> = fields.map(|f| texts(&f.cell)).collect();
+    assert!(shown.contains(&"Budi".to_owned()), "{shown:?}");
+    assert!(
+        shown.contains(&"budi@nusantara.example".to_owned()),
+        "{shown:?}"
+    );
+    // What is offered is a form this build shows whole, and it opens.
+    let offered: Vec<Address> = detail.actions.iter().map(|a| a.link.to.clone()).collect();
+    assert!(!offered.is_empty());
+    for kind in offered {
+        let page = t.page(&sari, kind, Some(&budi));
+        let Body::Form(form) = &page.body else {
+            panic!("{page:?}")
+        };
+        assert_eq!(form.entities[0].on.as_deref(), Some(budi.as_str()));
+    }
+
+    // An organisation is named by its title.
+    let organisation = t.born.organisation.clone();
+    let its = Address::Model("uniti-base/system/Organisation".into());
+    let page = t.page(&sari, its, Some(&organisation));
+    assert_eq!(page.frame.title.text, "PT Nusantara Sejahtera");
 
     // The form of "record a person": the name first, required.
     let kind = Address::Model("uniti-base/system/record_person".into());
@@ -244,6 +274,16 @@ fn a_page_is_composed_from_what_the_modules_say() {
         .collect();
     assert_eq!(inputs, [("name", true), ("email", false)]);
     assert!(matches!(form.groups[0].items[0].kind, Kind::Text));
+
+    // A form that would leave out what the kind needs is refused: whom to
+    // make a member, and of what; which setting to change.
+    for kind in ["permissions/add_member", "system/change_setting"] {
+        let to = Address::Model(format!("uniti-base/{kind}"));
+        assert!(
+            matches!(t.asked(&sari, to, None), Err(Error::NotBuilt)),
+            "{kind}"
+        );
+    }
 
     // One who is no one there sees nobody.
     let nobody = Id::parse("00000000-0000-4000-8000-000000000001").expect("an identifier");

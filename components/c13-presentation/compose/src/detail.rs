@@ -49,8 +49,8 @@ where
     let naming = c.naming(concept);
     if let Some(t) = &naming {
         let cell = c.cell(e.properties.get(t))?;
-        if let page::Cell::Values(page::Value::Text(text), _) = &cell {
-            title = crate::words(text);
+        if let page::Title::Text(text) = c.title(e.properties.get(t))? {
+            title = crate::words(&text);
         }
         head.push(page::Field {
             part: c.part(t),
@@ -83,7 +83,7 @@ where
             Some(EntityIs::Existing) => of.as_ref().is_some_and(|of| c.is_a(concept, of)),
             _ => false,
         });
-        if fits && k.entities.len() == 1 {
+        if fits && k.entities.len() == 1 && crate::form::whole(k, Some(entity.as_str())) {
             actions.push(page::Action {
                 part: c.part(address),
                 link: page::Link {

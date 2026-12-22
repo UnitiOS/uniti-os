@@ -23,7 +23,6 @@ pub type Words = BTreeMap<String, String>;
 pub struct LinkedView {
     pub module: String,
     pub label: Option<Words>,
-    pub help: Option<Words>,
     pub body: ViewBody,
 }
 
@@ -158,6 +157,10 @@ fn words(l: &mut Linker, m: &Module, path: &str, x: Option<&Json>) -> Option<Wor
     };
     let mut out = Words::new();
     for (language, text) in parts {
+        if !shared::written::language(language) {
+            let why = format!("not a language code of BCP 47: {language:?}");
+            l.bad(m, path, "VALUE-11", why);
+        }
         match text.as_text() {
             Some(t) => {
                 out.insert(language.clone(), t.to_owned());
@@ -166,6 +169,32 @@ fn words(l: &mut Linker, m: &Module, path: &str, x: Option<&Json>) -> Option<Wor
         }
     }
     Some(out)
+}
+
+/// The parts every card may have, on a view: words by language are checked
+/// here, since the card is kept as written until stage 7.
+fn common_parts(l: &mut Linker, m: &Module, path: &str, parts: &[(String, Json)]) {
+    for (k, x) in parts {
+        let at = format!("{path}.{k}");
+        match k.as_str() {
+            "definition" => {
+                words(l, m, &at, Some(x));
+            }
+            "includes" | "excludes" | "note" => {
+                let texts = |x: &Json| matches!(x, Json::List(of) if of.iter().all(|t| t.as_text().is_some()));
+                let good = x.as_object().is_some_and(|by| {
+                    by.iter()
+                        .all(|(language, of)| shared::written::language(language) && texts(of))
+                });
+                if !good {
+                    let why = format!("{k}: lists of texts by language");
+                    l.bad(m, &at, "module.8", why);
+                }
+            }
+            "bridges" | "clauses" => not_built(l, m, &at, &format!("{k:?} of a view")),
+            _ => {}
+        }
+    }
 }
 
 fn not_built(l: &mut Linker, m: &Module, path: &str, what: &str) {
@@ -191,7 +220,10 @@ fn view(
         }
     }
     let label = words(l, m, &format!("{path}.label"), get(parts, "label"));
-    let help = words(l, m, &format!("{path}.help"), get(parts, "help"));
+    common_parts(l, m, path, parts);
+    if get(parts, "help").is_some() {
+        not_built(l, m, &format!("{path}.help"), "the help of a view");
+    }
     let Some(pattern) = get(parts, "pattern").and_then(Json::as_text) else {
         l.bad(m, path, "view.1", "a view names its pattern".to_owned());
         return None;
@@ -201,9 +233,15 @@ fn view(
         l.bad(m, &format!("{path}.pattern"), "view.1", why);
         return None;
     };
-    let given = get(parts, "regions")
-        .and_then(Json::as_object)
-        .unwrap_or(&[]);
+    let given = match get(parts, "regions").map(Json::as_object) {
+        Some(Some(regions)) => regions,
+        Some(None) => {
+            let why = "the regions are an object, each by its name".to_owned();
+            l.bad(m, &format!("{path}.regions"), "module.8", why);
+            return None;
+        }
+        None => &[],
+    };
     for (region, _) in given {
         if !regions.contains(&region.as_str()) {
             let why = format!("{region:?} is no region of the pattern {pattern}");
@@ -236,6 +274,11 @@ fn view(
             return None;
         }
         Some(s) => match s.get("concept").and_then(Json::as_text) {
+            Some(_) if s.as_object().is_some_and(|of| of.len() > 1) => {
+                let why = "a subject by its concept says nothing more".to_owned();
+                l.bad(m, &at, "module.8", why);
+                return None;
+            }
             Some(c) => l.resolve_as(m, &at, c, Kind::Concept, "view.3")?,
             None => {
                 l.bad(
@@ -286,7 +329,6 @@ fn view(
     Some(LinkedView {
         module: m.address.clone().unwrap_or_default(),
         label,
-        help,
         body: ViewBody::List { concept, columns },
     })
 }
