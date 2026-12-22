@@ -101,6 +101,7 @@ enum Asked {
         making: Making,
         invitation: String,
         login: String,
+        owner: String,
     },
 }
 
@@ -122,14 +123,14 @@ fn fault<E>(what: &'static str) -> impl FnOnce(E) -> Refused {
 
 const LOGINS: &str = "identity: the store of logins";
 
-/// The device's handle of a login: its own identifier, as bytes.
-fn handle(login: &str) -> Option<[u8; 16]> {
+/// The handle a device is given for an owner, as bytes.
+fn handle(owner: &str) -> Option<[u8; 16]> {
     let mut out = [0; 16];
-    if login.len() != 32 || !login.is_ascii() {
+    if owner.len() != 32 || !owner.is_ascii() {
         return None;
     }
     for (i, byte) in out.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&login[2 * i..2 * i + 2], 16).ok()?;
+        *byte = u8::from_str_radix(&owner[2 * i..2 * i + 2], 16).ok()?;
     }
     Some(out)
 }
@@ -215,14 +216,16 @@ impl People {
             return Err(Refused::NotRecognised);
         };
         let whose = self.site.whose(answer);
-        let (login, credential) = whose.map_err(|_| Refused::NotReadable)?;
-        let login = written(login);
+        let (owner, credential) = whose.map_err(|_| Refused::NotReadable)?;
+        let owner = written(owner);
+        let login = self.logins.owner(&owner).map_err(fault(LOGINS))?;
+        let login = login.ok_or(Refused::NotRecognised)?;
         let wait = self.logins.held_back(&login, now).map_err(fault(LOGINS))?;
         if let Some(wait) = wait {
             return Err(Refused::Slowed(wait));
         }
         self.settle(with, Some(&login))?;
-        let key = self.logins.key(&login, &credential);
+        let key = self.logins.key(&owner, &credential);
         let proved = match key.map_err(fault(LOGINS))? {
             Some(key) => self.site.shown(answer, showing, &key).ok(),
             None => None,
@@ -254,8 +257,7 @@ impl People {
     ) -> Result<Question, Refused> {
         let invited = self.logins.invited(secret, now).map_err(fault(LOGINS))?;
         let login = invited.ok_or(Refused::NotRecognised)?.login;
-        // One made before, not known to be recorded: known first. A device
-        // puts a second passkey of a login in place of its first.
+        // One made before, not known to be recorded: known first.
         self.settle(with, Some(&login))?;
         let invited = self.logins.invited(secret, now).map_err(fault(LOGINS))?;
         invited.ok_or(Refused::NotRecognised)?;
@@ -270,8 +272,9 @@ impl People {
         let name = door_8::name(at, (with.sets, with.clock), with.releases, &reading);
         let name = name.map_err(fault("identity: the name a device shows"))?;
         let has = self.logins.credentials(&login).map_err(fault(LOGINS))?;
+        let owner = identity_logins::opaque().map_err(fault(LOGINS))?;
         let whose = Whose {
-            login: handle(&login).ok_or(Refused::Fault(LOGINS))?,
+            owner: handle(&owner).ok_or(Refused::Fault(LOGINS))?,
             name: name.as_deref().unwrap_or("Your login"),
             has: &has,
         };
@@ -281,6 +284,7 @@ impl People {
             making,
             invitation: secret.to_owned(),
             login,
+            owner,
         };
         self.keep(ask, asked, now)
     }
@@ -298,6 +302,7 @@ impl People {
             making,
             invitation,
             login,
+            owner,
         } = asked
         else {
             return Err(Refused::NotRecognised);
@@ -316,6 +321,7 @@ impl People {
         let waiting = Waiting {
             handle: identity_logins::opaque().map_err(fault(LOGINS))?,
             login: login.clone(),
+            owner,
             credential: made.credential,
             key: made.key,
             request_key: request_key.as_str().to_owned(),
