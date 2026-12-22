@@ -2,11 +2,12 @@
  *  time it is read at, what it ranges over, and the navigation. */
 
 import { useId, useSyncExternalStore, type ReactNode } from "react";
+import { all, waiting, watch as watchDrafts } from "./drafts";
 import { written } from "./link";
 import type { Entry, Frame, Group } from "./page";
 import { Language, time, To, Words } from "./parts";
 
-export function Framed({ of, said, children }: { of: Frame; said?: Said | undefined; children: ReactNode }) {
+export function Framed({ of, said, children }: { of: Frame; said?: string | undefined; children: ReactNode }) {
   return (
     <Language value={of.language}>
       <a
@@ -31,7 +32,7 @@ export function Framed({ of, said, children }: { of: Frame; said?: Said | undefi
               <time dateTime={of.times.known}>{time(of.times.known, of.language)}</time>. <Words of={of.scope} />
             </p>
           </header>
-          <Telling of={said} />
+          <Telling said={said} here={written({ link: of.page })} />
           {children}
         </main>
       </div>
@@ -39,20 +40,19 @@ export function Framed({ of, said, children }: { of: Frame; said?: Said | undefi
   );
 }
 
-/** Said once: what became of a form, and where it waits. */
-export type Said = { words: string; form?: string | undefined };
-
-export function Telling({ of }: { of?: Said | undefined }) {
+/** What became of a form, said once; and of those that wait, until each is
+ *  settled. */
+export function Telling({ said, here }: { said?: string | undefined; here?: string | undefined }) {
+  const forms = waiting(useSyncExternalStore(watchDrafts, all, all), here);
   return (
-    <p role="status" className="said">
-      {of?.words}
-      {of?.form !== undefined && (
-        <>
-          {" "}
-          <a href={of.form}>Open the form</a>
-        </>
-      )}
-    </p>
+    <div role="status" className="said">
+      {said !== undefined && <p>{said}</p>}
+      {forms.map((f) => (
+        <p key={f.form}>
+          {f.words} <a href={f.form}>Open the form</a>
+        </p>
+      ))}
+    </div>
   );
 }
 
