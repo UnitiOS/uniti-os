@@ -7,7 +7,7 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 
-use doors_in::{Error, Opened, Trial, start};
+use doors_in::{Error, Opened, Shell, Trial, start};
 use kernel::door_9;
 use shared::json::Json;
 
@@ -59,6 +59,12 @@ fn nusantara() -> Trial {
         founder: "Sari Wulandari".into(),
         email: Some("sari@nusantara.example".into()),
         application: "demo/trial@v1".into(),
+        shell: Shell {
+            page: b"<!doctype html>".into(),
+            script: b"0".into(),
+            style: b"a{}".into(),
+            icon: b"<svg/>".into(),
+        },
     }
 }
 
@@ -123,6 +129,20 @@ fn a_person_is_recorded_and_read_through_the_doors() {
     let (status, head, body) = get("/health", "localhost");
     assert_eq!((status, body.as_str()), (200, "ok 7\n"));
     assert!(head.contains("content-security-policy: default-src 'none'"));
+
+    // The shell's files, and the page a person begins at.
+    let (status, head, body) = get("/", "localhost");
+    assert_eq!((status, body.as_str()), (200, "<!doctype html>"));
+    assert!(head.contains("content-type: text/html") && head.contains("content-security-policy"));
+    let (status, head, _) = get("/shell/main.js", "localhost");
+    assert!(
+        status == 200 && head.contains("content-type: text/javascript"),
+        "{head}"
+    );
+    assert_eq!(get("/shell/../component.toml", "localhost").0, 400);
+    let (status, page) = post(to, "/api/page", "{}");
+    let begins = ["frame", "page", "model"];
+    assert_eq!((status, at(&page, &begins)), (200, "uniti/party/Person"));
 
     // Recorded; the same key again: the first result, and one Budi.
     let key = "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11";

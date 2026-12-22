@@ -20,6 +20,7 @@ echo "== tests";        cargo test --workspace --features uniti/trial --locked
 echo "== libraries";    "$BIN/cargo-deny" --locked check
 echo "== manifests";    python3 -m unittest discover -q -s tools/manifest-check
                        python3 tools/manifest-check/check.py
+echo "== web shell";    scripts/ci/shell.sh
 echo "== notices";      scripts/ci/notices.sh --features trial >/dev/null
 echo "== shell scripts"
 for script in scripts/*.sh scripts/ci/*.sh deploy/*.sh deploy/uniti-update keys/*.sh; do

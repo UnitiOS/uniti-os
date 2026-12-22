@@ -58,6 +58,7 @@ where
     let kind = c.base.kinds[address].clone();
     // The entity acted on is there for the reader, and is what the kind acts
     // on; one that is not is as one closed (D-186).
+    let mut shown = None;
     if let Some(on) = on {
         let on = Id::parse(on).ok_or(Error::NotThere)?;
         let found = release::one(c.at, c.from, c.releases, &c.read, &on, Some(&[]))?;
@@ -71,6 +72,7 @@ where
         if !fits {
             return Err(Error::NotThere);
         }
+        shown = Some(c.reference(&on)?);
     }
     let mut groups: Vec<(usize, String, page::Group<page::Input>)> = Vec::new();
     for (entity, (concept, is)) in &kind.entities {
@@ -108,9 +110,7 @@ where
             .iter()
             .map(|(name, (_, is))| page::Entity {
                 name: name.clone(),
-                on: on
-                    .filter(|_| *is == Some(EntityIs::Existing))
-                    .map(str::to_owned),
+                on: shown.clone().filter(|_| *is == Some(EntityIs::Existing)),
             })
             .collect(),
         reason_required: kind.reason_required,

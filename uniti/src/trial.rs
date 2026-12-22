@@ -1,4 +1,4 @@
-//! `uniti trial <new folder> <folder of modules>...` — **a trial
+//! `uniti trial <new folder> <the shell, built> <folder of modules>...` — **a trial
 //! organisation on this machine** (B-13): what the modules say, tried as a
 //! person meets it, before there is a login. Opens every component in a
 //! folder of its own, and hands them to the doors in, which found the
@@ -7,27 +7,43 @@
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 
-use doors_in::{Opened, Trial};
+use doors_in::{Opened, Shell, Trial};
 
 /// Where a trial listens unless `UNITI_LISTEN` says otherwise.
 const DEFAULT_LISTEN: &str = "127.0.0.1:8081";
 
 /// The example organisation of the guide.
-fn nusantara() -> Trial {
+fn nusantara(shell: Shell) -> Trial {
     Trial {
         organisation: "PT Nusantara Sejahtera".into(),
         time_zone: "+07:00".into(),
         founder: "Sari Wulandari".into(),
         email: Some("sari@nusantara.example".into()),
         application: "demo/trial@v1".into(),
+        shell,
     }
 }
 
 /// Serves until the program is stopped; or says why it does not.
 pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
-    let (folder, modules) = match given {
-        [folder, modules @ ..] if !modules.is_empty() => (Path::new(folder), modules),
-        _ => return Err("uniti trial <new folder> <folder of modules>...".into()),
+    let (folder, shell, modules) = match given {
+        [folder, shell, modules @ ..] if !modules.is_empty() => {
+            (Path::new(folder), Path::new(shell), modules)
+        }
+        _ => {
+            let how = "uniti trial <new folder> <the shell, built> <folder of modules>...";
+            return Err(how.into());
+        }
+    };
+    let file = |name: &str| {
+        let path = shell.join(name);
+        std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let shell = Shell {
+        page: file("index.html")?,
+        script: file("main.js")?,
+        style: file("shell.css")?,
+        icon: file("icon.svg")?,
     };
     // Never into a folder that holds something: a trial starts from nothing.
     std::fs::create_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
@@ -59,7 +75,7 @@ pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
     let address = std::env::var("UNITI_LISTEN").unwrap_or_else(|_| DEFAULT_LISTEN.to_owned());
     let listener = TcpListener::bind(&address);
     let listener = listener.map_err(|e| format!("cannot listen on {address}: {e}"))?;
-    let of = nusantara();
+    let of = nusantara(shell);
     eprintln!("uniti: build {build}, a trial of {}", of.organisation);
     eprintln!("uniti: whoever opens it is taken for {}", of.founder);
     doors_in::start::trial(listener, build, opened, &of).map_err(|e| e.to_string())

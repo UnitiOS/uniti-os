@@ -9,7 +9,7 @@
 //! being for messages from outside (stage 4). The doors to outside parties
 //! are not numbered: [`start`] serves them over the network.
 
-pub use doors_in_http::{Error, Opened, Trial};
+pub use doors_in_http::{Error, Opened, Shell, Trial};
 
 /// **The program's alone**, when it starts (B-4).
 pub mod start {

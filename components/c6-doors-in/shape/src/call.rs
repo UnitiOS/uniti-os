@@ -13,7 +13,8 @@ use crate::{Refusal, unread};
 /// A request for a page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Asked {
-    pub page: Link,
+    /// None: the page a person begins at.
+    pub page: Option<Link>,
     /// The page of a list: the last entity of the page before.
     pub after: Option<Id>,
 }
@@ -128,11 +129,18 @@ fn part(j: &Json) -> Result<Part, Refusal> {
 }
 
 /// A request for a page (D-291, D-368): the page's own link, as every page
-/// names it, and which part of a list.
+/// names it, and which part of a list. With no `page`, the one a person
+/// begins at.
 pub fn page(body: &[u8]) -> Result<Asked, Refusal> {
     let j = json(body)?;
     object(&j, "a request for a page", &["page", "after"])?;
-    let link = j.get("page").ok_or_else(|| unread("`page` is missing"))?;
+    let after = text(&j, "after")?.map(entity).transpose()?;
+    let Some(link) = j.get("page") else {
+        return match after {
+            None => Ok(Asked { page: None, after }),
+            Some(_) => Err(unread("`after` is of a `page` named")),
+        };
+    };
     object(link, "`page`", &["model", "view", "on"])?;
     let to = match (text(link, "model")?, text(link, "view")?) {
         (Some(a), None) => Address::Model(a.to_owned()),
@@ -141,11 +149,11 @@ pub fn page(body: &[u8]) -> Result<Asked, Refusal> {
     };
     let on = text(link, "on")?;
     Ok(Asked {
-        page: Link {
+        page: Some(Link {
             to,
             on: on.map(entity).transpose()?.map(|id| id.as_str().to_owned()),
-        },
-        after: text(&j, "after")?.map(entity).transpose()?,
+        }),
+        after,
     })
 }
 
@@ -202,10 +210,14 @@ mod tests {
     #[test]
     fn a_page_is_asked_for_by_its_link() {
         let asked = page(br#"{"page": {"model": "uniti/x/Y"}}"#).expect("read");
-        assert_eq!(asked.page.to, Address::Model("uniti/x/Y".into()));
+        assert_eq!(
+            asked.page.expect("a link").to,
+            Address::Model("uniti/x/Y".into())
+        );
+        assert_eq!(page(b"{}").expect("read").page, None);
         for body in [
-            r#"{}"#,
             r#"{"page": {}}"#,
+            r#"{"after": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11"}"#,
             r#"{"page": {"model": "a", "view": "b"}}"#,
             r#"{"page": {"model": "a", "on": "Budi"}}"#,
             r#"{"page": {"model": "a"}, "reader": "x"}"#,

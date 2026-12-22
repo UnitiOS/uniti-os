@@ -1,0 +1,25 @@
+# The manifest of C14 — Web shell (D-323 – D-325; its format D-394).
+# Checked against the code in CI by tools/manifest-check.
+
+role = "Shows pages to people in the browser."
+specification = "specification/spec/3-components/c14-web-shell.md"
+
+# The crossing it judges: facts-in, model-in, meaning-out, or none (I-B4).
+judges = "none"
+
+# The content addresses it relies on (D-84): none, and there is never one.
+# What a page says of a module comes in the page.
+addresses = []
+
+# It offers no door. It is a client of the doors in as any other (I-B5), and
+# asks the paths of the server that gave it its page: those doors have no
+# number, and it uses no code of the server's.
+[[uses]]
+component = "c6-doors-in"
+doors = []
+
+# Its reach outside the process; an empty list means none.
+[reach]
+files = []
+tables = []
+network = []

@@ -12,12 +12,12 @@ use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
-use axum::routing::{get, post};
+use axum::routing::{MethodRouter, get, post};
 use doors_in_shape::{Code, Refusal, refused};
 use shared::canonical::canonical;
 use shared::json::Json;
 
-use crate::{Answered, Behind};
+use crate::{Answered, Behind, Shell};
 
 /// The body of a request (D-199).
 const MOST: usize = 10 * 1024 * 1024;
@@ -29,7 +29,12 @@ struct Edge {
     requests: AtomicU64,
 }
 
-pub fn serve(listener: TcpListener, build: &'static str, behind: Behind) -> std::io::Result<()> {
+pub fn serve(
+    listener: TcpListener,
+    build: &'static str,
+    behind: Behind,
+    shell: &Shell,
+) -> std::io::Result<()> {
     let edge = Arc::new(Edge {
         build,
         behind: Mutex::new(behind),
@@ -37,6 +42,10 @@ pub fn serve(listener: TcpListener, build: &'static str, behind: Behind) -> std:
     });
     let doors = Router::new()
         .route("/health", get(health))
+        .route("/", file("text/html; charset=utf-8", &shell.page))
+        .route("/shell/main.js", file("text/javascript", &shell.script))
+        .route("/shell/shell.css", file("text/css", &shell.style))
+        .route("/shell/icon.svg", file("image/svg+xml", &shell.icon))
         .route("/api/page", post(page))
         .route("/api/action/{owner}/{module}/{kind}", post(action))
         .fallback(no_door)
@@ -130,6 +139,17 @@ fn respond((status, body): (u16, Json)) -> Response {
     let kind = HeaderValue::from_static("application/json");
     response.headers_mut().insert(header::CONTENT_TYPE, kind);
     response
+}
+
+/// A file of the shell, as it was built.
+fn file(kind: &'static str, content: &[u8]) -> MethodRouter<Arc<Edge>> {
+    let content = Bytes::copy_from_slice(content);
+    get(move || async move {
+        let mut response = Response::new(Body::from(content));
+        let kind = HeaderValue::from_static(kind);
+        response.headers_mut().insert(header::CONTENT_TYPE, kind);
+        response
+    })
 }
 
 async fn health(State(edge): State<Arc<Edge>>) -> String {

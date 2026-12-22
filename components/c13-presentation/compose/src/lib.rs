@@ -45,7 +45,8 @@ pub struct Asked<'a> {
     /// Recognised by identity, carried by the doors in; never from the
     /// request.
     pub reader: &'a Id,
-    pub page: &'a page::Link,
+    /// None: where a person begins — the first page of their navigation.
+    pub page: Option<&'a page::Link>,
     /// The page of a list: the last entity of the page before.
     pub after: Option<&'a Id>,
     /// The language the reader reads in (D-225).
@@ -141,22 +142,29 @@ where
         no_door: asked.no_door,
     };
     c.words = c.all_words()?;
-    let (page::Address::Model(address) | page::Address::View(address)) = &asked.page.to;
+    let navigation = c.navigation();
+    let first_page = || navigation.first()?.items.first().map(|e| &e.link);
+    let page = asked
+        .page
+        .or_else(first_page)
+        .ok_or(Error::NotThere)?
+        .clone();
+    let (page::Address::Model(address) | page::Address::View(address)) = &page.to;
     if !c.told(address) {
         return Err(Error::NotThere);
     }
     // Before anything is read: what is refused releases nothing.
-    let list = match &asked.page.to {
-        page::Address::Model(a) => c.base.concepts.contains_key(a) && asked.page.on.is_none(),
+    let list = match &page.to {
+        page::Address::Model(a) => c.base.concepts.contains_key(a) && page.on.is_none(),
         page::Address::View(_) => true,
     };
     if asked.after.is_some() && !list {
         return Err(Error::NotAsked("`after` is of a list"));
     }
-    let (title, body) = match &asked.page.to {
+    let (title, body) = match &page.to {
         page::Address::Model(address) => {
             if c.base.concepts.contains_key(address) {
-                match &asked.page.on {
+                match &page.on {
                     Some(entity) => {
                         let entity = Id::parse(entity).ok_or(Error::NotThere)?;
                         detail::detail(&mut c, address, &entity)?
@@ -164,13 +172,13 @@ where
                     None => list::of_concept(&mut c, address, asked.after)?,
                 }
             } else if c.base.kinds.contains_key(address) {
-                form::form(&mut c, address, asked.page.on.as_deref())?
+                form::form(&mut c, address, page.on.as_deref())?
             } else {
                 return Err(Error::NotThere);
             }
         }
         page::Address::View(address) => {
-            if asked.page.on.is_some() {
+            if page.on.is_some() {
                 return Err(Error::NotAsked("a view of a list is `on` nothing"));
             }
             let view = c.views.get(address).cloned().ok_or(Error::NotThere)?;
@@ -178,7 +186,7 @@ where
         }
     };
     let frame = page::Frame {
-        page: asked.page.clone(),
+        page,
         title,
         language: asked.language.to_owned(),
         times: page::Times {
@@ -189,7 +197,7 @@ where
         scope: match first.scope {
             release::Scope::AsFarAsYouMaySee => words("As far as you may see."),
         },
-        navigation: c.navigation(),
+        navigation,
     };
     Ok(page::Page { frame, body })
 }
@@ -310,7 +318,9 @@ where
     /// The navigation by default (the generated base, point 6): the lists
     /// of concepts grouped by module, then the views of the view modules,
     /// grouped by module. Which concepts, a heuristic: those a kind of
-    /// action records one at a time.
+    /// action records one at a time. **The modules with a list a person may
+    /// add to come first**, so that the first entry — the page opened first
+    /// (D-375) — is none that only the system fills.
     fn navigation(&self) -> Vec<page::Group<page::Entry>> {
         let mut groups: BTreeMap<&str, Vec<page::Entry>> = BTreeMap::new();
         for (address, c) in &self.base.concepts {
@@ -345,7 +355,15 @@ where
                 items,
             }
         };
+        let filled = |e: &page::Entry| match &e.link.to {
+            page::Address::Model(concept) => {
+                let mut kinds = self.base.kinds.keys();
+                kinds.any(|k| list::records_alone(&self.base, k, concept) && self.has_form(k, None))
+            }
+            page::Address::View(_) => false,
+        };
         let mut out: Vec<page::Group<page::Entry>> = groups.into_iter().map(group).collect();
+        out.sort_by_key(|g| !g.items.iter().any(filled));
         out.extend(views.into_iter().map(group));
         out
     }
@@ -455,7 +473,7 @@ where
     }
 
     /// Another entity, by its title (D-289), read as the reader.
-    fn reference(&mut self, id: &Id) -> Result<page::Reference, Error> {
+    pub(crate) fn reference(&mut self, id: &Id) -> Result<page::Reference, Error> {
         if !self.titles.contains_key(id) {
             let found = release::one(self.at, self.from, self.releases, &self.read, id, Some(&[]))?;
             let (address, concept, title) = match found.of {

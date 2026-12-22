@@ -160,7 +160,8 @@ fn form(f: &Form) -> Json {
 fn entity(e: &Entity) -> Json {
     object([
         ("name", text(&e.name)),
-        ("on", e.on.as_deref().and_then(text)),
+        ("on", e.on.as_ref().and_then(|r| text(&r.entity))),
+        ("shown", e.on.as_ref().map(reference)),
     ])
 }
 
