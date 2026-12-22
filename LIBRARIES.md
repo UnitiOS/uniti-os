@@ -32,7 +32,7 @@ Kept as files in `components/c14-web-shell/.yarn/`, each checked by the fingerpr
 |---|---|---|---|---|---|---|
 | `react`, `react-dom` | 19.3.1 | MIT | The React Foundation | C14 | The web shell is of TypeScript and React (D-301) | — |
 | `esbuild` — **builds only** | 0.28.2 | MIT | Evan Wallace | C14 | One tool makes the files the browser reads (B-12). Its program for Linux is a package of its own; the script that would replace a file at installing is not run, and not needed | Vite |
-| `typescript`, taken as `tsc` — **checks only** | 6.0.3 | Apache-2.0 | Microsoft | C14 | Checks the types (B-12) | Version 7 ([B-15](docs/decisions.md)) |
+| `typescript`, taken as `tsc` — **checks only** | 6.0.3 | Apache-2.0; text in it under CC-BY-4.0, the W3C licence, and an older Unicode licence, **accepted for this tool alone** ([B-16](docs/decisions.md)) | Microsoft | C14 | Checks the types (B-12) | Version 7 ([B-15](docs/decisions.md)) |
 | `@types/react`, `@types/react-dom` — **checks only** | 19.3.4, 19.3.0 | MIT | DefinitelyTyped | C14 | What React's parts take, for the checker | — |
 
 **Pulled in by them:** `scheduler` 0.28.0 (by `react-dom`, in the browser too); `@esbuild/linux-x64` 0.28.2; `csstype` 3.2.4.
