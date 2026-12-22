@@ -15,9 +15,11 @@
 //! is remembered as long as it lives**: one shown later than that is held by
 //! two, and the session ends.
 //!
-//! **A clock that is wrong** changes nothing of what is kept: an invitation
-//! or a session is refused while the clock is further from it than it lives,
-//! either way, so a clock set back lets it live at most as long again.
+//! **A clock that is wrong** ends no invitation: one is refused while the
+//! clock is further from when it was made than it lives, either way. A
+//! session is refused in the same way while the clock is behind, and ends
+//! where it is ahead, which costs a new login. A clock set back lets either
+//! live at most as long again.
 
 use std::path::Path;
 
@@ -356,7 +358,10 @@ impl Logins {
         let Some((id, login, made, since, used, until)) = found.optional()? else {
             return Ok(None);
         };
-        if until.is_some_and(|until| now > until) || now >= used + IDLE || now >= since + SESSION {
+        // The one before is judged by its distance from now, either way: a clock
+        // set back opens it no longer.
+        let late = until.is_some_and(|until| (now - (until - LATE)).abs() > LATE);
+        if late || now >= used + IDLE || now >= since + SESSION {
             self.0.execute("DELETE FROM session WHERE id = ?1", [id])?;
             return Ok(None);
         }
@@ -515,7 +520,18 @@ mod tests {
     }
 
     #[test]
-    fn a_clock_wrong_for_a_moment_ends_nothing() {
+    fn a_clock_set_back_opens_no_value_of_before() {
+        let (mut l, sari) = logins("back");
+        let first = l.begin(&sari, DAY).expect("a session");
+        let second = l.session(&first, DAY + VALUE).expect("read");
+        let second = second.and_then(|s| s.renewed).expect("a new value");
+        let back = DAY + VALUE - 11 * 60 * 60;
+        assert_eq!(l.session(&first, back), Ok(None));
+        assert_eq!(l.session(&second, back), Ok(None), "two hold it");
+    }
+
+    #[test]
+    fn a_clock_behind_for_a_moment_ends_nothing() {
         let (mut l, sari) = logins("clock");
         let now = 50 * 365 * DAY;
         let secret = l.invite(&sari, "invitation 1", now).expect("invited");
