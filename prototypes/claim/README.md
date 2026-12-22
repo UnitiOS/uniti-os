@@ -16,3 +16,5 @@ What it shows, from the specification of [C13](../../specification/spec/3-compon
 | "As we knew it on …" | The two times (D-101, D-254) |
 
 The strip at the top belongs to the example, not to Uniti.
+
+The system's owner, 23 December 2026: fairly right, as long as nothing behind it breaks the concept. It guides stage 7; the look of each page is still judged when it is built.
