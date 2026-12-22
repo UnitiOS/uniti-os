@@ -115,6 +115,8 @@ So far (2a, 2b). On purpose, each refused until it is built, never passed over â
 | A form's first values, and the units a number is given in | Stage 3 |
 | A trial is a test kernel on the local machine, never the preview's server: there is no login yet, and whoever reaches it is its founder | Slice 3 |
 | **Before a door opens to the outside:** the limits of rate and of the number of connections, and the time a caller may take â€” a slow one is waited for without end | Slice 3 |
+| **Not kept yet:** after a fault behind the doors an action is answered "not known whether recorded, wait", and only starting the program again helps: it does not open the kernel again by itself ([F-32](docs/findings.md)) | Slice 3, before a door opens to the outside |
+| Which of several new entities of one name a missing or misplaced part belongs to: a refusal of the call's form names the part alone. No kind takes several yet | The first kind that does |
 | The description of the doors generated from the modules; a kind that does not exist is refused by the write gate, not at the door | Slice 4 |
 
 ### The review of 16 December 2026
