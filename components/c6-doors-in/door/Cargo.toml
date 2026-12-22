@@ -10,3 +10,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doors-in-http = { path = "../http" }
+
+[dev-dependencies]
+kernel = { path = "../../c1-kernel/door" }
+model-store = { path = "../../c2-model-store/door" }
+module-lifecycle = { path = "../../c10-module-lifecycle/door" }
+reactions-and-clock = { path = "../../c5-reactions-and-clock/door" }
+read-gate = { path = "../../c12-read-gate/door" }
+shared = { path = "../../../shared" }

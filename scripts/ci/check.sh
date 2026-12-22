@@ -20,8 +20,9 @@ echo "== tests";        cargo test --workspace --locked
 echo "== libraries";    "$BIN/cargo-deny" --locked check
 echo "== manifests";    python3 -m unittest discover -q -s tools/manifest-check
                        python3 tools/manifest-check/check.py
+echo "== notices";      scripts/ci/notices.sh >/dev/null
 echo "== shell scripts"
-for script in scripts/ci/*.sh deploy/*.sh deploy/uniti-update keys/*.sh; do
+for script in scripts/*.sh scripts/ci/*.sh deploy/*.sh deploy/uniti-update keys/*.sh; do
     bash -n "$script"
 done
 echo "== all checks passed"

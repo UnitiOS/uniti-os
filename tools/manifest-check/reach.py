@@ -14,7 +14,7 @@ from rust_source import Source
 # is here: one added says what it reaches when it is reviewed.
 LIBRARIES: dict[str, tuple[str, ...]] = {
     "sha2": (), "unicode-normalization": (), "num-bigint": (), "num-integer": (),
-    "rusqlite": ("tables",),
+    "rusqlite": ("tables",), "axum": ("network",), "tokio": ("network",),
 }
 KINDS = ("files", "tables", "network")
 # What of the standard library reaches outside.

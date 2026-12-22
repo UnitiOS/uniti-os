@@ -1,11 +1,13 @@
 //! The Uniti OS program.
 //!
-//! In stage 0 it does one thing: it answers its address of health with the
-//! number of its build, so that installing by pull can check that a new build
-//! runs before keeping it (implementation guide, *where v1 runs*, D-306 point 3).
-//! The components of the specification enter from stage 1.
-//!
-//! It uses the standard library only: stage 0 brings in no library.
+//! Started with nothing said, as on the preview's server, it does one thing:
+//! it answers its address of health with the number of its build, so that
+//! installing by pull can check that a new build runs before keeping it
+//! (implementation guide, *where v1 runs*, D-306 point 3). That answer rests
+//! on the standard library alone. **The components are not served there
+//! before there is a login** (slice 3); [`trial`] tries them on this machine.
+
+mod trial;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -25,6 +27,21 @@ const DEFAULT_LISTEN: &str = "127.0.0.1:8080";
 const MAX_REQUEST: usize = 8 * 1024;
 
 fn main() {
+    let given: Vec<String> = std::env::args().skip(1).collect();
+    match given.split_first() {
+        None => {}
+        Some((command, given)) if command == "trial" => {
+            if let Err(why) = trial::run(BUILD, given) {
+                eprintln!("uniti: {why}");
+                std::process::exit(1);
+            }
+            return;
+        }
+        Some((command, _)) => {
+            eprintln!("uniti: no command {command:?}; there is: trial");
+            std::process::exit(2);
+        }
+    }
     let address = std::env::var("UNITI_LISTEN").unwrap_or_else(|_| DEFAULT_LISTEN.to_owned());
     let listener = match TcpListener::bind(&address) {
         Ok(listener) => listener,

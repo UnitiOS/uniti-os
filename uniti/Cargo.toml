@@ -1,10 +1,18 @@
 [package]
 name = "uniti"
 version = "0.0.0"
-description = "The Uniti OS program. In stage 0 it only answers its address of health, so that a signed build can be installed and checked."
+description = "The Uniti OS program. It answers its address of health, so that a signed build can be installed and checked, and serves a trial organisation to its own machine."
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+doors-in = { path = "../components/c6-doors-in/door" }
+kernel = { path = "../components/c1-kernel/door" }
+model-store = { path = "../components/c2-model-store/door" }
+module-lifecycle = { path = "../components/c10-module-lifecycle/door" }
+reactions-and-clock = { path = "../components/c5-reactions-and-clock/door" }
+read-gate = { path = "../components/c12-read-gate/door" }
