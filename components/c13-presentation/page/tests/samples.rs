@@ -15,6 +15,7 @@ const RECORD: &str = "uniti-base/system/record_person";
 /// A view module of the sample alone.
 const PEOPLE: &str = "demo/people-views/people";
 const BUDI: &str = "5f0c1f0e-3a52-4d0b-9a53-0b6f7c1d2e3f";
+const SARI: &str = "2c7e4b19-0d3a-4e58-b6f1-7a8c9d0e1f2a";
 const SITI: &str = "9b2d7a44-6c1e-4f7a-8d90-1e2f3a4b5c6d";
 
 fn label(text: &str) -> Label {
@@ -116,6 +117,12 @@ fn page(page: Link, title: &str, body: Body) -> Page {
     Page {
         frame: Frame {
             page,
+            reader: Reference {
+                entity: SARI.into(),
+                concept: label("Person"),
+                title: Title::Text("Sari Wulandari".into()),
+                link: Some(one(SARI)),
+            },
             title: label(title),
             language: "en".into(),
             times: Times {

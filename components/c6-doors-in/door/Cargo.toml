@@ -13,9 +13,12 @@ workspace = true
 doors-in-http = { path = "../http" }
 
 [dev-dependencies]
+identity = { path = "../../c7-identity/door" }
 kernel = { path = "../../c1-kernel/door" }
 model-store = { path = "../../c2-model-store/door" }
 module-lifecycle = { path = "../../c10-module-lifecycle/door" }
 reactions-and-clock = { path = "../../c5-reactions-and-clock/door" }
+p256 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
 read-gate = { path = "../../c12-read-gate/door" }
 shared = { path = "../../../shared" }
+serde_json = "1"

@@ -1,14 +1,19 @@
-//! **The doors in, over the network** (slice 2 of stage 1, B-6): a trial
-//! organisation is served on this machine; Sari records Budi by a request,
-//! and reads him on a page; what may not come in is refused, and what may
-//! not be told is not.
+//! **The doors in, over the network** (slices 2 and 3 of stage 1, B-6): a
+//! trial organisation is served on this machine; Sari makes a passkey with
+//! her invitation, and logs in; she records Budi by a request, and reads him
+//! on a page; what may not come in is refused, and what may not be told is
+//! not.
+
+#[path = "../../../c7-identity/passkey/tests/device.rs"]
+mod device;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 
-use doors_in::{Error, Opened, Shell, Trial, start};
-use kernel::door_9;
+use device::Device;
+use doors_in::{Error, Opened, Shell, start};
+use identity::{Pages, door_13};
 use shared::json::Json;
 
 /// The birth package, the trial's own modules, and the standard's
@@ -33,7 +38,8 @@ fn documents() -> Option<Vec<String>> {
     Some(out)
 }
 
-fn opened(name: &str, kind: door_9::Kind) -> Option<Opened> {
+/// The organisation founded, and its founder's invitation.
+fn opened(name: &str, port: u16) -> Option<(Opened, String)> {
     let documents = documents()?;
     let at = std::env::temp_dir().join(format!("uniti-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&at);
@@ -41,31 +47,54 @@ fn opened(name: &str, kind: door_9::Kind) -> Option<Opened> {
     let graph: &'static _ = Box::leak(Box::new(graph));
     let all: Vec<&str> = documents.iter().map(String::as_str).collect();
     module_lifecycle::start::bring_in(graph, &all).expect("stored");
-    let kernel = door_9::birth(&at.join("kernel"), kind, "+00:00").expect("a kernel");
-    let releases = read_gate::start::releases(&kernel).expect("the record of releases");
-    Some(Opened {
-        kernel,
+    let sets = module_lifecycle::start::sets(graph);
+    let clock = reactions_and_clock::start::clock();
+    let address = format!("http://localhost:{port}");
+    let pages = Pages {
+        page: b"<!doctype html>login".into(),
+        script: b"1".into(),
+        style: b"b{}".into(),
+    };
+    let mut people = identity::start::open(&at, &address, pages).expect("the logins");
+    let founding = door_13::Founding {
+        name: "PT Nusantara Sejahtera".into(),
+        time_zone: "+07:00".into(),
+        founder_name: "Sari Wulandari".into(),
+        founder_email: Some("sari@nusantara.example".into()),
+        shell: format!("{address}/"),
+    };
+    let of = (graph, &sets, &clock);
+    let kernel = at.join("kernel");
+    let founded = door_13::trial(&mut people, &kernel, of, &founding, "demo/trial@v1");
+    let founded = founded.expect("founded");
+    let releases = read_gate::start::releases(&founded.kernel).expect("the record of releases");
+    let opened = Opened {
+        kernel: founded.kernel,
         graph,
-        sets: module_lifecycle::start::sets(graph),
-        clock: reactions_and_clock::start::clock(),
+        sets,
+        clock,
         releases,
-    })
+        people,
+    };
+    Some((opened, founded.invitation))
 }
 
-fn nusantara() -> Trial {
-    Trial {
-        organisation: "PT Nusantara Sejahtera".into(),
-        time_zone: "+07:00".into(),
-        founder: "Sari Wulandari".into(),
-        email: Some("sari@nusantara.example".into()),
-        application: "demo/trial@v1".into(),
-        shell: Shell {
-            page: b"<!doctype html>".into(),
-            script: b"0".into(),
-            style: b"a{}".into(),
-            icon: b"<svg/>".into(),
-        },
+fn shell() -> Shell {
+    Shell {
+        page: b"<!doctype html>".into(),
+        script: b"0".into(),
+        style: b"a{}".into(),
+        icon: b"<svg/>".into(),
     }
+}
+
+/// Served until the tests end; where, and the founder's invitation.
+fn served(name: &str) -> Option<(SocketAddr, String)> {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let to = listener.local_addr().expect("an address");
+    let (opened, invitation) = opened(name, to.port())?;
+    std::thread::spawn(move || start::trial(listener, "7", opened, &shell()).expect("served"));
+    Some((to, invitation))
 }
 
 /// The status, the head, and the body of the answer to one request.
@@ -79,18 +108,60 @@ fn send(to: SocketAddr, request: &str) -> (u16, String, String) {
     (status.expect("a status"), head.to_owned(), body.to_owned())
 }
 
-fn post(to: SocketAddr, path: &str, body: &str) -> (u16, Json) {
+/// A browser of the page itself, with the session it keeps, if any, and what
+/// more it says; and the session it is given.
+fn browser(
+    to: SocketAddr,
+    (path, body): (&str, &str),
+    session: Option<&str>,
+    more: &str,
+) -> (u16, Json, Option<String>) {
+    let port = to.port();
+    let cookie = session.map(|v| format!("cookie: uniti_{port}={v}\r\n"));
     let request = format!(
-        "POST {path} HTTP/1.1\r\nhost: localhost:{}\r\ncontent-type: application/json\r\n\
-         content-length: {}\r\nconnection: close\r\n\r\n{body}",
-        to.port(),
-        body.len()
+        "POST {path} HTTP/1.1\r\nhost: localhost:{port}\r\norigin: http://localhost:{port}\r\n\
+         content-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n{}{more}\r\n\
+         {body}",
+        body.len(),
+        cookie.unwrap_or_default(),
     );
-    let (status, _, body) = send(to, &request);
-    (
-        status,
-        shared::json::read(&body).expect("the system's JSON"),
-    )
+    let (status, head, body) = send(to, &request);
+    let given = head.lines().find_map(|l| l.strip_prefix("set-cookie: "));
+    let given = given.map(|c| {
+        assert!(
+            c.contains("HttpOnly") && c.contains("SameSite=Strict"),
+            "{c}"
+        );
+        let value = c.split(';').next().and_then(|c| c.split_once('='));
+        value.expect("a value").1.to_owned()
+    });
+    let body = shared::json::read(&body).expect("the system's JSON");
+    (status, body, given)
+}
+
+/// The answer of a device, to a question of the login page.
+fn answered(question: &Json, answer: &str) -> String {
+    let parts = [
+        ("question", at(question, &["question"])),
+        ("answer", answer),
+    ];
+    let parts = parts.map(|(k, v)| (k.to_owned(), Json::Text(v.to_owned())));
+    let body = shared::canonical::canonical(&Json::Object(parts.into()));
+    String::from_utf8(body).expect("text")
+}
+
+/// Sari makes a passkey with her invitation: her device, and her session.
+fn joined(to: SocketAddr, invitation: &str) -> (Device, String) {
+    let mut phone = Device::new(1, &format!("http://localhost:{}", to.port()));
+    let shown = format!(r#"{{"invitation": "{invitation}"}}"#);
+    let (status, asked, _) = browser(to, ("/login/invited", &shown), None, "");
+    assert_eq!(status, 200, "{asked:?}");
+    assert!(at(&asked, &["ask"]).contains("Sari Wulandari"));
+    let made = phone.make(at(&asked, &["ask"]));
+    let made = answered(&asked, &made);
+    let (status, told, session) = browser(to, ("/login/register", &made), None, "");
+    assert_eq!((status, at(&told, &["outcome"])), (200, "logged_in"));
+    (phone, session.expect("a session"))
 }
 
 fn at<'j>(j: &'j Json, path: &[&str]) -> &'j str {
@@ -113,14 +184,14 @@ fn budi(key: &str, email: &str) -> String {
 
 #[test]
 fn a_person_is_recorded_and_read_through_the_doors() {
-    let Some(opened) = opened("served", door_9::Kind::Test) else {
+    let Some((to, invitation)) = served("served") else {
         return;
     };
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
-    let to = listener.local_addr().expect("an address");
-    std::thread::spawn(move || {
-        start::trial(listener, "7", opened, &nusantara()).expect("served");
-    });
+    let (_, session) = joined(to, &invitation);
+    let post = |to, path: &str, body: &str| {
+        let (status, body, _) = browser(to, (path, body), Some(&session), "");
+        (status, body)
+    };
 
     let get = |path: &str, host: &str| {
         let head = format!("GET {path} HTTP/1.1\r\nhost: {host}\r\nconnection: close\r\n\r\n");
@@ -143,6 +214,8 @@ fn a_person_is_recorded_and_read_through_the_doors() {
     let (status, page) = post(to, "/api/page", "{}");
     let begins = ["frame", "page", "model"];
     assert_eq!((status, at(&page, &begins)), (200, "uniti/party/Person"));
+    let who = ["frame", "reader", "title"];
+    assert_eq!(at(&page, &who), "Sari Wulandari");
 
     // Recorded; the same key again: the first result, and one Budi.
     let key = "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11";
@@ -236,16 +309,122 @@ fn a_person_is_recorded_and_read_through_the_doors() {
 }
 
 #[test]
-fn a_trial_is_served_to_this_machine_and_in_a_test_kernel_alone() {
-    let Some(of) = opened("network", door_9::Kind::Test) else {
+fn a_person_comes_in_with_an_invitation_then_with_a_passkey() {
+    let Some((to, invitation)) = served("login") else {
         return;
     };
-    let everyone = TcpListener::bind("0.0.0.0:0").expect("a port");
-    let served = start::trial(everyone, "7", of, &nusantara());
-    assert!(matches!(served, Err(Error::NotThisMachine)), "{served:?}");
+    let say =
+        |path: &str, body: &str, session: Option<&str>| browser(to, (path, body), session, "");
+    let code =
+        |(status, body, _): &(u16, Json, Option<String>)| (*status, at(body, &["code"]).to_owned());
+    let nobody = (401, "not_recognised".to_owned());
 
-    let of = opened("main", door_9::Kind::Main).expect("the documents are there");
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
-    let served = start::trial(listener, "7", of, &nusantara());
-    assert!(matches!(served, Err(Error::NotBorn(_))), "{served:?}");
+    // Nobody is logged in: nothing is told, and nothing is done.
+    for session in [None, Some("made up")] {
+        for path in ["/api/page", RECORD] {
+            assert_eq!(code(&say(path, "{}", session)), nobody);
+        }
+    }
+    let wrong = say("/login/invited", r#"{"invitation": "guessed"}"#, None);
+    assert_eq!(code(&wrong), nobody);
+
+    let (phone, first) = joined(to, &invitation);
+    assert_eq!(say("/api/page", "{}", Some(&first)).0, 200);
+    // The invitation is used once.
+    let shown = format!(r#"{{"invitation": "{invitation}"}}"#);
+    assert_eq!(code(&say("/login/invited", &shown, None)), nobody);
+
+    // The passkey logs in, and each question is answered once.
+    let asked = say("/login/ask", "{}", None).1;
+    let answer = answered(&asked, &phone.show(at(&asked, &["ask"])));
+    let (status, _, second) = say("/login/answer", &answer, None);
+    let second = second.expect("a session");
+    assert_eq!((status, second == first), (200, false));
+    assert_eq!(code(&say("/login/answer", &answer, None)), nobody);
+
+    // Logging out ends this session at once, and no other.
+    let (status, told, kept) = say("/login/out", "{}", Some(&second));
+    assert_eq!((status, at(&told, &["outcome"])), (200, "logged_out"));
+    assert_eq!(kept.as_deref(), Some(""));
+    assert_eq!(code(&say("/api/page", "{}", Some(&second))), nobody);
+    let (_, page, _) = say("/api/page", "{}", Some(&first));
+    let sari = at(&page, &["frame", "reader", "entity"]).to_owned();
+
+    // A page drawn for another person is not carried out as Sari.
+    let sends = |person: &str, email: &str| {
+        let key = "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11";
+        let body = budi(key, email);
+        let person = format!("uniti-person: {person}\r\n");
+        browser(to, (RECORD, &body), Some(&first), &person)
+    };
+    let email = r#"{"text": "budi@nusantara.example"}"#;
+    let other = "00000000-0000-4000-8000-000000000001";
+    assert_eq!(code(&sends(other, email)), nobody);
+    assert_eq!(at(&sends(&sari, email).1, &["outcome"]), "recorded");
+
+    // Another's passkey, with Sari's handle: from the third on, slowed.
+    let mut thief = Device::new(2, &phone.origin);
+    thief.user = phone.user.clone();
+    let tries = |device: &Device| {
+        let asked = say("/login/ask", "{}", None).1;
+        let answer = answered(&asked, &device.show(at(&asked, &["ask"])));
+        say("/login/answer", &answer, None)
+    };
+    for _ in 0..3 {
+        assert_eq!(code(&tries(&thief)), nobody);
+    }
+    let slowed = tries(&thief);
+    assert!([(429, "slowed".to_owned()), nobody.clone()].contains(&code(&slowed)));
+    // Never locked: after the wait, she comes in.
+    let again = (0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        tries(&phone).0 == 200
+    });
+    assert!(again, "her own passkey is slowed, never locked");
+}
+
+#[test]
+fn another_site_reaches_nothing_with_a_session() {
+    let Some((to, invitation)) = served("site") else {
+        return;
+    };
+    let (_, session) = joined(to, &invitation);
+    let port = to.port();
+    let from = |origin: &str| {
+        let request = format!(
+            "POST /api/page HTTP/1.1\r\nhost: localhost:{port}\r\n{origin}\
+             cookie: uniti_{port}={session}\r\ncontent-type: application/json\r\n\
+             content-length: 2\r\nconnection: close\r\n\r\n{{}}"
+        );
+        send(to, &request).0
+    };
+    assert_eq!(from(&format!("origin: http://localhost:{port}\r\n")), 200);
+    assert_eq!(from("origin: http://localhost:1\r\n"), 401);
+    assert_eq!(from("origin: https://evil.example\r\n"), 401);
+    assert_eq!(from(""), 401, "a browser says where it comes from");
+
+    // The machine's number is no name a passkey can be bound to.
+    let get = |path: &str, host: &str| {
+        send(
+            to,
+            &format!("GET {path} HTTP/1.1\r\nhost: {host}\r\nconnection: close\r\n\r\n"),
+        )
+    };
+    let (status, head, _) = get("/login", &format!("127.0.0.1:{port}"));
+    assert_eq!(status, 307);
+    assert!(head.contains(&format!("location: http://localhost:{port}/login")));
+    let (status, head, body) = get("/login", &format!("localhost:{port}"));
+    assert_eq!((status, body.as_str()), (200, "<!doctype html>login"));
+    assert!(head.contains("frame-ancestors 'none'"));
+}
+
+#[test]
+fn a_trial_is_served_to_this_machine_alone() {
+    let everyone = TcpListener::bind("0.0.0.0:0").expect("a port");
+    let port = everyone.local_addr().expect("an address").port();
+    let Some((of, _)) = opened("network", port) else {
+        return;
+    };
+    let served = start::trial(everyone, "7", of, &shell());
+    assert!(matches!(served, Err(Error::NotThisMachine)), "{served:?}");
 }

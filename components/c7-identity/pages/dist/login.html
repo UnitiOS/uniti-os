@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Log in — Uniti OS</title>
+    <link rel="icon" href="/shell/icon.svg" />
+    <link rel="stylesheet" href="/login/login.css" />
+    <script type="module" src="/login/login.js"></script>
+  </head>
+  <body>
+    <main>
+      <p class="whose">Uniti OS</p>
+      <section id="log-in" hidden>
+        <h1>Log in</h1>
+        <p>Use the passkey you made on this device, or on your phone or security key. There is no password.</p>
+        <button type="button" id="show">Log in with a passkey</button>
+      </section>
+      <section id="invited" hidden>
+        <h1>Make your passkey</h1>
+        <p>You were invited to log in here. A passkey is a key this device keeps for you, and opens with your fingerprint, your face, or its screen lock. There is no password to remember, and nothing to give away.</p>
+        <button type="button" id="make">Make a passkey</button>
+        <p class="soft">The invitation works once, within 72 hours of being made.</p>
+      </section>
+      <p id="said" role="status"></p>
+      <noscript><p>This page needs JavaScript.</p></noscript>
+    </main>
+  </body>
+</html>

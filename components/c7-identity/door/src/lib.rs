@@ -6,3 +6,119 @@
 //! Specification: `specification/spec/3-components/c7-identity.md`, "Its doors".
 //! Each door is a public module `door_<number>`, numbered as in that table,
 //! and listed in `component.toml` (D-324, D-394).
+
+pub use identity_people::{Pages, Question, Refused, With};
+
+/// Those who come to one organisation.
+pub struct People(identity_people::People);
+
+/// **The program's alone**, when it starts (B-4).
+pub mod start {
+    use std::path::Path;
+
+    use crate::{Pages, People, Refused, With};
+
+    /// The logins kept in the organisation's `folder`, for the address its
+    /// people reach it at, as `http://localhost:8081`: the one their passkeys
+    /// are bound to.
+    pub fn open(folder: &Path, address: &str, pages: Pages) -> Result<People, String> {
+        identity_people::People::open(folder, address, pages).map(People)
+    }
+
+    /// Before anyone comes: what a crash broke off is carried out (D-344).
+    pub fn catch_up(people: &mut People, with: &mut With<'_>) -> Result<(), Refused> {
+        people.0.catch_up(with)
+    }
+}
+
+/// **Door 1 — recognise a request** (D-172, D-343), as far as slice 3 of
+/// stage 1: a person's session, from the browser → the person, in the kernel
+/// asked. `now`: the instant the request came. Called by the doors in (C6).
+pub mod door_1 {
+    pub use identity_people::Recognised;
+
+    use crate::{People, Refused};
+
+    pub fn recognise(people: &mut People, session: &str, now: i64) -> Result<Recognised, Refused> {
+        people.0.recognise(session, now)
+    }
+}
+
+/// **Door 8 — the login page** (D-174, D-199): its files; a passkey asked
+/// for, and shown → a session, its value told once; and logging out. Carried
+/// by the doors in (C6).
+pub mod door_8 {
+    use crate::{Pages, People, Question, Refused};
+
+    pub fn pages(people: &People) -> &Pages {
+        people.0.pages()
+    }
+
+    pub fn ask(people: &mut People, now: i64) -> Result<Question, Refused> {
+        people.0.ask(now)
+    }
+
+    pub fn answer(
+        people: &mut People,
+        question: &str,
+        answer: &str,
+        now: i64,
+    ) -> Result<String, Refused> {
+        people.0.answer(question, answer, now)
+    }
+
+    pub fn out(people: &mut People, session: &str) -> Result<(), Refused> {
+        people.0.out(session)
+    }
+}
+
+/// **Door 10 — registering a passkey** (D-176, D-343), from an invitation →
+/// a question to the browser; its answer → the passkey registered, and a
+/// session begun. Carried by the doors in (C6). *Not yet:* adding one.
+pub mod door_10 {
+    use crate::{People, Question, Refused, With};
+
+    pub fn invited(
+        people: &mut People,
+        with: &mut With<'_>,
+        invitation: &str,
+        now: i64,
+    ) -> Result<Question, Refused> {
+        people.0.invited(with, invitation, now)
+    }
+
+    /// `answered`: the question's number, and what the browser gave.
+    pub fn register(
+        people: &mut People,
+        with: &mut With<'_>,
+        answered: (&str, &str),
+        now: i64,
+    ) -> Result<String, Refused> {
+        people.0.register(with, answered, now)
+    }
+}
+
+/// **Door 13 — found an organisation** (D-345, D-354, D-364): by the
+/// operator, a command on the server. *Not yet:* any but a trial (B-13).
+pub mod door_13 {
+    pub use identity_people::{Founded, Founding, NotFounded};
+
+    use std::path::Path;
+
+    use model_store::ModelStore;
+    use module_lifecycle::Sets;
+    use reactions_and_clock::Clock;
+
+    use crate::People;
+
+    /// A trial organisation, its test kernel made in `at`.
+    pub fn trial(
+        people: &mut People,
+        at: &Path,
+        of: (&ModelStore, &Sets<'_>, &Clock),
+        founding: &Founding,
+        application: &str,
+    ) -> Result<Founded, NotFounded> {
+        identity_people::trial(&mut people.0, at, of, founding, application)
+    }
+}

@@ -2,6 +2,7 @@
   "form": "1",
   "frame": {
     "page": {"view": "demo/people-views/people"},
+    "reader": {"concept": {"text": "Person"}, "entity": "2c7e4b19-0d3a-4e58-b6f1-7a8c9d0e1f2a", "link": {"model": "uniti/party/Person", "on": "2c7e4b19-0d3a-4e58-b6f1-7a8c9d0e1f2a"}, "title": "Sari Wulandari"},
     "title": {"text": "Colleagues"},
     "language": "en",
     "times": {"valid": "2026-12-20T09:00:00+07:00", "known": "2026-12-20T09:00:00+07:00", "now": true},

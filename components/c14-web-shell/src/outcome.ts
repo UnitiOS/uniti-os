@@ -7,15 +7,16 @@ import type { Answer, Told, Warning } from "./doors";
 import type { Form, Label, Link } from "./page";
 
 /** Of what was refused, the input it marks, by its key, and why. */
-export type Refused = { at?: string; words: Label }[];
+export type Refused = { at?: string; words: Label; login?: true }[];
 
 export type Outcome =
   | { recorded: string; to?: Link | undefined }
   | { refused: Refused }
   /** It may be recorded: only the very same is sent again. */
-  | { unknown: string };
+  | { unknown: string; login?: true };
 
 const WAIT = "Wait a little, then send it again as it is: it will not be recorded twice.";
+const NOBODY = "You are no longer logged in here, or someone else is. Log in as yourself, in a new tab, then come back and send this again: it is still here.";
 const PERSON = "The system has stopped recording, and whoever runs it must look at it first.";
 
 /** `resent`: what was sent may be recorded already, from the time before. */
@@ -47,6 +48,9 @@ export function outcome(of: Form, answer: Answer, resent: boolean): Outcome {
     }
     // Not judged at all this time: what was sent before may be recorded.
     default:
+      if (answer.code === "not_recognised") {
+        return resent ? { unknown: NOBODY, login: true } : { refused: [{ words: { text: NOBODY }, login: true }] };
+      }
       if (resent) return { unknown: `${WAIT}${answer.message ? ` ${answer.message.text}.` : ""}` };
       return { refused: [{ words: answer.message ?? { text: `The system refused this (${answer.code}).` } }] };
   }

@@ -185,8 +185,10 @@ where
             list::of_view(&mut c, address, &view, asked.after)?
         }
     };
+    let reader = c.reference(asked.reader)?;
     let frame = page::Frame {
         page,
+        reader,
         title,
         language: asked.language.to_owned(),
         times: page::Times {

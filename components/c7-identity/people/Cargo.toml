@@ -1,0 +1,25 @@
+[package]
+name = "identity-people"
+description = "C7 — Identity: a person logs in, registers a passkey, and is recognised; an organisation is founded."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+identity-logins = { path = "../logins" }
+identity-passkey = { path = "../passkey" }
+kernel = { path = "../../c1-kernel/door" }
+model-store = { path = "../../c2-model-store/door" }
+module-lifecycle = { path = "../../c10-module-lifecycle/door" }
+reactions-and-clock = { path = "../../c5-reactions-and-clock/door" }
+read-gate = { path = "../../c12-read-gate/door" }
+shared = { path = "../../../shared" }
+write-gate = { path = "../../c4-write-gate/door" }
+
+[dev-dependencies]
+p256 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
+serde_json = "1"

@@ -1,0 +1,4 @@
+{
+  "extends": "../../c14-web-shell/tsconfig.json",
+  "include": ["src"]
+}

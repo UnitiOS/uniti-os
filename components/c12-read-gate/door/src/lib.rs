@@ -142,3 +142,41 @@ pub mod door_4 {
         read_gate_judge::told(at, from, asked, of)
     }
 }
+
+/// **Door 8 — a passkey's name** (D-343, D-354): the name a person's device
+/// shows for a passkey, read with that person as reader — their own name, as
+/// System holds it. `None` where there is none, or it is closed to them.
+/// Called by identity (C7), which never keeps it.
+pub mod door_8 {
+    pub use crate::door_1::Asked;
+
+    use std::fmt::Display;
+
+    use kernel::Kernel;
+    use model_store::ModelStore;
+    use model_store::door_1::SetResolver;
+    use reactions_and_clock::Clock;
+
+    use crate::door_1::{Cell, Shown, Value, one};
+    use crate::{Error, Releases};
+
+    const NAME: &str = "uniti-base/system/person_name";
+
+    pub fn name<S>(
+        at: (&Kernel, &ModelStore),
+        from: (&S, &Clock),
+        releases: &mut Releases,
+        asked: &Asked<'_>,
+    ) -> Result<Option<String>, Error>
+    where
+        S: SetResolver<Kernel>,
+        S::Error: Display,
+    {
+        let read = one(at, from, releases, asked, asked.reader, Some(&[NAME]))?;
+        let cell = read.of.and_then(|mut e| e.properties.remove(NAME));
+        Ok(match cell {
+            Some(Cell::Shown(Shown::Value(Value::Text { text, .. }))) => Some(text.to_string()),
+            _ => None,
+        })
+    }
+}

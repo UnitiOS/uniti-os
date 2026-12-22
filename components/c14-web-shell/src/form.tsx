@@ -67,6 +67,7 @@ export function FormPage({ of, title, now, here, done }: { of: Form; title: Labe
                   )}
                   {r.at !== undefined && ": "}
                   <Words of={r.words} />
+                  {r.login && <LogIn />}
                 </li>
               ))}
             </ul>
@@ -75,7 +76,10 @@ export function FormPage({ of, title, now, here, done }: { of: Form; title: Labe
         {unknown && (
           <div className="refused">
             <h2>It is not known whether this was recorded</h2>
-            <p>{unknown}</p>
+            <p>
+              {unknown}
+              {sent?.login && <LogIn />}
+            </p>
           </div>
         )}
       </div>
@@ -161,6 +165,18 @@ type AskedOf = {
   faults: Label[];
   fill: (texts: string[]) => void;
 };
+
+/** In a tab of its own, so that what is typed here stays. */
+function LogIn() {
+  return (
+    <>
+      {" "}
+      <a href="/login" target="_blank" rel="noopener">
+        Log in, in a new tab
+      </a>
+    </>
+  );
+}
 
 /** One field, with its help from the card and what was refused of it. */
 function Asked({ id, of, texts, faults, fill }: AskedOf) {

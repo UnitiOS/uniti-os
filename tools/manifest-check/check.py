@@ -100,6 +100,8 @@ SAYS_WHO = {"Identity": "c7", "Birth": "c10"}
 CALLERS = tomllib.loads((Path(__file__).parent / "callers.toml").read_text(encoding="utf-8"))
 PROGRAM = "program"
 SHELL = "c14-web-shell"
+# The folder of pages a component serves itself (C7).
+PAGES = "pages"
 
 COMPONENT_DIR = re.compile(r"^c(\d+)-([a-z0-9-]+)$")
 
@@ -406,8 +408,13 @@ class Checker:
         if comp := self.components.get(SHELL):
             for crate in comp.crates:
                 self.refuse("shell.uses_server_code", crate.name, "the shell is a TypeScript package, with no crate")
-            for where, why, code in shell.check(self.repo / comp.root):
-                self.refuse(code, (comp.root / where).as_posix(), why)
+        # Identity's own pages are held to the same: they ask the doors they
+        # were served from, and take nothing from outside their folder.
+        folders = [c.root for c in [self.components.get(SHELL)] if c]
+        folders += [c.root / PAGES for c in self.components.values() if (self.repo / c.root / PAGES).is_dir()]
+        for root in folders:
+            for where, why, code in shell.check(self.repo / root):
+                self.refuse(code, (root / where).as_posix(), why)
 
 
 def check(repo: Path, meta: dict) -> list[str]:

@@ -1,52 +1,65 @@
-//! `uniti trial <new folder> <the shell, built> <folder of modules>...` — **a trial
-//! organisation on this machine** (B-13): what the modules say, tried as a
-//! person meets it, before there is a login. Opens every component in a
-//! folder of its own, and hands them to the doors in, which found the
-//! organisation and serve it to this machine alone.
+//! `uniti trial <folder> <the shell, built> <the login page, built> <folder
+//! of modules>...` — **a trial organisation on this machine** (B-13): what
+//! the modules say, tried as a person meets it. Opens every component in the
+//! folder, and hands them to the doors in, which serve them to this machine
+//! alone.
+//!
+//! In a new folder the organisation is founded, and its founder's link shown
+//! once, with which they register a passkey; a folder with a trial in it is
+//! opened again, its people logging in with the passkeys they have.
 
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 
-use doors_in::{Opened, Shell, Trial};
+use doors_in::{Opened, Shell};
+use identity::{Pages, With, door_13};
 
 /// Where a trial listens unless `UNITI_LISTEN` says otherwise.
 const DEFAULT_LISTEN: &str = "127.0.0.1:8081";
+/// The birth package, and the modules tried.
+const APPLICATION: &str = "demo/trial@v1";
 
 /// The example organisation of the guide.
-fn nusantara(shell: Shell) -> Trial {
-    Trial {
-        organisation: "PT Nusantara Sejahtera".into(),
+fn nusantara(address: &str) -> door_13::Founding {
+    door_13::Founding {
+        name: "PT Nusantara Sejahtera".into(),
         time_zone: "+07:00".into(),
-        founder: "Sari Wulandari".into(),
-        email: Some("sari@nusantara.example".into()),
-        application: "demo/trial@v1".into(),
-        shell,
+        founder_name: "Sari Wulandari".into(),
+        founder_email: Some("sari@nusantara.example".into()),
+        shell: format!("{address}/"),
     }
 }
 
 /// Serves until the program is stopped; or says why it does not.
 pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
-    let (folder, shell, modules) = match given {
-        [folder, shell, modules @ ..] if !modules.is_empty() => {
-            (Path::new(folder), Path::new(shell), modules)
-        }
+    let (folder, shell, login, modules) = match given {
+        [folder, shell, login, modules @ ..] if !modules.is_empty() => (
+            Path::new(folder),
+            Path::new(shell),
+            Path::new(login),
+            modules,
+        ),
         _ => {
-            let how = "uniti trial <new folder> <the shell, built> <folder of modules>...";
+            let how = "uniti trial <folder> <the shell, built> <the login page, built> \
+                       <folder of modules>...";
             return Err(how.into());
         }
     };
-    let file = |name: &str| {
-        let path = shell.join(name);
+    let file = |of: &Path, name: &str| {
+        let path = of.join(name);
         std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
     };
     let shell = Shell {
-        page: file("index.html")?,
-        script: file("main.js")?,
-        style: file("shell.css")?,
-        icon: file("icon.svg")?,
+        page: file(shell, "index.html")?,
+        script: file(shell, "main.js")?,
+        style: file(shell, "shell.css")?,
+        icon: file(shell, "icon.svg")?,
     };
-    // Never into a folder that holds something: a trial starts from nothing.
-    std::fs::create_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let pages = Pages {
+        page: file(login, "login.html")?,
+        script: file(login, "login.js")?,
+        style: file(login, "login.css")?,
+    };
     let mut documents = Vec::new();
     for from in modules {
         for path in json_files(Path::new(from))? {
@@ -55,30 +68,61 @@ pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         }
     }
 
-    let graph = model_store::start::open(&folder.join("models"));
-    // Lent to every component for as long as the program runs.
-    let graph: &'static _ = Box::leak(Box::new(graph.map_err(|e| e.to_string())?));
-    let all: Vec<&str> = documents.iter().map(String::as_str).collect();
-    module_lifecycle::start::bring_in(graph, &all).map_err(|e| e.to_string())?;
-    let at = folder.join("kernel");
-    let kernel = kernel::door_9::birth(&at, kernel::door_9::Kind::Test, "+00:00");
-    let kernel = kernel.map_err(|e| e.to_string())?;
-    let releases = read_gate::start::releases(&kernel).map_err(|e| e.to_string())?;
-    let opened = Opened {
-        kernel,
-        graph,
-        sets: module_lifecycle::start::sets(graph),
-        clock: reactions_and_clock::start::clock(),
-        releases,
-    };
-
     let address = std::env::var("UNITI_LISTEN").unwrap_or_else(|_| DEFAULT_LISTEN.to_owned());
     let listener = TcpListener::bind(&address);
     let listener = listener.map_err(|e| format!("cannot listen on {address}: {e}"))?;
-    let of = nusantara(shell);
-    eprintln!("uniti: build {build}, a trial of {}", of.organisation);
-    eprintln!("uniti: whoever opens it is taken for {}", of.founder);
-    doors_in::start::trial(listener, build, opened, &of).map_err(|e| e.to_string())
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let address = format!("http://localhost:{port}");
+
+    // Never into a folder that holds something else.
+    let at = folder.join("kernel");
+    let again = at.is_dir();
+    if !again {
+        std::fs::create_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    }
+    let graph = model_store::start::open(&folder.join("models"));
+    // Lent to every component for as long as the program runs.
+    let graph: &'static _ = Box::leak(Box::new(graph.map_err(|e| e.to_string())?));
+    let sets = module_lifecycle::start::sets(graph);
+    let clock = reactions_and_clock::start::clock();
+    let mut people = identity::start::open(folder, &address, pages)?;
+    let (kernel, link) = if again {
+        let kernel = kernel::start::open(&at).map_err(|e| e.to_string())?;
+        (kernel, format!("{address}/"))
+    } else {
+        let all: Vec<&str> = documents.iter().map(String::as_str).collect();
+        module_lifecycle::start::bring_in(graph, &all).map_err(|e| e.to_string())?;
+        let with = (graph, &sets, &clock);
+        let of = nusantara(&address);
+        let founded = door_13::trial(&mut people, &at, with, &of, APPLICATION);
+        let founded = founded.map_err(|e| e.to_string())?;
+        let link = format!("{address}/login#invitation={}", founded.invitation);
+        (founded.kernel, link)
+    };
+    let releases = read_gate::start::releases(&kernel).map_err(|e| e.to_string())?;
+    let mut opened = Opened {
+        kernel,
+        graph,
+        sets,
+        clock,
+        releases,
+        people,
+    };
+    let mut with = With {
+        kernel: &mut opened.kernel,
+        graph,
+        sets: &opened.sets,
+        clock: &opened.clock,
+        releases: &mut opened.releases,
+    };
+    identity::start::catch_up(&mut opened.people, &mut with).map_err(|e| format!("{e:?}"))?;
+
+    eprintln!("uniti: build {build}, a trial in {}", folder.display());
+    if !again {
+        eprintln!("uniti: for its founder, once and within 72 hours:");
+    }
+    eprintln!("uniti: open {link}");
+    doors_in::start::trial(listener, build, opened, &shell).map_err(|e| e.to_string())
 }
 
 fn json_files(folder: &Path) -> Result<Vec<PathBuf>, String> {

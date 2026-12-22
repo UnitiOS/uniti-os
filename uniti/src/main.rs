@@ -5,7 +5,7 @@
 //! installing by pull can check that a new build runs before keeping it
 //! (implementation guide, *where v1 runs*, D-306 point 3). That answer rests
 //! on the standard library alone. **The components are not served there
-//! before there is a login** (slice 3), and no release holds them: `uniti
+//! before the safeguards of slice 3**, and no release holds them: `uniti
 //! trial`, built with the feature `trial`, tries them on a developer's machine.
 
 #[cfg(feature = "trial")]

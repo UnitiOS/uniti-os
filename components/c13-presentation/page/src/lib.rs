@@ -36,6 +36,8 @@ pub struct Page {
 pub struct Frame {
     /// The page itself: asked for again, it is this one.
     pub page: Link,
+    /// Whom it was composed for: who is logged in (F-51).
+    pub reader: Reference,
     pub title: Label,
     /// The language the reader reads in (D-225).
     pub language: String,

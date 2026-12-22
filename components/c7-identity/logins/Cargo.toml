@@ -1,0 +1,15 @@
+[package]
+name = "identity-logins"
+description = "C7 — Identity: the logins of one organisation, their passkeys, invitations, and sessions."
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+getrandom = { version = "0.4", default-features = false }
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled"] }
+shared = { path = "../../../shared" }

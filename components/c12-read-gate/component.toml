@@ -8,7 +8,10 @@ specification = "specification/spec/3-components/c12-read-gate.md"
 judges = "meaning-out"
 
 # The content addresses it relies on (D-84).
-addresses = []
+addresses = [
+    # A passkey's name (door 8).
+    "uniti-base/system/person_name",
+]
 
 # Its doors, one [[offers]] per door of its door crate, as each is built:
 #   [[offers]]
@@ -22,6 +25,10 @@ name = "Release a reading"
 [[offers]]
 door = 4
 name = "Filter an answer to a writer, or a rejection record"
+
+[[offers]]
+door = 8
+name = "A passkey's name"
 
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]

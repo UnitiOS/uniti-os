@@ -14,10 +14,12 @@ use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{MethodRouter, get, post};
 use doors_in_shape::{Code, Refusal, refused};
+use identity::door_8;
 use shared::canonical::canonical;
 use shared::json::Json;
 
-use crate::{Answered, Behind, Shell};
+use crate::session::{self, Reply, Shown};
+use crate::{Answered, Behind, Login, Shell};
 
 /// The body of a request (D-199).
 const MOST: usize = 10 * 1024 * 1024;
@@ -25,6 +27,8 @@ const MOST: usize = 10 * 1024 * 1024;
 struct Edge {
     build: &'static str,
     behind: Mutex<Behind>,
+    /// Of the cookie that keeps a session.
+    cookie: String,
     /// The number of each request, told with a fault (D-240).
     requests: AtomicU64,
 }
@@ -35,9 +39,13 @@ pub fn serve(
     behind: Behind,
     shell: &Shell,
 ) -> std::io::Result<()> {
+    let port = listener.local_addr()?.port();
+    let login = door_8::pages(&behind.0.people).clone();
+    let ask = |door| post(move |s, h, b| login_door(s, door, h, b));
     let edge = Arc::new(Edge {
         build,
         behind: Mutex::new(behind),
+        cookie: session::name(port),
         requests: AtomicU64::new(0),
     });
     let doors = Router::new()
@@ -46,12 +54,21 @@ pub fn serve(
         .route("/shell/main.js", file("text/javascript", &shell.script))
         .route("/shell/shell.css", file("text/css", &shell.style))
         .route("/shell/icon.svg", file("image/svg+xml", &shell.icon))
+        .route("/login", file("text/html; charset=utf-8", &login.page))
+        .route("/login/login.js", file("text/javascript", &login.script))
+        .route("/login/login.css", file("text/css", &login.style))
+        .route("/login/ask", ask(Login::Ask))
+        .route("/login/answer", ask(Login::Answer))
+        .route("/login/invited", ask(Login::Invited))
+        .route("/login/register", ask(Login::Register))
+        .route("/login/out", post(out))
         .route("/api/page", post(page))
         .route("/api/action/{owner}/{module}/{kind}", post(action))
         .fallback(no_door)
         .method_not_allowed_fallback(no_door)
         .layer(DefaultBodyLimit::max(MOST))
         .layer(middleware::from_fn(guard))
+        .layer(middleware::from_fn(move |r, n| one_name(port, r, n)))
         .with_state(edge);
     listener.set_nonblocking(true)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -61,6 +78,24 @@ pub fn serve(
         let listener = tokio::net::TcpListener::from_std(listener)?;
         axum::serve(listener, doors).await
     })
+}
+
+/// A passkey is bound to a name, and `127.0.0.1` is none: a page asked for
+/// by the machine's number is given by its name.
+async fn one_name(port: u16, request: Request, next: Next) -> Response {
+    let host = request.headers().get(header::HOST);
+    let host = host.and_then(|h| h.to_str().ok()).unwrap_or_default();
+    let page = ["/", "/login"].contains(&request.uri().path());
+    if request.method() != Method::GET || !page || !this_machine(host) || named(host) {
+        return next.run(request).await;
+    }
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::TEMPORARY_REDIRECT;
+    let to = format!("http://localhost:{port}{}", request.uri().path());
+    if let Ok(to) = HeaderValue::from_str(&to) {
+        response.headers_mut().insert(header::LOCATION, to);
+    }
+    response
 }
 
 /// Before any door: the caller is on this machine, and is no page of another
@@ -112,6 +147,14 @@ fn refusal(method: &Method, headers: &HeaderMap) -> Option<Refusal> {
     {
         return stranger("a trial answers no page of another site");
     }
+    // A browser says where every request that acts comes from; one that shows
+    // a session and does not say it is not trusted.
+    if method == Method::POST
+        && headers.contains_key(header::COOKIE)
+        && !headers.contains_key(header::ORIGIN)
+    {
+        return stranger("a request with a session says its origin");
+    }
     // A form of another site can send text, and never says it is JSON.
     let kind = said(header::CONTENT_TYPE).flatten().unwrap_or_default();
     let kind = kind.split(';').next().unwrap_or_default().trim();
@@ -124,12 +167,20 @@ fn refusal(method: &Method, headers: &HeaderMap) -> Option<Refusal> {
     None
 }
 
-fn this_machine(host: &str) -> bool {
-    let name = match host.rsplit_once(':') {
+/// A host without its port.
+fn host_name(host: &str) -> &str {
+    match host.rsplit_once(':') {
         Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
         _ => host,
-    };
-    ["localhost", "127.0.0.1", "[::1]"].contains(&name)
+    }
+}
+
+fn this_machine(host: &str) -> bool {
+    named(host) || ["127.0.0.1", "[::1]"].contains(&host_name(host))
+}
+
+fn named(host: &str) -> bool {
+    host_name(host) == "localhost"
 }
 
 fn respond((status, body): (u16, Json)) -> Response {
@@ -167,30 +218,56 @@ async fn no_door() -> Response {
 
 type Sent = Result<Bytes, BytesRejection>;
 
-async fn page(State(edge): State<Arc<Edge>>, body: Sent) -> Response {
+type Asked = State<Arc<Edge>>;
+
+async fn page(State(edge): Asked, headers: HeaderMap, body: Sent) -> Response {
     let broken = |n| crate::fault("page: broken off behind the doors", n);
-    behind(edge, body, |b, body, n| b.page(body, n), broken).await
+    let ask = |b: &mut Behind, shown: &Shown, body: &[u8], n| {
+        b.person(shown, n, |b, who| b.page(who, body, n))
+    };
+    behind(edge, &headers, body, ask, broken).await
 }
 
 async fn action(
-    State(edge): State<Arc<Edge>>,
+    State(edge): Asked,
     kind: Result<Path<(String, String, String)>, PathRejection>,
+    headers: HeaderMap,
     body: Sent,
 ) -> Response {
     let Ok(Path((owner, module, kind))) = kind else {
         return no_door().await;
     };
     let kind = format!("{owner}/{module}/{kind}");
-    let ask = move |b: &mut Behind, body: &[u8], n| b.action(&kind, body, n);
-    behind(edge, body, ask, crate::unknown).await
+    let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
+        b.person(shown, n, |b, who| b.action(who, &kind, body, n))
+    };
+    behind(edge, &headers, body, ask, crate::unknown).await
+}
+
+async fn login_door(State(edge): Asked, door: Login, headers: HeaderMap, body: Sent) -> Response {
+    let broken = |n| crate::fault("login: broken off behind the doors", n);
+    let ask = move |b: &mut Behind, _: &Shown, body: &[u8], n| b.login(door, body, n);
+    behind(edge, &headers, body, ask, broken).await
+}
+
+async fn out(State(edge): Asked, headers: HeaderMap, body: Sent) -> Response {
+    let broken = |n| crate::fault("logging out: broken off behind the doors", n);
+    let ask = |b: &mut Behind, shown: &Shown, _: &[u8], n| b.out(shown, n);
+    behind(edge, &headers, body, ask, broken).await
 }
 
 /// One request at a time goes behind the doors, off the network's thread:
 /// the kernel has one writer, and its disk is waited for. `broken`: what is
 /// told where it was broken off.
-async fn behind<F>(edge: Arc<Edge>, body: Sent, ask: F, broken: fn(u64) -> Answered) -> Response
+async fn behind<F>(
+    edge: Arc<Edge>,
+    headers: &HeaderMap,
+    body: Sent,
+    ask: F,
+    broken: fn(u64) -> Answered,
+) -> Response
 where
-    F: FnOnce(&mut Behind, &[u8], u64) -> Answered + Send + 'static,
+    F: FnOnce(&mut Behind, &Shown, &[u8], u64) -> Reply + Send + 'static,
 {
     let n = edge.requests.fetch_add(1, Ordering::Relaxed) + 1;
     let body = match body {
@@ -204,20 +281,28 @@ where
             return respond(refused(&Refusal { code, why }, n));
         }
     };
+    let shown = session::shown(&edge.cookie, headers);
+    let of = edge.clone();
     let asked = tokio::task::spawn_blocking(move || {
         // After a panic behind the doors nothing there is trusted any more:
         // every request is a fault until the program is started again.
-        let mut behind = edge.behind.lock().ok()?;
-        Some(ask(&mut behind, &body, n))
+        let mut behind = of.behind.lock().ok()?;
+        Some(ask(&mut behind, &shown, &body, n))
     });
-    let (answer, failed) = match asked.await {
-        Ok(Some(answered)) => answered,
-        _ => broken(n),
+    let reply = match asked.await {
+        Ok(Some(reply)) => reply,
+        _ => broken(n).into(),
     };
+    let (answer, failed) = reply.answered;
     if let Some(failed) = failed {
         eprintln!("uniti: request {n}: {failed}");
     }
-    respond(answer)
+    let mut response = respond(answer);
+    let kept = reply.session.and_then(|s| session::kept(&edge.cookie, &s));
+    if let Some(kept) = kept {
+        response.headers_mut().insert(header::SET_COOKIE, kept);
+    }
+    response
 }
 
 #[cfg(test)]

@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { page as ask, type Answer } from "./doors";
-import { all, watch as watchDrafts } from "./drafts";
+import { nobody, page as ask, type Answer } from "./doors";
+import { all, of as draftsOf, watch as watchDrafts } from "./drafts";
 import { Framed, Telling } from "./frame";
 import { read, written } from "./link";
 import type { Link, Page } from "./page";
@@ -31,6 +31,10 @@ function Shell() {
     void ask(place?.link, place?.after).then((answer) => {
       if (left) return;
       asking.current = false;
+      // Nobody is logged in here: the login page, and back. Not while a form
+      // waits to be sent again, which would be lost.
+      if (nobody(answer) && all().size === 0) return location.replace(login(hash));
+      if ("frame" in answer) draftsOf(answer.frame.reader.entity);
       const said = toSay.current;
       // Where no page came, it is said again on the next one that does.
       if ("frame" in answer) toSay.current = undefined;
@@ -82,6 +86,9 @@ function Shell() {
   );
 }
 
+/** The login page, which leads back to where the person was. */
+const login = (hash: string): string => `/login${hash.length > 1 ? `#to=${encodeURIComponent(hash.slice(1))}` : ""}`;
+
 function NotShown({ answer, said, again }: { answer: Answer; said?: string | undefined; again: () => void }) {
   const lost = answer.outcome === "no_answer" || answer.outcome === "fault";
   const words = "message" in answer ? answer.message?.text : undefined;
@@ -91,7 +98,12 @@ function NotShown({ answer, said, again }: { answer: Answer; said?: string | und
       <h1>{lost ? "The page could not be read" : "This page cannot be shown"}</h1>
       <p>{lost ? "The system did not answer, or something in it failed." : (words ?? "The system gives no page here.")}</p>
       {"request" in answer && answer.request && <p>For whoever runs the system: request {answer.request}.</p>}
-      {lost ? (
+      {nobody(answer) && (
+        <a className="button" href="/login" target="_blank" rel="noopener">
+          Log in, in a new tab
+        </a>
+      )}
+      {lost || nobody(answer) ? (
         <button type="button" className="button main" onClick={again}>
           Try again
         </button>

@@ -24,6 +24,7 @@ pub fn page(p: &Page) -> Json {
     let f = &p.frame;
     let frame = object([
         ("page", Some(link(&f.page))),
+        ("reader", Some(reference(&f.reader))),
         ("title", Some(label(&f.title))),
         ("language", text(&f.language)),
         ("times", Some(times(&f.times))),

@@ -30,18 +30,18 @@ export type Answer =
   /** No answer came: whether it was carried out is not known. */
   | { outcome: "no_answer" };
 
-const OUTCOMES = ["recorded", "first_result", "rejected", "refused", "closed", "not_tried", "fault"];
+const OUTCOMES = ["recorded", "first_result", "rejected", "refused", "closed", "not_tried", "fault", "logged_out"];
 
 /** How long an answer is waited for. */
 const WAIT = 30_000;
 
 /** What was answered; nothing, where no answer of the system came — also
  *  where something between it and the browser answered in its place. */
-async function ask(path: string, body: unknown): Promise<unknown> {
+async function ask(path: string, body: unknown, person?: string): Promise<unknown> {
   try {
     const answer = await fetch(path, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(person === undefined ? {} : { "uniti-person": person }) },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(WAIT),
     });
@@ -58,7 +58,18 @@ export async function page(link?: Link, after?: string): Promise<Page | Answer> 
   return (answer ?? { outcome: "no_answer" }) as Page | Answer;
 }
 
-export async function act(kind: string, call: Call): Promise<Answer> {
-  const answer = await ask(`/api/action/${kind}`, call);
+/** `person`: whom the form was drawn for, so that it is never sent as
+ *  another, who logged in meanwhile in this browser. */
+export async function act(kind: string, call: Call, person?: string): Promise<Answer> {
+  const answer = await ask(`/api/action/${kind}`, call, person);
   return (answer ?? { outcome: "no_answer" }) as Answer;
+}
+
+/** Whether an answer says that no one is logged in here. */
+export const nobody = (answer: Page | Answer): boolean => "code" in answer && answer.code === "not_recognised";
+
+/** Ends the session of this browser, at once; false where it is not known. */
+export async function logOut(): Promise<boolean> {
+  const answer = (await ask("/login/out", {})) as { outcome?: string } | undefined;
+  return answer?.outcome === "logged_out";
 }
