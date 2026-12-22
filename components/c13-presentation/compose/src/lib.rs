@@ -18,7 +18,7 @@
 //! detail offer to do, which concepts the navigation lists. A part is named
 //! by the address it points to, which is promised; its place is not.
 //!
-//! *Not yet:* "what refers to it" in a detail, the sort and search asked
+//! *Not yet:* a page at another time, "what refers to it" in a detail, the sort and search asked
 //! for, conditions for showing, named readings, things to handle, the
 //! language of a person (slice 3), and "would be rejected now" (stage 3).
 
@@ -57,6 +57,9 @@ pub enum Error {
     /// No page at that address in the set, or no entity there for the
     /// reader: never said which.
     NotThere,
+    /// A form that asks for what this build cannot show yet: refused, never
+    /// shown as if it were whole.
+    NotBuilt,
     /// Nothing is installed yet: the kernel was not born.
     NotBorn,
     Read(read_gate::Error),
@@ -67,6 +70,7 @@ impl Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::NotThere => f.write_str("there is no such page"),
+            Error::NotBuilt => f.write_str("this build has no form for this kind of action yet"),
             Error::NotBorn => f.write_str("nothing is installed yet"),
             Error::Read(e) => write!(f, "{e}"),
             Error::Model(e) => write!(f, "{e}"),
@@ -129,6 +133,10 @@ where
         titles: BTreeMap::new(),
     };
     c.words = c.all_words()?;
+    let (page::Address::Model(address) | page::Address::View(address)) = &asked.page.to;
+    if !c.told(address) {
+        return Err(Error::NotThere);
+    }
     let (title, body) = match &asked.page.to {
         page::Address::Model(address) => {
             if c.base.concepts.contains_key(address) {
@@ -158,6 +166,9 @@ where
             valid: time.clone(),
             known: time,
             now: true,
+        },
+        scope: match first.scope {
+            release::Scope::AsFarAsYouMaySee => words("As far as you may see."),
         },
         navigation: c.navigation(),
     };
@@ -219,6 +230,12 @@ where
         })
     }
 
+    /// Whether the read gate tells the reader of this card at all (D-82,
+    /// point 7): of one it does not, there is no page and no entry.
+    fn told(&self, address: &str) -> bool {
+        self.words.contains_key(address)
+    }
+
     /// The label of a card; where it has none, or is not told, its name.
     pub(crate) fn label(&self, address: &str) -> page::Label {
         let told = self.words.get(address).and_then(|w| self.pick(&w.label));
@@ -277,7 +294,7 @@ where
     fn navigation(&self) -> Vec<page::Group<page::Entry>> {
         let mut groups: BTreeMap<&str, Vec<page::Entry>> = BTreeMap::new();
         for (address, c) in &self.base.concepts {
-            if !list::recorded_alone(&self.base, address) {
+            if !self.told(address) || !list::recorded_alone(&self.base, address) {
                 continue;
             }
             groups.entry(&c.module).or_default().push(page::Entry {
@@ -290,12 +307,11 @@ where
         }
         let mut views: BTreeMap<&str, Vec<page::Entry>> = BTreeMap::new();
         for (address, v) in &self.views {
+            if !self.told(address) {
+                continue;
+            }
             views.entry(&v.module).or_default().push(page::Entry {
-                label: v
-                    .label
-                    .as_ref()
-                    .and_then(|l| self.pick(l))
-                    .unwrap_or_else(|| self.label(address)),
+                label: self.label(address),
                 link: page::Link {
                     to: page::Address::View(address.clone()),
                     on: None,
@@ -446,14 +462,8 @@ where
                                 id,
                                 Some(&[p.as_str()]),
                             )?;
-                            let cell = read.of.and_then(|e| e.properties.get(&p).cloned());
-                            match cell {
-                                Some(release::Cell::Shown(release::Shown::Value(
-                                    release::Value::Text { text, .. },
-                                ))) => page::Title::Text(text.to_string()),
-                                Some(release::Cell::Shown(_)) => page::Title::None,
-                                _ => page::Title::Signal(Self::closed()),
-                            }
+                            let read = read.of.and_then(|e| e.properties.get(&p).cloned());
+                            self.title(read.as_ref())?
                         }
                     };
                     (concept, label, title)
@@ -462,13 +472,12 @@ where
             self.titles.insert(id.clone(), (address, concept, title));
         }
         let (address, concept, title) = self.titles[id].clone();
-        let link = match (&title, address) {
-            (page::Title::Signal(_), _) | (_, None) => None,
-            (_, Some(address)) => Some(page::Link {
-                to: page::Address::Model(address),
-                on: Some(id.as_str().to_owned()),
-            }),
-        };
+        // An entity there for the reader is opened, though its title is not
+        // told; of one not there, nothing is known to open.
+        let link = address.map(|address| page::Link {
+            to: page::Address::Model(address),
+            on: Some(id.as_str().to_owned()),
+        });
         Ok(page::Reference {
             entity: id.as_str().to_owned(),
             concept,
@@ -496,33 +505,21 @@ where
             .cloned()
     }
 
-    /// What names an entity of a concept: its title (D-289), or else, a
-    /// heuristic, the text a person must give when one is recorded alone —
-    /// a person's name.
+    /// What names an entity of a concept: its title, its parent's where it
+    /// has none, and nothing else (D-289). Without one, an entity is shown
+    /// by its concept's label and its identifier.
     pub(crate) fn naming(&self, concept: &str) -> Option<String> {
-        let shape = self.base.concepts.get(concept)?;
-        if shape.title.is_some() {
-            return shape.title.clone();
-        }
-        let text = |p: &String| {
-            let all = shape.properties.iter();
-            all.into_iter().any(|q| {
-                &q.address == p
-                    && q.of
-                        .as_ref()
-                        .is_some_and(|t| t.kind == model_store::door_48::TypeKind::Text && !t.many)
-            })
-        };
-        let kinds = self.base.kinds.iter();
-        let kinds = kinds.filter(|(k, _)| list::records_alone(&self.base, k, concept));
-        let mut asked: Vec<&String> = kinds
-            .flat_map(|(_, k)| k.given.values())
-            .filter(|g| g.required)
-            .filter_map(|g| g.property.as_ref())
-            .filter(|p| text(p))
-            .collect();
-        asked.sort();
-        asked.first().map(|p| (*p).clone())
+        self.base.concepts.get(concept)?.title.clone()
+    }
+
+    /// A title as it is shown: of any type a title may be (`title.1`); one
+    /// with no value is none, one not told says why.
+    pub(crate) fn title(&mut self, released: Option<&release::Cell>) -> Result<page::Title, Error> {
+        Ok(match self.cell(released)? {
+            page::Cell::Values(first, _) => page::Title::Text(plain(&first)),
+            page::Cell::Empty => page::Title::None,
+            page::Cell::Signal(signal) => page::Title::Signal(signal),
+        })
     }
 
     /// Whether `a` is the concept `b`, or one below it.

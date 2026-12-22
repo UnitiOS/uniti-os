@@ -40,6 +40,9 @@ pub struct Frame {
     /// The language the reader reads in (D-225).
     pub language: String,
     pub times: Times,
+    /// What the page ranges over, always said: as far as its reader may see
+    /// (D-186).
+    pub scope: Label,
     /// The reader's navigation, in order; it comes with every page (D-354).
     pub navigation: Vec<Group<Entry>>,
 }
@@ -178,7 +181,20 @@ pub struct Action {
 pub struct Form {
     /// The address of the kind of action: what is sent through the doors.
     pub action: String,
+    /// Every entity of the action, whether something is asked of it or not.
+    pub entities: Vec<Entity>,
+    /// Whether the action is refused without a reason.
+    pub reason_required: bool,
     pub groups: Vec<Group<Input>>,
+}
+
+/// An entity of a kind of action, by its name there: what the shell sends
+/// each input under.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entity {
+    pub name: String,
+    /// The one acted on; none for one the action records.
+    pub on: Option<String>,
 }
 
 /// What a person fills: one part `given` of the kind of action. A refusal
@@ -186,6 +202,8 @@ pub struct Form {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Input {
     pub part: Part,
+    /// The entity of the action it is about, by its name there.
+    pub entity: String,
     pub given: String,
     pub kind: Kind,
     pub required: bool,

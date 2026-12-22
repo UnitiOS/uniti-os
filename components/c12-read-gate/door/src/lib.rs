@@ -110,3 +110,35 @@ pub mod door_1 {
         read_gate_judge::why(at, from, asked, entity, property)
     }
 }
+
+/// **Door 4 — filter an answer to a writer** (D-98, point 4; D-201): the
+/// answer names entities, and the properties at fault; of each, whether the
+/// reader may be told. The gate knows no form of an answer — the write gate
+/// is built on it, not it on the write gate (B-7) —, so its caller marks what
+/// is closed "closed to you". A rule's address and its message stay. Called
+/// by the doors in (C6). *Not yet:* records of rejections (slice 3).
+pub mod door_4 {
+    use std::fmt::Display;
+
+    use kernel::{Id, Kernel};
+    use model_store::ModelStore;
+    use model_store::door_1::SetResolver;
+    use reactions_and_clock::Clock;
+
+    use crate::Error;
+    use crate::door_1::Asked;
+
+    /// One answer for each, in their order.
+    pub fn told<S>(
+        at: (&Kernel, &ModelStore),
+        from: (&S, &Clock),
+        asked: &Asked<'_>,
+        of: &[(&Id, Option<&str>)],
+    ) -> Result<Vec<bool>, Error>
+    where
+        S: SetResolver<Kernel>,
+        S::Error: Display,
+    {
+        read_gate_judge::told(at, from, asked, of)
+    }
+}

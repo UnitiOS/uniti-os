@@ -458,7 +458,7 @@ pub mod door_48 {
     pub use model_store_ir::{EntityIs, TypeKind};
     pub use model_store_link::{Column, LinkedType, LinkedView as View, ViewBody, Words};
 
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use crate::door_14::Address;
     use crate::{Error, ModelStore};
@@ -474,7 +474,8 @@ pub mod door_48 {
     pub struct Concept {
         pub module: String,
         pub parent: Option<Address>,
-        /// The property that names an entity of it (D-289).
+        /// The property that names an entity of it: its own card's, or its
+        /// nearest parent's (D-289).
         pub title: Option<Address>,
         /// What applies to it, its parents' included, and its computed
         /// properties: by module, then by address.
@@ -504,6 +505,9 @@ pub mod door_48 {
         pub entities: BTreeMap<String, (Option<Address>, Option<EntityIs>)>,
         /// Its parts `given`, by name.
         pub given: BTreeMap<String, Given>,
+        /// Those of its entities that may be several in one action.
+        pub repeats: BTreeSet<String>,
+        pub reason_required: bool,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -535,6 +539,18 @@ pub mod door_48 {
                 of,
             }
         };
+        // A parent's title is its child's; never round a loop of parents.
+        let title = |address: &Address| {
+            let mut at = s.concepts.get(address);
+            for _ in 0..=s.concepts.len() {
+                let c = at?;
+                if c.title.is_some() {
+                    return c.title.clone();
+                }
+                at = c.parent.as_ref().and_then(|p| s.concepts.get(p));
+            }
+            None
+        };
         let mut out = Base::default();
         for (address, c) in &s.concepts {
             let mut properties: Vec<Property> = s
@@ -548,7 +564,7 @@ pub mod door_48 {
             let concept = Concept {
                 module: c.module.clone(),
                 parent: c.parent.clone(),
-                title: c.title.clone(),
+                title: title(address),
                 properties,
             };
             out.concepts.insert(address.clone(), concept);
@@ -570,6 +586,13 @@ pub mod door_48 {
                     .map(|(n, e)| (n.clone(), entity(e)))
                     .collect(),
                 given: k.given.iter().map(|(n, g)| (n.clone(), given(g))).collect(),
+                repeats: k
+                    .entities
+                    .iter()
+                    .filter(|(_, e)| e.repeats)
+                    .map(|(n, _)| n.clone())
+                    .collect(),
+                reason_required: k.reason_required,
             };
             out.kinds.insert(address.clone(), kind);
         }

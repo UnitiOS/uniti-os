@@ -5,6 +5,7 @@
     "title": {"text": "Record a person"},
     "language": "en",
     "times": {"valid": "2026-12-20T09:00:00+07:00", "known": "2026-12-20T09:00:00+07:00", "now": true},
+    "scope": {"text": "As far as you may see."},
     "navigation": [
       {
         "name": "uniti/party",
@@ -21,6 +22,8 @@
   "pattern": "form",
   "regions": {
     "action": "uniti-base/system/record_person",
+    "entities": [{"name": "person"}],
+    "reason_required": false,
     "groups": [
       {
         "name": "uniti/party/Person",
@@ -39,6 +42,7 @@
               "label": {"text": "Name"},
               "definition": {"text": "A person's name."}
             },
+            "entity": "person",
             "given": "name",
             "type": "text",
             "required": true,
@@ -53,6 +57,7 @@
               "label": {"text": "E-mail"},
               "definition": {"text": "A person's e-mail address."}
             },
+            "entity": "person",
             "given": "email",
             "type": "text",
             "required": false,

@@ -92,6 +92,36 @@ fn what_a_view_may_not_say_is_refused() {
     assert_eq!(checks(&unknown), ["view.1"]);
 }
 
+/// What a view says and this build cannot carry out is told to its author.
+#[test]
+fn nothing_written_in_a_view_is_passed_over() {
+    let with = |subject: &str, more: &str| {
+        checks(&views(&format!(
+            r#""v":{{"form":"view","pattern":"list","subject":{subject}{more}}}"#
+        )))
+    };
+    let order = r#"{"concept":"Order"}"#;
+    for subject in [
+        r#"{"concept":"Order","with":{"of":{"op":"reader"}}}"#,
+        r#"{"concept":"Order","filter":"open"}"#,
+    ] {
+        assert_eq!(with(subject, ""), ["module.8"], "{subject}");
+    }
+    for (more, check) in [
+        (r#","regions":[{"property":"note"}]"#, "module.8"),
+        (r#","regions":"columns""#, "module.8"),
+        (r#","definition":"Orders""#, "view.12"),
+        (r#","note":"Orders""#, "module.8"),
+        (r#","note":{"en":"Orders"}"#, "module.8"),
+        (r#","label":{"en_GB":"Orders"}"#, "VALUE-11"),
+        (r#","help":{"en":"Orders"}"#, "module.4"),
+    ] {
+        assert_eq!(with(order, more), [check], "{more}");
+    }
+    let whole = r#","definition":{"en":"Orders"},"note":{"en":["All of them"]}"#;
+    assert!(with(order, whole).is_empty());
+}
+
 #[test]
 fn a_view_module_holds_no_logic() {
     let m = module(

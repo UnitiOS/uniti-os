@@ -27,6 +27,7 @@ pub fn page(p: &Page) -> Json {
         ("title", Some(label(&f.title))),
         ("language", text(&f.language)),
         ("times", Some(times(&f.times))),
+        ("scope", Some(label(&f.scope))),
         ("navigation", list(&f.navigation, |g| group(g, entry))),
     ]);
     let (pattern, body) = match &p.body {
@@ -150,7 +151,16 @@ fn related(r: &Related) -> Json {
 fn form(f: &Form) -> Json {
     object([
         ("action", text(&f.action)),
+        ("entities", list(&f.entities, entity)),
+        ("reason_required", Some(Json::YesNo(f.reason_required))),
         ("groups", list(&f.groups, |g| group(g, input))),
+    ])
+}
+
+fn entity(e: &Entity) -> Json {
+    object([
+        ("name", text(&e.name)),
+        ("on", e.on.as_deref().and_then(text)),
     ])
 }
 
@@ -167,6 +177,7 @@ fn input(i: &Input) -> Json {
     part(
         &i.part,
         [
+            ("entity", text(&i.entity)),
             ("given", text(&i.given)),
             ("type", text(kind)),
             ("units", units),

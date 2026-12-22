@@ -19,6 +19,10 @@ addresses = []
 door = 1
 name = "Release a reading"
 
+[[offers]]
+door = 4
+name = "Filter an answer to a writer, or a rejection record"
+
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]
 #   component = "c1-kernel"

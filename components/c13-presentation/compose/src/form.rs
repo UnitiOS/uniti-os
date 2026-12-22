@@ -15,6 +15,24 @@ use presentation_page as page;
 
 use crate::{Composer, Error};
 
+/// Whether this build's form asks everything the kind needs: an existing
+/// entity is the one acted on, and there is one at most; none is one of
+/// several; every part names its entity and its property. To choose another
+/// entity, or a property, comes with the search (slice 3).
+pub(crate) fn whole(kind: &model_store::door_48::Kind, on: Option<&str>) -> bool {
+    let existing = |(_, is): &&(Option<String>, Option<EntityIs>)| *is == Some(EntityIs::Existing);
+    kind.entities.values().filter(existing).count() == usize::from(on.is_some())
+        && kind
+            .entities
+            .values()
+            .all(|(of, is)| of.is_some() && is.is_some())
+        && kind.repeats.is_empty()
+        && kind
+            .given
+            .values()
+            .all(|g| g.entity.is_some() && g.property.is_some())
+}
+
 pub(crate) fn form<S>(
     c: &mut Composer<'_, '_, S>,
     address: &str,
@@ -28,6 +46,9 @@ where
         Id::parse(on).ok_or(Error::NotThere)?;
     }
     let kind = c.base.kinds[address].clone();
+    if !whole(&kind, on) {
+        return Err(Error::NotBuilt);
+    }
     let mut groups: Vec<(usize, String, page::Group<page::Input>)> = Vec::new();
     for (entity, (concept, is)) in &kind.entities {
         let created = matches!(is, Some(EntityIs::New | EntityIs::ExistingOrNew));
@@ -44,7 +65,7 @@ where
         let required = given.iter().filter(|(_, g)| g.required).count();
         let mut items = Vec::new();
         for (name, g) in given {
-            items.push(input(c, name, g));
+            items.push(input(c, entity, name, g));
         }
         let part = match concept {
             Some(concept) => c.part(concept),
@@ -59,12 +80,23 @@ where
     groups.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     let body = page::Form {
         action: address.to_owned(),
+        entities: kind
+            .entities
+            .iter()
+            .map(|(name, (_, is))| page::Entity {
+                name: name.clone(),
+                on: on
+                    .filter(|_| *is == Some(EntityIs::Existing))
+                    .map(str::to_owned),
+            })
+            .collect(),
+        reason_required: kind.reason_required,
         groups: groups.into_iter().map(|(_, _, g)| g).collect(),
     };
     Ok((c.label(address), page::Body::Form(body)))
 }
 
-fn input<S>(c: &Composer<'_, '_, S>, name: &str, g: &Given) -> page::Input
+fn input<S>(c: &Composer<'_, '_, S>, entity: &str, name: &str, g: &Given) -> page::Input
 where
     S: SetResolver<Kernel>,
     S::Error: Display,
@@ -113,6 +145,7 @@ where
     };
     page::Input {
         part,
+        entity: entity.to_owned(),
         given: name.to_owned(),
         kind,
         required: g.required,

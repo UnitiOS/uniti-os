@@ -20,7 +20,7 @@ mod releases;
 pub use evaluator::{Number, Reason, Time, Value};
 pub use judge::Why;
 pub use reading::{
-    Asked, Cell, Entity, List, Model, One, Page, Scope, Shown, list, model, one, why,
+    Asked, Cell, Entity, List, Model, One, Page, Scope, Shown, list, model, one, told, why,
 };
 pub use releases::Releases;
 
