@@ -6,8 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
-use axum::body::{Body, to_bytes};
-use axum::extract::{Path, Request, State};
+use axum::body::{Body, Bytes};
+use axum::extract::rejection::{BytesRejection, PathRejection};
+use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
@@ -40,6 +41,7 @@ pub fn serve(listener: TcpListener, build: &'static str, behind: Behind) -> std:
         .route("/api/action/{owner}/{module}/{kind}", post(action))
         .fallback(no_door)
         .method_not_allowed_fallback(no_door)
+        .layer(DefaultBodyLimit::max(MOST))
         .layer(middleware::from_fn(guard))
         .with_state(edge);
     listener.set_nonblocking(true)?;
@@ -82,6 +84,15 @@ fn refusal(method: &Method, headers: &HeaderMap) -> Option<Refusal> {
             why: why.into(),
         })
     };
+    // Said twice, which of the two is judged and which is meant may differ.
+    for name in [header::HOST, header::ORIGIN, header::CONTENT_TYPE] {
+        if headers.get_all(&name).iter().count() > 1 {
+            return Some(Refusal {
+                code: Code::NotReadable,
+                why: format!("`{name}` is said once"),
+            });
+        }
+    }
     // A name of another site made to point at this machine is not ours.
     let host = said(header::HOST).flatten().unwrap_or_default();
     if !this_machine(host) {
@@ -134,32 +145,44 @@ async fn no_door() -> Response {
     respond(refused(&r, 0))
 }
 
-async fn page(State(edge): State<Arc<Edge>>, body: Body) -> Response {
-    behind(edge, body, |b, body, n| b.page(body, n)).await
+type Sent = Result<Bytes, BytesRejection>;
+
+async fn page(State(edge): State<Arc<Edge>>, body: Sent) -> Response {
+    let broken = |n| crate::fault("page: broken off behind the doors", n);
+    behind(edge, body, |b, body, n| b.page(body, n), broken).await
 }
 
 async fn action(
     State(edge): State<Arc<Edge>>,
-    Path((owner, module, kind)): Path<(String, String, String)>,
-    body: Body,
+    kind: Result<Path<(String, String, String)>, PathRejection>,
+    body: Sent,
 ) -> Response {
+    let Ok(Path((owner, module, kind))) = kind else {
+        return no_door().await;
+    };
     let kind = format!("{owner}/{module}/{kind}");
-    behind(edge, body, move |b, body, n| b.action(&kind, body, n)).await
+    let ask = move |b: &mut Behind, body: &[u8], n| b.action(&kind, body, n);
+    behind(edge, body, ask, crate::unknown).await
 }
 
 /// One request at a time goes behind the doors, off the network's thread:
-/// the kernel has one writer, and its disk is waited for.
-async fn behind<F>(edge: Arc<Edge>, body: Body, ask: F) -> Response
+/// the kernel has one writer, and its disk is waited for. `broken`: what is
+/// told where it was broken off.
+async fn behind<F>(edge: Arc<Edge>, body: Sent, ask: F, broken: fn(u64) -> Answered) -> Response
 where
     F: FnOnce(&mut Behind, &[u8], u64) -> Answered + Send + 'static,
 {
     let n = edge.requests.fetch_add(1, Ordering::Relaxed) + 1;
-    let Ok(body) = to_bytes(body, MOST).await else {
-        let r = Refusal {
-            code: Code::TooLarge,
-            why: "a request holds at most 10 MB".into(),
-        };
-        return respond(refused(&r, n));
+    let body = match body {
+        Ok(body) => body,
+        Err(e) => {
+            let (code, why) = match e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+                true => (Code::TooLarge, "a request holds at most 10 MB"),
+                false => (Code::NotReadable, "the body did not arrive whole"),
+            };
+            let why = why.into();
+            return respond(refused(&Refusal { code, why }, n));
+        }
     };
     let asked = tokio::task::spawn_blocking(move || {
         // After a panic behind the doors nothing there is trusted any more:
@@ -169,7 +192,7 @@ where
     });
     let (answer, failed) = match asked.await {
         Ok(Some(answered)) => answered,
-        _ => crate::fault("behind the doors", n),
+        _ => broken(n),
     };
     if let Some(failed) = failed {
         eprintln!("uniti: request {n}: {failed}");
@@ -209,6 +232,10 @@ mod tests {
         ] {
             let code = refused_with(Method::POST, &bad);
             assert_eq!(code, Some(Code::NotRecognised), "{bad:?}");
+        }
+        for twice in [host, own, json] {
+            let code = refused_with(Method::POST, &[host, json, own, twice]);
+            assert_eq!(code, Some(Code::NotReadable), "{twice:?}");
         }
         let form = ("content-type", "text/plain");
         let code = refused_with(Method::POST, &[host, form]);

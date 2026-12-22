@@ -58,7 +58,7 @@ const REPAIRS: [&str; 2] = [
 ];
 /// The acts of identity (D-178): made on the system's own pages, confirmed
 /// there, and submitted by identity alone (F-26).
-const CONFIRMED: [&str; 6] = [
+pub const CONFIRMED: [&str; 6] = [
     "uniti-base/approvals/approve",
     "uniti-base/system/allow_client",
     "uniti-base/system/invite",

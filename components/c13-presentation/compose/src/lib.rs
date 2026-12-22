@@ -50,6 +50,9 @@ pub struct Asked<'a> {
     pub after: Option<&'a Id>,
     /// The language the reader reads in (D-225).
     pub language: &'a str,
+    /// The kinds of action the doors in have no door for: neither offered
+    /// nor given a form, since what a form sends would reach nothing.
+    pub no_door: &'a [&'a str],
 }
 
 #[derive(Debug)]
@@ -57,9 +60,12 @@ pub enum Error {
     /// No page at that address in the set, or no entity there for the
     /// reader: never said which.
     NotThere,
-    /// A form that asks for what this build cannot show yet: refused, never
-    /// shown as if it were whole.
-    NotBuilt,
+    /// There is no form for this kind of action: it has no door, or asks for
+    /// what this build cannot show yet — never shown as if it were whole.
+    NoForm,
+    /// The request says something this page has no use for: never passed
+    /// over in silence.
+    NotAsked(&'static str),
     /// Nothing is installed yet: the kernel was not born.
     NotBorn,
     Read(read_gate::Error),
@@ -70,7 +76,8 @@ impl Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::NotThere => f.write_str("there is no such page"),
-            Error::NotBuilt => f.write_str("this build has no form for this kind of action yet"),
+            Error::NoForm => f.write_str("there is no form for this kind of action"),
+            Error::NotAsked(why) => f.write_str(why),
             Error::NotBorn => f.write_str("nothing is installed yet"),
             Error::Read(e) => write!(f, "{e}"),
             Error::Model(e) => write!(f, "{e}"),
@@ -131,6 +138,7 @@ where
         words: BTreeMap::new(),
         language: asked.language,
         titles: BTreeMap::new(),
+        no_door: asked.no_door,
     };
     c.words = c.all_words()?;
     let (page::Address::Model(address) | page::Address::View(address)) = &asked.page.to;
@@ -154,10 +162,16 @@ where
             }
         }
         page::Address::View(address) => {
+            if asked.page.on.is_some() {
+                return Err(Error::NotAsked("a view of a list is `on` nothing"));
+            }
             let view = c.views.get(address).cloned().ok_or(Error::NotThere)?;
             list::of_view(&mut c, address, &view, asked.after)?
         }
     };
+    if asked.after.is_some() && !matches!(body, page::Body::List(_)) {
+        return Err(Error::NotAsked("`after` is of a list"));
+    }
     let frame = page::Frame {
         page: asked.page.clone(),
         title,
@@ -190,6 +204,7 @@ pub(crate) struct Composer<'a, 'r, S> {
     pub language: &'a str,
     /// Entities referred to, once each: the concept, its label, the title.
     pub titles: BTreeMap<Id, (Option<String>, page::Label, page::Title)>,
+    pub no_door: &'a [&'a str],
 }
 
 impl<S> Composer<'_, '_, S>

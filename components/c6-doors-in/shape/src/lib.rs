@@ -14,7 +14,7 @@ mod answer;
 mod call;
 mod value;
 
-pub use answer::{answer, mentions, not_there, refused};
+pub use answer::{answer, closed, mentions, refused};
 pub use call::{Asked, action, page};
 
 /// A refusal at the door (D-194, point 3): for a mechanism, never for
@@ -32,7 +32,10 @@ pub enum Code {
     NotRecognised,
     NotReadable,
     TooLarge,
+    /// A fault of the system; nothing recorded.
     SystemError,
+    /// A fault, and it is not known whether it was recorded (F-32).
+    RecordingUnknown,
 }
 
 impl Code {
@@ -42,6 +45,7 @@ impl Code {
             Code::NotReadable => "not_readable",
             Code::TooLarge => "too_large",
             Code::SystemError => "system_error",
+            Code::RecordingUnknown => "recording_unknown",
         }
     }
 
@@ -51,6 +55,7 @@ impl Code {
             Code::NotRecognised => "person_needed",
             Code::NotReadable | Code::TooLarge => "after_change",
             Code::SystemError => "as_is",
+            Code::RecordingUnknown => "after_wait",
         }
     }
 
@@ -59,7 +64,7 @@ impl Code {
             Code::NotRecognised => 401,
             Code::NotReadable => 400,
             Code::TooLarge => 413,
-            Code::SystemError => 503,
+            Code::SystemError | Code::RecordingUnknown => 503,
         }
     }
 }

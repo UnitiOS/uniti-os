@@ -156,6 +156,7 @@ impl Trial {
             page: &link,
             after: None,
             language: "en",
+            no_door: &["uniti-base/system/invite"],
         };
         let clock = the_clock::set(NINE + 120);
         compose(
@@ -280,9 +281,22 @@ fn a_page_is_composed_from_what_the_modules_say() {
     for kind in ["permissions/add_member", "system/change_setting"] {
         let to = Address::Model(format!("uniti-base/{kind}"));
         assert!(
-            matches!(t.asked(&sari, to, None), Err(Error::NotBuilt)),
+            matches!(t.asked(&sari, to, None), Err(Error::NoForm)),
             "{kind}"
         );
+    }
+
+    // Nor is there one for a kind with no door, nor for a person who is not
+    // there, or is no person.
+    let to = |kind: &str| Address::Model(format!("uniti-base/system/{kind}"));
+    let invite = t.asked(&sari, to("invite"), None);
+    assert!(matches!(invite, Err(Error::NoForm)), "{invite:?}");
+    let change = t.asked(&sari, to("change_person"), Some(&budi));
+    assert!(change.is_ok(), "{change:?}");
+    let none = Id::parse("00000000-0000-4000-8000-000000000002").expect("an identifier");
+    for on in [&none, &organisation] {
+        let change = t.asked(&sari, to("change_person"), Some(on));
+        assert!(matches!(change, Err(Error::NotThere)), "{change:?}");
     }
 
     // One who is no one there sees nobody.

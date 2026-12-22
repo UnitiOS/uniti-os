@@ -13,8 +13,10 @@ pub fn nfc(s: &str) -> String {
     s.nfc().collect()
 }
 
-/// A number, a date, or an address that is none goes on as written: the
-/// write gate refuses it with its reason (D-194, point 3).
+/// A number, a date, or a choice that is none goes on as written: the write
+/// gate refuses it with its reason (D-194, point 3). What names no entity,
+/// and a unit written in no way a unit is, have no form to go on in: they
+/// are refused here (F-50).
 pub fn value(v: &Json) -> Result<Value, Refusal> {
     let whole = || unread("a value is an object of one kind, as {\"text\": \"…\"}");
     let parts = v.as_object().ok_or_else(whole)?;
@@ -65,6 +67,11 @@ fn unit(u: &Json) -> Result<String, Refusal> {
     let whole = || unread("a unit is a map from code to power, as {\"IDR\": \"1\"}");
     let mut parts: Vec<(&str, i64)> = Vec::new();
     for (code, power) in u.as_object().ok_or_else(whole)? {
+        // A code is one word: `IDR/day` in its place would be read as two.
+        let plain = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        if code.is_empty() || !code.chars().all(plain) {
+            return Err(whole());
+        }
         let written = power.as_text().ok_or_else(whole)?;
         let power: i64 = written.parse().map_err(|_| whole())?;
         // One way of writing: no sign or zero to spare.
@@ -162,6 +169,8 @@ mod tests {
             r#"{"yes_no": "true"}"#,
             r#"{"number": "5", "unit": {}}"#,
             r#"{"number": "5", "unit": {"IDR": "+1"}}"#,
+            r#"{"number": "5", "unit": {"kg": "1", "IDR/day": "-1"}}"#,
+            r#"{"number": "5", "unit": {"m²": "1"}}"#,
         ] {
             assert!(read(s).is_err(), "{s}");
         }

@@ -103,10 +103,10 @@ fn take<R: SetResolver<Kernel>>(
         return Err(closed);
     }
     let now = the_clock::instant(clock);
-    let mut warnings = Vec::new();
+    let (mut warnings, mut made) = (Vec::new(), Vec::new());
     let checked = set(kernel, sets, by)
         .and_then(|set| Frame::new(kernel, graph, set, now))
-        .and_then(|frame| check(&frame, by, sent, &mut warnings));
+        .and_then(|frame| check(&frame, by, sent, (&mut warnings, &mut made)));
     let checked_at = door_13::state(kernel).last;
     let (action, new) = match checked {
         Ok(passed) => passed,
@@ -115,6 +115,7 @@ fn take<R: SetResolver<Kernel>>(
         Err(Stop::Rejected(reasons)) => {
             return Ok(Answer::Rejected(Rejection {
                 checked_at,
+                new: made,
                 reasons,
                 warnings,
             }));
@@ -173,14 +174,19 @@ fn label(s: &str) -> bool {
 
 type Passed = (Action, Vec<(String, Id)>);
 
+/// What is told beside a refusal: warnings, and the entities it would have
+/// made.
+type Beside<'a> = (&'a mut Vec<Warning>, &'a mut Vec<(String, Id)>);
+
 /// Every stage; gives the action, ready to be recorded.
-fn check(frame: &Frame<'_>, by: &By, sent: &Sent, warnings: &mut Vec<Warning>) -> Checked<Passed> {
+fn check(frame: &Frame<'_>, by: &By, sent: &Sent, (warnings, made): Beside<'_>) -> Checked<Passed> {
     let birth = matches!(by, By::Birth { .. });
     may_enter(frame, birth, sent)?;
     if !birth && !frame.example {
         fences::may_try(frame, by, sent)?;
     }
     let (mut action, new) = as_facts(frame, by, sent)?;
+    made.clone_from(&new);
 
     // 2. The form of facts; 3. fences: each stops.
     let targets = form::check(frame, &mut action, &new, birth)?;

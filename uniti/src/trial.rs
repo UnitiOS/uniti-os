@@ -62,7 +62,6 @@ pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
     let of = nusantara();
     eprintln!("uniti: build {build}, a trial of {}", of.organisation);
     eprintln!("uniti: whoever opens it is taken for {}", of.founder);
-    eprintln!("uniti: listening on http://{address}/");
     doors_in::start::trial(listener, build, opened, &of).map_err(|e| e.to_string())
 }
 

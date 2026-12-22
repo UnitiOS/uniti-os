@@ -34,7 +34,7 @@ use presentation::door_1::{self as pages, compose};
 use reactions_and_clock::Clock;
 use read_gate::{Releases, door_1::Asked as Reading, door_4};
 use shared::json::Json;
-use write_gate::door_1::{After, By, submit};
+use write_gate::door_1::{After, By, CONFIRMED, FOUND, submit};
 use write_gate::{Answer, Fault};
 
 /// What the program opened, for a trial.
@@ -119,6 +119,7 @@ pub fn trial(
         &of.application,
     )
     .map_err(Error::NotBorn)?;
+    eprintln!("uniti: listening on http://{at}/");
     let behind = Behind {
         opened,
         who: born.founder,
@@ -138,6 +139,32 @@ fn fault(failed: &'static str, request: u64) -> Answered {
     (doors_in_shape::refused(&refusal, request), Some(failed))
 }
 
+/// An action whose carrying out was broken off: it may be recorded, so it is
+/// never told as not recorded (F-32).
+fn unknown(request: u64) -> Answered {
+    let why = "it is not known whether this was recorded; send it again with the same key";
+    let refusal = Refusal {
+        code: Code::RecordingUnknown,
+        why: why.into(),
+    };
+    let answer = doors_in_shape::refused(&refusal, request);
+    (answer, Some("action: broken off behind the doors"))
+}
+
+fn unread(why: &str, request: u64) -> Answered {
+    let refusal = Refusal {
+        code: Code::NotReadable,
+        why: why.into(),
+    };
+    (doors_in_shape::refused(&refusal, request), None)
+}
+
+/// Whether there is no door for a kind: an act of identity is made on the
+/// system's own pages (F-26), and an organisation is founded once.
+fn no_door(kind: &str) -> bool {
+    kind == FOUND || CONFIRMED.contains(&kind)
+}
+
 impl Behind {
     /// Path 7 of §2: a page, composed for its reader.
     pub fn page(&mut self, body: &[u8], request: u64) -> Answered {
@@ -146,23 +173,24 @@ impl Behind {
             Err(r) => return (doors_in_shape::refused(&r, request), None),
         };
         let o = &mut self.opened;
+        let mut no_door = vec![FOUND];
+        no_door.extend(CONFIRMED);
         let asked = pages::Asked {
             reader: &self.who,
             page: &page,
             after: after.as_ref(),
             language: LANGUAGE,
+            no_door: &no_door,
         };
         let at = (&o.kernel, o.graph);
         let composed = compose(at, (&o.sets, &o.clock), &mut o.releases, &asked);
         match composed {
             Ok(page) => ((200, page.to_json()), None),
-            Err(pages::Error::NotThere) => {
-                (doors_in_shape::not_there("there is no such page"), None)
+            Err(pages::Error::NotThere) => (doors_in_shape::closed(), None),
+            Err(pages::Error::NoForm) => {
+                unread("there is no form for this kind of action", request)
             }
-            Err(pages::Error::NotBuilt) => (
-                doors_in_shape::not_there("this build has no form for this kind of action yet"),
-                None,
-            ),
+            Err(pages::Error::NotAsked(why)) => unread(why, request),
             Err(pages::Error::NotBorn) => fault("page: nothing is installed", request),
             Err(pages::Error::Read(_)) => fault("page: the read gate", request),
             Err(pages::Error::Model(_)) => fault("page: the graph", request),
@@ -172,6 +200,9 @@ impl Behind {
     /// Path 1 of §2: one action, to the write gate; its answer, through the
     /// read gate, back.
     pub fn action(&mut self, kind: &str, body: &[u8], request: u64) -> Answered {
+        if no_door(kind) {
+            return unread("there is no door for this kind of action", request);
+        }
         let sent = match doors_in_shape::action(kind, body, &self.who, SOURCE) {
             Ok(sent) => sent,
             Err(r) => return (doors_in_shape::refused(&r, request), None),
@@ -205,11 +236,14 @@ impl Behind {
         let at = (&o.kernel, o.graph);
         // What cannot be judged is closed: the outcome itself is told all the
         // same, for it may be recorded already.
-        let open = match mentions.is_empty() {
-            true => Vec::new(),
-            false => door_4::told(at, (&o.sets, &o.clock), &reading, &mentions).unwrap_or_default(),
+        let (open, unjudged) = match mentions.is_empty() {
+            true => (Vec::new(), None),
+            false => match door_4::told(at, (&o.sets, &o.clock), &reading, &mentions) {
+                Ok(open) => (open, None),
+                Err(_) => (Vec::new(), Some("action: the read gate, for its answer")),
+            },
         };
         let answered = doors_in_shape::answer(&answer, &open, LANGUAGE, request);
-        (answered, failed)
+        (answered, failed.or(unjudged))
     }
 }

@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 BIN="${UNITI_TOOLS:-$HOME/.local/bin}"
 
 echo "== formatting";   cargo fmt --all --check
-echo "== lints";        cargo clippy --workspace --all-targets --locked -- -D warnings
+echo "== lints";        cargo clippy --workspace --all-targets --features uniti/trial --locked -- -D warnings
 echo "== module corpus"
 # The standard's cases through the translator, and the system's samples,
 # for the graph's compiler to be tested on (the C2 build sheet).
@@ -16,11 +16,11 @@ python3 -B tools/corpus/translate.py "$UNITI_CORPUS"
 python3 -B tools/corpus/values.py "$UNITI_CORPUS/values.tsv"
 # The stories of the base modules' rules, for the gates (C10).
 python3 -B tools/base-rules/export.py "$UNITI_CORPUS/stories.json"
-echo "== tests";        cargo test --workspace --locked
+echo "== tests";        cargo test --workspace --features uniti/trial --locked
 echo "== libraries";    "$BIN/cargo-deny" --locked check
 echo "== manifests";    python3 -m unittest discover -q -s tools/manifest-check
                        python3 tools/manifest-check/check.py
-echo "== notices";      scripts/ci/notices.sh >/dev/null
+echo "== notices";      scripts/ci/notices.sh --features trial >/dev/null
 echo "== shell scripts"
 for script in scripts/*.sh scripts/ci/*.sh deploy/*.sh deploy/uniti-update keys/*.sh; do
     bash -n "$script"

@@ -12,6 +12,7 @@ use kernel::{Id, Kernel};
 use model_store::door_48::SetResolver;
 use model_store::door_48::{EntityIs, Given, TypeKind};
 use presentation_page as page;
+use read_gate::door_1 as release;
 
 use crate::{Composer, Error};
 
@@ -19,9 +20,10 @@ use crate::{Composer, Error};
 /// entity is the one acted on, and there is one at most; none is one of
 /// several; every part names its entity and its property. To choose another
 /// entity, or a property, comes with the search (slice 3).
-pub(crate) fn whole(kind: &model_store::door_48::Kind, on: Option<&str>) -> bool {
+fn whole(kind: &model_store::door_48::Kind, on: Option<&str>) -> bool {
     let existing = |(_, is): &&(Option<String>, Option<EntityIs>)| *is == Some(EntityIs::Existing);
-    kind.entities.values().filter(existing).count() == usize::from(on.is_some())
+    !kind.entities.is_empty()
+        && kind.entities.values().filter(existing).count() == usize::from(on.is_some())
         && kind
             .entities
             .values()
@@ -33,6 +35,14 @@ pub(crate) fn whole(kind: &model_store::door_48::Kind, on: Option<&str>) -> bool
             .all(|g| g.entity.is_some() && g.property.is_some())
 }
 
+impl<S> Composer<'_, '_, S> {
+    /// Whether the kind can be offered: it has a door, and a whole form.
+    pub(crate) fn has_form(&self, address: &str, on: Option<&str>) -> bool {
+        !self.no_door.contains(&address)
+            && self.base.kinds.get(address).is_some_and(|k| whole(k, on))
+    }
+}
+
 pub(crate) fn form<S>(
     c: &mut Composer<'_, '_, S>,
     address: &str,
@@ -42,12 +52,25 @@ where
     S: SetResolver<Kernel>,
     S::Error: Display,
 {
-    if let Some(on) = on {
-        Id::parse(on).ok_or(Error::NotThere)?;
+    if !c.has_form(address, on) {
+        return Err(Error::NoForm);
     }
     let kind = c.base.kinds[address].clone();
-    if !whole(&kind, on) {
-        return Err(Error::NotBuilt);
+    // The entity acted on is there for the reader, and is what the kind acts
+    // on; one that is not is as one closed (D-186).
+    if let Some(on) = on {
+        let on = Id::parse(on).ok_or(Error::NotThere)?;
+        let found = release::one(c.at, c.from, c.releases, &c.read, &on, Some(&[]))?;
+        let of = found.of.ok_or(Error::NotThere)?.concepts;
+        let existing = kind.entities.values();
+        let mut existing = existing.filter(|(_, is)| *is == Some(EntityIs::Existing));
+        let fits = existing.all(|(concept, _)| {
+            let concept = concept.as_deref();
+            concept.is_some_and(|b| of.iter().any(|a| c.is_a(a, b)))
+        });
+        if !fits {
+            return Err(Error::NotThere);
+        }
     }
     let mut groups: Vec<(usize, String, page::Group<page::Input>)> = Vec::new();
     for (entity, (concept, is)) in &kind.entities {
