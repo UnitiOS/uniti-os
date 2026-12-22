@@ -259,6 +259,33 @@ fn a_module_marks_the_title_of_a_concept_of_another() {
     assert_eq!(found, ["title.2"]);
 }
 
+/// `title.2`: what a parent is named by is not taken over for its children,
+/// whether the parent's card says it or another module's mark.
+#[test]
+fn a_title_a_concept_inherits_is_not_replaced_by_a_mark() {
+    let text = r#"{"type":"text"}"#;
+    let party = |title: &str, form: &str| {
+        module(&format!(
+            r#"{{"module":"u/party","version":"v1","forms":{{"module":"1","concept":"1","property":"1","applies_to":"1"{form}}},"content":{{"Party":{{"form":"concept"{title}}},"Person":{{"form":"concept","parent":"Party"}},"number":{{"form":"property",{TEXT}}}}},"applies_to":{{"Party":{{"number":{{}}}}}}}}"#
+        ))
+    };
+    let names = |name: &str, concept: &str| {
+        module(&format!(
+            r#"{{"module":"{name}","version":"v1","uses":{{"u/party":"v1"}},"forms":{{"module":"1","property":"1","applies_to":"1","title":"1"}},"content":{{"name":{{"form":"property","type":{text}}}}},"applies_to":{{"{concept}":{{"name":{{"title":true}}}}}}}}"#
+        ))
+    };
+    let plain = party("", "");
+    let titled = party(r#","title":"number""#, r#","title":"1""#);
+    let person = names("o/names", "Person");
+    assert!(checks("o/names", &[&plain, &person]).is_empty());
+    assert_eq!(checks("o/names", &[&titled, &person]), ["title.2"]);
+    let all = names("p/all", "Party");
+    let both = [("o/names", "v1"), ("p/all", "v1")];
+    let set = model_store_link::link(&both, &[&plain, &person, &all]);
+    let found: Vec<&str> = set.findings.iter().map(|f| f.check).collect();
+    assert_eq!(found, ["title.2"]);
+}
+
 #[test]
 fn the_set_fingerprint_is_the_map_of_fingerprints() {
     use model_store_link::{Member, set_fingerprint};
