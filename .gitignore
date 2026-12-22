@@ -17,6 +17,9 @@ keys/*
 # The copied sources of libraries are kept whole: cargo checks every file
 # against its checksum, a table of a library's own tests included.
 !vendor/**/*.csv
+# Examples of keys and certificates in the tests of cryptography: public with
+# their library, and of nothing of ours.
+!vendor/**/*.pem
 
 # Python caches of the build tools
 __pycache__/
