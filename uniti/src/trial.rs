@@ -122,11 +122,16 @@ pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         clock: &opened.clock,
         releases: &mut opened.releases,
     };
-    identity::start::catch_up(&mut opened.people, &mut with).map_err(|e| format!("{e:?}"))?;
+    // What cannot be recorded now waits on; who can log in still reads.
+    if let Err(why) = identity::start::catch_up(&mut opened.people, &mut with) {
+        eprintln!("uniti: a passkey waits to be registered: {why:?}");
+    }
 
     eprintln!("uniti: build {build}, a trial in {}", folder.display());
     if link.contains('#') {
-        eprintln!("uniti: for its founder, once and within 72 hours:");
+        eprintln!(
+            "uniti: for its founder, once, within 72 hours of the founding (then begin a new trial):"
+        );
     }
     eprintln!("uniti: open {link}");
     doors_in::start::trial(listener, build, opened, &shell).map_err(|e| e.to_string())

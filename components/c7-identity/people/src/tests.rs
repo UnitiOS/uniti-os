@@ -115,7 +115,13 @@ impl Trial {
         let (now, secret) = (self.now, self.invitation.clone());
         let (people, mut with) = self.with();
         let asked = people.invited(&mut with, &secret, now).expect("asked");
-        let Ok(Asked::Makes { making, login, .. }) = people.take(&asked.question, now) else {
+        let Ok(Asked::Makes {
+            making,
+            login,
+            owner,
+            ..
+        }) = people.take(&asked.question, now)
+        else {
             panic!("a passkey was asked for");
         };
         let made = people.site.made(&phone.make(&asked.ask), &making);
@@ -124,6 +130,7 @@ impl Trial {
         Waiting {
             handle: identity_logins::opaque().expect("random"),
             login,
+            owner,
             credential: made.credential,
             key: made.key,
             request_key: request_key.to_owned(),
@@ -171,7 +178,7 @@ fn a_passkey_kept_before_a_crash_is_registered_at_the_next_start() {
 }
 
 /// Not known whether the first was recorded: she logs in with it, or is told
-/// to; a second, which her device would put in its place, is not made.
+/// to; a second is not made.
 #[test]
 fn a_passkey_not_known_to_be_recorded_is_known_before_another_is_made() {
     let Some(mut t) = Trial::new("unknown") else {
@@ -233,6 +240,7 @@ fn a_second_passkey_with_the_same_invitation_never_was() {
     let answer = laptop.make(&two.ask);
     let of = (two.question.as_str(), answer.as_str());
     let refused = people.register(&mut with, of, now);
+    assert_ne!(phone.user, laptop.user, "a device would replace the first");
     assert_eq!(refused, Err(Refused::NotRecognised));
     assert_eq!(t.last(), 2);
     assert_eq!(t.logs_in(&laptop), Err(Refused::NotRecognised));

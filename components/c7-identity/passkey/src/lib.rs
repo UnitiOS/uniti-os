@@ -42,11 +42,11 @@ pub struct Kept {
 
 /// Whose passkey a person's device is asked to make.
 pub struct Whose<'a> {
-    /// The login: an opaque handle, the only thing the device returns.
-    pub login: [u8; 16],
+    /// An opaque handle, new for each passkey; what the device returns.
+    pub owner: [u8; 16],
     /// What the device shows; never kept here (D-343).
     pub name: &'a str,
-    /// The passkeys the login has: a device does not make a second.
+    /// The passkeys the person has: a device does not make a second.
     pub has: &'a [String],
 }
 
@@ -66,10 +66,10 @@ impl Site {
     /// by itself, since the login page asks nobody who they are.
     pub fn make(&self, of: &Whose<'_>) -> Result<(String, Making), Error> {
         let has: Vec<CredentialID> = of.has.iter().filter_map(|c| bytes(c)).collect();
-        let login = Uuid::from_bytes(of.login);
+        let owner = Uuid::from_bytes(of.owner);
         let (ask, making) = self
             .0
-            .start_passkey_registration(login, of.name, of.name, Some(has))
+            .start_passkey_registration(owner, of.name, of.name, Some(has))
             .map_err(|_| Error::NotProved)?;
         let mut ask = serde_json::to_value(&ask).map_err(|_| Error::NotReadable)?;
         let how = &mut ask["publicKey"]["authenticatorSelection"];
@@ -93,13 +93,13 @@ impl Site {
         Ok((ask["publicKey"].to_string(), Showing(showing)))
     }
 
-    /// The login, and the passkey, an answer says it is of. **Not proved**:
+    /// The owner's handle, and the passkey, an answer says it is of. **Not proved**:
     /// only [`shown`](Site::shown) proves it.
     pub fn whose(&self, answer: &str) -> Result<([u8; 16], String), Error> {
         let answer = read(answer)?;
         let said = self.0.identify_discoverable_authentication(&answer);
-        let (login, credential) = said.map_err(|_| Error::NotReadable)?;
-        Ok((*login.as_bytes(), hex(credential)))
+        let (owner, credential) = said.map_err(|_| Error::NotReadable)?;
+        Ok((*owner.as_bytes(), hex(credential)))
     }
 
     /// Proved: the holder of this passkey was there, and answered this

@@ -197,7 +197,8 @@ impl Behind {
     ) -> Reply {
         let now = self.now();
         // A page of another port of this machine can put a cookie of the same
-        // name beside ours: it stops nobody, and is nobody.
+        // name beside ours: it is passed over, unless it is a session too;
+        // then it is not known who is meant.
         let mut found = Err(Refused::NotRecognised);
         for value in &shown.sessions {
             match (door_1::recognise(&mut self.0.people, value, now), &found) {

@@ -10,7 +10,7 @@ const SARI: [u8; 16] = [7; 16];
 
 fn made(site: &Site, device: &mut Device) -> Result<Kept, Error> {
     let whose = Whose {
-        login: SARI,
+        owner: SARI,
         name: "Sari",
         has: &[],
     };

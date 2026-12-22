@@ -11,7 +11,7 @@ use shared::canonical::sha256;
 pub struct Device {
     key: SigningKey,
     id: Vec<u8>,
-    /// The handle it was given: the login.
+    /// The handle it was given for its owner.
     pub user: String,
     /// Where it believes to be: a device is not fooled, its browser says it.
     pub origin: String,

@@ -118,6 +118,7 @@ On purpose, each refused until it is built, never passed over — but those mark
 | "Check only" while a form is typed (D-279): a refusal is told when it is sent | Slice 5 |
 | The notices of the browser's libraries in `NOTICES` | Before a release holds the shell, slice 3 |
 | A trial is a test kernel on the local machine, never the preview's server | Slice 3, after its safeguards |
+| While one passkey of a person waits to be recorded, another of theirs does not log in: with writing closed they could not read (D-240) | With adding a passkey, slice 3 |
 | **Not counted:** failed passkeys per address of origin (D-199); they are counted per login, and each is a line in the log | Slice 3, with the limits of rate |
 | **Before a door opens to the outside:** the limits of rate and of the number of connections, and the time a caller may take — a slow one is waited for without end | Slice 3 |
 | **Not kept yet:** after a fault behind the doors an action is answered "not known whether recorded, wait", and only starting the program again helps: it does not open the kernel again by itself ([F-32](docs/findings.md)) | Slice 3, before a door opens to the outside |
