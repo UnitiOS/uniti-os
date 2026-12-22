@@ -26,11 +26,11 @@
 
 ## In use — the browser
 
-Kept as files in `components/c14-web-shell/.yarn/`, each checked by the fingerprint in `yarn.lock`; no script of a package is run (D-388); `yarn npm audit` at every build. **The program of Yarn itself**, 4.19.0 (BSD-2-Clause), is `package/bin/yarn.js` of its npm package `@yarnpkg/cli-dist`, whose fingerprint is `sha512-jjv4NIPlz974CUxGIdQDuK7mRb1f26BFIdkCkuFcM/64LT9tTRVj7/UqEv9bcB8DKFvtUw680CVo71bEBsHjuA==`.
+Kept as files in `components/c14-web-shell/.yarn/`, each checked by the fingerprint in `yarn.lock` — `@esbuild/linux-x64` by the one in `scripts/ci/shell.sh`, for Yarn keeps none of a package made for one platform; no script of a package is run (D-388); `yarn npm audit` at every build. **The program of Yarn itself**, 4.19.0 (BSD-2-Clause), is `package/bin/yarn.js` of its npm package `@yarnpkg/cli-dist`, whose fingerprint is `sha512-jjv4NIPlz974CUxGIdQDuK7mRb1f26BFIdkCkuFcM/64LT9tTRVj7/UqEv9bcB8DKFvtUw680CVo71bEBsHjuA==`.
 
 | Library | Version | Licence | Maintained by | Used by | Why | Not chosen |
 |---|---|---|---|---|---|---|
-| `react`, `react-dom` | 19.3.1 | MIT | Meta and the React Foundation | C14 | The web shell is of TypeScript and React (D-301) | — |
+| `react`, `react-dom` | 19.3.1 | MIT | The React Foundation | C14 | The web shell is of TypeScript and React (D-301) | — |
 | `esbuild` — **builds only** | 0.28.2 | MIT | Evan Wallace | C14 | One tool makes the files the browser reads (B-12). Its program for Linux is a package of its own; the script that would replace a file at installing is not run, and not needed | Vite |
 | `typescript`, taken as `tsc` — **checks only** | 6.0.3 | Apache-2.0 | Microsoft | C14 | Checks the types (B-12) | Version 7 ([B-15](docs/decisions.md)) |
 | `@types/react`, `@types/react-dom` — **checks only** | 19.3.4, 19.3.0 | MIT | DefinitelyTyped | C14 | What React's parts take, for the checker | — |
