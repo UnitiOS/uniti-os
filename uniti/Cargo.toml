@@ -10,10 +10,11 @@ publish.workspace = true
 workspace = true
 
 [features]
-# A trial has no login (B-14): it is built on a developer's machine, and is
-# never part of a release.
+# A trial (B-14) is built on a developer's machine, and is never part of a
+# release.
 trial = [
     "dep:doors-in",
+    "dep:identity",
     "dep:kernel",
     "dep:model-store",
     "dep:module-lifecycle",
@@ -23,6 +24,7 @@ trial = [
 
 [dependencies]
 doors-in = { path = "../components/c6-doors-in/door", optional = true }
+identity = { path = "../components/c7-identity/door", optional = true }
 kernel = { path = "../components/c1-kernel/door", optional = true }
 model-store = { path = "../components/c2-model-store/door", optional = true }
 module-lifecycle = { path = "../components/c10-module-lifecycle/door", optional = true }

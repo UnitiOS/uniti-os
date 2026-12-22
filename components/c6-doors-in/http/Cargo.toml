@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
 doors-in-shape = { path = "../shape" }
+identity = { path = "../../c7-identity/door" }
 kernel = { path = "../../c1-kernel/door" }
 model-store = { path = "../../c2-model-store/door" }
 module-lifecycle = { path = "../../c10-module-lifecycle/door" }

@@ -14,7 +14,7 @@ export type Draft = {
   refused: Refused;
   /** Sent, and not known to be recorded: only the very same is sent again,
    *  under the same key, so that it is recorded once (D-97, F-32). */
-  sent?: { call: Call; title: string; sending: boolean; words: string };
+  sent?: { call: Call; title: string; sending: boolean; words: string; login?: true | undefined };
   /** Refused after the person had left: it waits until they open it. */
   away?: { title: string };
 };
@@ -23,6 +23,8 @@ export const EMPTY: Draft = { filled: {}, reason: "", refused: [] };
 
 type Drafts = ReadonlyMap<string, Draft>;
 let drafts: Drafts = new Map();
+/** The person logged in, by their entity. */
+let person: string | undefined;
 const watching = new Set<() => void>();
 
 export const all = (): Drafts => drafts;
@@ -30,6 +32,15 @@ export const all = (): Drafts => drafts;
 export function watch(changed: () => void): () => void {
   watching.add(changed);
   return () => watching.delete(changed);
+}
+
+/** Who the page is of; what another filled is not theirs, and goes. */
+export function of(who: string): void {
+  if (person !== undefined && person !== who && drafts.size > 0) {
+    drafts = new Map();
+    watching.forEach((changed) => changed());
+  }
+  person = who;
 }
 
 /** Keeps a form as it is now; with none, forgets it. */
@@ -72,7 +83,7 @@ export async function send(here: string, title: string, form: Form, call: Call, 
   if (draft.sent?.sending) return;
   const again = draft.sent !== undefined;
   keep(here, { ...draft, refused: [], sent: { call, title, sending: true, words: "" } });
-  const found = outcome(form, await act(form.action, call), again);
+  const found = outcome(form, await act(form.action, call, person), again);
   // The address says where the person is; the page drawn follows it later.
   const now = read(location.hash)?.link;
   const left = now === undefined || place(now) !== here;
@@ -80,7 +91,7 @@ export async function send(here: string, title: string, form: Form, call: Call, 
     keep(here);
     done(left ? `${title}: ${found.recorded}` : found.recorded, found.to, left);
   } else if ("unknown" in found) {
-    keep(here, { ...draft, refused: [], sent: { call, title, sending: false, words: found.unknown } });
+    keep(here, { ...draft, refused: [], sent: { call, title, sending: false, words: found.unknown, login: found.login } });
   } else {
     const { sent: _, ...rest } = draft;
     keep(here, { ...rest, refused: found.refused, ...(left ? { away: { title } } : {}) });

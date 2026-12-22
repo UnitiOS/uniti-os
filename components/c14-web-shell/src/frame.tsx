@@ -1,11 +1,12 @@
 /** The frame every page has, whatever its view says (D-254): the title, the
  *  time it is read at, what it ranges over, and the navigation. */
 
-import { useId, useSyncExternalStore, type ReactNode } from "react";
+import { useId, useState, useSyncExternalStore, type ReactNode } from "react";
 import { all, waiting, watch as watchDrafts } from "./drafts";
+import { logOut } from "./doors";
 import { written } from "./link";
 import type { Entry, Frame, Group } from "./page";
-import { Language, time, To, Words } from "./parts";
+import { Language, Other, time, To, Words } from "./parts";
 
 export function Framed({ of, said, children }: { of: Frame; said?: string | undefined; children: ReactNode }) {
   return (
@@ -66,8 +67,32 @@ function Navigation({ of }: { of: Frame }) {
         {of.navigation.map((g) => (
           <Module key={g.name} of={g} here={here} />
         ))}
+        <Reader of={of} />
       </details>
     </nav>
+  );
+}
+
+/** Who is logged in, and the way out. */
+function Reader({ of }: { of: Frame }) {
+  const [words, setWords] = useState("");
+  return (
+    <div className="reader">
+      <p>
+        Logged in as <Other of={of.reader} />
+      </p>
+      <button
+        type="button"
+        className="button"
+        onClick={async () => {
+          if (await logOut()) location.replace("/login");
+          else setWords("It is not known whether you are logged out. Try again.");
+        }}
+      >
+        Log out
+      </button>
+      <p role="status">{words}</p>
+    </div>
   );
 }
 

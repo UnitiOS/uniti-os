@@ -81,6 +81,8 @@ export type Form = {
 
 export type Frame = {
   page: Link;
+  /** Who is logged in. */
+  reader: Reference;
   title: Label;
   language: string;
   times: { valid: string; known: string; now: boolean };

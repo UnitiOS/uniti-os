@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # A trial organisation on this machine (B-13): the birth package, the modules
-# of content/demo, and the standard's `uniti/party`. Everything it records is
-# in a new folder, removed when it is stopped with Ctrl-C.
-#   scripts/trial.sh
+# of content/demo, and the standard's `uniti/party`. The link it shows is its
+# founder's, who makes a passkey with it, in a browser of this machine.
+#   scripts/trial.sh           in a new folder, removed when stopped with Ctrl-C
+#   scripts/trial.sh <folder>  kept there, and opened again from there
 set -euo pipefail
+kept="${1:+$(realpath -m -- "$1")}"
 cd "$(dirname "$0")/.."
 
 scripts/ci/shell.sh build
@@ -11,5 +13,6 @@ cargo build --locked --package uniti --features trial
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 python3 -B tools/corpus/translate.py "$work/corpus" >/dev/null
-"${CARGO_TARGET_DIR:-target}/debug/uniti" trial "$work/organisation" components/c14-web-shell/dist \
+"${CARGO_TARGET_DIR:-target}/debug/uniti" trial "${kept:-$work/organisation}" \
+    components/c14-web-shell/dist components/c7-identity/pages/dist \
     content/uniti-base content/demo "$work/corpus/standard/party"

@@ -9,78 +9,72 @@
 //! |---|---|
 //! | `GET /health` | `ok <build>` |
 //! | `GET /`, `GET /shell/…` | The web shell's files (C14): a client of the doors below, as any other |
+//! | `GET /login`, `GET /login/…` | Identity's login page (C7), apart from the shell |
+//! | `POST /login/ask`, `/login/answer` | A passkey asked for, and shown |
+//! | `POST /login/invited`, `/login/register` | An invitation shown, and a passkey made with it |
+//! | `POST /login/out` | Logging out |
 //! | `POST /api/page` | A request for a page (D-291), to presentation |
 //! | `POST /api/action/<address>` | One action of the kind at that address, to the write gate |
 //!
-//! **There is no login yet** (slice 3): whoever reaches the doors of a trial
-//! is taken for its founder. So a trial is served **to this machine alone** —
-//! a listener on any other address is refused —, over a **test kernel**, and
-//! a page of another site, open in the same browser, reaches nothing: a
-//! request says the name of this machine, and comes from no other origin.
+//! **No request without an identity** (D-174, point 8), but the pages: who
+//! comes is asked of identity for each, from the session its browser keeps
+//! ([`session`]), and never read from what is sent.
 //!
-//! *Not yet*, before a door opens to the outside (slice 3): who comes, the
-//! limits of rate, and the time a caller may take to send a request.
+//! A trial is served **to this machine alone** — a listener on any other
+//! address is refused —, and a page of another site, open in the same
+//! browser, reaches nothing: a request says the name of this machine, and
+//! comes from no other origin.
+//!
+//! *Not yet*, before a door opens to the outside (slice 3): the limits of
+//! rate, and the time a caller may take to send a request.
 
 mod edge;
+mod session;
 
 use std::fmt::Display;
 use std::net::TcpListener;
 
 use doors_in_shape::{Asked, Code, Refusal};
+use identity::{People, Refused, With, door_1, door_8, door_10};
 use kernel::{Id, Kernel};
 use model_store::ModelStore;
 use module_lifecycle::Sets;
-use module_lifecycle::door_2::{Founding, NotBorn, trial as found};
 use presentation::door_1::{self as pages, compose};
-use reactions_and_clock::Clock;
+use reactions_and_clock::{Clock, door_1 as clock};
 use read_gate::{Releases, door_1::Asked as Reading, door_4};
 use shared::json::Json;
 use write_gate::door_1::{After, By, CONFIRMED, FOUND, submit};
 use write_gate::{Answer, Fault};
 
-/// What the program opened, for a trial.
+use session::{Reply, Session};
+
+/// What the program opened: the one organisation it serves.
 pub struct Opened {
-    /// A test kernel just made, not born.
     pub kernel: Kernel,
     pub graph: &'static ModelStore,
     pub sets: Sets<'static>,
     pub clock: Clock,
     pub releases: Releases,
+    pub people: People,
 }
 
 #[derive(Debug)]
 pub enum Error {
-    /// A trial has no login: it is never served to the network.
+    /// A trial is never served to the network.
     NotThisMachine,
-    NotBorn(NotBorn),
     Network(std::io::Error),
 }
 
 impl Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::NotThisMachine => {
-                f.write_str("a trial is served to this machine alone: it has no login yet")
-            }
-            Error::NotBorn(e) => write!(f, "the trial organisation was not born: {e:?}"),
+            Error::NotThisMachine => f.write_str("a trial is served to this machine alone"),
             Error::Network(e) => write!(f, "the network: {e}"),
         }
     }
 }
 
 impl std::error::Error for Error {}
-
-/// The organisation a trial is made with.
-pub struct Trial {
-    pub organisation: String,
-    /// Its offset, as `+07:00`.
-    pub time_zone: String,
-    pub founder: String,
-    pub email: Option<String>,
-    /// `owner/module@version`: the birth package, and what is tried.
-    pub application: String,
-    pub shell: Shell,
-}
 
 /// The web shell as it was built (C14): handed on as it is, never read.
 pub struct Shell {
@@ -91,50 +85,25 @@ pub struct Shell {
 }
 
 /// Everything behind the doors, for the one organisation of a trial.
-pub(crate) struct Behind {
-    opened: Opened,
-    /// Who reads and acts: the founder. Identity's to say from slice 3.
-    who: Id,
-}
+pub(crate) struct Behind(Opened);
 
 /// Where facts come from (FACT-19): a label of the system's, never a
 /// person's writing (F-31).
 const SOURCE: &str = "trial";
 const LANGUAGE: &str = "en";
 
-/// Founds the trial organisation, and serves it until the program ends.
+/// Serves a trial organisation until the program ends.
 pub fn trial(
     listener: TcpListener,
     build: &'static str,
-    mut opened: Opened,
-    of: &Trial,
+    opened: Opened,
+    shell: &Shell,
 ) -> Result<(), Error> {
     let at = listener.local_addr().map_err(Error::Network)?;
     if !at.ip().is_loopback() {
         return Err(Error::NotThisMachine);
     }
-    let founding = Founding {
-        name: of.organisation.clone(),
-        time_zone: of.time_zone.clone(),
-        founder_name: of.founder.clone(),
-        founder_email: of.email.clone(),
-        shell: format!("http://localhost:{}/", at.port()),
-    };
-    let born = found(
-        &mut opened.kernel,
-        opened.graph,
-        &opened.sets,
-        &opened.clock,
-        &founding,
-        &of.application,
-    )
-    .map_err(Error::NotBorn)?;
-    eprintln!("uniti: open {}", founding.shell);
-    let behind = Behind {
-        opened,
-        who: born.founder,
-    };
-    edge::serve(listener, build, behind, &of.shell).map_err(Error::Network)
+    edge::serve(listener, build, Behind(opened), shell).map_err(Error::Network)
 }
 
 /// An answer, and what the operator's log says of it: which part failed,
@@ -161,12 +130,37 @@ fn unknown(request: u64) -> Answered {
     (answer, Some("action: broken off behind the doors"))
 }
 
-fn unread(why: &str, request: u64) -> Answered {
+fn refused(code: Code, why: impl Into<String>, request: u64) -> Answered {
     let refusal = Refusal {
-        code: Code::NotReadable,
+        code,
         why: why.into(),
     };
     (doors_in_shape::refused(&refusal, request), None)
+}
+
+fn unread(why: &str, request: u64) -> Answered {
+    refused(Code::NotReadable, why, request)
+}
+
+/// What identity refused, told as the doors tell it.
+fn stranger(of: Refused, request: u64) -> Answered {
+    match of {
+        Refused::NotRecognised => {
+            let why = "this is not recognised, or no longer";
+            refused(Code::NotRecognised, why, request)
+        }
+        Refused::Slowed(wait) => {
+            let why = format!("it failed too often; try again in {wait} s");
+            refused(Code::Slowed, why, request)
+        }
+        Refused::NotReadable => unread("this is no answer of a passkey", request),
+        Refused::Fault(what) => fault(what, request),
+        Refused::Unknown(what) => {
+            let why = "it is not known whether the passkey was registered";
+            let (answer, _) = refused(Code::RecordingUnknown, why, request);
+            (answer, Some(what))
+        }
+    }
 }
 
 /// Whether there is no door for a kind: an act of identity is made on the
@@ -175,18 +169,119 @@ fn no_door(kind: &str) -> bool {
     kind == FOUND || CONFIRMED.contains(&kind)
 }
 
+/// The doors of the login page.
+#[derive(Clone, Copy)]
+pub(crate) enum Login {
+    Ask,
+    Answer,
+    Invited,
+    Register,
+}
+
+enum Told {
+    Question(identity::Question),
+    Session(String),
+}
+
 impl Behind {
+    fn now(&self) -> i64 {
+        clock::instant(&self.0.clock)
+    }
+
+    /// One door for a person: who comes first, then what they ask.
+    pub fn person(
+        &mut self,
+        shown: &session::Shown,
+        request: u64,
+        ask: impl FnOnce(&mut Behind, &Id) -> Answered,
+    ) -> Reply {
+        let now = self.now();
+        let value = shown.session.as_deref().ok_or(Refused::NotRecognised);
+        let who = value.and_then(|v| door_1::recognise(&mut self.0.people, v, now));
+        let who = match who {
+            Ok(who) => who,
+            Err(why) => return stranger(why, request).into(),
+        };
+        // A page drawn for one person never acts as another, who logged in
+        // meanwhile in the same browser.
+        let meant = shown.person.as_deref();
+        let answered = if meant.is_some_and(|p| p != who.person.as_str()) {
+            let why = "another person is logged in here now";
+            refused(Code::NotRecognised, why, request)
+        } else {
+            ask(self, &who.person)
+        };
+        Reply {
+            answered,
+            session: who.renewed.map(Session::Is),
+        }
+    }
+
+    /// Identity's own pages: nobody is known yet.
+    pub fn login(&mut self, door: Login, body: &[u8], request: u64) -> Reply {
+        let now = self.now();
+        let o = &mut self.0;
+        let mut with = With {
+            kernel: &mut o.kernel,
+            graph: o.graph,
+            sets: &o.sets,
+            clock: &o.clock,
+            releases: &mut o.releases,
+        };
+        let i = &mut o.people;
+        let read = |r: Refusal| Reply::from((doors_in_shape::refused(&r, request), None));
+        let told = match door {
+            Login::Ask => door_8::ask(i, now).map(Told::Question),
+            Login::Answer => match doors_in_shape::answered(body) {
+                Ok(a) => door_8::answer(i, &a.question, &a.answer, now).map(Told::Session),
+                Err(r) => return read(r),
+            },
+            Login::Invited => match doors_in_shape::invitation(body) {
+                Ok(secret) => door_10::invited(i, &mut with, &secret, now).map(Told::Question),
+                Err(r) => return read(r),
+            },
+            Login::Register => match doors_in_shape::answered(body) {
+                Ok(a) => {
+                    let of = (a.question.as_str(), a.answer.as_str());
+                    door_10::register(i, &mut with, of, now).map(Told::Session)
+                }
+                Err(r) => return read(r),
+            },
+        };
+        match told {
+            Ok(Told::Question(q)) => (doors_in_shape::asked(&q.question, &q.ask), None).into(),
+            Ok(Told::Session(value)) => Reply {
+                answered: (doors_in_shape::logged(true), None),
+                session: Some(Session::Is(value)),
+            },
+            Err(why) => stranger(why, request).into(),
+        }
+    }
+
+    /// At once; and told so also where there was no session.
+    pub fn out(&mut self, shown: &session::Shown, request: u64) -> Reply {
+        let ended = shown.session.as_deref();
+        let ended = ended.map_or(Ok(()), |v| door_8::out(&mut self.0.people, v));
+        match ended {
+            Ok(()) => Reply {
+                answered: (doors_in_shape::logged(false), None),
+                session: Some(Session::Ended),
+            },
+            Err(why) => stranger(why, request).into(),
+        }
+    }
+
     /// Path 7 of §2: a page, composed for its reader.
-    pub fn page(&mut self, body: &[u8], request: u64) -> Answered {
+    pub fn page(&mut self, who: &Id, body: &[u8], request: u64) -> Answered {
         let Asked { page, after } = match doors_in_shape::page(body) {
             Ok(asked) => asked,
             Err(r) => return (doors_in_shape::refused(&r, request), None),
         };
-        let o = &mut self.opened;
+        let o = &mut self.0;
         let mut no_door = vec![FOUND];
         no_door.extend(CONFIRMED);
         let asked = pages::Asked {
-            reader: &self.who,
+            reader: who,
             page: page.as_ref(),
             after: after.as_ref(),
             language: LANGUAGE,
@@ -209,15 +304,15 @@ impl Behind {
 
     /// Path 1 of §2: one action, to the write gate; its answer, through the
     /// read gate, back.
-    pub fn action(&mut self, kind: &str, body: &[u8], request: u64) -> Answered {
+    pub fn action(&mut self, who: &Id, kind: &str, body: &[u8], request: u64) -> Answered {
         if no_door(kind) {
             return unread("there is no door for this kind of action", request);
         }
-        let sent = match doors_in_shape::action(kind, body, &self.who, SOURCE) {
+        let sent = match doors_in_shape::action(kind, body, who, SOURCE) {
             Ok(sent) => sent,
             Err(r) => return (doors_in_shape::refused(&r, request), None),
         };
-        let o = &mut self.opened;
+        let o = &mut self.0;
         let mut answers = submit(
             &mut o.kernel,
             o.graph,
@@ -238,7 +333,7 @@ impl Behind {
         };
         let mentions = doors_in_shape::mentions(&answer);
         let reading = Reading {
-            reader: &self.who,
+            reader: who,
             now: None,
             t: None,
             r: None,

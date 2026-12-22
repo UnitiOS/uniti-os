@@ -35,12 +35,15 @@ doors = [1]
 
 [[uses]]
 component = "c5-reactions-and-clock"
-doors = []
+doors = [1]
 
-# A trial: a test kernel (D-364, B-13).
+[[uses]]
+component = "c7-identity"
+doors = [1, 8, 10]
+
 [[uses]]
 component = "c10-module-lifecycle"
-doors = [2]
+doors = []
 
 [[uses]]
 component = "c12-read-gate"

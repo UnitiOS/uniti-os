@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# The web shell (C14): its libraries from the copies in the repository, each
+# The web shell (C14), and the login page of identity (C7), made with the
+# shell's tools and none of its libraries: its libraries from the copies in the repository, each
 # checked by its fingerprint and none of their scripts run (D-388) — the
 # program of esbuild here, for Yarn keeps no fingerprint of a package made for
 # one platform; the
-# checker of types, its tests, and the build, into its folder `dist`.
+# checker of types, its tests, and the build, into the folder `dist` of each.
 #   scripts/ci/shell.sh          all of it
 #   scripts/ci/shell.sh build    the build alone
 set -euo pipefail

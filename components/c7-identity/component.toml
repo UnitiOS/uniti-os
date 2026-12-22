@@ -8,7 +8,9 @@ specification = "specification/spec/3-components/c7-identity.md"
 judges = "none"
 
 # The content addresses it relies on (D-84).
-addresses = []
+addresses = [
+    "uniti-base/system/register_passkey",
+]
 
 # Its doors, one [[offers]] per door of its door crate, as each is built:
 #   [[offers]]
@@ -20,8 +22,50 @@ addresses = []
 #   component = "c1-kernel"
 #   doors = [1, 2]
 
+[[offers]]
+door = 1
+name = "Recognise a request"
+
+[[offers]]
+door = 8
+name = "The login page"
+
+[[offers]]
+door = 10
+name = "Registering a passkey"
+
+[[offers]]
+door = 13
+name = "Found an organisation"
+
+[[uses]]
+component = "c1-kernel"
+doors = [9]
+
+[[uses]]
+component = "c2-model-store"
+doors = []
+
+[[uses]]
+component = "c4-write-gate"
+doors = [1]
+
+[[uses]]
+component = "c5-reactions-and-clock"
+doors = []
+
+[[uses]]
+component = "c10-module-lifecycle"
+doors = [2]
+
+[[uses]]
+component = "c12-read-gate"
+doors = [8]
+
 # Its reach outside the process; an empty list means none.
 [reach]
 files = []
-tables = []
+tables = [
+    "the logins, SQLite, in the organisation's folder (logins.sqlite)",
+]
 network = []

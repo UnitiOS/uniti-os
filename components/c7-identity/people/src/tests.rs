@@ -1,0 +1,233 @@
+//! What a crash breaks off is carried out, once; what fails for a moment is
+//! not lost, nor taken for refused.
+
+#[path = "../../passkey/tests/device.rs"]
+mod device;
+
+use std::path::{Path, PathBuf};
+
+use model_store::ModelStore;
+use module_lifecycle::start as modules;
+
+use super::*;
+use device::Device;
+
+const HERE: &str = "http://localhost:8081";
+
+/// The birth package, the trial's own modules, and the standard's
+/// `uniti/party` from the corpus; `None` outside CI where it is not there.
+fn documents() -> Option<Vec<String>> {
+    let Some(corpus) = std::env::var_os("UNITI_CORPUS") else {
+        assert!(std::env::var_os("CI").is_none(), "UNITI_CORPUS is not set");
+        eprintln!("people: UNITI_CORPUS not set; skipped (run scripts/ci/check.sh)");
+        return None;
+    };
+    let content = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content");
+    let party = Path::new(&corpus).join("standard/party");
+    let mut out = Vec::new();
+    for folder in [content.join("uniti-base"), content.join("demo"), party] {
+        for file in std::fs::read_dir(folder).expect("a folder") {
+            let path = file.expect("a file").path();
+            if path.extension().is_some_and(|x| x == "json") {
+                out.push(std::fs::read_to_string(path).expect("a document"));
+            }
+        }
+    }
+    Some(out)
+}
+
+struct Trial {
+    at: PathBuf,
+    people: People,
+    kernel: Kernel,
+    graph: &'static ModelStore,
+    sets: Sets<'static>,
+    clock: Clock,
+    releases: Releases,
+    invitation: String,
+    now: i64,
+}
+
+fn people(at: &Path) -> People {
+    let pages = Pages {
+        page: Vec::new(),
+        script: Vec::new(),
+        style: Vec::new(),
+    };
+    People::open(at, HERE, pages).expect("the logins")
+}
+
+impl Trial {
+    fn new(name: &str) -> Option<Trial> {
+        let documents = documents()?;
+        let at = std::env::temp_dir().join(format!("uniti-people-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&at);
+        let graph = model_store::start::open(&at.join("models")).expect("a store");
+        let graph: &'static ModelStore = Box::leak(Box::new(graph));
+        let all: Vec<&str> = documents.iter().map(String::as_str).collect();
+        modules::bring_in(graph, &all).expect("stored");
+        let sets = modules::sets(graph);
+        let clock = reactions_and_clock::start::clock();
+        let founding = Founding {
+            name: "PT Nusantara Sejahtera".into(),
+            time_zone: "+07:00".into(),
+            founder_name: "Sari Wulandari".into(),
+            founder_email: None,
+            shell: format!("{HERE}/"),
+        };
+        let mut people = people(&at);
+        let of = (graph, &sets, &clock);
+        let founded = trial(
+            &mut people,
+            &at.join("kernel"),
+            of,
+            &founding,
+            "demo/trial@v1",
+        );
+        let founded = founded.expect("founded");
+        let releases = read_gate::start::releases(&founded.kernel).expect("a record");
+        Some(Trial {
+            at,
+            people,
+            kernel: founded.kernel,
+            graph,
+            sets,
+            clock,
+            releases,
+            invitation: founded.invitation,
+            now: founded.at,
+        })
+    }
+
+    fn with(&mut self) -> (&mut People, With<'_>) {
+        let with = With {
+            kernel: &mut self.kernel,
+            graph: self.graph,
+            sets: &self.sets,
+            clock: &self.clock,
+            releases: &mut self.releases,
+        };
+        (&mut self.people, with)
+    }
+
+    /// A passkey made for Sari, and what is kept of it before it is recorded.
+    fn waiting(&mut self, phone: &mut Device, request_key: &str) -> Waiting {
+        let (now, secret) = (self.now, self.invitation.clone());
+        let (people, mut with) = self.with();
+        let asked = people.invited(&mut with, &secret, now).expect("asked");
+        let Ok(Asked::Makes { making, login, .. }) = people.take(&asked.question, now) else {
+            panic!("a passkey was asked for");
+        };
+        let made = people.site.made(&phone.make(&asked.ask), &making);
+        let made = made.expect("made");
+        let invited = people.logins.invited(&secret, now).expect("read");
+        Waiting {
+            handle: identity_logins::opaque().expect("random"),
+            login,
+            credential: made.credential,
+            key: made.key,
+            request_key: request_key.to_owned(),
+            invitation: invited.map(|i| i.invitation),
+        }
+    }
+
+    fn logs_in(&mut self, phone: &Device) -> Result<String, Refused> {
+        let asked = self.people.ask(self.now).expect("asked");
+        let answer = phone.show(&asked.ask);
+        self.people.answer(&asked.question, &answer, self.now)
+    }
+
+    fn last(&self) -> u64 {
+        kernel::door_13::state(&self.kernel).last
+    }
+}
+
+const KEY: &str = "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11";
+
+#[test]
+fn a_passkey_kept_before_a_crash_is_registered_at_the_next_start() {
+    let Some(mut t) = Trial::new("crash") else {
+        return;
+    };
+    let mut phone = Device::new(1, HERE);
+    let of = t.waiting(&mut phone, KEY);
+    t.people.logins.wait(&of).expect("kept");
+    assert_eq!(t.logs_in(&phone), Err(Refused::NotRecognised), "not yet");
+
+    // The crash; and the start after it, twice.
+    t.people = people(&t.at);
+    for _ in 0..2 {
+        let (people, mut with) = t.with();
+        people.catch_up(&mut with).expect("caught up");
+        assert_eq!(t.last(), 2, "recorded once");
+    }
+    let session = t.logs_in(&phone).expect("logged in");
+    let now = t.now;
+    assert!(t.people.recognise(&session, now).is_ok());
+    let secret = t.invitation.clone();
+    let (people, mut with) = t.with();
+    let again = people.invited(&mut with, &secret, now);
+    assert_eq!(again, Err(Refused::NotRecognised), "used");
+}
+
+#[test]
+fn one_recorded_before_the_crash_is_not_recorded_again() {
+    let Some(mut t) = Trial::new("recorded") else {
+        return;
+    };
+    let mut phone = Device::new(1, HERE);
+    let of = t.waiting(&mut phone, KEY);
+    // As a crash leaves it: recorded, and not yet kept as recorded.
+    t.people.logins.wait(&of).expect("kept");
+    let mut laptop = Device::new(2, HERE);
+    let second = t.waiting(&mut laptop, KEY);
+    let (people, mut with) = t.with();
+    people
+        .carry_out(&mut with, &second, false)
+        .expect("recorded");
+    assert_eq!(t.last(), 2);
+    let (people, mut with) = t.with();
+    people.catch_up(&mut with).expect("caught up");
+    assert_eq!(t.last(), 2, "under the same key: the first result");
+    assert!(t.logs_in(&phone).is_ok());
+}
+
+#[test]
+fn a_second_passkey_with_the_same_invitation_never_was() {
+    let Some(mut t) = Trial::new("twice") else {
+        return;
+    };
+    let (mut phone, mut laptop) = (Device::new(1, HERE), Device::new(2, HERE));
+    let (now, secret) = (t.now, t.invitation.clone());
+    let (people, mut with) = t.with();
+    let one = people.invited(&mut with, &secret, now).expect("asked");
+    let two = people.invited(&mut with, &secret, now).expect("asked");
+    let answer = phone.make(&one.ask);
+    let of = (one.question.as_str(), answer.as_str());
+    people.register(&mut with, of, now).expect("registered");
+    let answer = laptop.make(&two.ask);
+    let of = (two.question.as_str(), answer.as_str());
+    let refused = people.register(&mut with, of, now);
+    assert_eq!(refused, Err(Refused::NotRecognised));
+    assert_eq!(t.last(), 2);
+    assert_eq!(t.logs_in(&laptop), Err(Refused::NotRecognised));
+    assert!(t.logs_in(&phone).is_ok());
+}
+
+#[test]
+fn a_question_is_answered_within_five_minutes_and_they_do_not_pile_up() {
+    let Some(mut t) = Trial::new("questions") else {
+        return;
+    };
+    let first = t.people.ask(t.now).expect("asked").question;
+    for _ in 0..WAITING_AT_ONCE {
+        t.people.ask(t.now + 1).expect("asked");
+    }
+    assert_eq!(t.people.asked.len(), WAITING_AT_ONCE);
+    assert!(t.people.take(&first, t.now + 1).is_err(), "made room");
+    let last = t.people.ask(t.now + 1).expect("asked").question;
+    let late = t.now + 1 + ANSWERED_WITHIN;
+    assert!(t.people.take(&last, late).is_err());
+    t.people.ask(late).expect("asked");
+    assert_eq!(t.people.asked.len(), 1, "those too old are gone");
+}

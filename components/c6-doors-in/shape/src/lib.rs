@@ -12,10 +12,12 @@
 
 mod answer;
 mod call;
+mod login;
 mod value;
 
 pub use answer::{answer, closed, mentions, refused};
 pub use call::{Asked, action, page};
+pub use login::{Answered, answered, asked, invitation, logged};
 
 /// A refusal at the door (D-194, point 3): for a mechanism, never for
 /// content; nothing is recorded, and no request key used.
@@ -30,6 +32,8 @@ pub struct Refusal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Code {
     NotRecognised,
+    /// A passkey failed too often: tried again after a wait (D-199).
+    Slowed,
     NotReadable,
     TooLarge,
     /// A fault of the system; nothing recorded.
@@ -42,6 +46,7 @@ impl Code {
     pub fn word(self) -> &'static str {
         match self {
             Code::NotRecognised => "not_recognised",
+            Code::Slowed => "slowed",
             Code::NotReadable => "not_readable",
             Code::TooLarge => "too_large",
             Code::SystemError => "system_error",
@@ -55,13 +60,14 @@ impl Code {
             Code::NotRecognised => "person_needed",
             Code::NotReadable | Code::TooLarge => "after_change",
             Code::SystemError => "as_is",
-            Code::RecordingUnknown => "after_wait",
+            Code::Slowed | Code::RecordingUnknown => "after_wait",
         }
     }
 
     pub fn status(self) -> u16 {
         match self {
             Code::NotRecognised => 401,
+            Code::Slowed => 429,
             Code::NotReadable => 400,
             Code::TooLarge => 413,
             Code::SystemError | Code::RecordingUnknown => 503,

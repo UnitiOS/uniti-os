@@ -14,6 +14,7 @@ from rust_source import Source
 # is here: one added says what it reaches when it is reviewed.
 LIBRARIES: dict[str, tuple[str, ...]] = {
     "sha2": (), "unicode-normalization": (), "num-bigint": (), "num-integer": (),
+    "getrandom": (), "serde_json": (), "webauthn-rs": (),
     "rusqlite": ("tables",), "axum": ("network",), "tokio": ("network",),
 }
 KINDS = ("files", "tables", "network")
