@@ -30,15 +30,23 @@ export type Answer =
   /** No answer came: whether it was carried out is not known. */
   | { outcome: "no_answer" };
 
-/** What was answered; nothing, where no answer of the system came. */
+const OUTCOMES = ["recorded", "first_result", "rejected", "refused", "closed", "not_tried", "fault"];
+
+/** How long an answer is waited for. */
+const WAIT = 30_000;
+
+/** What was answered; nothing, where no answer of the system came — also
+ *  where something between it and the browser answered in its place. */
 async function ask(path: string, body: unknown): Promise<unknown> {
   try {
     const answer = await fetch(path, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(WAIT),
     });
-    return await answer.json();
+    const said = await answer.json();
+    return said?.frame || OUTCOMES.includes(said?.outcome) ? said : undefined;
   } catch {
     return undefined;
   }

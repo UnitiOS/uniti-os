@@ -116,6 +116,7 @@ On purpose, each refused until it is built, never passed over — but those mark
 | An automated check of the rules of accessibility over every pattern in CI, and a run with a screen reader (D-370): **the usual tool, `axe-core`, is under MPL-2.0, which the rules of libraries refuse** without the system's owner's exception | Slice 5 — to decide |
 | **Not refused:** a part of a form that is another entity, and not required: the field says that it cannot be chosen yet. A form that requires one is not offered | Slice 3, with the search for an entity |
 | "Check only" while a form is typed (D-279): a refusal is told when it is sent | Slice 5 |
+| What a person typed, or sent and is not known to be recorded, is kept in the browser's memory by the page alone: **when another person logs in without the page being loaded anew, it must be emptied** | Slice 3, with the login |
 | The notices of the browser's libraries in `NOTICES` | Before a release holds the shell, slice 3 |
 | A trial is a test kernel on the local machine, never the preview's server: there is no login yet, and whoever reaches it is its founder | Slice 3 |
 | **Before a door opens to the outside:** the limits of rate and of the number of connections, and the time a caller may take — a slow one is waited for without end | Slice 3 |

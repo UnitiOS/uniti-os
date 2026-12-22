@@ -10,6 +10,7 @@ Shows the pages the system composes, and sends what a person fills in. **It know
 | `src/parts.tsx` | Words, a value, a locked signal, a link: the pieces every pattern is made of |
 | `src/frame.tsx`, `list.tsx`, `detail.tsx`, `form.tsx` | The frame, and the three patterns of the generated base |
 | `src/call.ts` | What a form holds, as the call of its kind of action; which field a refusal marks |
+| `src/drafts.ts`, `outcome.ts` | Every form being filled or sent, whatever page is shown; what an answer to it says |
 | `src/shell.css` | The locked style |
 
 In Linux, from this folder: `node .yarn/releases/yarn-4.19.0.cjs install`, then `… check`, `… test`, `… build`. `scripts/trial.sh` builds it and serves it with a trial organisation.

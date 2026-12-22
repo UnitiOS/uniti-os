@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { page as ask, type Answer } from "./doors";
-import { Framed, Telling, type Said } from "./frame";
+import { all, watch as watchDrafts } from "./drafts";
+import { Framed, Telling } from "./frame";
 import { read, written } from "./link";
 import type { Link, Page } from "./page";
 import { Pattern } from "./pattern";
 
-type Shown = { hash: string; answer: Page | Answer; time: number; said?: Said | undefined };
+type Shown = { hash: string; answer: Page | Answer; time: number; said?: string | undefined };
 
 const watch = (changed: () => void) => {
   addEventListener("hashchange", changed);
@@ -20,7 +21,7 @@ function Shell() {
   const [shown, setShown] = useState<Shown>();
   const [again, setAgain] = useState(0);
   // What the page a form leads to says, once.
-  const toSay = useRef<Said>(undefined);
+  const toSay = useRef<string>(undefined);
   const asking = useRef(false);
 
   useEffect(() => {
@@ -50,34 +51,42 @@ function Shell() {
     // What is said later on the same page moves nobody.
   }, [shown?.time]);
 
+  // Closing the browser's page would lose what may have to be sent again.
+  const open = [...useSyncExternalStore(watchDrafts, all).values()].some((d) => d.sent);
+  useEffect(() => {
+    if (!open) return;
+    const stop = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener("beforeunload", stop);
+    return () => removeEventListener("beforeunload", stop);
+  }, [open]);
+
   if (!shown) return <p className="waiting">Loading…</p>;
   const { answer, said, time } = shown;
-  if (!("frame" in answer)) return <NotShown answer={answer} said={said} again={() => setAgain(again + 1)} />;
+  if (!("frame" in answer)) return <NotShown answer={answer} said={said} again={() => setAgain((n) => n + 1)} />;
 
-  const late = (words: string, form?: string) => {
-    if (asking.current) toSay.current = { words, form };
-    else setShown((was) => was && { ...was, said: { words, form } });
-  };
-  const done = (words: string, to?: Link) => {
-    toSay.current = { words };
+  const done = (words: string, to: Link | undefined, left: boolean) => {
+    // Gone on to another page: told there, and moved nowhere.
+    if (left && !asking.current) return setShown((was) => was && { ...was, said: words });
+    toSay.current = words;
+    if (left) return;
     // The form is left behind: going back does not lead into it again.
     const next = to ? written({ link: to }) : "#";
-    if (next === (location.hash || "#")) setAgain(again + 1);
+    if (next === (location.hash || "#")) setAgain((n) => n + 1);
     else location.replace(next);
   };
   return (
     <Framed of={answer.frame} said={said}>
-      <Pattern key={time} of={answer} after={read(shown.hash)?.after} done={done} late={late} />
+      <Pattern key={time} of={answer} after={read(shown.hash)?.after} done={done} />
     </Framed>
   );
 }
 
-function NotShown({ answer, said, again }: { answer: Answer; said?: Said | undefined; again: () => void }) {
+function NotShown({ answer, said, again }: { answer: Answer; said?: string | undefined; again: () => void }) {
   const lost = answer.outcome === "no_answer" || answer.outcome === "fault";
   const words = "message" in answer ? answer.message?.text : undefined;
   return (
     <main id="main" tabIndex={-1} className="not-shown">
-      <Telling of={said} />
+      <Telling said={said} />
       <h1>{lost ? "The page could not be read" : "This page cannot be shown"}</h1>
       <p>{lost ? "The system did not answer, or something in it failed." : (words ?? "The system gives no page here.")}</p>
       {"request" in answer && answer.request && <p>For whoever runs the system: request {answer.request}.</p>}

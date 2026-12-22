@@ -45,7 +45,9 @@ export function outcome(of: Form, answer: Answer, resent: boolean): Outcome {
       });
       return { refused: [...refused, ...(answer.warnings ?? []).map((w) => ({ words: { text: warned(of, w) } }))] };
     }
+    // Not judged at all this time: what was sent before may be recorded.
     default:
+      if (resent) return { unknown: `${WAIT}${answer.message ? ` ${answer.message.text}.` : ""}` };
       return { refused: [{ words: answer.message ?? { text: `The system refused this (${answer.code}).` } }] };
   }
 }

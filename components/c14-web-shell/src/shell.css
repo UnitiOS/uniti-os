@@ -168,6 +168,9 @@ main {
   font-family: ui-monospace, Consolas, monospace;
   font-size: 0.9em;
 }
+.said a {
+  color: inherit;
+}
 .said:empty {
   display: none;
 }

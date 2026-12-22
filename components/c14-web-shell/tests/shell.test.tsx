@@ -17,7 +17,7 @@ const sample = (name) => JSON.parse(readFileSync(`../c13-presentation/page/sampl
 const drawn = (of) =>
   renderToStaticMarkup(
     <Framed of={of.frame}>
-      <Pattern of={of} done={() => {}} late={() => {}} />
+      <Pattern of={of} done={() => {}} />
     </Framed>,
   );
 const count = (text, part) => text.split(part).length - 1;
@@ -117,6 +117,11 @@ test("what may be recorded is never told as not recorded, nor the other way", ()
   assert.match(outcome(form, closed, true).unknown, /whoever runs it/);
   assert.match(outcome(form, fault("system_error", "as_is"), false).refused[0].words.text, /sent again/);
   assert.ok(outcome(form, fault("system_error", "as_is"), true).unknown);
+
+  // Not judged at all, as a login that ran out: the first may stand.
+  const door = { outcome: "refused", code: "not_recognised" };
+  assert.ok(outcome(form, door, true).unknown);
+  assert.ok(outcome(form, door, false).refused);
 
   const warnings = [{ code: "old_gap", entity: KEY, part: { address: "uniti-base/system/email" } }, { code: "of_later" }];
   const told = outcome(form, { outcome: "recorded", new: [{ entity: "person", id: KEY }], warnings }, false);
