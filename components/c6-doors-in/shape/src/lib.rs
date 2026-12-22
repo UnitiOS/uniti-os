@@ -1,0 +1,72 @@
+//! C6 — Doors in: **the shape of what comes in and of what goes out**, over
+//! HTTP with JSON.
+//!
+//! Specification (v1.0.6): `specification/spec/3-components/c6-doors-in.md`,
+//! "Writing in", points 1 – 4, and "Reading out", points 1 and 2; its exact
+//! writing is F-50 (`docs/findings.md`).
+//!
+//! **Shape is changed, content never** (D-194, point 3): what can be read is
+//! carried on as written, for its judge to accept or refuse; what cannot be
+//! read as a request at all is refused here, `not_readable`, and never
+//! guessed. Nothing of who acts is read from a request.
+
+mod answer;
+mod call;
+mod value;
+
+pub use answer::{answer, mentions, not_there, refused};
+pub use call::{Asked, action, page};
+
+/// A refusal at the door (D-194, point 3): for a mechanism, never for
+/// content; nothing is recorded, and no request key used.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub code: Code,
+    /// For a person, in English. It never repeats what was sent.
+    pub why: String,
+}
+
+/// The codes of the doors' own refusals, of the one catalogue (§4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Code {
+    NotRecognised,
+    NotReadable,
+    TooLarge,
+    SystemError,
+}
+
+impl Code {
+    pub fn word(self) -> &'static str {
+        match self {
+            Code::NotRecognised => "not_recognised",
+            Code::NotReadable => "not_readable",
+            Code::TooLarge => "too_large",
+            Code::SystemError => "system_error",
+        }
+    }
+
+    /// Whether it may be tried again, as the catalogue marks it.
+    pub fn again(self) -> &'static str {
+        match self {
+            Code::NotRecognised => "person_needed",
+            Code::NotReadable | Code::TooLarge => "after_change",
+            Code::SystemError => "as_is",
+        }
+    }
+
+    pub fn status(self) -> u16 {
+        match self {
+            Code::NotRecognised => 401,
+            Code::NotReadable => 400,
+            Code::TooLarge => 413,
+            Code::SystemError => 503,
+        }
+    }
+}
+
+pub(crate) fn unread(why: impl Into<String>) -> Refusal {
+    Refusal {
+        code: Code::NotReadable,
+        why: why.into(),
+    }
+}

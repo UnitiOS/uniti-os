@@ -20,8 +20,40 @@ addresses = []
 #   component = "c1-kernel"
 #   doors = [1, 2]
 
+# Its types only: the kernel is lent to those behind the doors.
+[[uses]]
+component = "c1-kernel"
+doors = []
+
+[[uses]]
+component = "c2-model-store"
+doors = []
+
+[[uses]]
+component = "c4-write-gate"
+doors = [1]
+
+[[uses]]
+component = "c5-reactions-and-clock"
+doors = []
+
+# A trial: a test kernel (D-364, B-13).
+[[uses]]
+component = "c10-module-lifecycle"
+doors = [2]
+
+[[uses]]
+component = "c12-read-gate"
+doors = [1, 4]
+
+[[uses]]
+component = "c13-presentation"
+doors = [1]
+
 # Its reach outside the process; an empty list means none.
 [reach]
 files = []
 tables = []
-network = []
+network = [
+    "listens for HTTP; in a trial, on this machine's own address alone",
+]

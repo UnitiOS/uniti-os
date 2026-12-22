@@ -1,0 +1,217 @@
+//! The network's side: which door a request names, who may reach it, and
+//! what every answer carries. No meaning is read here, and none is kept.
+
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::extract::{Path, Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::Response;
+use axum::routing::{get, post};
+use doors_in_shape::{Code, Refusal, refused};
+use shared::canonical::canonical;
+use shared::json::Json;
+
+use crate::{Answered, Behind};
+
+/// The body of a request (D-199).
+const MOST: usize = 10 * 1024 * 1024;
+
+struct Edge {
+    build: &'static str,
+    behind: Mutex<Behind>,
+    /// The number of each request, told with a fault (D-240).
+    requests: AtomicU64,
+}
+
+pub fn serve(listener: TcpListener, build: &'static str, behind: Behind) -> std::io::Result<()> {
+    let edge = Arc::new(Edge {
+        build,
+        behind: Mutex::new(behind),
+        requests: AtomicU64::new(0),
+    });
+    let doors = Router::new()
+        .route("/health", get(health))
+        .route("/api/page", post(page))
+        .route("/api/action/{owner}/{module}/{kind}", post(action))
+        .fallback(no_door)
+        .method_not_allowed_fallback(no_door)
+        .layer(middleware::from_fn(guard))
+        .with_state(edge);
+    listener.set_nonblocking(true)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()?;
+    runtime.block_on(async {
+        let listener = tokio::net::TcpListener::from_std(listener)?;
+        axum::serve(listener, doors).await
+    })
+}
+
+/// Before any door: the caller is on this machine, and is no page of another
+/// site. After it: what every answer carries.
+async fn guard(request: Request, next: Next) -> Response {
+    let mut response = match refusal(request.method(), request.headers()) {
+        Some(r) => respond(refused(&r, 0)),
+        None => next.run(request).await,
+    };
+    let headers = response.headers_mut();
+    let mut set = |name, value| headers.insert(name, HeaderValue::from_static(value));
+    set(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    set(header::REFERRER_POLICY, "no-referrer");
+    set(header::CACHE_CONTROL, "no-store");
+    // Scripts only from the core, data sent only to the core (D-309).
+    set(
+        header::CONTENT_SECURITY_POLICY,
+        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; \
+         img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; \
+         frame-ancestors 'none'",
+    );
+    response
+}
+
+fn refusal(method: &Method, headers: &HeaderMap) -> Option<Refusal> {
+    let said = |name| headers.get(name).map(|v: &HeaderValue| v.to_str().ok());
+    let stranger = |why: &str| {
+        Some(Refusal {
+            code: Code::NotRecognised,
+            why: why.into(),
+        })
+    };
+    // A name of another site made to point at this machine is not ours.
+    let host = said(header::HOST).flatten().unwrap_or_default();
+    if !this_machine(host) {
+        return stranger("a trial answers to the name of this machine only");
+    }
+    if let Some(origin) = said(header::ORIGIN)
+        && origin.and_then(|o| o.strip_prefix("http://")) != Some(host)
+    {
+        return stranger("a trial answers no page of another site");
+    }
+    // A form of another site can send text, and never says it is JSON.
+    let kind = said(header::CONTENT_TYPE).flatten().unwrap_or_default();
+    let kind = kind.split(';').next().unwrap_or_default().trim();
+    if method == Method::POST && !kind.eq_ignore_ascii_case("application/json") {
+        return Some(Refusal {
+            code: Code::NotReadable,
+            why: "the body is sent as application/json".into(),
+        });
+    }
+    None
+}
+
+fn this_machine(host: &str) -> bool {
+    let name = match host.rsplit_once(':') {
+        Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => host,
+    };
+    ["localhost", "127.0.0.1", "[::1]"].contains(&name)
+}
+
+fn respond((status, body): (u16, Json)) -> Response {
+    let mut response = Response::new(Body::from(canonical(&body)));
+    *response.status_mut() =
+        StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let kind = HeaderValue::from_static("application/json");
+    response.headers_mut().insert(header::CONTENT_TYPE, kind);
+    response
+}
+
+async fn health(State(edge): State<Arc<Edge>>) -> String {
+    format!("ok {}\n", edge.build)
+}
+
+/// A door that is not there is a request not readable (D-194, point 3).
+async fn no_door() -> Response {
+    let r = Refusal {
+        code: Code::NotReadable,
+        why: "there is no such door".into(),
+    };
+    respond(refused(&r, 0))
+}
+
+async fn page(State(edge): State<Arc<Edge>>, body: Body) -> Response {
+    behind(edge, body, |b, body, n| b.page(body, n)).await
+}
+
+async fn action(
+    State(edge): State<Arc<Edge>>,
+    Path((owner, module, kind)): Path<(String, String, String)>,
+    body: Body,
+) -> Response {
+    let kind = format!("{owner}/{module}/{kind}");
+    behind(edge, body, move |b, body, n| b.action(&kind, body, n)).await
+}
+
+/// One request at a time goes behind the doors, off the network's thread:
+/// the kernel has one writer, and its disk is waited for.
+async fn behind<F>(edge: Arc<Edge>, body: Body, ask: F) -> Response
+where
+    F: FnOnce(&mut Behind, &[u8], u64) -> Answered + Send + 'static,
+{
+    let n = edge.requests.fetch_add(1, Ordering::Relaxed) + 1;
+    let Ok(body) = to_bytes(body, MOST).await else {
+        let r = Refusal {
+            code: Code::TooLarge,
+            why: "a request holds at most 10 MB".into(),
+        };
+        return respond(refused(&r, n));
+    };
+    let asked = tokio::task::spawn_blocking(move || {
+        // After a panic behind the doors nothing there is trusted any more:
+        // every request is a fault until the program is started again.
+        let mut behind = edge.behind.lock().ok()?;
+        Some(ask(&mut behind, &body, n))
+    });
+    let (answer, failed) = match asked.await {
+        Ok(Some(answered)) => answered,
+        _ => crate::fault("behind the doors", n),
+    };
+    if let Some(failed) = failed {
+        eprintln!("uniti: request {n}: {failed}");
+    }
+    respond(answer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn refused_with(method: Method, headers: &[(&'static str, &'static str)]) -> Option<Code> {
+        let headers = headers
+            .iter()
+            .map(|(k, v)| {
+                let name = axum::http::HeaderName::from_static(k);
+                (name, HeaderValue::from_static(v))
+            })
+            .collect();
+        refusal(&method, &headers).map(|r| r.code)
+    }
+
+    #[test]
+    fn only_this_machine_and_its_own_pages_are_answered() {
+        let host = ("host", "localhost:8080");
+        let json = ("content-type", "application/json; charset=utf-8");
+        let own = ("origin", "http://localhost:8080");
+        assert_eq!(refused_with(Method::GET, &[host]), None);
+        assert_eq!(refused_with(Method::POST, &[host, json, own]), None);
+        for bad in [
+            vec![],
+            vec![("host", "evil.example")],
+            vec![("host", "localhost.evil.example:8080")],
+            vec![host, json, ("origin", "https://evil.example")],
+            vec![host, json, ("origin", "null")],
+            vec![host, json, ("origin", "http://localhost:9999")],
+        ] {
+            let code = refused_with(Method::POST, &bad);
+            assert_eq!(code, Some(Code::NotRecognised), "{bad:?}");
+        }
+        let form = ("content-type", "text/plain");
+        let code = refused_with(Method::POST, &[host, form]);
+        assert_eq!(code, Some(Code::NotReadable));
+    }
+}
