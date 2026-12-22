@@ -6,3 +6,5 @@
 # The copied sources of libraries are kept byte for byte: cargo checks each
 # file against its checksum, so no line ending may be changed.
 vendor/** -text
+# And the web shell's tool and libraries, checked by Yarn.
+components/c14-web-shell/.yarn/** -text

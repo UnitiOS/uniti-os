@@ -1,0 +1,94 @@
+/** The page description, form "1": the one contract with what composes a page
+ *  (F-35). A part not there is left out; there is no number and no null. */
+
+export type Label = { text: string; language?: string };
+
+export type Card = { address: string; label: Label; definition: Label };
+
+export type Part = { name: string; label: Label; card?: Card };
+
+export type Link = { model?: string; view?: string; on?: string };
+
+export type Signal = { code: string; text: Label };
+
+export type Choice = { address: string; label: Label };
+
+export type Reference = {
+  entity: string;
+  concept: Label;
+  title?: string;
+  signal?: Signal;
+  link?: Link;
+};
+
+/** Under the name of its type: exactly one of these. */
+export type Value = {
+  text?: string;
+  number?: string;
+  unit?: Choice;
+  yes_no?: boolean;
+  date?: string;
+  instant?: string;
+  choice?: Choice;
+  reference?: Reference;
+};
+
+export type Cell = { values?: Value[]; empty?: true; signal?: Signal };
+
+export type Group<T> = Part & { items: T[] };
+
+export type Entry = { label: Label; link: Link };
+
+export type Action = Part & { link: Link };
+
+export type Field = Part & { cell: Cell };
+
+export type Row = { entity: string; link?: Link; cells: Cell[] };
+
+export type List = { columns: Part[]; rows: Row[]; more?: string; actions: Action[] };
+
+export type Related = Part & { list?: List; signal?: Signal };
+
+export type Detail = {
+  entity: string;
+  head: Field[];
+  sections: Group<Field>[];
+  related: Related[];
+  actions: Action[];
+};
+
+export type Input = Part & {
+  /** The entity of the action it is about, and its own name, in the call. */
+  entity: string;
+  given: string;
+  type: "text" | "number" | "yes_no" | "date" | "instant" | "choice" | "reference";
+  units?: Choice[];
+  choices?: Choice[];
+  concept?: Card;
+  required: boolean;
+  many: boolean;
+  first: Value[];
+};
+
+export type Form = {
+  action: string;
+  /** `shown`: the one acted on, as it is named to the reader. */
+  entities: { name: string; on?: string; shown?: Reference }[];
+  reason_required: boolean;
+  groups: Group<Input>[];
+};
+
+export type Frame = {
+  page: Link;
+  title: Label;
+  language: string;
+  times: { valid: string; known: string; now: boolean };
+  scope: Label;
+  navigation: Group<Entry>[];
+};
+
+export type Page = { form: string; frame: Frame } & (
+  | { pattern: "list"; regions: List }
+  | { pattern: "detail"; regions: Detail }
+  | { pattern: "form"; regions: Form }
+);

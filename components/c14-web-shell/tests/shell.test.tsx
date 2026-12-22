@@ -1,0 +1,117 @@
+// The shell draws the sample pages of the page description (F-35), and never
+// leaves out a locked signal; a form becomes the call the doors read. The
+// samples are data, read from the component that composes pages.
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { call, marked } from "../src/call";
+import { Framed } from "../src/frame";
+import { read, written } from "../src/link";
+import { Shown, time } from "../src/parts";
+import { Pattern } from "../src/pattern";
+
+const sample = (name) => JSON.parse(readFileSync(`../c13-presentation/page/samples/${name}.json`, "utf8"));
+const drawn = (of) =>
+  renderToStaticMarkup(
+    <Framed of={of.frame}>
+      <Pattern of={of} done={() => {}} />
+    </Framed>,
+  );
+const count = (text, part) => text.split(part).length - 1;
+
+/** Every text a page holds, but its codes and addresses. */
+function labels(of, into = []) {
+  if (Array.isArray(of)) of.forEach((x) => labels(x, into));
+  else if (of && typeof of === "object") {
+    for (const [key, x] of Object.entries(of)) {
+      if (key === "text" && typeof x === "string") into.push(x);
+      else labels(x, into);
+    }
+  }
+  return into;
+}
+const signals = (of) => count(JSON.stringify(of), '"signal":');
+
+for (const name of ["list", "list-of-a-view-module", "detail", "form"]) {
+  test(`the sample ${name} is drawn, whole`, () => {
+    const page = sample(name);
+    const html = drawn(page);
+    for (const text of labels(page)) {
+      const written = text.replaceAll("&", "&amp;").replaceAll("'", "&#x27;");
+      assert.ok(html.includes(written), `${name} leaves out ${JSON.stringify(text)}`);
+    }
+    assert.equal(count(html, 'class="signal '), signals(page), "every locked signal, once");
+    assert.equal(count(html, "<h1>"), 1);
+  });
+}
+
+test("a view module changes its page, and the shell needs nothing new", () => {
+  const page = sample("list-of-a-view-module");
+  page.frame.title.text = "Rekan kerja";
+  page.regions.columns.reverse();
+  page.regions.rows.forEach((r) => r.cells.reverse());
+  const html = drawn(page);
+  assert.ok(html.includes("Rekan kerja"));
+  assert.ok(html.indexOf("E-mail") < html.indexOf("Colleague</button>"));
+});
+
+test("a value is never blank, and one not known is said to be so", () => {
+  const cell = (of) => renderToStaticMarkup(<Shown cell={of} />);
+  assert.match(cell({ empty: true }), /None/);
+  assert.match(cell({ values: [{ colour: "red" }] }), /cannot show/);
+  assert.match(cell({ signal: { code: "of_a_later_version", text: { text: "Held back." } } }), /Held back\./);
+  assert.equal(cell({ values: [{ number: "1234567.50" }] }), "1,234,567.50");
+  assert.equal(cell({ values: [{ number: "12345678901234567890.123456789012345678" }] }), "12,345,678,901,234,567,890.123456789012345678");
+  // In the time zone it is written in, wherever the browser is.
+  assert.match(time("2026-12-01T00:30:00+07:00", "en"), /Dec 1, 2026.*12:30/);
+});
+
+const KEY = "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11";
+
+test("a form becomes the call of its kind of action", () => {
+  const { regions: form } = sample("form");
+  const sent = call(form, { "person.name": ["Budi"], "person.email": [""] }, "", "+07:00", KEY);
+  assert.deepEqual(sent, { request_key: KEY, entities: { person: [{ given: { name: { text: "Budi" } } }] } });
+
+  const [input] = form.groups[0].items;
+  const of = (type, text, more = {}) => {
+    const one = { ...form, entities: [{ name: "person", on: "x" }], groups: [{ ...form.groups[0], items: [{ ...input, type, ...more }] }] };
+    const [person] = call(one, { "person.name": text }, "Asked for", "+07:00", KEY).entities.person;
+    assert.equal(person.id, "x");
+    return person.given.name;
+  };
+  assert.deepEqual(of("yes_no", ["no"]), { yes_no: false });
+  assert.deepEqual(of("instant", ["2026-12-24T09:30"]), { instant: "2026-12-24T09:30:00+07:00" });
+  assert.deepEqual(of("choice", ["a/b/c"]), { choice: "a/b/c" });
+  assert.deepEqual(of("text", ["a", "", "b"], { many: true }), [{ text: "a" }, { text: "b" }]);
+});
+
+test("a form that changes someone says whom", () => {
+  const page = sample("form");
+  const concept = { text: "Person" };
+  page.regions.entities[0] = { name: "person", on: KEY, shown: { entity: KEY, concept, title: "Budi" } };
+  assert.match(drawn(page), /Person: Budi/);
+});
+
+test("a refusal marks its field, or none", () => {
+  const { regions: form } = sample("form");
+  const at = (reason) => marked(form, { name: "r", ...reason })?.given;
+  const person = { new: "person", place: "1" };
+  assert.equal(at({ entity: person, part: { address: "uniti-base/system/email" } }), "email");
+  assert.equal(at({ part: { name: "name" } }), "name");
+  assert.equal(at({ entity: person }), undefined);
+  assert.equal(at({ entity: { signal: "closed" }, part: { name: "nothing" } }), undefined);
+});
+
+test("a page's link goes into the address and back", () => {
+  for (const place of [
+    { link: { model: "uniti/party/Person", on: KEY } },
+    { link: { view: "demo/people-views/people" }, after: KEY },
+  ]) {
+    assert.deepEqual(read(written(place)), place);
+  }
+  assert.equal(read("#main"), undefined);
+  assert.equal(read("#model=a/b/C&view=a/b/c"), undefined);
+});

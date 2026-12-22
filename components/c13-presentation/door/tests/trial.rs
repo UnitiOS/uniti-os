@@ -10,7 +10,7 @@ use model_store::ModelStore;
 use module_lifecycle::door_2::{Born, Founding, trial};
 use module_lifecycle::{Sets, start};
 use presentation::door_1::{
-    Address, Asked, Body, Cell, Error, Kind, Link, Page, Value as Shown, compose,
+    Address, Asked, Body, Cell, Error, Kind, Link, Page, Title, Value as Shown, compose,
 };
 use reactions_and_clock::door_1 as the_clock;
 use read_gate::Releases;
@@ -153,7 +153,7 @@ impl Trial {
         };
         let asked = Asked {
             reader,
-            page: &link,
+            page: Some(&link),
             after: None,
             language: "en",
             no_door: &["uniti-base/system/invite"],
@@ -189,11 +189,12 @@ fn a_page_is_composed_from_what_the_modules_say() {
         panic!("{page:?}")
     };
     assert_eq!(page.frame.title.text, "Person");
-    // Nothing personal is a column nobody asked for (D-267); and a person
-    // has no title yet, so each is shown by its identifier (D-289, F-49).
+    // A person is named by their title; nothing else personal is a column
+    // nobody asked for (D-267, F-49).
     let columns: Vec<&str> = list.columns.iter().map(|c| c.name.as_str()).collect();
-    assert!(columns.is_empty(), "{columns:?}");
-    assert!(list.rows.iter().any(|r| r.entity == budi.as_str()));
+    assert_eq!(columns, ["uniti-base/system/person_name"]);
+    let row = list.rows.iter().find(|r| r.entity == budi.as_str());
+    assert_eq!(texts(&row.expect("Budi").cells[0]), "Budi");
     assert_eq!(page.frame.scope.text, "As far as you may see.");
     let actions: Vec<&str> = list.actions.iter().map(|a| a.part.name.as_str()).collect();
     assert_eq!(actions, ["uniti-base/system/record_person"]);
@@ -237,10 +238,10 @@ fn a_page_is_composed_from_what_the_modules_say() {
     let Body::Detail(detail) = &page.body else {
         panic!("{page:?}")
     };
-    assert_eq!(page.frame.title.text, "Person");
+    assert_eq!(page.frame.title.text, "Budi");
+    assert_eq!(texts(&detail.head[0].cell), "Budi");
     let fields = detail.sections.iter().flat_map(|s| s.items.iter());
     let shown: Vec<String> = fields.map(|f| texts(&f.cell)).collect();
-    assert!(shown.contains(&"Budi".to_owned()), "{shown:?}");
     assert!(
         shown.contains(&"budi@nusantara.example".to_owned()),
         "{shown:?}"
@@ -253,7 +254,9 @@ fn a_page_is_composed_from_what_the_modules_say() {
         let Body::Form(form) = &page.body else {
             panic!("{page:?}")
         };
-        assert_eq!(form.entities[0].on.as_deref(), Some(budi.as_str()));
+        let on = form.entities[0].on.as_ref().expect("whom it is about");
+        assert_eq!(on.entity, budi.as_str());
+        assert!(matches!(&on.title, Title::Text(t) if t == "Budi"), "{on:?}");
     }
 
     // An organisation is named by its title.

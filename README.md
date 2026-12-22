@@ -47,7 +47,7 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 |---|---|---|
 | **0. The seams** | What slices 1 and 2 ask between components is written, and what the specification leaves open tried on a small example | Done — the question which module set a kernel uses ([B-7](docs/decisions.md)); the page description, with four sample pages ([F-35](docs/findings.md)) |
 | 1. Born and remembered | By tests: an organisation is born, a person is recorded, a member reads them, an outsider does not | Done, 21 Dec 2026 — a member reads Budi, one from outside does not; the evaluator over facts ([B-8](docs/decisions.md)); the write gate, the birth, and the clock ([B-9](docs/decisions.md)); the read gate ([B-10](docs/decisions.md)); [what it leaves out](#what-slice-1-leaves-out). **What the separate checks found is repaired, and checked again:** [below](#to-repair-before-slice-1-is-done) |
-| **2. Shown** | A view module changes, the page changes, the shell does not | **Under way** — the order of a form's fields decided ([F-48](docs/findings.md)); **2a done**: pages composed — the generated base's list, detail, and form, and a list of a view module, tried by tests on a trial organisation ([B-13](docs/decisions.md)); checked by a separate session and repaired, 23 December; **2b done**, checked by a separate session and repaired: the doors in, on the local machine — a page is asked for and a person recorded over HTTP, tried by `scripts/trial.sh` ([F-50](docs/findings.md), [B-14](docs/decisions.md)); next, 2c, the shell ([B-12](docs/decisions.md)). **To decide first:** by what a person is named in a generated list ([F-49](docs/findings.md)). [What it leaves out](#what-slice-2-leaves-out) |
+| **2. Shown** | A view module changes, the page changes, the shell does not | **Under way** — the order of a form's fields decided ([F-48](docs/findings.md)); **2a done**: pages composed — the generated base's list, detail, and form, and a list of a view module, tried by tests on a trial organisation ([B-13](docs/decisions.md)); checked by a separate session and repaired, 23 December; **2b done**, checked by a separate session and repaired: the doors in, on the local machine — a page is asked for and a person recorded over HTTP, tried by `scripts/trial.sh` ([F-50](docs/findings.md), [B-14](docs/decisions.md)); **2c built**: the shell in the browser, tried by the keyboard alone and at the width of a phone; a view module changed, its page changed, and the shell was the same file ([B-15](docs/decisions.md)). Open: its separate checks, and the system's owner looking at it. A person is named by their name in a generated list too ([F-49](docs/findings.md)). [What it leaves out](#what-slice-2-leaves-out) |
 | **3. Who you are** | A real person records and reads through the shell | — |
 | **4. An agent** | An agent proposes, a person approves, it is recorded | — |
 | **5. Whole** | Stage 1 is done | — Holds also the view module of the base modules, its pages approved by the system's owner first ([B-11](docs/decisions.md)) |
@@ -99,7 +99,7 @@ On purpose, each closed until it is built: refused, or answered as a fault, neve
 
 ### What slice 2 leaves out
 
-So far (2a, 2b). On purpose, each refused until it is built, never passed over — but those marked.
+On purpose, each refused until it is built, never passed over — but those marked.
 
 | Left out | Until |
 |---|---|
@@ -113,6 +113,9 @@ So far (2a, 2b). On purpose, each refused until it is built, never passed over �
 | The reader's own language: every page is in the organisation's main language, English | Slice 3, with the person who logs in |
 | An organisation's own modules, read by its members only, and its read rules over the meta view: none can be installed yet | Stage 5 |
 | A form's first values, and the units a number is given in | Stage 3 |
+| An automated check of the rules of accessibility over every pattern in CI, and a run with a screen reader (D-370): **the usual tool, `axe-core`, is under MPL-2.0, which the rules of libraries refuse** without the system's owner's exception | Slice 5 — to decide |
+| A value of the type reference cannot be chosen in a form; the field says so | Slice 3, with the search for an entity |
+| The notices of the browser's libraries in `NOTICES` | Before a release holds the shell, slice 3 |
 | A trial is a test kernel on the local machine, never the preview's server: there is no login yet, and whoever reaches it is its founder | Slice 3 |
 | **Before a door opens to the outside:** the limits of rate and of the number of connections, and the time a caller may take — a slow one is waited for without end | Slice 3 |
 | **Not kept yet:** after a fault behind the doors an action is answered "not known whether recorded, wait", and only starting the program again helps: it does not open the kernel again by itself ([F-32](docs/findings.md)) | Slice 3, before a door opens to the outside |

@@ -8,6 +8,7 @@
 //! | Door | Is |
 //! |---|---|
 //! | `GET /health` | `ok <build>` |
+//! | `GET /`, `GET /shell/…` | The web shell's files (C14): a client of the doors below, as any other |
 //! | `POST /api/page` | A request for a page (D-291), to presentation |
 //! | `POST /api/action/<address>` | One action of the kind at that address, to the write gate |
 //!
@@ -78,6 +79,15 @@ pub struct Trial {
     pub email: Option<String>,
     /// `owner/module@version`: the birth package, and what is tried.
     pub application: String,
+    pub shell: Shell,
+}
+
+/// The web shell as it was built (C14): handed on as it is, never read.
+pub struct Shell {
+    pub page: Vec<u8>,
+    pub script: Vec<u8>,
+    pub style: Vec<u8>,
+    pub icon: Vec<u8>,
 }
 
 /// Everything behind the doors, for the one organisation of a trial.
@@ -119,12 +129,12 @@ pub fn trial(
         &of.application,
     )
     .map_err(Error::NotBorn)?;
-    eprintln!("uniti: listening on http://{at}/");
+    eprintln!("uniti: open {}", founding.shell);
     let behind = Behind {
         opened,
         who: born.founder,
     };
-    edge::serve(listener, build, behind).map_err(Error::Network)
+    edge::serve(listener, build, behind, &of.shell).map_err(Error::Network)
 }
 
 /// An answer, and what the operator's log says of it: which part failed,
@@ -177,7 +187,7 @@ impl Behind {
         no_door.extend(CONFIRMED);
         let asked = pages::Asked {
             reader: &self.who,
-            page: &page,
+            page: page.as_ref(),
             after: after.as_ref(),
             language: LANGUAGE,
             no_door: &no_door,

@@ -1,0 +1,49 @@
+/** The doors the shell asks, as any client (I-B5; F-50): paths of the server
+ *  that gave it its page, and nothing else. */
+
+import type { Call } from "./call";
+import type { Label, Link, Page } from "./page";
+
+/** A place an answer names: told, or closed to the reader. */
+export type Told = string | { signal: string };
+
+export type Reason = {
+  name: string;
+  entity?: Told | { new: string; place: string };
+  part?: { name?: string; address?: string };
+  message?: Label;
+};
+
+export type Answer =
+  | { outcome: "recorded"; new: { entity: string; id: string }[] }
+  | { outcome: "first_result" }
+  | { outcome: "rejected"; reasons: Reason[] }
+  | { outcome: "refused" | "closed" | "not_tried"; code: string; message?: Label }
+  | { outcome: "fault"; code: string; request?: string }
+  /** No answer came: whether it was carried out is not known. */
+  | { outcome: "no_answer" };
+
+/** What was answered; nothing, where no answer of the system came. */
+async function ask(path: string, body: unknown): Promise<unknown> {
+  try {
+    const answer = await fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return await answer.json();
+  } catch {
+    return undefined;
+  }
+}
+
+/** With no link: the page a person begins at, which the system chooses. */
+export async function page(link?: Link, after?: string): Promise<Page | Answer> {
+  const answer = await ask("/api/page", { page: link, after });
+  return (answer ?? { outcome: "no_answer" }) as Page | Answer;
+}
+
+export async function act(kind: string, call: Call): Promise<Answer> {
+  const answer = await ask(`/api/action/${kind}`, call);
+  return (answer ?? { outcome: "no_answer" }) as Answer;
+}

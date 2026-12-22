@@ -20,3 +20,18 @@ if ! "$BIN/cargo-deny" --version 2>/dev/null | grep -q " $DENY_VERSION\$"; then
     rm -rf "$work"
 fi
 "$BIN/cargo-deny" --version
+
+# Node.js: builds the web shell and runs its tests; no part of the system.
+# Its program alone, without npm: the shell's tool, Yarn, is in the repository.
+NODE_VERSION=24.24.0
+NODE_SHA256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
+if [ "$("$BIN/node" --version 2>/dev/null)" != "v$NODE_VERSION" ]; then
+    work="$(mktemp -d)"
+    name="node-v$NODE_VERSION-linux-x64"
+    curl -fsSL -o "$work/$name.tar.xz" "https://nodejs.org/dist/v$NODE_VERSION/$name.tar.xz"
+    echo "$NODE_SHA256  $work/$name.tar.xz" | sha256sum --check --quiet
+    tar -xJf "$work/$name.tar.xz" -C "$work" "$name/bin/node"
+    install -m 0755 "$work/$name/bin/node" "$BIN/node"
+    rm -rf "$work"
+fi
+"$BIN/node" --version

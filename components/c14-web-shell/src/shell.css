@@ -1,0 +1,474 @@
+/* The locked style of the shell. Plain in slice 2 (B-6): how it looks is
+   judged by the system's owner by looking. Contrast as WCAG 2.2 AA asks. */
+
+:root {
+  --page: #f3f6f4;
+  --sheet: #fff;
+  --ink: #14241d;
+  --soft: #4a5b53;
+  --line: #cfd9d3;
+  --edge: #74867c;
+  --hover: #e9efeb;
+  --accent: #1e6b4f;
+  --on-accent: #fff;
+  --here: #dcebe3;
+  --stop: #a8201a;
+  --stop-wash: #fbe9e7;
+  --focus: #2c3e94;
+  color-scheme: light dark;
+  font: 100%/1.5 system-ui, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0f1713;
+    --sheet: #17211c;
+    --ink: #e5ede8;
+    --soft: #a9b8b0;
+    --line: #2f3d36;
+    --edge: #7d9086;
+    --hover: #1f2b25;
+    --accent: #74cfa8;
+    --on-accent: #0f1713;
+    --here: #20392f;
+    --stop: #ff9d94;
+    --stop-wash: #40211e;
+    --focus: #a9b8ff;
+  }
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+}
+h1,
+h2,
+p,
+dl,
+dd,
+ul {
+  margin: 0;
+  padding: 0;
+}
+h1 {
+  font-size: 1.75rem;
+  line-height: 1.25;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+h2 {
+  font-size: 1.05rem;
+}
+ul {
+  list-style: none;
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+main:focus,
+.told:focus {
+  outline: none;
+}
+.hide {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.skip {
+  position: absolute;
+  left: -99rem;
+  z-index: 2;
+}
+.skip:focus {
+  left: 1rem;
+  top: 0.5rem;
+  background: var(--sheet);
+  padding: 0.5rem 1rem;
+}
+
+/* The frame */
+.frame {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  min-height: 100vh;
+}
+.navigation {
+  border-right: 1px solid var(--line);
+  padding: 1.25rem 0.75rem;
+}
+.navigation summary {
+  display: none;
+}
+.navigation h2 {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--soft);
+  padding: 0 0.75rem;
+  margin: 1.25rem 0 0.25rem;
+}
+.navigation summary + h2 {
+  margin-top: 0;
+}
+.navigation a {
+  display: block;
+  padding: 0.35rem 0.75rem;
+  border-radius: 4px;
+  color: inherit;
+  text-decoration: none;
+}
+.navigation a:hover {
+  background: var(--hover);
+}
+.navigation a[aria-current] {
+  background: var(--here);
+  font-weight: 600;
+  box-shadow: inset 3px 0 var(--accent);
+}
+main {
+  padding: 1.5rem 2rem 4rem;
+  display: grid;
+  gap: 1.25rem;
+  align-content: start;
+  grid-template-columns: minmax(0, 64rem);
+}
+.as,
+.other,
+.id,
+.none,
+.need,
+.nothing,
+.waiting {
+  color: var(--soft);
+}
+.as {
+  font-size: 0.9375rem;
+}
+.id {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.9em;
+}
+.said:empty {
+  display: none;
+}
+.said {
+  background: var(--here);
+  border-left: 4px solid var(--accent);
+  padding: 0.6rem 1rem;
+  font-weight: 600;
+}
+.waiting,
+.not-shown {
+  padding: 3rem 2rem;
+}
+.not-shown .button {
+  justify-self: start;
+}
+
+/* What can be done */
+.actions,
+.send,
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+.pages {
+  gap: 1.5rem;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.5rem;
+  padding: 0.35rem 1rem;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--sheet);
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.button:hover {
+  background: var(--hover);
+}
+.button.main {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.button.main:hover {
+  filter: brightness(0.92);
+}
+.button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.about {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  font-weight: 600;
+  cursor: pointer;
+}
+.actions li {
+  display: flex;
+}
+
+/* A list */
+.scroll {
+  overflow-x: auto;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+th,
+td {
+  text-align: left;
+  vertical-align: baseline;
+  padding: 0.6rem 1rem;
+}
+th {
+  font-weight: 500;
+  color: var(--soft);
+  border-bottom: 1px solid var(--edge);
+  white-space: nowrap;
+}
+tbody tr + tr td {
+  border-top: 1px solid var(--line);
+}
+tbody tr:hover {
+  background: var(--hover);
+}
+td:first-child a {
+  font-weight: 600;
+}
+.values {
+  display: grid;
+  gap: 0.2rem;
+}
+.text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* One entity */
+section {
+  display: grid;
+  gap: 0.5rem;
+}
+dl {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+dl > div {
+  display: grid;
+  grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr);
+  gap: 0.25rem 1rem;
+  padding: 0.6rem 1rem;
+}
+dl > div + div {
+  border-top: 1px solid var(--line);
+}
+dt {
+  color: var(--soft);
+}
+
+/* A label that opens its card, and a locked signal that opens its reason */
+.term,
+.signal {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-height: 1.5rem;
+}
+.term {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline dotted var(--edge);
+  text-underline-offset: 0.25em;
+}
+.term:hover,
+.signal:hover {
+  text-decoration: underline;
+}
+.signal {
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  padding: 0 0.5rem;
+  background: repeating-linear-gradient(135deg, var(--hover) 0 4px, var(--sheet) 4px 8px);
+}
+.note {
+  max-width: min(24rem, calc(100vw - 2rem));
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  padding: 0.75rem 1rem;
+  font-weight: 400;
+  white-space: normal;
+  box-shadow: 0 8px 24px rgb(10 25 18 / 0.22);
+}
+.note strong {
+  display: block;
+}
+@supports (position-area: bottom) {
+  .note {
+    inset: auto;
+    margin: 0.35rem 0;
+    position-area: bottom span-right;
+    position-try-fallbacks: flip-block, flip-inline;
+  }
+}
+
+/* A form */
+form,
+.whole {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: minmax(0, 40rem);
+}
+fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.whole > fieldset {
+  display: grid;
+  gap: 1.1rem;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.75rem 1.25rem 1.25rem;
+}
+legend {
+  font-weight: 600;
+  padding: 0 0.35rem;
+  margin-left: -0.35rem;
+}
+.whom {
+  font-size: 1.125rem;
+}
+.asked {
+  display: grid;
+  gap: 0.25rem;
+}
+.asked label {
+  font-weight: 600;
+}
+.asked p,
+.need {
+  font-size: 0.9375rem;
+  font-weight: 400;
+}
+.asked p {
+  color: var(--soft);
+}
+.asked .fault {
+  color: var(--stop);
+  font-weight: 600;
+}
+.one {
+  display: flex;
+  gap: 0.5rem;
+}
+input,
+select,
+textarea {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.7rem;
+  background: var(--sheet);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+}
+[aria-invalid] {
+  border: 2px solid var(--stop);
+}
+.whole:disabled {
+  opacity: 0.7;
+}
+.told:empty {
+  display: none;
+}
+.refused {
+  background: var(--stop-wash);
+  border-left: 4px solid var(--stop);
+  padding: 0.75rem 1rem;
+}
+.refused a {
+  color: inherit;
+  font-weight: 600;
+}
+
+/* A phone */
+@media (max-width: 48rem) {
+  .frame {
+    display: block;
+    min-height: 0;
+  }
+  .navigation {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 0.5rem 1rem;
+  }
+  .navigation summary {
+    display: list-item;
+    padding: 0.5rem 0;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .navigation a {
+    padding-block: 0.6rem;
+  }
+  main {
+    padding: 1.25rem 1rem 3rem;
+  }
+  dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+@media (forced-colors: active) {
+  .navigation a[aria-current] {
+    border: 1px solid;
+  }
+}

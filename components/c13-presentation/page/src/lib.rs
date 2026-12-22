@@ -193,8 +193,9 @@ pub struct Form {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entity {
     pub name: String,
-    /// The one acted on; none for one the action records.
-    pub on: Option<String>,
+    /// The one acted on, as it is named to the reader, so that no one changes
+    /// another than they mean; none for one the action records.
+    pub on: Option<Reference>,
 }
 
 /// What a person fills: one part `given` of the kind of action. A refusal
