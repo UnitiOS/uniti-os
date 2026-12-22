@@ -149,6 +149,11 @@ impl People {
         })
     }
 
+    /// The founder's link once more, in a trial stopped before it was used.
+    pub fn invite_again(&mut self) -> Result<Option<String>, Refused> {
+        self.logins.invite_again().map_err(fault(LOGINS))
+    }
+
     pub fn pages(&self) -> &Pages {
         &self.pages
     }
@@ -200,7 +205,12 @@ impl People {
     }
 
     /// A passkey shown: the value of the session that begins.
-    pub fn answer(&mut self, question: &str, answer: &str, now: i64) -> Result<String, Refused> {
+    pub fn answer(
+        &mut self,
+        with: &mut With<'_>,
+        (question, answer): (&str, &str),
+        now: i64,
+    ) -> Result<String, Refused> {
         let Asked::Shows(showing) = self.take(question, now)? else {
             return Err(Refused::NotRecognised);
         };
@@ -211,6 +221,7 @@ impl People {
         if let Some(wait) = wait {
             return Err(Refused::Slowed(wait));
         }
+        self.settle(with, Some(&login))?;
         let key = self.logins.key(&login, &credential);
         let proved = match key.map_err(fault(LOGINS))? {
             Some(key) => self.site.shown(answer, showing, &key).ok(),
@@ -243,6 +254,11 @@ impl People {
     ) -> Result<Question, Refused> {
         let invited = self.logins.invited(secret, now).map_err(fault(LOGINS))?;
         let login = invited.ok_or(Refused::NotRecognised)?.login;
+        // One made before, not known to be recorded: known first. A device
+        // puts a second passkey of a login in place of its first.
+        self.settle(with, Some(&login))?;
+        let invited = self.logins.invited(secret, now).map_err(fault(LOGINS))?;
+        invited.ok_or(Refused::NotRecognised)?;
         let person = self.person(&login)?;
         let reading = door_8::Asked {
             reader: &person,
@@ -286,6 +302,7 @@ impl People {
         else {
             return Err(Refused::NotRecognised);
         };
+        self.settle(with, Some(&login))?;
         // Used meanwhile, by another device or tab.
         let invited = self.logins.invited(&invitation, now);
         let invited = invited.map_err(fault(LOGINS))?;
@@ -380,7 +397,14 @@ impl People {
     /// When the system starts: what was broken off is carried out (D-344),
     /// under its first key, so that it is recorded once.
     pub fn catch_up(&mut self, with: &mut With<'_>) -> Result<(), Refused> {
-        for of in self.logins.waiting().map_err(fault(LOGINS))? {
+        self.settle(with, None)
+    }
+
+    /// What waits, of one login or of all, is recorded or never was.
+    fn settle(&mut self, with: &mut With<'_>, login: Option<&str>) -> Result<(), Refused> {
+        let waiting = self.logins.waiting().map_err(fault(LOGINS))?;
+        let of = |w: &Waiting| login.is_none_or(|l| l == w.login);
+        for of in waiting.into_iter().filter(of) {
             match self.carry_out(with, &of, true) {
                 Ok(()) | Err(Refused::NotRecognised) => {}
                 Err(why) => return Err(why),

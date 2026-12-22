@@ -246,7 +246,7 @@ async fn action(
 
 async fn login_door(State(edge): Asked, door: Login, headers: HeaderMap, body: Sent) -> Response {
     let broken = |n| crate::fault("login: broken off behind the doors", n);
-    let ask = move |b: &mut Behind, _: &Shown, body: &[u8], n| b.login(door, body, n);
+    let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| b.login(door, shown, body, n);
     behind(edge, &headers, body, ask, broken).await
 }
 

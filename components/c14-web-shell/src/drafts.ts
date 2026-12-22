@@ -82,8 +82,11 @@ export async function send(here: string, title: string, form: Form, call: Call, 
   const draft = drafts.get(here) ?? EMPTY;
   if (draft.sent?.sending) return;
   const again = draft.sent !== undefined;
+  const sender = person;
   keep(here, { ...draft, refused: [], sent: { call, title, sending: true, words: "" } });
-  const found = outcome(form, await act(form.action, call, person), again);
+  const found = outcome(form, await act(form.action, call, sender), again);
+  // Someone else has come in meanwhile: nothing of it is theirs to see.
+  if (sender !== person) return;
   // The address says where the person is; the page drawn follows it later.
   const now = read(location.hash)?.link;
   const left = now === undefined || place(now) !== here;

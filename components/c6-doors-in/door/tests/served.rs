@@ -350,6 +350,22 @@ fn a_person_comes_in_with_an_invitation_then_with_a_passkey() {
     let (_, page, _) = say("/api/page", "{}", Some(&first));
     let sari = at(&page, &["frame", "reader", "entity"]).to_owned();
 
+    // Beside a cookie another put there, she is still herself, and when she
+    // logs out, she is out. Logging in again ends what the browser had.
+    let asked = say("/login/ask", "{}", None).1;
+    let answer = answered(&asked, &phone.show(at(&asked, &["ask"])));
+    let third = say("/login/answer", &answer, None).2.expect("a session");
+    let both = format!("planted; uniti_{}={third}", to.port());
+    assert_eq!(say("/api/page", "{}", Some(&both)).0, 200);
+    let asked = say("/login/ask", "{}", None).1;
+    let answer = answered(&asked, &phone.show(at(&asked, &["ask"])));
+    let fourth = say("/login/answer", &answer, Some(&third)).2;
+    let fourth = fourth.expect("a session");
+    assert_eq!(code(&say("/api/page", "{}", Some(&third))), nobody);
+    let both = format!("planted; uniti_{}={fourth}", to.port());
+    assert_eq!(say("/login/out", "{}", Some(&both)).0, 200);
+    assert_eq!(code(&say("/api/page", "{}", Some(&fourth))), nobody);
+
     // A page drawn for another person is not carried out as Sari.
     let sends = |person: &str, email: &str| {
         let key = "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11";

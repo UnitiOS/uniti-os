@@ -196,9 +196,17 @@ impl Behind {
         ask: impl FnOnce(&mut Behind, &Id) -> Answered,
     ) -> Reply {
         let now = self.now();
-        let value = shown.session.as_deref().ok_or(Refused::NotRecognised);
-        let who = value.and_then(|v| door_1::recognise(&mut self.0.people, v, now));
-        let who = match who {
+        // A page of another port of this machine can put a cookie of the same
+        // name beside ours: it stops nobody, and is nobody.
+        let mut found = Err(Refused::NotRecognised);
+        for value in &shown.sessions {
+            match (door_1::recognise(&mut self.0.people, value, now), &found) {
+                (Err(Refused::NotRecognised), _) => {}
+                (Ok(_), Ok(_)) => return stranger(Refused::NotRecognised, request).into(),
+                (told, _) => found = told,
+            }
+        }
+        let who = match found {
             Ok(who) => who,
             Err(why) => return stranger(why, request).into(),
         };
@@ -218,7 +226,13 @@ impl Behind {
     }
 
     /// Identity's own pages: nobody is known yet.
-    pub fn login(&mut self, door: Login, body: &[u8], request: u64) -> Reply {
+    pub fn login(
+        &mut self,
+        door: Login,
+        shown: &session::Shown,
+        body: &[u8],
+        request: u64,
+    ) -> Reply {
         let now = self.now();
         let o = &mut self.0;
         let mut with = With {
@@ -233,7 +247,10 @@ impl Behind {
         let told = match door {
             Login::Ask => door_8::ask(i, now).map(Told::Question),
             Login::Answer => match doors_in_shape::answered(body) {
-                Ok(a) => door_8::answer(i, &a.question, &a.answer, now).map(Told::Session),
+                Ok(a) => {
+                    let of = (a.question.as_str(), a.answer.as_str());
+                    door_8::answer(i, &mut with, of, now).map(Told::Session)
+                }
                 Err(r) => return read(r),
             },
             Login::Invited => match doors_in_shape::invitation(body) {
@@ -250,19 +267,35 @@ impl Behind {
         };
         match told {
             Ok(Told::Question(q)) => (doors_in_shape::asked(&q.question, &q.ask), None).into(),
-            Ok(Told::Session(value)) => Reply {
-                answered: (doors_in_shape::logged(true), None),
-                session: Some(Session::Is(value)),
-            },
-            Err(why) => stranger(why, request).into(),
+            Ok(Told::Session(value)) => {
+                // The one this browser had before ends with it.
+                let ended = shown.sessions.iter().try_for_each(|v| door_8::out(i, v));
+                let failed = ended.err().map(|_| "login: ending the session before");
+                Reply {
+                    answered: (doors_in_shape::logged(true), failed),
+                    session: Some(Session::Is(value)),
+                }
+            }
+            Err(why) => {
+                // Every failed passkey is in the log, and nothing of whose
+                // (D-220): somebody may be trying to get in.
+                let tried = match (door, &why) {
+                    (Login::Answer, Refused::NotRecognised) => Some("login: a passkey not proved"),
+                    (Login::Answer, Refused::Slowed(_)) => Some("login: a passkey slowed"),
+                    (_, Refused::NotRecognised) => Some("login: an invitation not known"),
+                    _ => None,
+                };
+                let (answer, failed) = stranger(why, request);
+                (answer, failed.or(tried)).into()
+            }
         }
     }
 
     /// At once; and told so also where there was no session.
     pub fn out(&mut self, shown: &session::Shown, request: u64) -> Reply {
-        let ended = shown.session.as_deref();
-        let ended = ended.map_or(Ok(()), |v| door_8::out(&mut self.0.people, v));
-        match ended {
+        let people = &mut self.0.people;
+        let mut all = shown.sessions.iter();
+        match all.try_for_each(|v| door_8::out(people, v)) {
             Ok(()) => Reply {
                 answered: (doors_in_shape::logged(false), None),
                 session: Some(Session::Ended),
