@@ -28,7 +28,15 @@ confidence-threshold = 0.93
 unused-allowed-license = "allow"
 # The named exceptions (D-300, D-302) are added here, by crate, when the
 # library enters — for example `webauthn-rs` under MPL-2.0.
-exceptions = []
+# MPL-2.0 asks that a changed file of theirs is published; none is changed
+# (decided by the system's owner: B-17).
+exceptions = [
+    { crate = "crypto-glue", allow = ["MPL-2.0"] },
+    { crate = "webauthn-attestation-ca", allow = ["MPL-2.0"] },
+    { crate = "webauthn-rs", allow = ["MPL-2.0"] },
+    { crate = "webauthn-rs-core", allow = ["MPL-2.0"] },
+    { crate = "webauthn-rs-proto", allow = ["MPL-2.0"] },
+]
 
 [bans]
 wildcards = "deny"
