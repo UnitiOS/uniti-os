@@ -2645,40 +2645,170 @@
     "one_administrator": {
       "concept": "Organisation",
       "definition": {
-        "en": "There is always at least one administrator who can log in."
+        "en": "There is always at least one administrator who holds a passkey. An invitation is not enough: it may never be used. Only where no passkey was ever registered, as at the founding, is there none yet."
       },
       "form": "constraint",
       "formula": {
-        "args": [
-          {
-            "from": {
-              "op": "this"
-            },
-            "name": "administrators",
-            "op": "get"
-          },
-          {
-            "bind": [
-              "p"
-            ],
-            "body": {
+        "a": {
+          "args": [
+            {
               "from": {
-                "name": "p",
-                "op": "name"
+                "op": "this"
               },
-              "name": "can_log_in",
+              "name": "administrators",
               "op": "get"
+            },
+            {
+              "bind": [
+                "p"
+              ],
+              "body": {
+                "args": [
+                  {
+                    "args": [
+                      {
+                        "name": "Passkey",
+                        "op": "name"
+                      },
+                      {
+                        "bind": [
+                          "k"
+                        ],
+                        "body": {
+                          "a": {
+                            "from": {
+                              "name": "k",
+                              "op": "name"
+                            },
+                            "name": "holder",
+                            "op": "get"
+                          },
+                          "b": {
+                            "name": "p",
+                            "op": "name"
+                          },
+                          "op": "equal"
+                        }
+                      }
+                    ],
+                    "name": "all",
+                    "op": "call"
+                  },
+                  {
+                    "bind": [
+                      "k"
+                    ],
+                    "body": {
+                      "a": {
+                        "op": "not",
+                        "x": {
+                          "args": [
+                            {
+                              "from": {
+                                "name": "k",
+                                "op": "name"
+                              },
+                              "name": "revoked",
+                              "op": "get"
+                            }
+                          ],
+                          "name": "exists",
+                          "op": "call"
+                        }
+                      },
+                      "b": {
+                        "a": {
+                          "from": {
+                            "name": "k",
+                            "op": "name"
+                          },
+                          "name": "revoked",
+                          "op": "get"
+                        },
+                        "b": {
+                          "op": "value",
+                          "value": {
+                            "yes_no": false
+                          }
+                        },
+                        "op": "equal"
+                      },
+                      "op": "or"
+                    }
+                  }
+                ],
+                "name": "any_match",
+                "op": "call"
+              }
             }
+          ],
+          "name": "any_match",
+          "op": "call"
+        },
+        "b": {
+          "op": "not",
+          "x": {
+            "args": [
+              {
+                "args": [
+                  {
+                    "name": "Passkey",
+                    "op": "name"
+                  },
+                  {
+                    "bind": [
+                      "k"
+                    ],
+                    "body": {
+                      "args": [
+                        {
+                          "from": {
+                            "name": "k",
+                            "op": "name"
+                          },
+                          "name": "holder",
+                          "op": "get"
+                        }
+                      ],
+                      "name": "exists",
+                      "op": "call"
+                    }
+                  }
+                ],
+                "name": "all",
+                "op": "call"
+              },
+              {
+                "bind": [
+                  "k"
+                ],
+                "body": {
+                  "args": [
+                    {
+                      "from": {
+                        "name": "k",
+                        "op": "name"
+                      },
+                      "name": "holder",
+                      "op": "get"
+                    }
+                  ],
+                  "name": "exists",
+                  "op": "call"
+                }
+              }
+            ],
+            "name": "any_match",
+            "op": "call"
           }
-        ],
-        "name": "any_match",
-        "op": "call"
+        },
+        "op": "or"
       },
       "label": {
         "en": "One administrator"
       },
       "message": {
-        "en": "There must always be at least one administrator who can log in."
+        "en": "There must always be at least one administrator who has a passkey."
       }
     },
     "own_acts_only_client": {

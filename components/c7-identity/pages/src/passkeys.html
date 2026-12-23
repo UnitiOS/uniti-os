@@ -23,7 +23,19 @@
         <h1 id="next" tabindex="-1">Now make the new passkey</h1>
         <p>Your device asks where to keep it. Choose another place than your first: a phone, a security key, or an account of yours that all your devices share, such as Google or Apple.</p>
         <button type="button" id="make">Make the new passkey</button>
+        <h2>For a phone or another computer</h2>
+        <p>If your device does not offer it, make a link and open it there.</p>
+        <button type="button" id="elsewhere" class="plain">Make a link for another device</button>
         <button type="button" id="stop" class="plain">Do not add one</button>
+      </section>
+      <section id="linked" hidden>
+        <h1 id="is-link" tabindex="-1">Open this link on the other device</h1>
+        <p>It works once, within 10 minutes. The passkey is made there, and you are logged in there.</p>
+        <label for="link">Link for your other device</label>
+        <textarea id="link" rows="4" readonly></textarea>
+        <button type="button" id="copy">Copy the link</button>
+        <p id="careful"><strong>Give it to nobody.</strong> Whoever opens it first can log in as you. If that happens, revoke the passkey you do not know on this page.</p>
+        <button type="button" id="seen" class="plain">I made the passkey there</button>
       </section>
       <a href="/">Back to the system</a>
       <p id="said" role="status"></p>

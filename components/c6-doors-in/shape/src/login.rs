@@ -35,6 +35,16 @@ pub fn invitation(body: &[u8]) -> Result<String, Refusal> {
     texts(body, ["invitation"]).map(|[secret]| secret)
 }
 
+/// A link for another device, opened there.
+pub fn link(body: &[u8]) -> Result<String, Refusal> {
+    texts(body, ["link"]).map(|[secret]| secret)
+}
+
+/// The question in whose place such a link is asked for.
+pub fn question(body: &[u8]) -> Result<String, Refusal> {
+    texts(body, ["question"]).map(|[question]| question)
+}
+
 pub fn answered(body: &[u8]) -> Result<Answered, Refusal> {
     let [question, answer] = texts(body, ["question", "answer"])?;
     Ok(Answered { question, answer })
@@ -154,6 +164,12 @@ pub fn passkeys(all: &[Held]) -> (u16, Json) {
         200,
         object(vec![("outcome", text("passkeys")), ("of", all)]),
     )
+}
+
+/// The secret of a link for another device, told this once.
+pub fn link_made(secret: &str) -> (u16, Json) {
+    let made = vec![("outcome", text("link")), ("link", text(secret))];
+    (200, object(made))
 }
 
 /// One more passkey is kept.

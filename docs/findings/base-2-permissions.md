@@ -55,7 +55,7 @@ Each is **open**: another module, or the organisation's own, may add a contribut
 
 | Card | Rule | Refused with |
 |---|---|---|
-| `one_administrator` | There is always at least one administrator who can log in — whose login has not been ended and who was not erased (part 3) | "There must always be at least one administrator who can log in." |
+| `one_administrator` | There is always at least one administrator who holds a passkey not revoked — whose login has not been ended and who was not erased (part 3). An invitation is not enough, since it may never be used; only where no passkey was ever registered, as at the founding, is there none yet (F-55, 8) | "There must always be at least one administrator who has a passkey." |
 | `administrators_are_members` | Every administrator is a member | "An administrator must be a member." |
 | `who_changes_the_organisation` | **The members, the administrators, who may add facts directly, and the time zone change only when the responsible party is an administrator — by whatever path**: an act of its own, a fact added directly, a kind of action of another module (F-14). Compared over their whole history, past and planned (F-22). Founding is the one exception | "Only an administrator may do this." |
 | `who_records_people` | Recording a person: only when the responsible party is an administrator. An import of people, through the general door, is for those who may add facts directly | "Only an administrator may do this." |

@@ -152,6 +152,24 @@ impl Trial {
         people.answer(&mut with, (&asked.question, &answer), now)
     }
 
+    /// Another passkey of Sari's, made with the one she has.
+    fn adds(&mut self, phone: &Device, laptop: &mut Device) {
+        let now = self.now;
+        let (people, mut with) = self.with();
+        let asked = people.ask(now).expect("asked");
+        let shown = phone.show(&asked.ask);
+        let session = people.answer(&mut with, (&asked.question, &shown), now);
+        let sari = people.recognise(&session.expect("in"), now).expect("known");
+        let asked = people.ask_to_add(&sari.person, now).expect("asked");
+        let shown = phone.show(&asked.ask);
+        let of = (asked.question.as_str(), shown.as_str());
+        let asked = people.may_add(&mut with, &sari.person, of, now);
+        let asked = asked.expect("asked");
+        let made = laptop.make(&asked.ask);
+        let of = (asked.question.as_str(), made.as_str());
+        people.add(&mut with, &sari.person, of, now).expect("added");
+    }
+
     fn last(&self) -> u64 {
         kernel::door_13::state(&self.kernel).last
     }
@@ -352,7 +370,10 @@ fn what_a_fault_stopped_is_finished_or_never_was() {
     let of = (asked.question.as_str(), made.as_str());
     people.register(&mut with, of, now).expect("in");
 
-    let held = people.passkeys(&sari).expect("read");
+    t.adds(&phone, &mut Device::new(2, HERE));
+    let (people, mut with) = t.with();
+    let mut held = people.passkeys(&sari).expect("read");
+    held.truncate(1);
     let kind = (
         "uniti-base/system/revoke_passkey",
         [(
@@ -366,13 +387,6 @@ fn what_a_fault_stopped_is_finished_or_never_was() {
     );
     let revoking = own_act(sari.clone(), KEY, None, kind);
     let act = people.link(revoking, now).expect("a link");
-    // Another way in for her, so that the rule lets it end.
-    let link = inviting(&sari, &sari);
-    let link = Sent {
-        request_key: Some(ENTITY.to_owned()),
-        ..link
-    };
-    assert!(matches!(submitted(&mut with, link), Answer::Recorded(_)));
     let begun = people.begin_revoking((&login, held), (&sari, None), None);
     begun.expect("kept");
     let gone = people.shown(&mut with, (&sari, &act), now);
@@ -381,12 +395,44 @@ fn what_a_fault_stopped_is_finished_or_never_was() {
     assert_eq!(t.last(), 4);
 }
 
+#[test]
+fn a_link_for_another_device_is_open_for_ten_minutes() {
+    let Some(mut t) = Trial::new("ten") else {
+        return;
+    };
+    let mut phone = Device::new(1, HERE);
+    let (now, secret) = (t.now, t.invitation.clone());
+    let (people, mut with) = t.with();
+    let asked = people.invited(&mut with, &secret, now).expect("asked");
+    let made = phone.make(&asked.ask);
+    let session = people.register(&mut with, (&asked.question, &made), now);
+    let sari = people.recognise(&session.expect("in"), now).expect("known");
+    let asked = people.ask_to_add(&sari.person, now).expect("asked");
+    let shown = phone.show(&asked.ask);
+    let of = (asked.question.as_str(), shown.as_str());
+    let asked = people.may_add(&mut with, &sari.person, of, now);
+    let link = people.link_to_add(&sari.person, &asked.expect("asked").question, now);
+    let link = link.expect("a link");
+    let late = now + 10 * 60;
+    let mut tablet = Device::new(2, HERE);
+    let mut open = |people: &mut People, at| people.ask_by_link(&mut with, &link, at);
+    for wrong in [late, now - 1] {
+        assert_eq!(open(people, wrong), Err(Refused::NotRecognised));
+    }
+    let asked = open(people, late - 1).expect("the last second");
+    // Asked in time, and made too late.
+    let made = tablet.make(&asked.ask);
+    let of = (asked.question.as_str(), made.as_str());
+    let added = people.add_by_link(&mut with, of, late);
+    assert_eq!(added, Err(Refused::NotRecognised));
+}
+
 /// The program stops before an invitation is submitted, whose old passkeys
 /// are closed already: at the next start it is recorded, and only then are
 /// they revoked; where it is refused, they stay.
 #[test]
 fn no_passkey_ends_for_an_invitation_that_is_not_recorded() {
-    for (name, by_her, last) in [("follows", true, 4), ("refused", false, 2)] {
+    for (name, by_her, last) in [("follows", true, 5), ("refused", false, 3)] {
         let Some(mut t) = Trial::new(name) else {
             return;
         };
@@ -399,7 +445,10 @@ fn no_passkey_ends_for_an_invitation_that_is_not_recorded() {
         let session = session.expect("in");
         let sari = people.recognise(&session, now).expect("known").person;
         let login = people.own(&sari).expect("a login");
-        let held = people.passkeys(&sari).expect("read");
+        t.adds(&phone, &mut Device::new(2, HERE));
+        let people = &mut t.people;
+        let mut held = people.passkeys(&sari).expect("read");
+        held.truncate(1);
         let nobody = Id::parse("00000000-0000-4000-8000-000000000001").expect("one");
         let invitation = identifier().expect("one");
         let made = people.logins.invite(&login, invitation.as_str(), now);

@@ -2,7 +2,7 @@
  *  one more, and the way to revoke one, which is confirmed on the
  *  confirmation page as any act that ends access. */
 
-import { device, HELD, NO_ANSWER, old, part, press, tell, type Told, when } from "./passkey";
+import { copy, device, HELD, NO_ANSWER, old, part, press, tell, type Told, when } from "./passkey";
 
 type Mine = Told & { of?: { id: string; made: string; used: string }[] };
 
@@ -62,6 +62,8 @@ async function show(): Promise<string | undefined> {
   if (told.outcome !== "passkeys" || !told.of) return NO_ANSWER;
   part("passkeys").hidden = false;
   part("second").hidden = true;
+  part("linked").hidden = true;
+  (part("link") as HTMLTextAreaElement).value = "";
   part("advice").textContent =
     told.of.length === 1
       ? "You log in with one passkey. Add a second, on another device: if you lose the only one, an administrator must invite you again."
@@ -78,6 +80,23 @@ async function first(): Promise<string | undefined> {
   part("passkeys").hidden = true;
   part("second").hidden = false;
   part("next").focus();
+  return undefined;
+}
+
+/** The same showing, used for a link in place of a passkey here. */
+async function elsewhere(): Promise<string | undefined> {
+  if (!question?.question) return NO_ANSWER;
+  const told = await tell<Told & { link?: string }>("/passkeys/link", { question: question.question });
+  question = undefined;
+  part("second").hidden = true;
+  if (told.outcome !== "link" || !told.link) {
+    const words = await show();
+    part("yours").focus();
+    return words ?? why(told);
+  }
+  part("linked").hidden = false;
+  (part("link") as HTMLTextAreaElement).value = `${location.origin}/login#passkey=${told.link}`;
+  part("is-link").focus();
   return undefined;
 }
 
@@ -100,6 +119,14 @@ if (old()) {
   part("said").textContent = (await show()) ?? "";
   press("add", first);
   press("make", second);
+  press("elsewhere", elsewhere);
+  part("copy").addEventListener("click", async () => {
+    part("said").textContent = await copy();
+  });
+  part("seen").addEventListener("click", async () => {
+    part("said").textContent = (await show()) ?? "";
+    part("yours").focus();
+  });
   part("stop").addEventListener("click", async () => {
     question = undefined;
     part("said").textContent = (await show()) ?? "No passkey was added.";

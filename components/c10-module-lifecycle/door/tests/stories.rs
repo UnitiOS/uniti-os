@@ -385,7 +385,13 @@ fn tell(
         }
         let sent = story.sent(s);
         // Identity submits what is confirmed on the system's own pages.
-        let confirmed = ["/invite", "/register_passkey", "/allow_client", "/approve"];
+        let confirmed = [
+            "/invite",
+            "/register_passkey",
+            "/revoke_passkey",
+            "/allow_client",
+            "/approve",
+        ];
         let kind = word(s, "kind").unwrap_or_default();
         let by = if confirmed.iter().any(|k| kind.ends_with(k)) {
             By::Identity
