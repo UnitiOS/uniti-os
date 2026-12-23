@@ -6,7 +6,7 @@
 //! everything stood before the action, at the time it is recorded (F-22).
 //! **Every rule that guards it must say yes**: a module may tighten what
 //! another guards, and never loosen it. One not computable, or empty, does
-//! not say yes (CALC-39).
+//! not say yes (CALC-39), nor one whose computing ends at a limit.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -61,6 +61,9 @@ pub fn may_change(
                 Err(Stop::Reason { reason, detail, at }) => {
                     Some((reason, detail, at.map(|at| (*at).clone())))
                 }
+                // A number too large, or rules too deep, cannot tell either
+                // (F-45, 2): an error here would say what is recorded.
+                Err(Stop::Fault(Fault::TooLarge | Fault::TooDeep)) => None,
                 Err(Stop::Fault(f)) => return Err(f),
             };
             out.push(NotMet {
