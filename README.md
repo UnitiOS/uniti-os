@@ -115,7 +115,7 @@ On purpose, each refused until it is built, never passed over — but those mark
 | **Not refused:** a form's first values, and the units a number is given in: the field asks for a number and no unit, and the write gate refuses a number that lacks one. No kind of the base modules asks for such a number | Stage 3 |
 | An automated check of the rules of accessibility over every pattern in CI, and a run with a screen reader (D-370): **the usual tool, `axe-core`, is under MPL-2.0, which the rules of libraries refuse** without the system's owner's exception | Slice 5 — to decide |
 | **One who lost every passkey cannot be invited again**: no invitation opens a login that has a passkey, until the lost ones can be revoked ([F-52](docs/findings.md), 8) | With revoking a passkey, next |
-| An invitation recorded just before the program stops has no link; the person is invited again ([F-52](docs/findings.md), 2) | Before an organisation other than a trial is founded |
+| An invitation recorded just before the program stops has no link; the person is invited again. **Never used, it counts for ever as "can log in"** ([F-52](docs/findings.md), 2) | Before an organisation other than a trial is founded |
 | **The confirmation page confirms one act, inviting**; an act that waits is lost when the program starts again, and its link is asked for again ([F-52](docs/findings.md)) | Approvals, slice 4; the others with their stages |
 | "Check only" while a form is typed (D-279): a refusal is told when it is sent | Slice 5 |
 | The notices of the browser's libraries in `NOTICES` | Before a release holds the shell, slice 3 |

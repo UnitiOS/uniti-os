@@ -159,6 +159,10 @@ fn stranger(of: Refused, request: u64) -> Answered {
             refused(Code::Slowed, why, request)
         }
         Refused::NotReadable => unread("this is no answer of a passkey", request),
+        Refused::TooLong(most) => {
+            let why = format!("the reason holds at most {most} bytes, to be read on one page");
+            refused(Code::TooLarge, why, request)
+        }
         Refused::NotThere => (doors_in_shape::closed(), None),
         Refused::Closed => {
             let why = "a part of this is closed to you, so you cannot confirm it";

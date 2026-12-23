@@ -61,6 +61,8 @@ pub enum Refused {
     Slowed(i64),
     /// Not what a browser answers.
     NotReadable,
+    /// The reason given is longer than so many bytes.
+    TooLong(usize),
     /// Nothing awaits this person's confirmation there, or no longer.
     NotThere,
     /// A part of what is confirmed is closed to the person (D-178).

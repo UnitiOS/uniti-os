@@ -36,6 +36,8 @@ pub struct Confirmation {
     pub person: Named,
     /// In the order asked: the words of the property, and what stands there.
     pub parts: Vec<(CardWords, Named)>,
+    /// Whether the person may see the property asked about, and there is one.
+    pub also: bool,
 }
 
 impl Request<'_> {
@@ -96,7 +98,8 @@ impl Request<'_> {
 
 /// `act`: the address of its kind; `parts`: the properties it gives, each
 /// with the entity that stands there. `None`: a part is closed to the person,
-/// who then cannot confirm it.
+/// who then cannot confirm it. `also`: a property the page would tell of one
+/// of them; that it is closed closes nothing else.
 pub fn confirmation<S>(
     at: (&Kernel, &ModelStore),
     from: (&S, &Clock),
@@ -104,6 +107,7 @@ pub fn confirmation<S>(
     asked: &Asked<'_>,
     act: &str,
     parts: &[(&str, &Id)],
+    also: (&Id, &str),
 ) -> Result<Option<Confirmation>, Error>
 where
     S: SetResolver<Kernel>,
@@ -112,7 +116,7 @@ where
     let Some(request) = Request::new(at, from, asked)? else {
         return Ok(None);
     };
-    let found = whole(&request, asked.reader, act, parts)?;
+    let found = whole(&request, asked.reader, act, parts, also)?;
     request.release(releases)?;
     Ok(found)
 }
@@ -122,6 +126,7 @@ fn whole(
     reader: &Id,
     act: &str,
     parts: &[(&str, &Id)],
+    (of, property): (&Id, &str),
 ) -> Result<Option<Confirmation>, Error> {
     let Some((set, _)) = &request.then else {
         return Ok(None);
@@ -141,10 +146,14 @@ fn whole(
         };
         out.push((label, named));
     }
+    let concepts = request.concepts(of)?;
+    let read = request.entity(of, &concepts, Some(&[property]))?;
+    let also = read.and_then(|mut e| e.properties.remove(property));
     Ok(Some(Confirmation {
         act,
         organisation,
         person,
         parts: out,
+        also: matches!(also, Some(Cell::Shown(_))),
     }))
 }

@@ -9,6 +9,7 @@ judges = "none"
 
 # The content addresses it relies on (D-84).
 addresses = [
+    "uniti-base/system/can_log_in",
     "uniti-base/system/invite",
     "uniti-base/system/invited",
     "uniti-base/system/register_passkey",

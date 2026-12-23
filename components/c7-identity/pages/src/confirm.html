@@ -21,8 +21,9 @@
         <a href="/" id="leave">Do not confirm</a>
       </section>
       <section id="nothing" hidden>
-        <h1 id="none" tabindex="-1">Nothing to confirm</h1>
+        <h1 id="none" tabindex="-1" aria-describedby="why">Nothing to confirm</h1>
         <p id="why"></p>
+        <button type="button" id="again" hidden>Try again</button>
         <a href="/">Back to the system</a>
       </section>
       <section id="done" hidden>
@@ -37,6 +38,7 @@
         <a href="/">Back to the system</a>
       </section>
       <p id="said" role="status"></p>
+      <div id="reasons" role="status"></div>
       <noscript><p>This page needs JavaScript.</p></noscript>
     </main>
   </body>
