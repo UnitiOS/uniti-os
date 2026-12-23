@@ -30,6 +30,11 @@ const CLUB: &str = r#"{"form":"concept","label":{"en":"Club"},"definition":{"en"
 const DUES: &str = r#"{"form":"property","label":{"en":"Dues"},"definition":{"en":"What a member pays."},
     "personal":false,"setting":true,"type":{"type":"text"}}"#;
 
+/// Its computing ends at a limit of the machine.
+const TOO_LARGE: &str = r#"{"op":"greater","b":{"op":"value","value":{"number":"0"}},
+    "a":{"op":"call","name":"power","args":[
+        {"op":"value","value":{"number":"2"}},{"op":"value","value":{"number":"200000"}}]}}"#;
+
 fn part<'j>(x: &'j mut Json, name: &str) -> &'j mut Json {
     let Json::Object(parts) = x else {
         panic!("not an object")
@@ -77,6 +82,7 @@ fn the_module_alone_says_who() {
         (NOBODY, false, false, false),
         (MEMBERS, true, true, false),
         (CANNOT_TELL, false, false, false),
+        (TOO_LARGE, false, false, false),
     ]
     .into_iter()
     .enumerate()

@@ -3533,7 +3533,7 @@
     },
     "responsible_party": {
       "definition": {
-        "en": "Of the actor and the approver of the action being checked: the approver if it has one, otherwise the actor. Every rule of who may do what reads it, so that an agent can only act with the approval of a person who holds the right. A rule gives it this_action.actor and this_action.approver, since only a constraint reads the action."
+        "en": "Of the actor and the approver of the action being checked: the approver if it has one, otherwise the actor. Every rule of who may do what reads it, so that an agent can only act with the approval of a person who holds the right. A rule gives it this_action.actor and this_action.approver, since only a constraint, or a change rule, reads the action."
       },
       "form": "helper",
       "formula": {
