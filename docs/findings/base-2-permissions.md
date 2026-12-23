@@ -49,7 +49,7 @@ Each is **open**: another module, or the organisation's own, may add a contribut
 
 | Card | Label | Gives |
 |---|---|---|
-| `responsible_party` | The responsible party | For the action being checked: its approver if it has one, otherwise its actor (D-94). A rule gives it both, since only a constraint may read the action (CALC-40). Every rule of who may do what reads it — so an agent, never a person, can only act with the approval of a person who holds the right |
+| `responsible_party` | The responsible party | For the action being checked: its approver if it has one, otherwise its actor (D-94). A rule gives it both, since only a constraint, or a change rule (F-56), may read the action (CALC-40). Every rule of who may do what reads it — so an agent, never a person, can only act with the approval of a person who holds the right |
 
 ## Constraints
 
