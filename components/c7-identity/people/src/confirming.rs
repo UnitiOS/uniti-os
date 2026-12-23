@@ -34,7 +34,7 @@ use identity_logins::Held;
 
 use crate::{Asked, KERNEL, LOGINS, People, Question, Refused, SOURCE, With, fault, submitted};
 
-const INVITE: &str = "uniti-base/system/invite";
+pub(crate) const INVITE: &str = "uniti-base/system/invite";
 const INVITED: &str = "uniti-base/system/invited";
 pub(crate) const REVOKE: &str = "uniti-base/system/revoke_passkey";
 const PASSKEY: &str = "uniti-base/system/Passkey";
@@ -284,7 +284,9 @@ impl People {
         let (mut made, mut last, mut revokes) = (None, false, ends.len());
         if let Act::Revoke(passkey) = &of.act {
             let one = ends.iter().find(|h| h.entity == passkey.as_str());
-            made = Some(one.ok_or(Refused::NotThere)?.made);
+            // Confirmed before, and not known to be recorded.
+            let waits = Refused::Unknown("identity: a revoking waits");
+            made = Some(one.ok_or(waits)?.made);
             (last, revokes) = (ends.len() == 1, 1);
         }
         let part = |(label, of): &(CardWords, Named)| Stands {
@@ -392,7 +394,7 @@ impl People {
         let login = login.map_err(fault(LOGINS))?.ok_or(Refused::NotThere)?;
         let mut held = self.logins.held(&login).map_err(fault(LOGINS))?;
         held.retain(|h| h.entity == passkey.as_str());
-        let all = self.begin_revoking((&login, held), &of.actor, of.reason.as_ref())?;
+        let all = self.begin_revoking((&login, held), (&of.actor, of.reason.as_ref()), None)?;
         let one = all.first().ok_or(Refused::NotThere)?;
         Ok(Done {
             answer: self.carry_out_revoking(with, one),
@@ -417,7 +419,9 @@ impl People {
         let secret = self.logins.invite(&login, invitation.as_str(), now);
         let secret = secret.map_err(fault(LOGINS))?;
         let held = self.logins.held(&login).map_err(fault(LOGINS))?;
-        let ends = self.begin_revoking((&login, held), &sent.actor, sent.reason.as_ref())?;
+        let by = (&sent.actor, sent.reason.as_ref());
+        let key = sent.request_key.as_deref().unwrap_or_default();
+        let ends = self.begin_revoking((&login, held), by, Some((invitation, key)))?;
         let answer = submitted(with, sent);
         let done = |answer, invitation, partly| Done {
             answer,

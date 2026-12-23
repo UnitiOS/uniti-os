@@ -4,17 +4,20 @@
 //! - **Adding one needs one already registered, shown at that moment**: a
 //!   session alone, held by another, would become a login of their own.
 //! - **A passkey being revoked opens nothing**, from before its revoking is
-//!   submitted: so what is not known to be recorded is closed, and carried
+//!   submitted, nor does any session its login has, nor a question already
+//!   put to it: so what is not known to be recorded is closed, and carried
 //!   out at the next start, under its first key.
-//! - Recorded, it is not kept, and **every session of its login ends**.
+//! - Recorded, it is not kept, and those sessions end; refused, all is as it
+//!   was.
+//! - One that follows an invitation is revoked only once that is recorded.
 
-use kernel::Id;
-use write_gate::door_1::{One, identifier};
+use kernel::{Id, Value};
+use write_gate::door_1::{One, Part, identifier};
 use write_gate::{Answer, Fault};
 
 use identity_logins::{Held, Revoking};
 
-use crate::confirming::REVOKE;
+use crate::confirming::{INVITE, REVOKE};
 use crate::{Asked, KERNEL, LOGINS, People, Question, Refused, With};
 use crate::{fault, own_act, submitted};
 
@@ -79,6 +82,7 @@ impl People {
         if self.own(person)? != login || has.is_empty() {
             return Err(Refused::NotRecognised);
         }
+        self.settle(with, Some(&login))?;
         self.keep_made(with, (&making, answer), (&login, owner), None, now)
     }
 
@@ -87,8 +91,8 @@ impl People {
     pub(crate) fn begin_revoking(
         &mut self,
         (login, held): (&str, Vec<Held>),
-        actor: &Id,
-        reason: Option<&String>,
+        (actor, reason): (&Id, Option<&String>),
+        invitation: Option<(&Id, &str)>,
     ) -> Result<Vec<Revoking>, Refused> {
         let mut all = Vec::new();
         for one in held {
@@ -100,9 +104,17 @@ impl People {
                 request_key: key.as_str().to_owned(),
                 actor: actor.as_str().to_owned(),
                 reason: reason.cloned(),
+                invitation: invitation.map(|(i, key)| (i.as_str().to_owned(), key.to_owned())),
             });
         }
         self.logins.revoke(&all).map_err(fault(LOGINS))?;
+        // Whoever showed the one lost a moment ago makes no other with it.
+        if !all.is_empty() {
+            self.asked.retain(|_, (_, asked)| match asked {
+                Asked::Adds { login: of, .. } | Asked::Makes { login: of, .. } => of != login,
+                Asked::Shows(_) | Asked::Confirms { .. } => true,
+            });
+        }
         Ok(all)
     }
 
@@ -115,11 +127,12 @@ impl People {
     }
 
     /// Recorded, and carried out; refused, it stays. Where neither is known,
-    /// or a fault stopped it, it waits, closed.
+    /// or a fault stopped it, it waits, closed, and may be recorded later: so
+    /// it is never told as not recorded.
     pub(crate) fn carry_out_revoking(&mut self, with: &mut With<'_>, of: &Revoking) -> Answer {
-        let broken = |what: &str| Answer::Fault(Fault::System(what.to_owned()));
+        let unknown = Answer::Fault(Fault::RecordingUnknown);
         let Some(actor) = Id::parse(&of.actor) else {
-            return broken("a revoking of no person");
+            return unknown;
         };
         let one = One {
             id: Id::parse(&of.entity),
@@ -131,13 +144,30 @@ impl People {
         let kept = match &answer {
             Answer::Recorded(_) | Answer::First { .. } => self.logins.revoked(&of.handle),
             Answer::Rejected(_) => self.logins.stays(&of.handle),
-            _ => Ok(()),
+            _ => return unknown,
         };
-        match kept {
-            Ok(()) => answer,
-            // Carried out at the next chance; told as not known until then.
-            Err(_) => Answer::Fault(Fault::RecordingUnknown),
-        }
+        kept.map_or(unknown, |()| answer)
+    }
+
+    /// The invitation a revoking follows, submitted again under its first
+    /// key: recorded once. Its link was told to nobody.
+    fn invitation_first(
+        &mut self,
+        with: &mut With<'_>,
+        of: &Revoking,
+        (invitation, key): &(String, String),
+    ) -> Result<Answer, Refused> {
+        let broken = || Refused::Fault("identity: an invitation of no person");
+        let person = Part::Value(Value::Reference(self.person(&of.login)?));
+        let one = One {
+            id: Some(Id::parse(invitation).ok_or_else(broken)?),
+            given: [("person".to_owned(), person)].into(),
+            ..One::default()
+        };
+        let actor = Id::parse(&of.actor).ok_or_else(broken)?;
+        let kind = (INVITE, [("invitation".to_owned(), vec![one])].into());
+        let sent = own_act(actor, key, of.reason.clone(), kind);
+        Ok(submitted(with, sent))
     }
 
     pub(crate) fn settle_revoking(
@@ -147,14 +177,23 @@ impl People {
     ) -> Result<(), Refused> {
         let all = self.logins.revoking().map_err(fault(LOGINS))?;
         let of = |r: &Revoking| login.is_none_or(|l| l == r.login);
+        const WAITS: Refused = Refused::Unknown("identity: not known if revoking was recorded");
         for of in all.into_iter().filter(of) {
+            if let Some(invitation) = &of.invitation {
+                match self.invitation_first(with, &of, invitation)? {
+                    Answer::Recorded(_) | Answer::First { .. } => {}
+                    Answer::Rejected(_) => {
+                        self.stay(std::slice::from_ref(&of))?;
+                        let never = self.logins.uninvite(&invitation.0);
+                        never.map_err(fault(LOGINS))?;
+                        continue;
+                    }
+                    _ => return Err(WAITS),
+                }
+            }
             match self.carry_out_revoking(with, &of) {
                 Answer::Recorded(_) | Answer::First { .. } | Answer::Rejected(_) => {}
-                Answer::Fault(Fault::RecordingUnknown) => {
-                    let what = "identity: not known if revoking was recorded";
-                    return Err(Refused::Unknown(what));
-                }
-                _ => return Err(Refused::Fault("identity: revoking was not recorded")),
+                _ => return Err(WAITS),
             }
         }
         Ok(())

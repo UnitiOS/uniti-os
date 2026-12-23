@@ -66,12 +66,13 @@ CREATE TABLE IF NOT EXISTS passkey (
 ) STRICT;
 CREATE TABLE IF NOT EXISTS revoking (
     handle TEXT PRIMARY KEY REFERENCES passkey(handle) ON DELETE CASCADE,
-    request_key TEXT NOT NULL, actor TEXT NOT NULL, reason TEXT
+    request_key TEXT NOT NULL, actor TEXT NOT NULL, reason TEXT,
+    invitation TEXT, invitation_key TEXT
 ) STRICT;
 CREATE TABLE IF NOT EXISTS session (
     id INTEGER PRIMARY KEY, login TEXT NOT NULL REFERENCES login(id),
     value TEXT NOT NULL UNIQUE, made INTEGER NOT NULL,
-    since INTEGER NOT NULL, used INTEGER NOT NULL
+    since INTEGER NOT NULL, used INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE TABLE IF NOT EXISTS earlier (
     value TEXT PRIMARY KEY, session INTEGER NOT NULL REFERENCES session(id) ON DELETE CASCADE,
@@ -131,6 +132,9 @@ pub struct Revoking {
     /// Who confirmed it, and why.
     pub actor: String,
     pub reason: Option<String>,
+    /// The invitation it follows, and the request key of that: it is revoked
+    /// only once the invitation is recorded.
+    pub invitation: Option<(String, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -210,14 +214,19 @@ impl Logins {
     }
 
     /// The secret of the link that lets its holder register a passkey. Made
-    /// again for the same invitation, the one before opens nothing.
+    /// again for the same invitation, the one before opens nothing; nor does
+    /// a link of any earlier invitation of the login ([`Logins::invited`]).
     pub fn invite(&mut self, login: &str, invitation: &str, now: i64) -> Result<String> {
         let secret = secret()?;
+        let all = self.0.transaction()?;
+        // Kept anew, so that it is the newest.
+        let before = "DELETE FROM invitation WHERE entity = ?1 AND used = 0";
+        all.execute(before, [invitation])?;
         let keep = "INSERT INTO invitation (secret, entity, login, made) VALUES (?1, ?2, ?3, ?4)
-                    ON CONFLICT (entity) DO UPDATE SET secret = excluded.secret, made = excluded.made
-                    WHERE used = 0";
+                    ON CONFLICT (entity) DO NOTHING";
         let of = params![fingerprint(&secret), invitation, login, now];
-        self.0.execute(keep, of)?;
+        all.execute(keep, of)?;
+        all.commit()?;
         Ok(secret)
     }
 
@@ -227,12 +236,15 @@ impl Logins {
         self.0.execute(forget, [invitation]).map(|_| ())
     }
 
-    /// `None`: no such invitation, one used, one past its 72 hours, or one
+    /// `None`: no such invitation, one used, one past its 72 hours, one
+    /// followed by a newer — whoever holds an old link comes in no more —, or one
     /// for a login that has a passkey — never said which. Inviting one again
     /// revokes those they had; so no link opens a login in use.
     pub fn invited(&self, secret: &str, now: i64) -> Result<Option<Invited>> {
         let find = "SELECT login, entity FROM invitation i
                     WHERE secret = ?1 AND used = 0 AND abs(?2 - made) < ?3
+                    AND NOT EXISTS (SELECT 1 FROM invitation n
+                        WHERE n.login = i.login AND n.rowid > i.rowid)
                     AND NOT EXISTS (SELECT 1 FROM passkey p WHERE login = i.login AND live = 1
                         AND NOT EXISTS (SELECT 1 FROM revoking WHERE handle = p.handle))";
         let of = params![fingerprint(secret), now, INVITATION];
@@ -349,21 +361,32 @@ impl Logins {
     }
 
     /// Before their revoking is submitted, all or none (D-344): from now on
-    /// they open nothing.
+    /// they open nothing, nor does any session of their login there is.
     pub fn revoke(&mut self, all: &[Revoking]) -> Result<()> {
-        let keep = "INSERT INTO revoking (handle, request_key, actor, reason)
-                    VALUES (?1, ?2, ?3, ?4)";
+        let keep = "INSERT INTO revoking
+                    (handle, request_key, actor, reason, invitation, invitation_key)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+        let close = "UPDATE session SET closed = 1 WHERE login = ?1";
         let tx = self.0.transaction()?;
         for of in all {
-            let of = params![of.handle, of.request_key, of.actor, of.reason];
-            tx.execute(keep, of)?;
+            let (invitation, its_key) = of.invitation.clone().unzip();
+            let kept = params![
+                of.handle,
+                of.request_key,
+                of.actor,
+                of.reason,
+                invitation,
+                its_key
+            ];
+            tx.execute(keep, kept)?;
+            tx.execute(close, [&of.login])?;
         }
         tx.commit()
     }
 
     pub fn revoking(&self) -> Result<Vec<Revoking>> {
         let mut find = self.0.prepare(
-            "SELECT handle, login, entity, r.request_key, actor, reason
+            "SELECT handle, login, entity, r.request_key, actor, reason, r.invitation, invitation_key
              FROM revoking r JOIN passkey USING (handle) ORDER BY r.rowid",
         )?;
         let read = |r: &Row<'_>| {
@@ -374,26 +397,36 @@ impl Logins {
                 request_key: r.get(3)?,
                 actor: r.get(4)?,
                 reason: r.get(5)?,
+                invitation: r
+                    .get::<_, Option<String>>(6)?
+                    .zip(r.get::<_, Option<String>>(7)?),
             })
         };
         find.query_map([], read)?.collect()
     }
 
     /// Its revoking is recorded: nothing is kept of it, and **every session
-    /// of its login ends**, since a session does not outlive the device lost
-    /// it began on. Twice changes nothing.
+    /// its login had then ends**: which began on the device lost is not
+    /// known. Twice changes nothing.
     pub fn revoked(&mut self, handle: &str) -> Result<()> {
         let all = self.0.transaction()?;
-        let end = "DELETE FROM session WHERE login = (SELECT login FROM passkey WHERE handle = ?1)";
+        let end = "DELETE FROM session WHERE closed = 1
+                   AND login = (SELECT login FROM passkey WHERE handle = ?1)";
         all.execute(end, [handle])?;
         all.execute("DELETE FROM passkey WHERE handle = ?1", [handle])?;
         all.commit()
     }
 
-    /// Its revoking was refused: it logs in as before.
+    /// Its revoking was refused: it logs in as before, and with the last of
+    /// them the sessions there were open again.
     pub fn stays(&mut self, handle: &str) -> Result<()> {
-        let stays = "DELETE FROM revoking WHERE handle = ?1";
-        self.0.execute(stays, [handle]).map(|_| ())
+        let all = self.0.transaction()?;
+        all.execute("DELETE FROM revoking WHERE handle = ?1", [handle])?;
+        let open = "UPDATE session SET closed = 0
+                    WHERE login = (SELECT login FROM passkey WHERE handle = ?1)
+                    AND login NOT IN (SELECT login FROM revoking JOIN passkey USING (handle))";
+        all.execute(open, [handle])?;
+        all.commit()
     }
 
     /// The passkeys of a login, as devices name them.
@@ -475,10 +508,12 @@ impl Logins {
     /// Whose session a value opens; `None` where it opens none.
     pub fn session(&mut self, value: &str, now: i64) -> Result<Option<Session>> {
         let of = fingerprint(value);
-        let find = "SELECT id, login, made, since, used, NULL FROM session WHERE value = ?1
+        let find =
+            "SELECT id, login, made, since, used, NULL FROM session WHERE value = ?1 AND closed = 0
                     UNION ALL
                     SELECT s.id, s.login, s.made, s.since, s.used, e.until
-                    FROM earlier e JOIN session s ON s.id = e.session WHERE e.value = ?1";
+                    FROM earlier e JOIN session s ON s.id = e.session
+                    WHERE e.value = ?1 AND s.closed = 0";
         let found = self.0.query_row(find, [&of], |r| {
             let one: (i64, String, i64, i64, i64, Option<i64>) = (
                 r.get(0)?,
@@ -601,13 +636,20 @@ mod tests {
         l.uninvite("invitation 1").expect("forgotten");
         assert!(!open(&l, &again));
 
-        // Two links at once: with one a passkey is made; the other is dead.
+        // The older of two opens nothing from when the newer is made; also
+        // not once the newer is used, and what was made with it is revoked.
         let one = l.invite(&sari, "invitation 2", 0).expect("invited");
+        assert!(open(&l, &one));
         let other = l.invite(&sari, "invitation 3", 0).expect("invited");
-        l.wait(&passkey(&sari, "1", Some("invitation 2")))
+        assert!(!open(&l, &one) && open(&l, &other));
+        l.uninvite("invitation 3").expect("refused");
+        assert!(open(&l, &one), "the newer never was");
+        let other = l.invite(&sari, "invitation 3", 0).expect("invited");
+        l.wait(&passkey(&sari, "1", Some("invitation 3")))
             .expect("kept");
-        assert!(open(&l, &one) && open(&l, &other));
+        assert!(open(&l, &other));
         l.live("handle 1").expect("live");
+        l.revoked("handle 1").expect("revoked");
         assert!(!open(&l, &one) && !open(&l, &other));
     }
 
@@ -634,23 +676,28 @@ mod tests {
             request_key: "key".into(),
             actor: "sari".into(),
             reason: None,
+            invitation: Some(("invitation 1".into(), "key 1".into())),
         };
         // Not known to be recorded: it opens nothing already, and is not lost.
         l.revoke(std::slice::from_ref(&of)).expect("kept");
         assert_eq!(l.revoking(), Ok(vec![of.clone()]));
         assert_eq!(l.key("owner 1", "credential 1"), Ok(None));
         assert_eq!(held(&l), [("entity 2".into(), 70)]);
+        assert_eq!(l.session(&session, 1), Ok(None), "nor a session there was");
         l.stays("handle 1").expect("refused");
         assert_eq!(l.key("owner 1", "credential 1"), Ok(Some("{}".into())));
         assert!(l.session(&session, 1).expect("read").is_some());
 
         l.revoke(&[of]).expect("kept");
+        let since = l.begin(&sari, 1).expect("a session");
         for _ in 0..2 {
             l.revoked("handle 1").expect("carried out");
         }
         assert_eq!((l.revoking(), l.owner("owner 1")), (Ok(vec![]), Ok(None)));
         assert_eq!(l.holder("entity 1"), Ok(None));
         assert_eq!(l.session(&session, 1), Ok(None));
+        let since = l.session(&since, 1).expect("read");
+        assert!(since.is_some(), "begun since, with the other");
         assert_eq!(l.invited(&invited, 1), Ok(None), "one is left");
     }
 
