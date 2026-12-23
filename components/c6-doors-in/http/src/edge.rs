@@ -1,6 +1,7 @@
 //! The network's side: which door a request names, who may reach it, and
 //! what every answer carries. No meaning is read here, and none is kept.
 
+use std::net::IpAddr;
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -73,7 +74,7 @@ impl Edge {
 
 /// Who sent a request, as it is counted, and where from.
 #[derive(Clone)]
-struct Sender(Caller);
+struct Sender(Caller, IpAddr);
 
 /// One of a caller's that is not answered yet.
 struct Inside(Arc<Edge>, Caller);
@@ -92,11 +93,11 @@ impl Drop for Inside {
 }
 
 /// One of those in line behind the doors.
-struct Queued(Arc<Edge>);
+struct Queued(Arc<Edge>, Caller);
 
 impl Drop for Queued {
     fn drop(&mut self) {
-        self.0.limits().answered();
+        self.0.limits().answered(&self.1);
     }
 }
 
@@ -243,7 +244,7 @@ async fn counted(State(edge): Asked, mut request: Request, next: Next) -> Respon
     if let Err(over) = asked {
         return edge.over(&over, 0);
     }
-    request.extensions_mut().insert(Sender(caller));
+    request.extensions_mut().insert(Sender(caller, from));
     next.run(request).await
 }
 
@@ -457,8 +458,8 @@ async fn in_line<T: Send + 'static>(
     inside: Inside,
     ask: impl FnOnce(&Edge, &mut Behind) -> T + Send + 'static,
 ) -> Result<Option<T>, Refusal> {
-    edge.limits().queues()?;
-    let queued = Queued(edge.clone());
+    edge.limits().queues(&inside.1)?;
+    let queued = Queued(edge.clone(), inside.1.clone());
     let edge = edge.clone();
     let asked = tokio::task::spawn_blocking(move || {
         let _counted = (inside, queued);
@@ -470,24 +471,29 @@ async fn in_line<T: Send + 'static>(
 
 /// Who shows sessions that are not known here yet: asked of identity first,
 /// so that nobody is counted as a stranger, or as another. The session they
-/// go on with, and whether it is a new one.
+/// go on with, if it is somebody's, is then the only one shown.
 async fn known(
     edge: &Arc<Edge>,
-    caller: &Caller,
-    shown: &Shown,
-) -> Result<Option<(String, String, bool)>, Refusal> {
+    caller: &mut Caller,
+    shown: &mut Shown,
+    renewed: &mut Option<Session>,
+) -> Result<(), Refusal> {
     let inside = Inside::new(edge, caller, Asks::default())?;
-    let shown = shown.clone();
-    let found = in_line(edge, inside, move |_, b| b.whose(&shown)).await?;
-    let Some((person, session, renewed)) = found.flatten() else {
-        return Ok(None);
+    let sessions = shown.clone();
+    let found = in_line(edge, inside, move |_, b| b.whose(&sessions)).await?;
+    let Some((person, session, new)) = found.flatten() else {
+        return Ok(());
     };
     let mut limits = edge.limits();
-    let both = [Some(&session), renewed.as_ref()];
+    let both = [Some(&session), new.as_ref()];
     limits.learn(both.into_iter().flatten(), Some(&person));
-    limits.asked(&Caller::Person(person.clone()), edge.now())?;
-    let new = renewed.is_some();
-    Ok(Some((person, renewed.unwrap_or(session), new)))
+    if let Some(new) = &new {
+        *renewed = Some(Session::Is(new.clone()));
+    }
+    let session = new.unwrap_or(session);
+    *caller = limits.person(&person, &session);
+    shown.sessions = vec![session];
+    limits.asked(caller, edge.now())
 }
 
 /// One request, to those behind the doors. `broken`: what is told where it
@@ -495,7 +501,7 @@ async fn known(
 async fn behind<F>(
     edge: Arc<Edge>,
     asks: Asks,
-    mut request: Request,
+    request: Request,
     ask: F,
     broken: fn(u64) -> Answered,
 ) -> Response
@@ -503,75 +509,80 @@ where
     F: FnOnce(&mut Behind, &Shown, &[u8], u64) -> Reply + Send + 'static,
 {
     let n = edge.requests.fetch_add(1, Ordering::Relaxed) + 1;
-    // Every request passes [`counted`] first.
-    let Some(Sender(mut caller)) = request.extensions().get().cloned() else {
-        return respond(broken(n).0);
-    };
-    let mut shown = session::shown(&edge.cookie, request.headers());
     let mut renewed = None;
-    if matches!(caller, Caller::Origin(_)) && !shown.sessions.is_empty() {
-        match known(&edge, &caller, &shown).await {
-            Ok(Some((person, session, new))) => {
-                caller = Caller::Person(person);
-                renewed = new.then(|| Session::Is(session.clone()));
-                shown.sessions = vec![session];
-            }
-            Ok(None) => {}
-            Err(over) => return edge.over(&over, n),
-        }
-    }
-    // One who is known holds a place while they send, which may be much; of
-    // strangers at one address, none keeps the others waiting by sending
-    // slowly.
-    let sent = if matches!(caller, Caller::Person(_)) {
-        match Inside::new(&edge, &caller, asks) {
-            Ok(inside) => whole(request, connection::BODY).await.map(|b| (inside, b)),
-            Err(over) => return edge.over(&over, n),
-        }
-    } else {
-        DefaultBodyLimit::max(MOST_UNKNOWN).apply(&mut request);
-        match whole(request, connection::BODY_UNKNOWN).await {
-            Ok(body) => match Inside::new(&edge, &caller, asks) {
-                Ok(inside) => Ok((inside, body)),
-                Err(over) => return edge.over(&over, n),
-            },
-            Err(r) => Err(r),
-        }
-    };
-    let (inside, body) = match sent {
-        Ok(sent) => sent,
-        Err(r) => return respond(refused(&r, n)),
-    };
-    let asked = in_line(&edge, inside, move |edge, b| {
-        let reply = ask(b, &shown, &body, n);
-        count(edge, &reply, asks, caller, &shown.sessions);
-        if let Some(failed) = reply.answered.1 {
-            eprintln!("uniti: request {n}: {failed}");
-        }
-        reply
-    });
-    let reply = match asked.await {
-        Ok(Some(reply)) => reply,
+    let (mut response, kept) = match passed(&edge, asks, request, ask, n, &mut renewed).await {
+        Ok(Some(reply)) => (respond(reply.answered.0), reply.session),
         Ok(None) => {
-            let answered = broken(n);
-            if let Some(failed) = answered.1 {
+            let (told, failed) = broken(n);
+            if let Some(failed) = failed {
                 eprintln!("uniti: request {n}: {failed}");
             }
-            answered.into()
+            (respond(told), None)
         }
-        Err(over) => return edge.over(&over, n),
+        Err(r) if r.code.wait().is_some() => (edge.over(&r, n), None),
+        Err(r) => (respond(refused(&r, n)), None),
     };
-    let mut response = respond(reply.answered.0);
-    let kept = reply.session.or(renewed);
+    // A new value of a session is given with every answer, a refusal too: the
+    // one before ends soon.
+    let kept = kept.or(renewed);
     if let Some(kept) = kept.and_then(|s| session::kept(&edge.cookie, &s)) {
         response.headers_mut().insert(header::SET_COOKIE, kept);
     }
     response
 }
 
+/// Past the limits, one after another. `None`: it was broken off.
+async fn passed<F>(
+    edge: &Arc<Edge>,
+    asks: Asks,
+    mut request: Request,
+    ask: F,
+    n: u64,
+    renewed: &mut Option<Session>,
+) -> Result<Option<Reply>, Refusal>
+where
+    F: FnOnce(&mut Behind, &Shown, &[u8], u64) -> Reply + Send + 'static,
+{
+    // Every request passes [`counted`] first.
+    let Some(Sender(mut caller, from)) = request.extensions().get().cloned() else {
+        return Ok(None);
+    };
+    let mut shown = session::shown(&edge.cookie, request.headers());
+    if matches!(caller, Caller::Origin(_)) && !shown.sessions.is_empty() {
+        known(edge, &mut caller, &mut shown, renewed).await?;
+    }
+    // One who is known holds a place while they send, which may be much; of
+    // strangers at one address, none keeps the others waiting by sending
+    // slowly.
+    let (inside, body) = if let Caller::Person(person, _) = &caller {
+        shown.counted = Some(person.clone());
+        let inside = Inside::new(edge, &caller, asks)?;
+        (inside, whole(request, connection::BODY).await?)
+    } else {
+        DefaultBodyLimit::max(MOST_UNKNOWN).apply(&mut request);
+        let body = whole(request, connection::BODY_UNKNOWN).await?;
+        (Inside::new(edge, &caller, asks)?, body)
+    };
+    in_line(edge, inside, move |edge, b| {
+        let reply = ask(b, &shown, &body, n);
+        count(edge, &reply, asks, (caller, from), &shown.sessions);
+        if let Some(failed) = reply.answered.1 {
+            eprintln!("uniti: request {n}: {failed}");
+        }
+        reply
+    })
+    .await
+}
+
 /// What an answer adds to the counts: whose the sessions are, what was not
 /// recognised, and what the write gate rejected.
-fn count(edge: &Edge, reply: &Reply, asks: Asks, caller: Caller, sessions: &[String]) {
+fn count(
+    edge: &Edge,
+    reply: &Reply,
+    asks: Asks,
+    (caller, from): (Caller, IpAddr),
+    sessions: &[String],
+) {
     let now = edge.now();
     let mut limits = edge.limits();
     let caller = match &reply.who {
@@ -587,13 +598,13 @@ fn count(edge: &Edge, reply: &Reply, asks: Asks, caller: Caller, sessions: &[Str
             if let Some(Session::Is(renewed)) = &reply.session {
                 limits.learn([renewed].into_iter(), Some(person));
             }
-            Caller::Person(person.clone())
+            limits.person(person, session)
         }
     };
     let ((status, told), _) = &reply.answered;
     // A session that is none is no passkey that failed.
     if asks.proves && reply.who != Who::Nobody && *status == Code::NotRecognised.status() {
-        limits.failed(&caller, now);
+        limits.failed(&caller, from, now);
     }
     if doors_in_shape::rejected(told) {
         limits.rejected(&caller, now);

@@ -923,6 +923,48 @@ fn flood(times: usize, one: impl Fn() -> (u16, Json)) -> (usize, Option<Json>) {
     (passed, refused.map(|(_, told)| told))
 }
 
+/// Every session made long enough ago to be given a new value.
+fn aged(name: &str) {
+    let of = format!("uniti-{name}-{}", std::process::id());
+    let logins = std::env::temp_dir().join(of).join("logins.sqlite");
+    let older = "import sqlite3, sys\nc = sqlite3.connect(sys.argv[1], timeout=10)\n\
+                 c.execute('UPDATE session SET made = made - 1000')\nc.commit()";
+    let done = std::process::Command::new("python3")
+        .args(["-c", older])
+        .arg(logins)
+        .status();
+    assert!(done.expect("python3").success());
+}
+
+#[test]
+fn a_new_value_of_a_session_is_given_with_a_refusal_too() {
+    let Some((to, invitation)) = served("renewed") else {
+        return;
+    };
+    let (phone, _) = joined(to, &invitation);
+    let (_, asked, _) = browser(to, ("/login/ask", "{}"), None, "");
+    let shown = answered(&asked, &phone.show(at(&asked, &["ask"])));
+    let (_, _, session) = browser(to, ("/login/answer", &shown), None, "");
+    let session = session.expect("logged in");
+    aged("renewed");
+    // Shown beside one that is nobody's, so that identity is asked first;
+    // and the body says it is longer than it is.
+    let port = to.port();
+    let request = format!(
+        "POST /api/page HTTP/1.1\r\nhost: localhost:{port}\r\norigin: http://localhost:{port}\r\n\
+         content-type: application/json\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\
+         cookie: uniti_{port}=nobodys; uniti_{port}={session}\r\n\r\nnone\r\n"
+    );
+    let (status, head, _) = send(to, &request);
+    assert_eq!(status, 400, "{head}");
+    let kept = head.split_once(&format!("set-cookie: uniti_{port}="));
+    let new = kept
+        .and_then(|(_, v)| v.split(';').next())
+        .expect("a new value");
+    assert_ne!(new, session);
+    assert_eq!(browser(to, ("/api/page", "{}"), Some(new), "").0, 200);
+}
+
 /// A request to act, sent and not waited for.
 fn hung_up(to: SocketAddr, path: &str, body: &str, cookie: &str) {
     let port = to.port();
@@ -981,6 +1023,34 @@ fn too_much_is_refused_and_told_how_long_to_wait() {
     let session = session.expect("logged in again");
     sari = Desk { to, phone, session };
     assert_eq!(sari.code(RECORD, &wrong), (429, "held_back".into()));
+    // Nor two at once, one of which ends while the request is being sent.
+    let body = budi(
+        "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c77",
+        r#"{"text": "b@nusantara.example"}"#,
+    );
+    let (_, asked, _) = browser(to, ("/login/ask", "{}"), None, "");
+    let phone = sari.phone;
+    let shown = answered(&asked, &phone.show(at(&asked, &["ask"])));
+    let (_, _, other) = browser(to, ("/login/answer", &shown), None, "");
+    let other = other.expect("a second session");
+    sari = Desk { to, phone, ..sari };
+    let port = to.port();
+    let two = format!(
+        "POST {RECORD} HTTP/1.1\r\nhost: localhost:{port}\r\norigin: http://localhost:{port}\r\n\
+         content-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\
+         cookie: uniti_{port}={}; uniti_{port}={other}\r\n\r\n{body}",
+        body.len(),
+        sari.session
+    );
+    let mut sent = TcpStream::connect(to).expect("connected");
+    let (first, last) = two.split_at(two.len() - 1);
+    sent.write_all(first.as_bytes()).expect("sent");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(browser(to, ("/login/out", "{}"), Some(&other), "").0, 200);
+    sent.write_all(last.as_bytes()).expect("sent");
+    let mut told = String::new();
+    sent.read_to_string(&mut told).expect("answered");
+    assert!(told.starts_with("HTTP/1.1 401"), "{told}");
 
     // Her own requests, then those of nobody known; neither holds back the
     // other, and what is refused says when to come again.

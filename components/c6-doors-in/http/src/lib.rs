@@ -278,7 +278,14 @@ impl Behind {
         request: u64,
         ask: impl FnOnce(&mut Behind, &Id) -> Answered,
     ) -> Reply {
-        let (who, session) = match self.recognise(shown) {
+        let counted = |(who, _): &(door_1::Recognised, String)| {
+            shown.counted.as_deref() == Some(who.person.as_str())
+        };
+        let found = self.recognise(shown);
+        let (who, session) = match found.and_then(|f| {
+            // Nobody acts whom the limits did not count.
+            counted(&f).then_some(f).ok_or(Refused::NotRecognised)
+        }) {
             Ok(found) => found,
             Err(why) => {
                 let who = match why {
@@ -354,10 +361,13 @@ impl Behind {
                 // The one this browser had before ends with it.
                 let ended = shown.sessions.iter().try_for_each(|v| door_8::out(i, v));
                 let failed = ended.err().map(|_| "login: ending the session before");
+                let who = door_1::recognise(i, &value, now).ok();
                 Reply {
                     answered: (doors_in_shape::logged(true), failed),
+                    who: who.map_or(Who::NotAsked, |who| {
+                        Who::Person(who.person.as_str().to_owned(), value.clone())
+                    }),
                     session: Some(Session::Is(value)),
-                    who: Who::NotAsked,
                 }
             }
             Err(why) => {
