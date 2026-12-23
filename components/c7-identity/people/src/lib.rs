@@ -147,7 +147,7 @@ enum Right {
     Invitation(String),
     /// One the person just showed, on this device.
     Own,
-    /// A link made with it for another device, by its secret.
+    /// A link made with it for another device, by its fingerprint.
     Link(String),
 }
 

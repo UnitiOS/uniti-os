@@ -52,7 +52,7 @@ const EARLIER: &[(&str, &[&str])] = &[
         &["CONCEPT-14"],
     ),
     (
-        "Dewi ends the types of the organisation and the system from 2030",
+        "Dewi ends the types of the organisation, the system, and Sari's passkey from 2030",
         &["CONCEPT-14"],
     ),
     (
