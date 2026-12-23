@@ -167,24 +167,41 @@ async function confirm(): Promise<string | undefined> {
     return undefined;
   }
   if (told.outcome === "rejected") {
-    cannot();
-    for (const r of (told as Done).reasons ?? []) {
-      const p = document.createElement("p");
-      say(p, r.message ?? { text: `Refused by the rule ${r.name}.` });
-      part("reasons").append(p);
-    }
-    if ((told as Done).partly) {
-      return "The invitation is recorded, but it has no link, and nobody can use it: the passkeys this person has could not be revoked.";
-    }
-    return "Nothing was done.";
+    refused(told);
+    return undefined;
   }
   return why(told);
+}
+
+/** A rule refused it: said as plainly as what was done, and in its place, so
+ *  that nothing read before is taken for the outcome. */
+function refused(told: Done): void {
+  part("act").hidden = true;
+  part("refused").hidden = false;
+  part("is-refused").textContent = `Not done: ${seen.act?.text ?? ""}`;
+  for (const r of told.reasons ?? []) {
+    const p = document.createElement("p");
+    say(p, r.message ?? { text: `Refused by the rule ${r.name}.` });
+    part("reasons").append(p);
+  }
+  let still = "Nothing was changed.";
+  if (told.partly) {
+    still = "The invitation is recorded, but it has no link, and nobody can use it: the passkeys this person has could not be revoked.";
+  } else if (seen.passkey) {
+    still = "The passkey still works, and nobody was logged out.";
+    if (seen.own && seen.passkey.last) still += " To revoke it, add another passkey first.";
+  }
+  part("still").textContent = still;
+  part("to-passkeys").hidden = !(seen.own && seen.passkey);
+  document.title = `Not done: ${seen.act?.text ?? ""} — Uniti OS`;
+  part("is-refused").focus();
 }
 
 function finish(told: Done): void {
   part("act").hidden = true;
   part("done").hidden = false;
   part("is-done").textContent = `Done: ${seen.act?.text ?? ""}`;
+  document.title = `Done: ${seen.act?.text ?? ""} — Uniti OS`;
   if (seen.passkey) {
     part("after").textContent = seen.own ? "The passkey is revoked. You are logged out everywhere." : "The passkey is revoked, and its holder is logged out everywhere.";
   }
