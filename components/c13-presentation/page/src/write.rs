@@ -155,27 +155,42 @@ fn form(f: &Form) -> Json {
         ("action", text(&f.action)),
         ("entities", list(&f.entities, entity)),
         ("reason_required", Some(Json::YesNo(f.reason_required))),
+        ("confirm", f.confirm.then_some(Json::YesNo(true))),
         ("groups", list(&f.groups, |g| group(g, input))),
     ])
 }
 
 fn entity(e: &Entity) -> Json {
+    let (on, chosen) = match &e.is {
+        Stands::New => (None, None),
+        Stands::On(r) => (Some(r), None),
+        Stands::Chosen(concept, among) => (None, Some((concept, among))),
+    };
     object([
         ("name", text(&e.name)),
-        ("on", e.on.as_ref().and_then(|r| text(&r.entity))),
-        ("shown", e.on.as_ref().map(reference)),
+        ("on", on.and_then(|r| text(&r.entity))),
+        ("shown", on.map(reference)),
+        ("concept", chosen.map(|(c, _)| card(c))),
+        ("among", chosen.map(|(_, a)| among(a))),
+    ])
+}
+
+fn among(a: &Among) -> Json {
+    object([
+        ("of", list(&a.of, reference)),
+        ("more", Some(Json::YesNo(a.more))),
     ])
 }
 
 fn input(i: &Input) -> Json {
-    let (kind, units, choices, concept) = match &i.kind {
+    let (kind, units, choices, chosen) = match &i.kind {
         Kind::Text => ("text", None, None, None),
         Kind::Number(units) => ("number", list(units, choice), None, None),
         Kind::YesNo => ("yes_no", None, None, None),
         Kind::Date => ("date", None, None, None),
         Kind::Instant => ("instant", None, None, None),
         Kind::Choice(choices) => ("choice", None, list(choices, choice), None),
-        Kind::Reference(concept) => ("reference", None, None, Some(card(concept))),
+        Kind::Reference(concept, among) => ("reference", None, None, Some((concept, among))),
     };
     part(
         &i.part,
@@ -185,7 +200,8 @@ fn input(i: &Input) -> Json {
             ("type", text(kind)),
             ("units", units),
             ("choices", choices),
-            ("concept", concept),
+            ("concept", chosen.map(|(c, _)| card(c))),
+            ("among", chosen.map(|(_, a)| among(a))),
             ("required", Some(Json::YesNo(i.required))),
             ("many", Some(Json::YesNo(i.many))),
             ("first", list(&i.first, value)),

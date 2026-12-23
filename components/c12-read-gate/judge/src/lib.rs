@@ -13,10 +13,12 @@
 //! messages, whose statement a value is. The model itself, as far as the
 //! words of its cards (slice 2).
 
+mod confirmation;
 mod judge;
 mod reading;
 mod releases;
 
+pub use confirmation::{Confirmation, Named, confirmation};
 pub use evaluator::{Number, Reason, Time, Value};
 pub use judge::Why;
 pub use reading::{

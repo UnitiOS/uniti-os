@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+identity = { path = "../../c7-identity/door" }
 kernel = { path = "../../c1-kernel/door" }
 presentation = { path = "../../c13-presentation/door" }
 shared = { path = "../../../shared" }

@@ -99,6 +99,69 @@ pub mod door_10 {
     }
 }
 
+/// **Door 11 — a link to confirm** (D-173, D-354): made by identity at the
+/// request of the client, through the doors in, naming the act that awaits;
+/// it holds no secret. *Not yet:* any act but inviting; a proposal, a list.
+pub mod door_11 {
+    use write_gate::door_1::Sent;
+
+    use crate::{People, Refused};
+
+    /// Whether acts of this kind are confirmed here.
+    pub fn confirms(kind: &str) -> bool {
+        identity_people::confirms(kind)
+    }
+
+    /// `sent`: the act as its person's client gave it, its actor the person.
+    pub fn link(people: &mut People, sent: Sent, now: i64) -> Result<String, Refused> {
+        people.0.link(sent, now)
+    }
+}
+
+/// **Door 12 — the confirmation page** (D-173, D-178, D-354), for one act:
+/// what is shown, released with the person as reader; then the touch of
+/// their passkey, bound to the fingerprint of what was shown → the act
+/// recorded, and carried out. `person`: who is logged in. Carried by the
+/// doors in (C6).
+pub mod door_12 {
+    pub use identity_people::{Done, Shown, Stands};
+
+    use kernel::Id;
+
+    use crate::{People, Question, Refused, With};
+
+    pub fn shown(
+        people: &People,
+        with: &mut With<'_>,
+        of: (&Id, &str),
+        now: i64,
+    ) -> Result<Shown, Refused> {
+        people.0.shown(with, of, now)
+    }
+
+    /// `of`: the act, and the fingerprint of what the page showed.
+    pub fn ask(
+        people: &mut People,
+        with: &mut With<'_>,
+        person: &Id,
+        of: (&str, &str),
+        now: i64,
+    ) -> Result<Question, Refused> {
+        people.0.ask_to_confirm(with, person, of, now)
+    }
+
+    /// `answered`: the question's number, and what the browser gave.
+    pub fn confirm(
+        people: &mut People,
+        with: &mut With<'_>,
+        person: &Id,
+        answered: (&str, &str),
+        now: i64,
+    ) -> Result<Done, Refused> {
+        people.0.confirm(with, person, answered, now)
+    }
+}
+
 /// **Door 13 — found an organisation** (D-345, D-354, D-364): by the
 /// operator, a command on the server. *Not yet:* any but a trial (B-13).
 pub mod door_13 {

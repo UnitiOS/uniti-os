@@ -8,7 +8,9 @@ specification = "specification/spec/3-components/c6-doors-in.md"
 judges = "none"
 
 # The content addresses it relies on (D-84).
-addresses = []
+addresses = [
+    "uniti-base/approvals/propose",
+]
 
 # Its doors, one [[offers]] per door of its door crate, as each is built:
 #   [[offers]]
@@ -39,7 +41,7 @@ doors = [1]
 
 [[uses]]
 component = "c7-identity"
-doors = [1, 8, 10]
+doors = [1, 8, 10, 11, 12]
 
 [[uses]]
 component = "c10-module-lifecycle"

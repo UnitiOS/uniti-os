@@ -9,6 +9,8 @@ judges = "none"
 
 # The content addresses it relies on (D-84).
 addresses = [
+    "uniti-base/system/invite",
+    "uniti-base/system/invited",
     "uniti-base/system/register_passkey",
 ]
 
@@ -33,6 +35,14 @@ name = "The login page"
 [[offers]]
 door = 10
 name = "Registering a passkey"
+
+[[offers]]
+door = 11
+name = "A link to confirm"
+
+[[offers]]
+door = 12
+name = "The confirmation page"
 
 [[offers]]
 door = 13
@@ -60,7 +70,7 @@ doors = [2]
 
 [[uses]]
 component = "c12-read-gate"
-doors = [8]
+doors = [6, 8]
 
 # Its reach outside the process; an empty list means none.
 [reach]

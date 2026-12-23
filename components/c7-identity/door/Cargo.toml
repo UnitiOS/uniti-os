@@ -11,10 +11,11 @@ workspace = true
 
 [dependencies]
 identity-people = { path = "../people" }
+kernel = { path = "../../c1-kernel/door" }
 model-store = { path = "../../c2-model-store/door" }
 module-lifecycle = { path = "../../c10-module-lifecycle/door" }
 reactions-and-clock = { path = "../../c5-reactions-and-clock/door" }
+write-gate = { path = "../../c4-write-gate/door" }
 
 [dev-dependencies]
-kernel = { path = "../../c1-kernel/door" }
 read-gate = { path = "../../c12-read-gate/door" }

@@ -596,6 +596,7 @@ dependencies = [
 name = "doors-in-shape"
 version = "0.0.0"
 dependencies = [
+ "identity",
  "kernel",
  "presentation",
  "shared",
@@ -1048,6 +1049,7 @@ dependencies = [
  "module-lifecycle",
  "reactions-and-clock",
  "read-gate",
+ "write-gate",
 ]
 
 [[package]]

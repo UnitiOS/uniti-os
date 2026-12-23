@@ -53,6 +53,8 @@ fn people(at: &Path) -> People {
         page: Vec::new(),
         script: Vec::new(),
         style: Vec::new(),
+        confirm_page: Vec::new(),
+        confirm_script: Vec::new(),
     };
     People::open(at, HERE, pages).expect("the logins")
 }

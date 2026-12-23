@@ -539,18 +539,6 @@ pub mod door_48 {
                 of,
             }
         };
-        // A parent's title is its child's; never round a loop of parents.
-        let title = |address: &Address| {
-            let mut at = s.concepts.get(address);
-            for _ in 0..=s.concepts.len() {
-                let c = at?;
-                if c.title.is_some() {
-                    return c.title.clone();
-                }
-                at = c.parent.as_ref().and_then(|p| s.concepts.get(p));
-            }
-            None
-        };
         let mut out = Base::default();
         for (address, c) in &s.concepts {
             let mut properties: Vec<Property> = s
@@ -564,7 +552,7 @@ pub mod door_48 {
             let concept = Concept {
                 module: c.module.clone(),
                 parent: c.parent.clone(),
-                title: title(address),
+                title: s.title_of(address),
                 properties,
             };
             out.concepts.insert(address.clone(), concept);

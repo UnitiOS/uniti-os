@@ -2,9 +2,9 @@
  *  the only thing the shell keeps, and it is no testimony (D-252). */
 
 import { useEffect, useId, useRef, useSyncExternalStore } from "react";
-import { call, key, offset } from "./call";
+import { call, chosen, key, offset } from "./call";
 import { all, closed, EMPTY, keep, opened, send, watch, type Done, type Draft } from "./drafts";
-import type { Form, Input, Label } from "./page";
+import type { Among, Form, Input, Label, Reference } from "./page";
 import { Other, Term, Words } from "./parts";
 
 export function FormPage({ of, title, now, here, done }: { of: Form; title: Label; now: string; here: string; done: Done }) {
@@ -92,6 +92,28 @@ export function FormPage({ of, title, now, here, done }: { of: Form; title: Labe
           ),
       )}
       <fieldset disabled={sent !== undefined} className="whole">
+        {of.entities.map(
+          (e) =>
+            e.among && (
+              <div key={e.name} className="asked">
+                <label htmlFor={field(e.name)}>
+                  {e.concept ? <Words of={e.concept.label} /> : e.name} <Need required={true} />
+                </label>
+                {e.concept && (
+                  <p id={`${field(e.name)}-help`}>
+                    <Words of={e.concept.definition} />
+                  </p>
+                )}
+                <Choose
+                  among={e.among}
+                  required={true}
+                  text={filled[e.name]?.[0]}
+                  set={(t) => setDraft({ ...draft, filled: { ...filled, [e.name]: [t] } })}
+                  said={{ id: field(e.name), name: e.name, "aria-required": true, "aria-describedby": e.concept && `${field(e.name)}-help` }}
+                />
+              </div>
+            ),
+        )}
         {of.groups.map((g) => (
           <fieldset key={g.name}>
             <legend>
@@ -109,6 +131,7 @@ export function FormPage({ of, title, now, here, done }: { of: Form; title: Labe
             ))}
           </fieldset>
         ))}
+        {of.confirm && <p>You confirm this on the next page, with your passkey. Nothing is recorded before that.</p>}
         <div className="asked">
           <label htmlFor={`${id}-reason`}>
             Reason <Need required={of.reason_required} />
@@ -126,7 +149,7 @@ export function FormPage({ of, title, now, here, done }: { of: Form; title: Labe
       </fieldset>
       <div className="send">
         <button type="submit" className="button main" aria-disabled={sent?.sending}>
-          {sent?.sending ? "Sending…" : unknown ? "Send again" : "Record"}
+          {sent?.sending ? "Sending…" : unknown ? "Send again" : of.confirm ? "Go on, to confirm" : "Record"}
         </button>
         <a
           href="#"
@@ -190,13 +213,18 @@ function Asked({ id, of, texts, faults, fill }: AskedOf) {
   );
   return (
     <div className="asked">
-      {of.type === "reference" ? <p className="label">{asks}</p> : <label htmlFor={id}>{asks}</label>}
+      <label htmlFor={id}>{asks}</label>
       {((of.units ?? []).length > 0 || of.first.length > 0) && (
         <p className="none">Its unit, or a value proposed for it, cannot be shown by this version of the shell.</p>
       )}
       {help && (
         <p id={`${id}-help`}>
           <Words of={help} />
+        </p>
+      )}
+      {of.type === "reference" && of.concept && (
+        <p>
+          Chosen from: <Term label={of.concept.label} card={of.concept} />
         </p>
       )}
       {faults.length > 0 && (
@@ -229,7 +257,7 @@ function Asked({ id, of, texts, faults, fill }: AskedOf) {
           )}
         </div>
       ))}
-      {of.many && of.type !== "reference" && (
+      {of.many && (
         <button type="button" className="button" onClick={() => fill([...texts, ""])}>
           Add another
           <span className="hide">
@@ -280,13 +308,32 @@ function Typed({ of, id, text, set, said }: { of: Input; id: string; text: strin
     case "number":
       return <input {...common} type="text" inputMode="decimal" autoComplete="off" onChange={(e) => set(e.target.value)} />;
     case "reference":
-      // Found by search, which comes with who logs in (slice 3).
-      return (
-        <p id={id} tabIndex={-1} className="none">
-          This cannot be chosen here yet.
-        </p>
-      );
+      return <Choose among={of.among} required={of.required && !of.many} text={text} set={set} said={common} />;
     default:
       return <input {...common} type="text" autoComplete="off" onChange={(e) => set(e.target.value)} />;
   }
 }
+
+/** One of the entities there, by its name; two of one name are told apart by
+ *  their identifiers. */
+function Choose({ among, required, text, set, said }: { among: Among | undefined; required: boolean; text: string | undefined; set: (t: string) => void; said: Partial<Said> & { id: string; name: string } }) {
+  const of = among?.of ?? [];
+  const names = of.map(named);
+  const alone = (n: number) => names.filter((x) => x === names[n]).length === 1;
+  return (
+    <>
+      <select {...said} value={chosen(among, required, text)} onChange={(e) => set(e.target.value)}>
+        <option value="">Not given</option>
+        {of.map((r, n) => (
+          <option key={r.entity} value={r.entity}>
+            {alone(n) ? names[n] : `${names[n]} (${r.entity.slice(0, 8)})`}
+          </option>
+        ))}
+      </select>
+      {of.length === 0 && <p className="none">There is none to choose, as far as you may see.</p>}
+      {among?.more && <p className="none">There are more than these. To find another, open its own page and begin from there.</p>}
+    </>
+  );
+}
+
+const named = (r: Reference): string => r.title ?? r.concept.text;

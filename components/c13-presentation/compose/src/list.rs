@@ -85,7 +85,7 @@ where
         .kinds
         .keys()
         .filter(|k| records_alone(&c.base, k, concept))
-        .filter(|k| c.has_form(k, None))
+        .filter(|k| c.has_form(k))
         .map(|k| page::Action {
             part: c.part(k),
             link: page::Link {

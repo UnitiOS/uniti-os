@@ -2,6 +2,7 @@
 //! and is told. What a browser gives and is given of a passkey is JSON of
 //! another form than the system's, so it is carried whole, as text.
 
+use identity::door_12::{Shown, Stands};
 use shared::json::Json;
 
 use crate::{Refusal, unread};
@@ -49,6 +50,65 @@ pub fn logged(within: bool) -> (u16, Json) {
     let outcome = if within { "logged_in" } else { "logged_out" };
     let outcome = ("outcome".to_owned(), Json::Text(outcome.to_owned()));
     (200, Json::Object(vec![outcome]))
+}
+
+/// The act a confirmation page asks about, by its link.
+pub fn act(body: &[u8]) -> Result<String, Refusal> {
+    texts(body, ["act"]).map(|[act]| act)
+}
+
+/// The act, and the fingerprint of what the page showed of it.
+pub fn asks(body: &[u8]) -> Result<(String, String), Refusal> {
+    texts(body, ["act", "shown"]).map(|[act, shown]| (act, shown))
+}
+
+fn text(of: &str) -> Json {
+    Json::Text(of.to_owned())
+}
+
+fn object(parts: Vec<(&str, Json)>) -> Json {
+    let parts = parts.into_iter();
+    Json::Object(parts.map(|(k, v)| (k.to_owned(), v)).collect())
+}
+
+/// Where the act is confirmed: a place of this system's own.
+pub fn linked(act: &str) -> (u16, Json) {
+    let link = text(&format!("/confirm#act={act}"));
+    (
+        200,
+        object(vec![("outcome", text("to_confirm")), ("link", link)]),
+    )
+}
+
+/// What the confirmation page shows.
+pub fn shown(of: &Shown) -> (u16, Json) {
+    let part = |p: &Stands| {
+        object(vec![
+            ("label", text(&p.label)),
+            ("concept", text(&p.concept)),
+            ("name", text(&p.name)),
+        ])
+    };
+    let mut parts = vec![
+        ("outcome", text("shown")),
+        ("organisation", text(&of.organisation)),
+        ("person", text(&of.person)),
+        ("act", text(&of.act)),
+        ("definition", text(&of.definition)),
+        ("parts", Json::List(of.parts.iter().map(part).collect())),
+        ("shown", text(&of.fingerprint)),
+    ];
+    parts.extend(of.reason.as_deref().map(|r| ("reason", text(r))));
+    (200, object(parts))
+}
+
+/// The answer to an act confirmed, with the secret of the invitation it made,
+/// told this once.
+pub fn invited((status, mut body): (u16, Json), secret: Option<&str>) -> (u16, Json) {
+    if let (Json::Object(parts), Some(secret)) = (&mut body, secret) {
+        parts.push(("invitation".to_owned(), text(secret)));
+    }
+    (status, body)
 }
 
 #[cfg(test)]

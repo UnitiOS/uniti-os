@@ -190,6 +190,9 @@ pub struct Form {
     pub entities: Vec<Entity>,
     /// Whether the action is refused without a reason.
     pub reason_required: bool,
+    /// Whether the person confirms it on the system's own page, with a
+    /// passkey (D-173): the doors are asked for the link to it.
+    pub confirm: bool,
     pub groups: Vec<Group<Input>>,
 }
 
@@ -198,9 +201,27 @@ pub struct Form {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entity {
     pub name: String,
+    pub is: Stands,
+}
+
+/// What stands for an entity of an action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stands {
+    /// One the action records.
+    New,
     /// The one acted on, as it is named to the reader, so that no one changes
-    /// another than they mean; none for one the action records.
-    pub on: Option<Reference>,
+    /// another than they mean.
+    On(Reference),
+    /// One there already, which the person chooses.
+    Chosen(Card, Among),
+}
+
+/// The entities one may be chosen from, as far as the reader may see: the
+/// first of them. *Not yet:* the search, where there are more.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Among {
+    pub of: Vec<Reference>,
+    pub more: bool,
 }
 
 /// What a person fills: one part `given` of the kind of action. A refusal
@@ -230,8 +251,8 @@ pub enum Kind {
     Date,
     Instant,
     Choice(Vec<Choice>),
-    /// Found by search among the entities of the concept.
-    Reference(Card),
+    /// One of the entities of the concept.
+    Reference(Card, Among),
 }
 
 /// A choice of a list, or a unit: its address or code, and its words.

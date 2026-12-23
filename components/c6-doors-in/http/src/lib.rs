@@ -13,6 +13,9 @@
 //! | `POST /login/ask`, `/login/answer` | A passkey asked for, and shown |
 //! | `POST /login/invited`, `/login/register` | An invitation shown, and a passkey made with it |
 //! | `POST /login/out` | Logging out |
+//! | `GET /confirm`, `GET /confirm/confirm.js` | Identity's confirmation page |
+//! | `POST /api/confirm/<address>` | An act to confirm, asked by a client → a link to that page |
+//! | `POST /confirm/show`, `/confirm/ask`, `/confirm/answer` | What is confirmed, a passkey asked for, and shown |
 //! | `POST /api/page` | A request for a page (D-291), to presentation |
 //! | `POST /api/action/<address>` | One action of the kind at that address, to the write gate |
 //!
@@ -35,7 +38,7 @@ use std::fmt::Display;
 use std::net::TcpListener;
 
 use doors_in_shape::{Asked, Code, Refusal};
-use identity::{People, Refused, With, door_1, door_8, door_10};
+use identity::{People, Refused, With, door_1, door_8, door_10, door_11, door_12};
 use kernel::{Id, Kernel};
 use model_store::ModelStore;
 use module_lifecycle::Sets;
@@ -90,6 +93,8 @@ pub(crate) struct Behind(Opened);
 /// Where facts come from (FACT-19): a label of the system's, never a
 /// person's writing (F-31).
 const SOURCE: &str = "trial";
+/// An agent proposes, and what it proposes is no part of a form (slice 4).
+const PROPOSE: &str = "uniti-base/approvals/propose";
 const LANGUAGE: &str = "en";
 
 /// Serves a trial organisation until the program ends.
@@ -154,6 +159,15 @@ fn stranger(of: Refused, request: u64) -> Answered {
             refused(Code::Slowed, why, request)
         }
         Refused::NotReadable => unread("this is no answer of a passkey", request),
+        Refused::NotThere => (doors_in_shape::closed(), None),
+        Refused::Closed => {
+            let why = "a part of this is closed to you, so you cannot confirm it";
+            refused(Code::ConfirmationClosed, why, request)
+        }
+        Refused::Changed => {
+            let why = "this is no longer what you were shown; look at it again";
+            refused(Code::ConfirmationChanged, why, request)
+        }
         Refused::Fault(what) => fault(what, request),
         Refused::Unknown(what) => {
             let why = "it is not known whether the passkey was registered";
@@ -178,6 +192,14 @@ pub(crate) enum Login {
     Register,
 }
 
+/// What the confirmation page asks.
+#[derive(Clone, Copy)]
+pub(crate) enum Confirm {
+    Show,
+    Ask,
+    Answer,
+}
+
 enum Told {
     Question(identity::Question),
     Session(String),
@@ -186,6 +208,18 @@ enum Told {
 impl Behind {
     fn now(&self) -> i64 {
         clock::instant(&self.0.clock)
+    }
+
+    fn identity(&mut self) -> (&mut People, With<'_>) {
+        let o = &mut self.0;
+        let with = With {
+            kernel: &mut o.kernel,
+            graph: o.graph,
+            sets: &o.sets,
+            clock: &o.clock,
+            releases: &mut o.releases,
+        };
+        (&mut o.people, with)
     }
 
     /// One door for a person: who comes first, then what they ask.
@@ -235,15 +269,7 @@ impl Behind {
         request: u64,
     ) -> Reply {
         let now = self.now();
-        let o = &mut self.0;
-        let mut with = With {
-            kernel: &mut o.kernel,
-            graph: o.graph,
-            sets: &o.sets,
-            clock: &o.clock,
-            releases: &mut o.releases,
-        };
-        let i = &mut o.people;
+        let (i, mut with) = self.identity();
         let read = |r: Refusal| Reply::from((doors_in_shape::refused(&r, request), None));
         let told = match door {
             Login::Ask => door_8::ask(i, now).map(Told::Question),
@@ -312,14 +338,16 @@ impl Behind {
             Err(r) => return (doors_in_shape::refused(&r, request), None),
         };
         let o = &mut self.0;
-        let mut no_door = vec![FOUND];
-        no_door.extend(CONFIRMED);
+        let (confirmed, mut no_door): (Vec<&str>, Vec<&str>) =
+            CONFIRMED.into_iter().partition(|k| door_11::confirms(k));
+        no_door.extend([FOUND, PROPOSE]);
         let asked = pages::Asked {
             reader: who,
             page: page.as_ref(),
             after: after.as_ref(),
             language: LANGUAGE,
             no_door: &no_door,
+            confirmed: &confirmed,
         };
         let at = (&o.kernel, o.graph);
         let composed = compose(at, (&o.sets, &o.clock), &mut o.releases, &asked);
@@ -359,13 +387,84 @@ impl Behind {
         let Some(answer) = answers.pop() else {
             return unknown(request);
         };
-        let failed = match &answer {
+        self.told(who, &answer, request)
+    }
+
+    /// A client asks where a person confirms an act: a link, no secret.
+    pub fn confirm_at(&mut self, who: &Id, kind: &str, body: &[u8], request: u64) -> Answered {
+        if !door_11::confirms(kind) {
+            return unread("no act of this kind is confirmed here", request);
+        }
+        let sent = match doors_in_shape::action(kind, body, who, SOURCE) {
+            Ok(sent) => sent,
+            Err(r) => return (doors_in_shape::refused(&r, request), None),
+        };
+        let now = self.now();
+        match door_11::link(&mut self.0.people, sent, now) {
+            Ok(act) => (doors_in_shape::linked(&act), None),
+            Err(Refused::NotReadable) => {
+                unread("the act holds what its page would not show", request)
+            }
+            Err(why) => stranger(why, request),
+        }
+    }
+
+    /// Identity's confirmation page, for the person logged in.
+    pub fn confirm(&mut self, who: &Id, door: Confirm, body: &[u8], request: u64) -> Answered {
+        let now = self.now();
+        let (i, mut with) = self.identity();
+        let read = |r: Refusal| (doors_in_shape::refused(&r, request), None);
+        let done = match door {
+            Confirm::Show => match doors_in_shape::act(body) {
+                Ok(act) => match door_12::shown(i, &mut with, (who, &act), now) {
+                    Ok(shown) => return (doors_in_shape::shown(&shown), None),
+                    Err(why) => Err(why),
+                },
+                Err(r) => return read(r),
+            },
+            Confirm::Ask => match doors_in_shape::asks(body) {
+                Ok((act, shown)) => match door_12::ask(i, &mut with, who, (&act, &shown), now) {
+                    Ok(q) => return (doors_in_shape::asked(&q.question, &q.ask), None),
+                    Err(why) => Err(why),
+                },
+                Err(r) => return read(r),
+            },
+            Confirm::Answer => match doors_in_shape::answered(body) {
+                Ok(a) => door_12::confirm(i, &mut with, who, (&a.question, &a.answer), now),
+                Err(r) => return read(r),
+            },
+        };
+        match done {
+            Ok(done) => {
+                let (answer, failed) = self.told(who, &done.answer, request);
+                let secret = done.invitation.as_deref();
+                (doors_in_shape::invited(answer, secret), failed)
+            }
+            Err(why) => {
+                // As at logging in (D-220).
+                let tried = match (door, &why) {
+                    (Confirm::Answer, Refused::NotRecognised) => {
+                        Some("confirming: a passkey not proved")
+                    }
+                    (Confirm::Answer, Refused::Slowed(_)) => Some("confirming: a passkey slowed"),
+                    _ => None,
+                };
+                let (answer, failed) = stranger(why, request);
+                (answer, failed.or(tried))
+            }
+        }
+    }
+
+    /// An answer of the write gate, through the read gate, to who wrote.
+    fn told(&self, who: &Id, answer: &Answer, request: u64) -> Answered {
+        let o = &self.0;
+        let failed = match answer {
             Answer::Fault(Fault::System(_)) => Some("action: the write gate"),
             Answer::Fault(Fault::WritingClosed) => Some("action: writing is closed"),
             Answer::Fault(Fault::RecordingUnknown) => Some("action: not known if recorded"),
             _ => None,
         };
-        let mentions = doors_in_shape::mentions(&answer);
+        let mentions = doors_in_shape::mentions(answer);
         let reading = Reading {
             reader: who,
             now: None,
@@ -382,7 +481,7 @@ impl Behind {
                 Err(_) => (Vec::new(), Some("action: the read gate, for its answer")),
             },
         };
-        let answered = doors_in_shape::answer(&answer, &open, LANGUAGE, request);
+        let answered = doors_in_shape::answer(answer, &open, LANGUAGE, request);
         (answered, failed.or(unjudged))
     }
 }

@@ -11,6 +11,9 @@ judges = "meaning-out"
 addresses = [
     # A passkey's name (door 8).
     "uniti-base/system/person_name",
+    # The organisation the kernel is of (door 6).
+    "uniti-base/system/Organisation",
+    "uniti-base/system/installed_application",
 ]
 
 # Its doors, one [[offers]] per door of its door crate, as each is built:
@@ -25,6 +28,10 @@ name = "Release a reading"
 [[offers]]
 door = 4
 name = "Filter an answer to a writer, or a rejection record"
+
+[[offers]]
+door = 6
+name = "The confirmation page"
 
 [[offers]]
 door = 8

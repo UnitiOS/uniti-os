@@ -3,38 +3,10 @@
  *  cannot read. The invitation stands after the `#`, which a browser never
  *  sends in an address. */
 
-type Told = {
-  outcome?: string;
-  code?: string;
-  question?: string;
-  ask?: string;
-  message?: { text: string };
-};
-
-const part = (id: string): HTMLElement => {
-  const found = document.getElementById(id);
-  if (!found) throw new Error(id);
-  return found;
-};
+import { device, NO_ANSWER, old, part, press, tell, type Told } from "./passkey";
 
 const said = new URLSearchParams(location.hash.slice(1));
 const invitation = said.get("invitation");
-
-async function tell(path: string, body: object): Promise<Told> {
-  try {
-    const answer = await fetch(path, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
-    });
-    return (await answer.json()) as Told;
-  } catch {
-    return {};
-  }
-}
-
-const NO_ANSWER = "The system did not answer, or something in it failed. Try again.";
 
 /** Why it was refused, in words for this page. */
 function why(told: Told): string {
@@ -52,72 +24,38 @@ function why(told: Told): string {
   }
 }
 
-/** Asks the system for a question, the device for its answer, and gives it
- *  back. What to say where it did not come to that. */
-async function through(ask: () => Promise<Told>, device: (question: unknown) => Promise<Credential | null>, to: string): Promise<string | undefined> {
-  const asked = await ask();
-  if (asked.outcome !== "asked" || asked.ask === undefined) return why(asked);
-  let shown: Credential | null;
-  try {
-    shown = await device(JSON.parse(asked.ask));
-  } catch (e) {
-    if (e instanceof DOMException && e.name === "InvalidStateError") {
-      return "This device holds a passkey of yours for this address already. Log in with it.";
-    }
-    return "No passkey was used: it was cancelled, took too long, or this device has none for this address.";
-  }
-  if (!shown) return NO_ANSWER;
-  const answer = JSON.stringify((shown as PublicKeyCredential).toJSON());
-  const told = await tell(to, { question: asked.question, answer });
+/** Where a person was going: a page of the shell's, or an act to confirm. */
+function onward(): string {
+  const act = said.get("confirm");
+  return act !== null && /^[0-9a-f]{32}$/.test(act) ? `/confirm#act=${act}` : `/#${said.get("to") ?? ""}`;
+}
+
+async function through(ask: () => Promise<Told>, how: "make" | "show", to: string): Promise<string | undefined> {
+  const told = await device(ask, how, to);
+  if (typeof told === "string") return told;
   if (told.outcome !== "logged_in") return why(told);
-  // Only ever a place of the shell's: what stands after its `#`.
-  location.replace(`/#${said.get("to") ?? ""}`);
+  location.replace(onward());
   return undefined;
 }
 
-const make = () =>
-  through(
-    () => tell("/login/invited", { invitation }),
-    (q) =>
-      navigator.credentials.create({
-        publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(q as PublicKeyCredentialCreationOptionsJSON),
-      }),
-    "/login/register",
-  );
+const make = () => through(() => tell("/login/invited", { invitation }), "make", "/login/register");
+const show = () => through(() => tell("/login/ask", {}), "show", "/login/answer");
 
-const show = () =>
-  through(
-    () => tell("/login/ask", {}),
-    (q) =>
-      navigator.credentials.get({
-        publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(q as PublicKeyCredentialRequestOptionsJSON),
-      }),
-    "/login/answer",
-  );
-
-/** One at a time; the button keeps the focus while it is waited for. */
-function press(id: string, act: () => Promise<string | undefined>): void {
-  const button = part(id);
-  button.addEventListener("click", async () => {
-    if (button.getAttribute("aria-disabled") === "true") return;
-    button.setAttribute("aria-disabled", "true");
-    part("said").textContent = "Follow what your device asks.";
-    const words = await act();
-    part("said").textContent = words ?? "";
-    button.removeAttribute("aria-disabled");
-    // An invitation that no longer works leaves the way of a passkey made.
-    if (words !== undefined && invitation !== null) part("log-in").hidden = false;
-  });
+/** An invitation that no longer works leaves the way of a passkey made. */
+async function come(act: () => Promise<string | undefined>): Promise<string | undefined> {
+  const words = await act();
+  if (words !== undefined && invitation !== null) part("log-in").hidden = false;
+  return words;
 }
 
 // Another link opened in this tab changes only what stands after the `#`.
 addEventListener("hashchange", () => location.reload());
 
-if (typeof PublicKeyCredential === "undefined" || !("parseRequestOptionsFromJSON" in PublicKeyCredential)) {
+if (old()) {
   part("said").textContent = "This browser is too old for passkeys. Use a newer one.";
 } else {
   part(invitation === null ? "log-in" : "invited").hidden = false;
   if (invitation !== null) document.title = "Make your passkey — Uniti OS";
-  press("make", make);
-  press("show", show);
+  press("make", () => come(make));
+  press("show", () => come(show));
 }

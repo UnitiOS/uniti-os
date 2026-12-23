@@ -19,7 +19,7 @@ use shared::canonical::canonical;
 use shared::json::Json;
 
 use crate::session::{self, Reply, Shown};
-use crate::{Answered, Behind, Login, Shell};
+use crate::{Answered, Behind, Confirm, Login, Shell};
 
 /// The body of a request (D-199).
 const MOST: usize = 10 * 1024 * 1024;
@@ -42,6 +42,7 @@ pub fn serve(
     let port = listener.local_addr()?.port();
     let login = door_8::pages(&behind.0.people).clone();
     let ask = |door| post(move |s, h, b| login_door(s, door, h, b));
+    let confirm = |door| post(move |s, h, b| confirm_door(s, door, h, b));
     let edge = Arc::new(Edge {
         build,
         behind: Mutex::new(behind),
@@ -62,6 +63,18 @@ pub fn serve(
         .route("/login/invited", ask(Login::Invited))
         .route("/login/register", ask(Login::Register))
         .route("/login/out", post(out))
+        .route(
+            "/confirm",
+            file("text/html; charset=utf-8", &login.confirm_page),
+        )
+        .route(
+            "/confirm/confirm.js",
+            file("text/javascript", &login.confirm_script),
+        )
+        .route("/confirm/show", confirm(Confirm::Show))
+        .route("/confirm/ask", confirm(Confirm::Ask))
+        .route("/confirm/answer", confirm(Confirm::Answer))
+        .route("/api/confirm/{owner}/{module}/{kind}", post(to_confirm))
         .route("/api/page", post(page))
         .route("/api/action/{owner}/{module}/{kind}", post(action))
         .fallback(no_door)
@@ -85,7 +98,7 @@ pub fn serve(
 async fn one_name(port: u16, request: Request, next: Next) -> Response {
     let host = request.headers().get(header::HOST);
     let host = host.and_then(|h| h.to_str().ok()).unwrap_or_default();
-    let page = ["/", "/login"].contains(&request.uri().path());
+    let page = ["/", "/login", "/confirm"].contains(&request.uri().path());
     if request.method() != Method::GET || !page || !this_machine(host) || named(host) {
         return next.run(request).await;
     }
@@ -220,6 +233,8 @@ type Sent = Result<Bytes, BytesRejection>;
 
 type Asked = State<Arc<Edge>>;
 
+type Kind = Result<Path<(String, String, String)>, PathRejection>;
+
 async fn page(State(edge): Asked, headers: HeaderMap, body: Sent) -> Response {
     let broken = |n| crate::fault("page: broken off behind the doors", n);
     let ask = |b: &mut Behind, shown: &Shown, body: &[u8], n| {
@@ -228,18 +243,37 @@ async fn page(State(edge): Asked, headers: HeaderMap, body: Sent) -> Response {
     behind(edge, &headers, body, ask, broken).await
 }
 
-async fn action(
-    State(edge): Asked,
-    kind: Result<Path<(String, String, String)>, PathRejection>,
-    headers: HeaderMap,
-    body: Sent,
-) -> Response {
+async fn action(State(edge): Asked, kind: Kind, headers: HeaderMap, body: Sent) -> Response {
     let Ok(Path((owner, module, kind))) = kind else {
         return no_door().await;
     };
     let kind = format!("{owner}/{module}/{kind}");
     let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
         b.person(shown, n, |b, who| b.action(who, &kind, body, n))
+    };
+    behind(edge, &headers, body, ask, crate::unknown).await
+}
+
+async fn to_confirm(State(edge): Asked, kind: Kind, headers: HeaderMap, body: Sent) -> Response {
+    let Ok(Path((owner, module, kind))) = kind else {
+        return no_door().await;
+    };
+    let kind = format!("{owner}/{module}/{kind}");
+    let broken = |n| crate::fault("a link to confirm: broken off behind the doors", n);
+    let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
+        b.person(shown, n, |b, who| b.confirm_at(who, &kind, body, n))
+    };
+    behind(edge, &headers, body, ask, broken).await
+}
+
+async fn confirm_door(
+    State(edge): Asked,
+    door: Confirm,
+    headers: HeaderMap,
+    body: Sent,
+) -> Response {
+    let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
+        b.person(shown, n, |b, who| b.confirm(who, door, body, n))
     };
     behind(edge, &headers, body, ask, crate::unknown).await
 }

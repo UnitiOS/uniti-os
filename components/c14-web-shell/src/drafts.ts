@@ -3,7 +3,7 @@
  *  answer comes. In memory only, and never testimony (D-252). */
 
 import type { Call, Filled } from "./call";
-import { act } from "./doors";
+import { act, toConfirm } from "./doors";
 import { read, written } from "./link";
 import { outcome, type Refused } from "./outcome";
 import type { Form, Link } from "./page";
@@ -84,9 +84,17 @@ export async function send(here: string, title: string, form: Form, call: Call, 
   const again = draft.sent !== undefined;
   const sender = person;
   keep(here, { ...draft, refused: [], sent: { call, title, sending: true, words: "" } });
-  const found = outcome(form, await act(form.action, call, sender), again);
+  const answer = await (form.confirm ? toConfirm : act)(form.action, call, sender);
   // Someone else has come in meanwhile: nothing of it is theirs to see.
   if (sender !== person) return;
+  if (answer.outcome === "to_confirm") {
+    // A place of the system that gave this page, and no other.
+    keep(here);
+    const to = answer.link;
+    if (to.startsWith("/confirm#")) setTimeout(() => location.assign(to));
+    return;
+  }
+  const found = outcome(form, answer, again);
   // The address says where the person is; the page drawn follows it later.
   const now = read(location.hash)?.link;
   const left = now === undefined || place(now) !== here;

@@ -841,6 +841,20 @@ pub fn set_fingerprint(modules: &BTreeMap<String, Member>) -> String {
 }
 
 impl Set {
+    /// The property that names an entity of a concept: its own card's, or its
+    /// nearest parent's (D-289); never round a loop of parents.
+    pub fn title_of(&self, concept: &str) -> Option<Address> {
+        let mut at = self.concepts.get(concept);
+        for _ in 0..=self.concepts.len() {
+            let c = at?;
+            if c.title.is_some() {
+                return c.title.clone();
+            }
+            at = c.parent.as_ref().and_then(|p| self.concepts.get(p));
+        }
+        None
+    }
+
     /// The concept and all its parents, nearest first (CONCEPT-12).
     pub fn ancestors(&self, concept: &str) -> Vec<Address> {
         let mut out = vec![concept.to_string()];

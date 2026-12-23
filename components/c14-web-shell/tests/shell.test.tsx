@@ -36,7 +36,7 @@ function labels(of, into = []) {
 }
 const signals = (of) => count(JSON.stringify(of), '"signal":');
 
-for (const name of ["list", "list-of-a-view-module", "detail", "form"]) {
+for (const name of ["list", "list-of-a-view-module", "detail", "form", "form-to-confirm", "form-of-two"]) {
   test(`the sample ${name} is drawn, whole`, () => {
     const page = sample(name);
     const html = drawn(page);
@@ -132,7 +132,7 @@ test("what may be recorded is never told as not recorded, nor the other way", ()
 });
 
 test("words of another language say which, wherever they stand", () => {
-  for (const name of ["list", "list-of-a-view-module", "detail", "form"]) {
+  for (const name of ["list", "list-of-a-view-module", "detail", "form", "form-to-confirm", "form-of-two"]) {
     const page = sample(name);
     let n = 0;
     const foreign = (of) => {
@@ -193,4 +193,49 @@ test("what one person sent never comes back to the next", async () => {
   answer({ outcome: "recorded", new: [] });
   await sent;
   assert.equal(all().size, 0);
+});
+
+test("an entity is chosen by its name, and the only one there needs no choosing", () => {
+  const page = sample("form");
+  const form = page.regions;
+  const concept = { address: "a/b/C", label: { text: "Organisation" }, definition: { text: "x" } };
+  const one = { entity: KEY, concept: { text: "Organisation" }, title: "Nusantara" };
+  const two = { ...one, entity: KEY.replace("8c", "9d") };
+  form.entities.push({ name: "organisation", concept, among: { of: [one], more: false } });
+  const sent = (filled) => call(form, filled, "", "+07:00", KEY).entities.organisation;
+  assert.deepEqual(sent({}), [{ id: KEY, given: {} }]);
+  assert.match(drawn(page), /<option value="8c[^>]*selected=""[^>]*>Nusantara</);
+
+  form.entities[1].among = { of: [one, two], more: true };
+  assert.deepEqual(sent({}), [{ given: {} }]);
+  assert.deepEqual(sent({ organisation: [two.entity] }), [{ id: two.entity, given: {} }]);
+  assert.match(drawn(page), /Nusantara \(8c21f0d4\).*Nusantara \(9d21f0d4\).*There are more/);
+
+  const [input] = form.groups[0].items;
+  Object.assign(input, { type: "reference", among: { of: [one], more: false } });
+  const [person] = call(form, {}, "", "+07:00", KEY).entities.person;
+  assert.deepEqual(person.given.name, { entity: KEY });
+});
+
+test("an act to confirm goes on to the system's own page, and to no other", async () => {
+  const form = { ...sample("form").regions, confirm: true };
+  const here = "#model=uniti-base/system/invite";
+  const went = [];
+  globalThis.location = { hash: here, assign: (to) => went.push(to) };
+  const asks = async (answer) => {
+    let path;
+    globalThis.fetch = async (to) => {
+      path = to;
+      if (!answer) throw new Error("no answer");
+      return { json: async () => answer };
+    };
+    await send(here, "Invite", form, {}, () => assert.fail("nothing is recorded yet"));
+    await new Promise((r) => setTimeout(r));
+    assert.equal(path, `/api/confirm/${form.action}`);
+  };
+  await asks({ outcome: "to_confirm", link: "/confirm#act=1" });
+  await asks({ outcome: "to_confirm", link: "/elsewhere/confirm#act=1" });
+  assert.deepEqual(went, ["/confirm#act=1"]);
+  await asks(undefined);
+  assert.match(all().get(here).refused[0].words.text, /Nothing was done/);
 });

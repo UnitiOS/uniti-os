@@ -10,7 +10,7 @@ use model_store::ModelStore;
 use module_lifecycle::door_2::{Born, Founding, trial};
 use module_lifecycle::{Sets, start};
 use presentation::door_1::{
-    Address, Asked, Body, Cell, Error, Kind, Link, Page, Title, Value as Shown, compose,
+    Address, Asked, Body, Cell, Error, Kind, Link, Page, Stands, Title, Value as Shown, compose,
 };
 use reactions_and_clock::door_1 as the_clock;
 use read_gate::Releases;
@@ -156,7 +156,8 @@ impl Trial {
             page: Some(&link),
             after: None,
             language: "en",
-            no_door: &["uniti-base/system/invite"],
+            no_door: &["uniti-base/system/revoke_passkey"],
+            confirmed: &["uniti-base/system/invite"],
         };
         let clock = the_clock::set(NINE + 120);
         compose(
@@ -246,7 +247,8 @@ fn a_page_is_composed_from_what_the_modules_say() {
         shown.contains(&"budi@nusantara.example".to_owned()),
         "{shown:?}"
     );
-    // What is offered is a form this build shows whole, and it opens.
+    // What is offered is a form this build shows whole, and it opens, for
+    // him: acted on, or named by what it records.
     let offered: Vec<Address> = detail.actions.iter().map(|a| a.link.to.clone()).collect();
     assert!(!offered.is_empty());
     for kind in offered {
@@ -254,10 +256,57 @@ fn a_page_is_composed_from_what_the_modules_say() {
         let Body::Form(form) = &page.body else {
             panic!("{page:?}")
         };
-        let on = form.entities[0].on.as_ref().expect("whom it is about");
+        let acted = form.entities.iter().filter_map(|e| match &e.is {
+            Stands::On(r) => Some(r),
+            _ => None,
+        });
+        let inputs = form.groups.iter().flat_map(|g| &g.items);
+        let named = inputs.filter_map(|i| match &i.kind {
+            Kind::Reference(_, among) => among.of.first().filter(|_| !among.more),
+            _ => None,
+        });
+        let on: Vec<_> = acted.chain(named).collect();
+        let [on] = on[..] else { panic!("{form:?}") };
         assert_eq!(on.entity, budi.as_str());
         assert!(matches!(&on.title, Title::Text(t) if t == "Budi"), "{on:?}");
     }
+
+    // To make him a member: of the organisation, chosen among those there.
+    let kind = Address::Model("uniti-base/permissions/add_member".into());
+    let page = t.page(&sari, kind, Some(&budi));
+    let Body::Form(form) = &page.body else {
+        panic!("{page:?}")
+    };
+    let [organisation, person] = &form.entities[..] else {
+        panic!("{form:?}")
+    };
+    assert!(matches!(person.is, Stands::On(_)) && !form.confirm);
+    let Stands::Chosen(_, among) = &organisation.is else {
+        panic!("{organisation:?}")
+    };
+    let of: Vec<&str> = among.of.iter().map(|r| r.entity.as_str()).collect();
+    assert_eq!(
+        (of, among.more),
+        (vec![t.born.organisation.as_str()], false)
+    );
+
+    // To invite him is confirmed on another page; opened for nobody, he and
+    // Sari are there to choose, by name.
+    let kind = Address::Model("uniti-base/system/invite".into());
+    let page = t.page(&sari, kind, None);
+    let Body::Form(form) = &page.body else {
+        panic!("{page:?}")
+    };
+    let Kind::Reference(_, among) = &form.groups[0].items[0].kind else {
+        panic!("{form:?}")
+    };
+    let of: Vec<&Title> = among.of.iter().map(|r| &r.title).collect();
+    let is = |t: &str| Title::Text(t.into());
+    assert!(form.confirm);
+    assert!(
+        of.contains(&&is("Budi")) && of.contains(&&is("Sari Wulandari")),
+        "{of:?}"
+    );
 
     // An organisation is named by its title.
     let organisation = t.born.organisation.clone();
@@ -279,8 +328,8 @@ fn a_page_is_composed_from_what_the_modules_say() {
     assert_eq!(inputs, [("name", true), ("email", false)]);
     assert!(matches!(form.groups[0].items[0].kind, Kind::Text));
 
-    // A form that would leave out what the kind needs is refused: whom to
-    // make a member, and of what; which setting to change.
+    // A form that would leave out what the kind needs is refused: opened for
+    // nobody, whom to make a member; which setting to change.
     for kind in ["permissions/add_member", "system/change_setting"] {
         let to = Address::Model(format!("uniti-base/{kind}"));
         assert!(
@@ -292,8 +341,8 @@ fn a_page_is_composed_from_what_the_modules_say() {
     // Nor is there one for a kind with no door, nor for a person who is not
     // there, or is no person.
     let to = |kind: &str| Address::Model(format!("uniti-base/system/{kind}"));
-    let invite = t.asked(&sari, to("invite"), None);
-    assert!(matches!(invite, Err(Error::NoForm)), "{invite:?}");
+    let revoke = t.asked(&sari, to("revoke_passkey"), None);
+    assert!(matches!(revoke, Err(Error::NoForm)), "{revoke:?}");
     let change = t.asked(&sari, to("change_person"), Some(&budi));
     assert!(change.is_ok(), "{change:?}");
     let none = Id::parse("00000000-0000-4000-8000-000000000002").expect("an identifier");

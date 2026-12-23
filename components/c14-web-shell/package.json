@@ -6,7 +6,7 @@
   "packageManager": "yarn@4.19.0",
   "scripts": {
     "check": "node node_modules/tsc/lib/tsc.js && node node_modules/tsc/lib/tsc.js --project ../c7-identity/pages",
-    "build": "esbuild src/main.tsx src/shell.css src/index.html src/icon.svg --bundle --minify --format=esm --target=es2022 --jsx=automatic --loader:.html=copy --loader:.svg=copy --define:process.env.NODE_ENV='\"production\"' --outdir=dist && esbuild ../c7-identity/pages/src/login.ts ../c7-identity/pages/src/login.css ../c7-identity/pages/src/login.html --bundle --minify --format=esm --target=es2022 --loader:.html=copy --outdir=../c7-identity/pages/dist",
+    "build": "esbuild src/main.tsx src/shell.css src/index.html src/icon.svg --bundle --minify --format=esm --target=es2022 --jsx=automatic --loader:.html=copy --loader:.svg=copy --define:process.env.NODE_ENV='\"production\"' --outdir=dist && esbuild ../c7-identity/pages/src/login.ts ../c7-identity/pages/src/confirm.ts ../c7-identity/pages/src/login.css ../c7-identity/pages/src/login.html ../c7-identity/pages/src/confirm.html --bundle --minify --format=esm --target=es2022 --loader:.html=copy --outdir=../c7-identity/pages/dist",
     "test": "esbuild tests/shell.test.tsx --bundle --platform=node --format=cjs --jsx=automatic --outfile=dist/tests/shell.test.cjs --log-level=warning && node --test dist/tests/shell.test.cjs"
   },
   "dependencies": {
