@@ -195,26 +195,32 @@ test("what one person sent never comes back to the next", async () => {
   assert.equal(all().size, 0);
 });
 
-test("an entity is chosen by its name, and the only one there needs no choosing", () => {
-  const page = sample("form");
+test("an entity is chosen by its name, and only the page proposes one", () => {
+  const page = sample("form-of-two");
   const form = page.regions;
-  const concept = { address: "a/b/C", label: { text: "Organisation" }, definition: { text: "x" } };
-  const one = { entity: KEY, concept: { text: "Organisation" }, title: "Nusantara" };
-  const two = { ...one, entity: KEY.replace("8c", "9d") };
-  form.entities.push({ name: "organisation", concept, among: { of: [one], more: false } });
+  const [organisation] = form.entities;
+  const [one] = organisation.among.of;
   const sent = (filled) => call(form, filled, "", "+07:00", KEY).entities.organisation;
-  assert.deepEqual(sent({}), [{ id: KEY, given: {} }]);
-  assert.match(drawn(page), /<option value="8c[^>]*selected=""[^>]*>Nusantara</);
+  assert.deepEqual(sent({}), [{ id: one.entity, given: {} }]);
+  assert.match(drawn(page), /<option value="7e[^>]*selected=""[^>]*>PT Nusantara Sejahtera</);
+  assert.deepEqual(sent({ organisation: [""] }), [{ given: {} }]);
 
-  form.entities[1].among = { of: [one, two], more: true };
+  // The only one there, and not proposed: the shell chooses nothing itself.
+  organisation.first = [];
   assert.deepEqual(sent({}), [{ given: {} }]);
-  assert.deepEqual(sent({ organisation: [two.entity] }), [{ id: two.entity, given: {} }]);
-  assert.match(drawn(page), /Nusantara \(8c21f0d4\).*Nusantara \(9d21f0d4\).*There are more/);
 
-  const [input] = form.groups[0].items;
-  Object.assign(input, { type: "reference", among: { of: [one], more: false } });
-  const [person] = call(form, {}, "", "+07:00", KEY).entities.person;
-  assert.deepEqual(person.given.name, { entity: KEY });
+  const two = { ...one, entity: KEY };
+  const { title: _, ...hidden } = { ...one, entity: KEY.replace("8c", "9d") };
+  hidden.signal = { code: "closed", text: { text: "Closed to you." } };
+  organisation.among = { of: [one, two, hidden], more: true };
+  assert.deepEqual(sent({ organisation: [KEY] }), [{ id: KEY, given: {} }]);
+  assert.match(drawn(page), /Sejahtera \(7e1d3c5b\).*Sejahtera \(8c21f0d4\).*Organisation — Closed to you\..*There are more/);
+
+  const invite = sample("form-to-confirm").regions;
+  const [input] = invite.groups[0].items;
+  input.first = [{ reference: input.among.of[0] }];
+  const [invitation] = call(invite, {}, "", "+07:00", KEY).entities.invitation;
+  assert.deepEqual(invitation.given.person, { entity: input.among.of[0].entity });
 });
 
 test("an act to confirm goes on to the system's own page, and to no other", async () => {

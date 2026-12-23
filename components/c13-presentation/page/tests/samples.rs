@@ -338,6 +338,7 @@ fn form_of_two() -> Page {
         of: vec![named(NUSANTARA, "Organisation", "PT Nusantara Sejahtera")],
         more: false,
     };
+    let first = among.of.first().cloned();
     let entity = |name: &str, is| Entity {
         name: name.into(),
         is,
@@ -345,7 +346,7 @@ fn form_of_two() -> Page {
     let form = Form {
         action: MEMBER.into(),
         entities: vec![
-            entity("organisation", Stands::Chosen(organisation, among)),
+            entity("organisation", Stands::Chosen(organisation, among, first)),
             entity("person", Stands::On(named(BUDI, "Person", "Budi"))),
         ],
         reason_required: false,

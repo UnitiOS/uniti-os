@@ -2,7 +2,7 @@
  *  the only thing the shell keeps, and it is no testimony (D-252). */
 
 import { useEffect, useId, useRef, useSyncExternalStore } from "react";
-import { call, chosen, key, offset } from "./call";
+import { call, key, offset, proposed } from "./call";
 import { all, closed, EMPTY, keep, opened, send, watch, type Done, type Draft } from "./drafts";
 import type { Among, Form, Input, Label, Reference } from "./page";
 import { Other, Term, Words } from "./parts";
@@ -106,8 +106,7 @@ export function FormPage({ of, title, now, here, done }: { of: Form; title: Labe
                 )}
                 <Choose
                   among={e.among}
-                  required={true}
-                  text={filled[e.name]?.[0]}
+                  text={(filled[e.name] ?? proposed(e.first))[0]}
                   set={(t) => setDraft({ ...draft, filled: { ...filled, [e.name]: [t] } })}
                   said={{ id: field(e.name), name: e.name, "aria-required": true, "aria-describedby": e.concept && `${field(e.name)}-help` }}
                 />
@@ -124,7 +123,7 @@ export function FormPage({ of, title, now, here, done }: { of: Form; title: Labe
                 key={key(i)}
                 id={field(key(i))}
                 of={i}
-                texts={filled[key(i)] ?? [""]}
+                texts={filled[key(i)] ?? started(i)}
                 faults={faults(i)}
                 fill={(texts) => setDraft({ ...draft, filled: { ...filled, [key(i)]: texts } })}
               />
@@ -214,7 +213,7 @@ function Asked({ id, of, texts, faults, fill }: AskedOf) {
   return (
     <div className="asked">
       <label htmlFor={id}>{asks}</label>
-      {((of.units ?? []).length > 0 || of.first.length > 0) && (
+      {((of.units ?? []).length > 0 || of.first.some((v) => !v.reference)) && (
         <p className="none">Its unit, or a value proposed for it, cannot be shown by this version of the shell.</p>
       )}
       {help && (
@@ -308,7 +307,7 @@ function Typed({ of, id, text, set, said }: { of: Input; id: string; text: strin
     case "number":
       return <input {...common} type="text" inputMode="decimal" autoComplete="off" onChange={(e) => set(e.target.value)} />;
     case "reference":
-      return <Choose among={of.among} required={of.required && !of.many} text={text} set={set} said={common} />;
+      return <Choose among={of.among} text={text} set={set} said={common} />;
     default:
       return <input {...common} type="text" autoComplete="off" onChange={(e) => set(e.target.value)} />;
   }
@@ -316,13 +315,13 @@ function Typed({ of, id, text, set, said }: { of: Input; id: string; text: strin
 
 /** One of the entities there, by its name; two of one name are told apart by
  *  their identifiers. */
-function Choose({ among, required, text, set, said }: { among: Among | undefined; required: boolean; text: string | undefined; set: (t: string) => void; said: Partial<Said> & { id: string; name: string } }) {
+function Choose({ among, text, set, said }: { among: Among | undefined; text: string | undefined; set: (t: string) => void; said: Partial<Said> & { id: string; name: string } }) {
   const of = among?.of ?? [];
   const names = of.map(named);
   const alone = (n: number) => names.filter((x) => x === names[n]).length === 1;
   return (
     <>
-      <select {...said} value={chosen(among, required, text)} onChange={(e) => set(e.target.value)}>
+      <select {...said} value={text ?? ""} onChange={(e) => set(e.target.value)}>
         <option value="">Not given</option>
         {of.map((r, n) => (
           <option key={r.entity} value={r.entity}>
@@ -336,4 +335,11 @@ function Choose({ among, required, text, set, said }: { among: Among | undefined
   );
 }
 
-const named = (r: Reference): string => r.title ?? r.concept.text;
+/** One whose name is closed says so: a locked signal is never left out. */
+const named = (r: Reference): string => r.title ?? (r.signal ? `${r.concept.text} — ${r.signal.text.text}` : r.concept.text);
+
+/** One field at least, holding what the page proposes. */
+function started(i: Input): string[] {
+  const first = proposed(i.first);
+  return first.length > 0 ? first : [""];
+}

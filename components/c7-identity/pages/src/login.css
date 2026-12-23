@@ -93,6 +93,10 @@ dd {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.which {
+  display: block;
+  font-weight: 400;
+}
 #hand-over:not([hidden]) {
   display: grid;
   gap: 0.75rem;

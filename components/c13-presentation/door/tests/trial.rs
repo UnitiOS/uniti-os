@@ -281,9 +281,10 @@ fn a_page_is_composed_from_what_the_modules_say() {
         panic!("{form:?}")
     };
     assert!(matches!(person.is, Stands::On(_)) && !form.confirm);
-    let Stands::Chosen(_, among) = &organisation.is else {
+    let Stands::Chosen(_, among, first) = &organisation.is else {
         panic!("{organisation:?}")
     };
+    assert_eq!(first.as_ref(), among.of.first(), "the only one is proposed");
     let of: Vec<&str> = among.of.iter().map(|r| r.entity.as_str()).collect();
     assert_eq!(
         (of, among.more),

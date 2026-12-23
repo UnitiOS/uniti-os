@@ -77,7 +77,7 @@ export type Input = Part & {
 
 /** `shown`: the one acted on, as it is named to the reader; `among`: one is
  *  chosen. */
-export type Acts = { name: string; on?: string; shown?: Reference; concept?: Card; among?: Among };
+export type Acts = { name: string; on?: string; shown?: Reference; concept?: Card; among?: Among; first?: Value[] };
 
 export type Form = {
   action: string;

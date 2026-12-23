@@ -2,7 +2,7 @@
  *  judges nothing: what is sent, the write gate accepts or refuses. */
 
 import type { Reason } from "./doors";
-import type { Among, Form, Input } from "./page";
+import type { Form, Input, Value } from "./page";
 
 /** Of each input, the texts typed or chosen: one, or several where the part
  *  takes several. */
@@ -16,11 +16,10 @@ export type Call = {
 
 export const key = (i: Input): string => `${i.entity}.${i.given}`;
 
-/** Of a list to choose from, what is chosen: where it must be one and there
- *  is only one, that one. */
-export function chosen(among: Among | undefined, required: boolean, text: string | undefined): string {
-  const [only] = among?.of ?? [];
-  return text || (required && only && among?.of.length === 1 && !among.more ? only.entity : "");
+/** What stands in a field before anything is typed: the entities the page
+ *  proposes for it (D-255). */
+export function proposed(first: Value[] | undefined): string[] {
+  return (first ?? []).flatMap((v) => (v.reference ? [v.reference.entity] : []));
 }
 
 /** The offset of the organisation's time zone, from a time it wrote. */
@@ -44,15 +43,13 @@ function value(i: Input, text: string, zone: string): unknown {
 
 export function call(form: Form, filled: Filled, reason: string, zone: string, request_key: string): Call {
   const entities: Call["entities"] = {};
-  for (const { name, on, among } of form.entities) {
-    const id = on ?? chosen(among, true, filled[name]?.[0]);
+  for (const { name, on, first } of form.entities) {
+    const id = on ?? (filled[name] ?? proposed(first))[0] ?? "";
     entities[name] = [id === "" ? { given: {} } : { id, given: {} }];
   }
   for (const i of form.groups.flatMap((g) => g.items)) {
     // A field left empty says nothing: it is not sent.
-    const typed = filled[key(i)] ?? [];
-    const said = i.among && !i.many ? [chosen(i.among, i.required, typed[0])] : typed;
-    const texts = said.filter((t) => t.trim() !== "");
+    const texts = (filled[key(i)] ?? proposed(i.first)).filter((t) => t.trim() !== "");
     const given = entities[i.entity]?.[0]?.given;
     if (texts.length === 0 || !given) continue;
     const values = texts.map((t) => value(i, t, zone));

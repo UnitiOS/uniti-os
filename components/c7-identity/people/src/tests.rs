@@ -266,3 +266,92 @@ fn a_question_is_answered_within_five_minutes_and_they_do_not_pile_up() {
     t.people.ask(late).expect("asked");
     assert_eq!(t.people.asked.len(), 1, "those too old are gone");
 }
+
+/// Sari's act of inviting one who is there.
+fn inviting(actor: &Id, invited: &Id) -> Sent {
+    let person = Part::Value(kernel::Value::Reference(invited.clone()));
+    let invitation = One {
+        given: [("person".to_owned(), person)].into(),
+        ..One::default()
+    };
+    Sent {
+        actor: actor.clone(),
+        approver: None,
+        source: "test".to_owned(),
+        request_key: None,
+        name: None,
+        reason: None,
+        confidence: None,
+        authority: None,
+        attachments: Vec::new(),
+        content: Content::Call(Call {
+            kind: "uniti-base/system/invite".to_owned(),
+            valid: None,
+            entities: [("invitation".to_owned(), vec![invitation])].into(),
+        }),
+    }
+}
+
+#[test]
+fn what_awaits_is_open_for_a_day_and_twenty_of_one_person() {
+    let Some(mut t) = Trial::new("awaits") else {
+        return;
+    };
+    let day = 24 * 60 * 60;
+    let login = t.people.logins.invited(&t.invitation, t.now);
+    let login = login.expect("read").expect("invited").login;
+    let sari = t.people.person(&login).expect("Sari");
+    let now = t.now;
+    let (people, mut with) = t.with();
+    let act = people.link(inviting(&sari, &sari), now).expect("a link");
+    let mut at = |people: &People, act: &str, now| people.shown(&mut with, (&sari, act), now);
+    assert!(at(people, &act, now + 5).is_ok());
+    // A day later, and by a clock set back, it is there no longer.
+    let gone = Err(Refused::NotThere);
+    assert_eq!(at(people, &act, now + day), gone);
+    assert_eq!(at(people, &act, now - 5 * day), gone);
+
+    for _ in 0..20 {
+        people
+            .link(inviting(&sari, &sari), now + 1)
+            .expect("a link");
+    }
+    assert_eq!(people.awaiting.len(), 20);
+    assert_eq!(at(people, &act, now + 1), gone, "the oldest makes room");
+}
+
+#[test]
+fn a_confirmation_proved_counts_failures_anew() {
+    let Some(mut t) = Trial::new("anew") else {
+        return;
+    };
+    let mut phone = Device::new(1, HERE);
+    let secret = t.invitation.clone();
+    let now = t.now;
+    let (people, mut with) = t.with();
+    let asked = people.invited(&mut with, &secret, now).expect("asked");
+    let made = phone.make(&asked.ask);
+    let began = people.register(&mut with, (&asked.question, &made), now);
+    let sari = people.recognise(&began.expect("in"), now).expect("known");
+    let login = people.logins.login_of(KERNEL, sari.person.as_str());
+    let login = login.expect("read").expect("a login");
+    // Of herself, who has a passkey: shown, and never asked for.
+    let of = inviting(&sari.person, &sari.person);
+    let act = people.link(of, now).expect("a link");
+    let is = people
+        .shown(&mut with, (&sari.person, &act), now)
+        .expect("shown");
+    assert!(is.in_use);
+    let asked = people.ask_to_confirm(&mut with, &sari.person, (&act, &is.fingerprint), now);
+    assert_eq!(asked, Err(Refused::Changed));
+
+    for _ in 0..2 {
+        people.logins.failed(&login, now).expect("counted");
+    }
+    let (ask, showing) = people.site.show().expect("asked");
+    let shown = phone.show(&ask);
+    let proved = people.prove(&mut with, (showing, &shown), Some(&login), now);
+    assert_eq!(proved.as_deref(), Ok(login.as_str()));
+    people.logins.failed(&login, now).expect("counted");
+    assert_eq!(people.logins.held_back(&login, now), Ok(None));
+}

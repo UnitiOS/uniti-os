@@ -176,20 +176,32 @@ impl Logins {
         found.optional()
     }
 
-    /// The secret of the link that lets its holder register a passkey.
+    /// The secret of the link that lets its holder register a passkey. Made
+    /// again for the same invitation, the one before opens nothing.
     pub fn invite(&mut self, login: &str, invitation: &str, now: i64) -> Result<String> {
         let secret = secret()?;
-        let keep = "INSERT INTO invitation (secret, entity, login, made) VALUES (?1, ?2, ?3, ?4)";
+        let keep = "INSERT INTO invitation (secret, entity, login, made) VALUES (?1, ?2, ?3, ?4)
+                    ON CONFLICT (entity) DO UPDATE SET secret = excluded.secret, made = excluded.made
+                    WHERE used = 0";
         let of = params![fingerprint(&secret), invitation, login, now];
         self.0.execute(keep, of)?;
         Ok(secret)
     }
 
-    /// `None`: no such invitation, one used, or one past its 72 hours —
-    /// never said which.
+    /// The invitation was refused: it never was.
+    pub fn uninvite(&mut self, invitation: &str) -> Result<()> {
+        let forget = "DELETE FROM invitation WHERE entity = ?1 AND used = 0";
+        self.0.execute(forget, [invitation]).map(|_| ())
+    }
+
+    /// `None`: no such invitation, one used, one past its 72 hours, or one
+    /// for a login that has a passkey already — never said which. *Not yet:*
+    /// revoking the passkeys lost, which a new invitation then replaces;
+    /// until it is there, a link opens no login in use.
     pub fn invited(&self, secret: &str, now: i64) -> Result<Option<Invited>> {
-        let find = "SELECT login, entity FROM invitation
-                    WHERE secret = ?1 AND used = 0 AND abs(?2 - made) < ?3";
+        let find = "SELECT login, entity FROM invitation i
+                    WHERE secret = ?1 AND used = 0 AND abs(?2 - made) < ?3
+                    AND NOT EXISTS (SELECT 1 FROM passkey WHERE login = i.login AND live = 1)";
         let of = params![fingerprint(secret), now, INVITATION];
         let found = self.0.query_row(find, of, |r| {
             Ok(Invited {
@@ -325,13 +337,16 @@ impl Logins {
         Ok(())
     }
 
-    /// A passkey proved: the count is cleared, and a session begins. Its
-    /// value is told once.
+    /// A passkey proved: failures are counted anew (D-391).
+    pub fn proved(&mut self, login: &str) -> Result<()> {
+        let clear = "UPDATE login SET failures = 0, wait_from = 0, wait_until = 0 WHERE id = ?1";
+        self.0.execute(clear, [login]).map(|_| ())
+    }
+
+    /// A session begins. Its value is told once.
     pub fn begin(&mut self, login: &str, now: i64) -> Result<String> {
         let value = secret()?;
         let all = self.0.transaction()?;
-        let clear = "UPDATE login SET failures = 0, wait_from = 0, wait_until = 0 WHERE id = ?1";
-        all.execute(clear, [login])?;
         // Those that ended are not kept.
         let ended = "DELETE FROM session WHERE used <= ?1 OR since <= ?2";
         all.execute(ended, params![now - IDLE, now - SESSION])?;
@@ -460,6 +475,26 @@ mod tests {
     }
 
     #[test]
+    fn a_link_opens_no_login_in_use_and_is_replaced_by_the_next() {
+        let (mut l, sari) = logins("in-use");
+        let open = |l: &Logins, s: &str| l.invited(s, 1).expect("read").is_some();
+        let first = l.invite(&sari, "invitation 1", 0).expect("invited");
+        let again = l.invite(&sari, "invitation 1", 0).expect("invited");
+        assert_eq!((open(&l, &first), open(&l, &again)), (false, true));
+        l.uninvite("invitation 1").expect("forgotten");
+        assert!(!open(&l, &again));
+
+        // Two links at once: with one a passkey is made; the other is dead.
+        let one = l.invite(&sari, "invitation 2", 0).expect("invited");
+        let other = l.invite(&sari, "invitation 3", 0).expect("invited");
+        l.wait(&passkey(&sari, "1", Some("invitation 2")))
+            .expect("kept");
+        assert!(open(&l, &one) && open(&l, &other));
+        l.live("handle 1").expect("live");
+        assert!(!open(&l, &one) && !open(&l, &other));
+    }
+
+    #[test]
     fn failed_passkeys_are_slowed_and_never_locked() {
         let (mut l, sari) = logins("slowed");
         let mut waits = Vec::new();
@@ -475,7 +510,7 @@ mod tests {
         assert_eq!(l.held_back(&sari, 13_600), Ok(Some(900)));
         assert_eq!(l.held_back(&sari, 14_499), Ok(Some(1)));
         assert_eq!(l.held_back(&sari, 14_500), Ok(None));
-        l.begin(&sari, 1900).expect("a session");
+        l.proved(&sari).expect("cleared");
         l.failed(&sari, 1900).expect("counted");
         assert_eq!(l.held_back(&sari, 1900), Ok(None), "cleared by a success");
     }

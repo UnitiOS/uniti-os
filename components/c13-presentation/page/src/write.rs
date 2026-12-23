@@ -164,14 +164,21 @@ fn entity(e: &Entity) -> Json {
     let (on, chosen) = match &e.is {
         Stands::New => (None, None),
         Stands::On(r) => (Some(r), None),
-        Stands::Chosen(concept, among) => (None, Some((concept, among))),
+        Stands::Chosen(concept, among, first) => (None, Some((concept, among, first))),
     };
     object([
         ("name", text(&e.name)),
         ("on", on.and_then(|r| text(&r.entity))),
         ("shown", on.map(reference)),
-        ("concept", chosen.map(|(c, _)| card(c))),
-        ("among", chosen.map(|(_, a)| among(a))),
+        ("concept", chosen.map(|(c, _, _)| card(c))),
+        ("among", chosen.map(|(_, a, _)| among(a))),
+        (
+            "first",
+            chosen.and_then(|(_, _, first)| {
+                let first: Vec<&Reference> = first.iter().collect();
+                list(&first, |r| object([("reference", Some(reference(r)))]))
+            }),
+        ),
     ])
 }
 

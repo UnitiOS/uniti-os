@@ -180,7 +180,9 @@ where
         let is = match (on, concept) {
             (Some((_, r)), _) => page::Stands::On(r.clone()),
             (None, Some(concept)) if *is == Some(EntityIs::Existing) => {
-                page::Stands::Chosen(c.card(concept), c.among(concept)?)
+                let among = c.among(concept)?;
+                let first = only(&among).cloned();
+                page::Stands::Chosen(c.card(concept), among, first)
             }
             _ => page::Stands::New,
         };
@@ -197,6 +199,14 @@ where
         groups: groups.into_iter().map(|(_, _, g)| g).collect(),
     };
     Ok((c.label(address), page::Body::Form(body)))
+}
+
+/// The one proposed where one must be chosen: the only one there.
+fn only(among: &page::Among) -> Option<&page::Reference> {
+    match &among.of[..] {
+        [one] if !among.more => Some(one),
+        _ => None,
+    }
 }
 
 /// `among`: what it is, where the form was opened for it.
@@ -255,13 +265,18 @@ where
             card: None,
         },
     };
+    let first = match &kind {
+        page::Kind::Reference(_, among) if g.required => only(among),
+        _ => None,
+    };
+    let first = first.cloned().map(page::Value::Reference);
     Ok(page::Input {
         part,
         entity: entity.to_owned(),
         given: name.to_owned(),
-        kind,
         required: g.required,
         many: g.many,
-        first: Vec::new(),
+        first: first.into_iter().collect(),
+        kind,
     })
 }
