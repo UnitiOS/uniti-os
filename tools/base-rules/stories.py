@@ -137,10 +137,32 @@ CLUB = {"module": "a/club", "version": "v1", "uses": {"uniti-base/system": "v1",
                                                                   "person": {"is": "existing", "concept": "Person"}},
                               "fixed": {"club": {"members": {"mode": "add", "value": {"entity": "person"}}}}}}}
 
+# A module of another owner that guards a value of its own, and an e-mail more
+# closely than the base modules do (F-56).
+THEMSELVES = {"op": "equal", "b": {"op": "this"}, "a": {"op": "helper", "name": "responsible_party", "args": [
+    {"op": "get", "from": {"op": "this_action"}, "name": part} for part in ("actor", "approver")]}}
+
+
+def guarding(name: str, says: str) -> dict:
+    return {"form": "change_rule", "label": {"en": "By the person alone"}, "definition": {"en": says},
+            "message": {"en": says}, "applies_to": {"concept": "Person", "properties": [name]}, "condition": THEMSELVES}
+
+
+CLINIC = {"module": "a/clinic", "version": "v1", "uses": {"uniti-base/system": "v1", "uniti/party": "v1",
+          "uniti-base/permissions": "v1"}, "forms": {}, "applies_to": {"Person": {"allergy": {}}},
+          "content": {"allergy": {"form": "property", "label": {"en": "Allergy"}, "personal": True,
+                                  "definition": {"en": "What the person must not be given."}, "type": {"type": "text"}},
+                      "who_states_an_allergy": guarding("allergy", "Only the person states their allergy."),
+                      "email_by_its_owner": guarding("email", "Only the person changes their e-mail."),
+                      "state_allergy": {"form": "action_kind", "entities": {
+                          "person": {"is": "existing", "concept": "Person"}},
+                          "given": {"allergy": {"entity": "person", "property": "allergy", "required": True}}}}}
+
 ALONE: list[dict] = []
 WITH_THE_SHOP = [SHOP]
 WITH_THE_MAIL = [MAIL]
 WITH_THE_CLUB = [CLUB]
+WITH_THE_CLINIC = [CLINIC]
 
 # What a person sees of themselves, and an administrator of every person.
 DETAILS = ["there", "person_name", "email", "own_language", "can_log_in", "is_member", "is_administrator",
@@ -219,7 +241,7 @@ STORIES = [
         ("Sari appoints Budi", role("appoint_administrator", "sari", at(3), "budi"), []),
         ("Sari removes Budi", role("remove_administrator", "sari", at(10), "budi"), []),
         ("Budi appoints himself, dated the day he was one",
-         role("appoint_administrator", "budi", at(12), "budi", valid=at(5)), [ROLES, "role_given_once"]),
+         role("appoint_administrator", "budi", at(12), "budi", valid=at(5)), [ROLES]),
         ("Budi invites himself anew, dated that day",
          call("invite", "budi", at(12), valid=at(5), invitation=("again", {"person": to("budi")})),
          ["invite_only_members"]),
@@ -247,10 +269,10 @@ STORIES = [
                 fact("dewi", "person_name", text("Dewi"), valid="2020-01-01"),
                 fact("nusantara", "administrators", to("dewi"), valid="2020-01-01"),
                 fact("nusantara", "members", to("dewi"), valid="2020-01-01")),
-         [ROLES, OWN + "organisation", "role_given_once"]),
+         [ROLES]),
         ("Dewi changes the time zone", direct("dewi", at(4), {
             "entity": "nusantara", "property": "time_zone", "value": text("+08:00"),
-            "kind": "replacement", "target": "nusantara.time_zone"}), [ROLES, OWN + "organisation"]),
+            "kind": "replacement", "target": "nusantara.time_zone"}), [ROLES]),
         ("Dewi changes the language", direct("dewi", at(4), fact("nusantara", "language", text("en"))),
          ["who_changes_settings"]),
         ("Dewi records a passkey of her own for Sari", direct(
@@ -262,12 +284,12 @@ STORIES = [
         ("Dewi marks a client of hers the organisation's own", direct(
             "dewi", at(4), fact("app", "type", a("Client")), fact("app", "name", text("App")),
             fact("app", "identifier", text("https://app.example")), fact("app", "client_kind", {"choice": "own_application"})),
-         [OWN + "client", "client_kind_by_administrators"]),
+         [OWN + "client"]),
         ("Dewi founds a second organisation", direct(
             "dewi", at(4), fact("evil", "type", a("Organisation")), fact("evil", "name", text("Evil")),
             fact("evil", "time_zone", text("+07:00")), fact("evil", "administrators", to("dewi")),
             fact("evil", "members", to("dewi"))),
-         [ROLES, OWN + "organisation", "one_organisation", "one_administrator"]),
+         [OWN + "organisation", "one_organisation", "one_administrator"]),
         ("Dewi ends the organisation itself", direct("dewi", at(4), {
             "entity": "nusantara", "property": "type", "kind": "ending", "target": "nusantara.type"}), ["one_organisation"]),
         ("Dewi ends the organisation, the system, and founds her own in one action", direct(
@@ -276,7 +298,7 @@ STORIES = [
             fact("evil", "type", a("Organisation")), fact("evil", "name", text("Evil")),
             fact("evil", "time_zone", text("+07:00")), fact("evil", "administrators", to("dewi")),
             fact("evil", "members", to("dewi"))),
-         [ROLES, OWN + "organisation", "one_administrator"]),
+         [OWN + "organisation", "one_administrator"]),
     ]),
     # What the rules cannot refuse, and a fence of the write gate must (F-18):
     # these two are accepted here. The type of the passkey is ended too: one
@@ -298,8 +320,7 @@ STORIES = [
             "found", "rina", at(3), organisation=("second", {"name": text("X"), "time_zone": text("+07:00")}),
             founder=("rina_two", {"founder_name": text("Rina")}), invitation="inv_two", system="sys_two",
             shell=("shell_two", {"shell": text("x")})),
-         ["founded_once", "one_organisation", "one_administrator", ROLES, OWN + "organisation",
-          "client_kind_by_administrators"]),
+         ["founded_once", "one_organisation", "one_administrator", OWN + "organisation"]),
     ]),
     ("A module of another owner is not a way either", WITH_THE_SHOP, [
         FOUNDED, passkey("sari", 1), *member("rina", 2),
@@ -507,20 +528,21 @@ STORIES = [
         ("Rina sees of the proposal to Sari", sees("rina", "one", at(5)), []),
         ("Sari sees of it", sees("sari", "one", at(5)), ["there", "approver", "task", "carried_out", "status"]),
     ]),
-    # What the rules cannot refuse, and a fence of the write gate must (F-27):
-    # said to have been something else before, accepted here.
+    # Said to have been something else before (F-27): the change rules refuse
+    # one who may not change it, whatever the date (F-56); an administrator is
+    # accepted here, and refused by a fence of the write gate alone.
     ("NOT CLOSED BY THE RULES: something else before it was what it is", WITH_THE_CLUB, [
         FOUNDED, passkey("sari", 1), *importer("dewi", 2),
         ("Dewi says Sari was a club in 2020, with an e-mail", direct(
             "dewi", at(4), fact("sari", "type", a("Club"), valid="2020-01-01"),
-            fact("sari", "email", text("x@evil.example"), valid="2020-01-01")), []),
+            fact("sari", "email", text("x@evil.example"), valid="2020-01-01")), ["who_changes_a_person"]),
         ("Dewi says the organisation was one, a friend of hers its member and administrator", direct(
             "dewi", at(4), fact("nusantara", "type", a("Club"), valid="2020-01-01"),
             fact("eko", "type", a("Person"), valid="2020-01-01"),
             fact("nusantara", "members", to("eko"), valid="2020-01-01"),
-            fact("nusantara", "administrators", to("eko"), valid="2020-01-01")), []),
+            fact("nusantara", "administrators", to("eko"), valid="2020-01-01")), [ROLES]),
         ("and the friend records a person", call(
-            "record_person", "eko", at(5), person=("joko", {"name": text("Joko")})), []),
+            "record_person", "eko", at(5), person=("joko", {"name": text("Joko")})), ["who_records_people"]),
         # An administrator, who may change both, is held by the fence alone.
         ("Sari lets herself add facts directly", role("allow_direct_writing", "sari", at(6), "sari"), []),
         ("Sari says she was a club in 2019, with an e-mail", direct(
@@ -541,8 +563,33 @@ STORIES = [
         # A setting of the organisation has one way to change: "change a
         # setting" (C2, settings, point 5).
         ("Rina sets the club fee by the club's own kind", call("set_club_fee", "rina", at(6), organisation=(
-            "nusantara", {"fee": text("10")})), []),
-        ("Dewi states the club fee directly", direct("dewi", at(6), fact("nusantara", "club_fee", text("20"))), ["FACT-14"]),
+            "nusantara", {"fee": text("10")})), ["who_changes_settings"]),
+        ("Dewi states the club fee directly", direct("dewi", at(6), fact("nusantara", "club_fee", text("20"))),
+         ["who_changes_settings"]),
+    ]),
+    ("A module guards its own values, and may guard those of another more closely, never less", WITH_THE_CLINIC, [
+        FOUNDED, passkey("sari", 1), *member("rina", 2), *importer("dewi", 2),
+        ("Rina states her allergy", call("state_allergy", "rina", at(3), person=("rina", {"allergy": text("nuts")})), []),
+        ("Dewi guesses it wrong", call("state_allergy", "dewi", at(4), person=("rina", {"allergy": text("milk")})),
+         ["who_states_an_allergy"]),
+        ("Dewi guesses it right", call("state_allergy", "dewi", at(4), person=("rina", {"allergy": text("nuts")})),
+         ["who_states_an_allergy"]),
+        ("Dewi states it directly", direct("dewi", at(4), fact("rina", "allergy", text("nuts"))),
+         ["who_states_an_allergy"]),
+        ("Sari, an administrator, may not either", call("state_allergy", "sari", at(4), person=("rina", {
+            "allergy": text("milk")})), ["who_states_an_allergy"]),
+        ("Sari changes Rina's e-mail: the base modules let her, the clinic does not", call(
+            "change_person", "sari", at(5), person=("rina", {"email": text("r@nusantara.id")})), ["email_by_its_owner"]),
+        ("Dewi changes it: neither lets her", call(
+            "change_person", "dewi", at(5), person=("rina", {"email": text("r@nusantara.id")})),
+         ["email_by_its_owner", "who_changes_a_person"]),
+        ("Rina changes it herself", call(
+            "change_person", "rina", at(5), person=("rina", {"email": text("r@nusantara.id")})), []),
+        ("Sari changes her name, which the clinic does not guard", call(
+            "change_person", "sari", at(6), person=("rina", {"name": text("Rina S.")})), []),
+        ("Dewi records a new person with an allergy: there is nobody yet to ask of", direct(
+            "dewi", at(6), fact("eka", "type", a("Person")), fact("eka", "person_name", text("Eka")),
+            fact("eka", "allergy", text("milk"))), []),
     ]),
     ("Erasing a person's details", ALONE, [
         FOUNDED, passkey("sari", 1), *importer("dewi", 2), *member("rina", 2),

@@ -30,20 +30,6 @@ use package::{folder, package, store};
 /// Refused before the constraints are read, in its words: by a fence (stage
 /// 3), or by the form (stages 2 and 4).
 const EARLIER: &[(&str, &[&str])] = &[
-    // Who may change a role, a person's details, or a client's kind, is
-    // asked first (F-44, F-47).
-    (
-        "Dewi changes the time zone",
-        &["who_changes_the_organisation"],
-    ),
-    (
-        "Budi appoints himself, dated the day he was one",
-        &["who_changes_the_organisation"],
-    ),
-    (
-        "Dewi writes herself in, dated before the founding",
-        &["who_changes_the_organisation"],
-    ),
     // A type is never ended, and what the system rests on stays what it is
     // (F-18, F-27).
     ("Dewi ends the organisation itself", &["CONCEPT-14"]),
@@ -56,14 +42,6 @@ const EARLIER: &[(&str, &[&str])] = &[
         &["CONCEPT-14"],
     ),
     (
-        "Dewi says Sari was a club in 2020, with an e-mail",
-        &["who_changes_a_person"],
-    ),
-    (
-        "Dewi says the organisation was one, a friend of hers its member and administrator",
-        &["who_changes_the_organisation"],
-    ),
-    (
         "Sari says she was a club in 2019, with an e-mail",
         &["before_its_concept"],
     ),
@@ -73,10 +51,6 @@ const EARLIER: &[(&str, &[&str])] = &[
     (
         "Dewi states the club fee directly",
         &["action_not_fitting_kind"],
-    ),
-    (
-        "Rina sets the club fee by the club's own kind",
-        &["who_changes_settings"],
     ),
     // So there is no such person.
     ("and the friend records a person", &["FACT-20"]),
@@ -319,6 +293,20 @@ fn tell(
         founder_email: None,
         shell: given("shell", "shell").expect("its address"),
     };
+    // As an installation does (door 9), which is not built yet: the
+    // properties of the story's own modules.
+    for m in list(told, "modules") {
+        let module = word(m, "module").expect("its address");
+        for (name, card) in parts(m, "content") {
+            let Some(of) = card.get("type") else { continue };
+            let one = door_9::Property {
+                address: format!("{module}/{name}"),
+                many: of.get("many").is_some(),
+                searchable: false,
+            };
+            door_9::register(&mut kernel, &[one]).expect("registered");
+        }
+    }
     let sets = start::sets(graph);
     let born = found(&mut kernel, graph, &sets, &clock(first), &founding).expect("born");
     for (name, id) in [

@@ -80,6 +80,7 @@ def install_recorded() -> None:
 
 
 READER, QUESTION_TIME = "the_reader", "the_question_time"
+READ_AT = object()   # the time a rule is read at, as an argument
 
 
 def with_arguments(x):
@@ -94,10 +95,27 @@ def with_arguments(x):
     return {k: with_arguments(v) for k, v in x.items()}
 
 
+ACTS = ("actor", "approver", "recorded")
+
+
+def with_who_acts(x):
+    """A condition of a change rule (F-56) whose parts of the action are
+    arguments: who acts, who approved, when it is recorded. Another part is
+    not known here, and is not found."""
+    if isinstance(x, list):
+        return [with_who_acts(y) for y in x]
+    if not isinstance(x, dict):
+        return x
+    if x.get("op") == "get" and x["from"] == {"op": "this_action"} and x["name"] in ACTS:
+        return {"op": "name", "name": "the_" + x["name"]}
+    return {k: with_who_acts(v) for k, v in x.items()}
+
+
 def in_the_notation(doc: dict) -> str:
     """The module with nothing the standard's notation cannot write: without
     the kinds of action and the marks of the system; a read rule becomes a
-    helper that takes the reader and the time of the question."""
+    helper that takes the reader and the time of the question, a change rule
+    one that takes who acts."""
     doc = copy.deepcopy(doc)
     content = {}
     for name, card in doc["content"].items():
@@ -108,6 +126,11 @@ def in_the_notation(doc: dict) -> str:
                     "parameters": [READER, QUESTION_TIME], "result": {"type": "yes_no"},
                     "label": card["label"], "definition": card["definition"],
                     "formula": with_arguments(card["condition"])}
+        if card["form"] == "change_rule":
+            card = {"form": "helper", "concept": card["applies_to"]["concept"],
+                    "parameters": ["the_" + a for a in ACTS], "result": {"type": "yes_no"},
+                    "label": card["label"], "definition": card["definition"],
+                    "formula": with_who_acts(card["condition"])}
         for mark in ("setting", "default", "searchable", "title", "named_only"):
             card.pop(mark, None)
         content[name] = card
@@ -167,6 +190,9 @@ class Judge:
             for f in facts:   # a target is written "entity.property"
                 if "target" in f:
                     f["target"] = target(rows, f["target"])
+        refused = self.may_not_change(rows, step, facts)
+        if refused:   # asked before anything else, and told alone
+            return refused, []
         fresh = (f"f{n}" for n in itertools.count(len(rows) + 1))
         labels = {f["label"]: next(fresh) for f in facts if "label" in f}
         for f in facts:
@@ -189,6 +215,52 @@ class Judge:
             raise ValueError(f"not run: {report.status} {report.detail}")
         return refused, [{**f, "recorded": step["recorded"]} for f in facts]
 
+    def asking(self, rows: list[dict], when: str):
+        """What a rule is asked with, on the facts recorded up to now."""
+        doc = {"module": "a/story", "version": "v1", "uses": self.uses, "content": {"step": {
+            "form": "example", "kind": "compute", "title": "A step", "explanation": "A step",
+            "zone": ZONE, "facts": {"recorded": "2020-01-01", "rows": rows}}}}
+        story = F.read(N.module(doc), markdown=False)
+        module_set = ModuleSet(self.modules + story)
+        run = E._Run(module_set, story[0].content["step"])
+        store = C.FactStore(run.facts(), run.zone)
+        at = run._to_instant(N.time(when, ZONE))
+        ask = C.Evaluator(module_set, run.installed, store, at)
+
+        def yes(module: str, name: str, entity: str, arguments: list) -> bool:
+            rule = next(m for m in run.installed if m.address == module).content[name]
+            assert isinstance(rule, Rule)
+            given = [at if x is READ_AT else V.EMPTY if x is None else run._entity_named(x) for x in arguments]
+            try:
+                return ask.compute(rule, run._entity_named(entity), given, at) is True
+            except V.NotComputable:   # one that cannot tell does not say yes
+                return False
+
+        return yes
+
+    def guards(self, module: str, card: dict) -> set[str]:
+        """The properties a change rule guards."""
+        what = card["applies_to"]
+        if "properties" in what:
+            return set(what["properties"])
+        settings = {n for d in self.docs.values() for n, c in d["content"].items() if c.get("setting")}
+        return {p for d in self.docs.values() for p in d["applies_to"].get(what["concept"], {}) if p in settings}
+
+    def may_not_change(self, rows: list[dict], step: dict, facts: list[dict]) -> set[str]:
+        """The change rules that say no to the one who acts (F-56): each asked
+        of an entity there already, as it stands before the step. A rule for a
+        concept above the entity's is not followed."""
+        is_a = {(r["entity"], r["value"]["concept"]) for r in rows if r["property"] == "type" and "value" in r}
+        touched = {(f["entity"], f["property"]) for f in facts}
+        asked = [(module, name, entity) for module, doc in self.docs.items() for name, card in doc["content"].items()
+                 if card["form"] == "change_rule"
+                 for entity in sorted({e for e, p in touched if p in self.guards(module, card)
+                                       and (e, card["applies_to"]["concept"]) in is_a})]
+        if not asked:
+            return set()
+        yes = self.asking(rows, step["recorded"])
+        who = [step["actor"], step.get("approver"), READ_AT]
+        return {name for module, name, entity in asked if not yes(module, name, entity, who)}
 
     def known_to(self, module: str) -> set[str]:
         """The module, and those it uses."""
@@ -200,24 +272,7 @@ class Judge:
         """What the reader sees of an entity: "there", and the properties with
         a rule that opens them. A closing, the organisation's own, is not known
         here and is refused; a rule for a concept above the entity's is not followed."""
-        doc = {"module": "a/story", "version": "v1", "uses": self.uses, "content": {"step": {
-            "form": "example", "kind": "compute", "title": "A step", "explanation": "A step",
-            "zone": ZONE, "facts": {"recorded": "2020-01-01", "rows": rows}}}}
-        story = F.read(N.module(doc), markdown=False)
-        module_set = ModuleSet(self.modules + story)
-        run = E._Run(module_set, story[0].content["step"])
-        store = C.FactStore(run.facts(), run.zone)
-        T = run._to_instant(N.time(when, ZONE))
-        ask = C.Evaluator(module_set, run.installed, store, T)
-        one, who = run._entity_named(entity), run._entity_named(reader)
-
-        def opens(module: str, name: str) -> bool:
-            rule = next(m for m in run.installed if m.address == module).content[name]
-            assert isinstance(rule, Rule)
-            try:
-                return ask.compute(rule, one, [who, T], T) is True
-            except V.NotComputable:   # rule 6: an opening that cannot tell does not open
-                return False
+        opens = self.asking(rows, when)
 
         seen: set[str] = set()
         for module, doc in self.docs.items():
@@ -227,7 +282,7 @@ class Judge:
                     continue
                 if card.get("closes"):
                     raise ValueError(f"{name}: a rule that closes is not run here")
-                if not opens(module, name):
+                if not opens(module, name, entity, [reader, READ_AT]):
                     continue
                 named = card["applies_to"].get("properties")
                 if named is not None:

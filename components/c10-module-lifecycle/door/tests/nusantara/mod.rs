@@ -37,7 +37,13 @@ pub fn concept(address: &str) -> Value {
 impl Nusantara {
     /// `None` outside CI where the corpus is not there.
     pub fn born(name: &str) -> Option<Nusantara> {
-        let package = package()?;
+        Self::born_with(name, |_| ())
+    }
+
+    /// Born of the package as `change` leaves its documents.
+    pub fn born_with(name: &str, change: impl Fn(&mut Vec<String>)) -> Option<Nusantara> {
+        let mut package = package()?;
+        change(&mut package);
         let at = folder(name);
         // Kept for the whole test: the sets read from it.
         let graph: &'static ModelStore = Box::leak(Box::new(store(&at, &package)));

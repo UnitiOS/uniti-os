@@ -5,7 +5,7 @@
 //! Specification (v1.0.6): `specification/spec/3-components/c4-write-gate.md`,
 //! "Checking one action" (D-93), "Rejections, answers, and doors" (D-98);
 //! `c2-model-store/12-module-text-format.md`, "From a call to facts" (D-159);
-//! the approved findings F-13, F-18, F-22, F-26, F-27, F-28, and F-32
+//! the approved findings F-13, F-18, F-22, F-26, F-27, F-28, F-32, and F-56
 //! (`docs/findings.md`).
 //!
 //! | Stage | Here | If it fails |
