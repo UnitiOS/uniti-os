@@ -1098,6 +1098,17 @@ fn guessing_is_slowed_where_it_comes_from_and_never_locked() {
     let (phone, session) = joined(to, &invitation);
     let sari = Desk { to, phone, session };
     assert!(!sari.is().is_empty());
+    // Being logged in is no way to guess on, nor to log in anew for it.
+    let guess = || sari.code("/login/invited", body);
+    assert_eq!(guess(), (401, "not_recognised".into()));
+    assert_eq!(guess(), (429, "slowed".into()));
+    // Who is logged in there goes on, with their passkey too.
+    let shown = sari.code(
+        "/passkeys/shown",
+        r#"{"question": "none", "answer": "none"}"#,
+    );
+    assert_ne!(shown.1, "slowed");
+    assert!(!sari.is().is_empty());
 }
 
 #[test]

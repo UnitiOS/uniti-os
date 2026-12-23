@@ -80,8 +80,9 @@ struct Sender(Caller, IpAddr);
 struct Inside(Arc<Edge>, Caller);
 
 impl Inside {
-    fn new(edge: &Arc<Edge>, caller: &Caller, asks: Asks) -> Result<Inside, Refusal> {
-        edge.limits().enters(caller, asks, edge.now())?;
+    fn new(edge: &Arc<Edge>, of: (&Caller, IpAddr), asks: Asks) -> Result<Inside, Refusal> {
+        let caller = of.0;
+        edge.limits().enters(of, asks, edge.now())?;
         Ok(Inside(edge.clone(), caller.clone()))
     }
 }
@@ -372,6 +373,7 @@ async fn action(State(edge): Asked, kind: Kind, request: Request) -> Response {
     let asks = Asks {
         writes: true,
         proves: false,
+        logs_in: false,
     };
     behind(edge, asks, request, ask, crate::unknown).await
 }
@@ -396,6 +398,7 @@ async fn confirm_door(State(edge): Asked, door: Confirm, request: Request) -> Re
     let asks = Asks {
         writes: answers,
         proves: answers,
+        logs_in: false,
     };
     behind(edge, asks, request, ask, crate::unknown).await
 }
@@ -407,6 +410,7 @@ async fn own_door(State(edge): Asked, door: Own, request: Request) -> Response {
     let asks = Asks {
         writes: matches!(door, Own::Add),
         proves: matches!(door, Own::Shown | Own::Add),
+        logs_in: false,
     };
     behind(edge, asks, request, ask, crate::unknown).await
 }
@@ -417,6 +421,7 @@ async fn login_door(State(edge): Asked, door: Login, request: Request) -> Respon
     let asks = Asks {
         writes: matches!(door, Login::Register | Login::Added),
         proves: !matches!(door, Login::Ask),
+        logs_in: true,
     };
     behind(edge, asks, request, ask, broken).await
 }
@@ -474,11 +479,11 @@ async fn in_line<T: Send + 'static>(
 /// go on with, if it is somebody's, is then the only one shown.
 async fn known(
     edge: &Arc<Edge>,
-    caller: &mut Caller,
+    (caller, from): (&mut Caller, IpAddr),
     shown: &mut Shown,
     renewed: &mut Option<Session>,
 ) -> Result<(), Refusal> {
-    let inside = Inside::new(edge, caller, Asks::default())?;
+    let inside = Inside::new(edge, (caller, from), Asks::default())?;
     let sessions = shown.clone();
     let found = in_line(edge, inside, move |_, b| b.whose(&sessions)).await?;
     let Some((person, session, new)) = found.flatten() else {
@@ -488,6 +493,7 @@ async fn known(
     let both = [Some(&session), new.as_ref()];
     limits.learn(both.into_iter().flatten(), Some(&person));
     if let Some(new) = &new {
+        limits.renewed(&session, new);
         *renewed = Some(Session::Is(new.clone()));
     }
     let session = new.unwrap_or(session);
@@ -511,7 +517,13 @@ where
     let n = edge.requests.fetch_add(1, Ordering::Relaxed) + 1;
     let mut renewed = None;
     let (mut response, kept) = match passed(&edge, asks, request, ask, n, &mut renewed).await {
-        Ok(Some(reply)) => (respond(reply.answered.0), reply.session),
+        Ok(Some(reply)) => {
+            // It ended meanwhile: the browser may have another by now.
+            if reply.who == Who::Nobody {
+                renewed = None;
+            }
+            (respond(reply.answered.0), reply.session)
+        }
         Ok(None) => {
             let (told, failed) = broken(n);
             if let Some(failed) = failed {
@@ -549,19 +561,19 @@ where
     };
     let mut shown = session::shown(&edge.cookie, request.headers());
     if matches!(caller, Caller::Origin(_)) && !shown.sessions.is_empty() {
-        known(edge, &mut caller, &mut shown, renewed).await?;
+        known(edge, (&mut caller, from), &mut shown, renewed).await?;
     }
     // One who is known holds a place while they send, which may be much; of
     // strangers at one address, none keeps the others waiting by sending
     // slowly.
     let (inside, body) = if let Caller::Person(person, _) = &caller {
         shown.counted = Some(person.clone());
-        let inside = Inside::new(edge, &caller, asks)?;
+        let inside = Inside::new(edge, (&caller, from), asks)?;
         (inside, whole(request, connection::BODY).await?)
     } else {
         DefaultBodyLimit::max(MOST_UNKNOWN).apply(&mut request);
         let body = whole(request, connection::BODY_UNKNOWN).await?;
-        (Inside::new(edge, &caller, asks)?, body)
+        (Inside::new(edge, (&caller, from), asks)?, body)
     };
     in_line(edge, inside, move |edge, b| {
         let reply = ask(b, &shown, &body, n);
@@ -597,6 +609,7 @@ fn count(
             limits.learn([session].into_iter(), Some(person));
             if let Some(Session::Is(renewed)) = &reply.session {
                 limits.learn([renewed].into_iter(), Some(person));
+                limits.renewed(session, renewed);
             }
             limits.person(person, session)
         }

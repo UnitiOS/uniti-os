@@ -71,9 +71,9 @@ pub const TOLD_EVERY: Duration = Duration::from_secs(60);
 pub enum Caller {
     /// Known by a session: their entity, and the hash of the session. One
     /// client serves them yet, the shell; so the count per client and login
-    /// is one per person. **Only what fails to be recognised is counted per
-    /// session**: whoever holds one of a person's keeps them from confirming
-    /// nothing in another.
+    /// is one per person. **Only what is not recognised is counted per
+    /// session**: so whoever guesses in one of a person's sessions does not
+    /// slow their others.
     Person(String, u64),
     /// Not known: where they come from.
     Origin(IpAddr),
@@ -119,6 +119,13 @@ struct Failed {
 impl Failed {
     fn counts(&self, now: Duration) -> bool {
         self.times > 0 && self.slowed + LONGEST > now
+    }
+
+    fn passed(&self, why: &str, now: Duration) -> Result<(), Refusal> {
+        match self.slowed.checked_sub(now) {
+            Some(wait) if !wait.is_zero() => Err(over(Code::Slowed, wait, why)),
+            _ => Ok(()),
+        }
     }
 
     fn again(&mut self, now: Duration) {
@@ -168,6 +175,9 @@ pub struct Asks {
     pub writes: bool,
     /// A passkey, an invitation, or a link is shown.
     pub proves: bool,
+    /// It is shown to log in: nobody needs to who is logged in, so they too
+    /// wait for the address, or a new login would be a way to guess on.
+    pub logs_in: bool,
 }
 
 #[derive(Default)]
@@ -288,6 +298,14 @@ impl Limits {
         }
     }
 
+    /// A session has a new value: what failed in it stays counted.
+    pub fn renewed(&mut self, before: &String, after: &String) {
+        let [before, after] = [before, after].map(|s| self.hashed.hash_one(s));
+        if let Some(failed) = self.sessions.get(&before).copied() {
+            self.sessions.insert(after, failed);
+        }
+    }
+
     /// Every request, whatever it asks. **One whose caller is not known takes
     /// nothing of the organisation's share**: a flood would close it to those
     /// who are.
@@ -308,19 +326,21 @@ impl Limits {
     /// One more of this caller's is waited for, until it [`leaves`].
     ///
     /// [`leaves`]: Limits::leaves
-    pub fn enters(&mut self, caller: &Caller, asks: Asks, now: Duration) -> Result<(), Refusal> {
-        let (failed, why) = match caller {
-            Caller::Person(_, session) => (
-                self.sessions.get(session).copied().unwrap_or_default(),
-                "it failed too often",
-            ),
-            Caller::Origin(_) => (
-                self.of(caller, now).failed,
-                "it failed too often from where you are",
-            ),
-        };
-        if asks.proves && failed.slowed > now {
-            return Err(over(Code::Slowed, failed.slowed - now, why));
+    pub fn enters(
+        &mut self,
+        (caller, from): (&Caller, IpAddr),
+        asks: Asks,
+        now: Duration,
+    ) -> Result<(), Refusal> {
+        if let Caller::Person(_, session) = caller
+            && asks.proves
+            && let Some(failed) = self.sessions.get(session)
+        {
+            failed.passed("it failed too often", now)?;
+        }
+        if asks.proves && (asks.logs_in || matches!(caller, Caller::Origin(_))) {
+            let failed = self.of(&Caller::Origin(from), now).failed;
+            failed.passed("it failed too often from where you are", now)?;
         }
         let of = self.of(caller, now);
         if of.waiting >= WAITING {
@@ -379,8 +399,8 @@ impl Limits {
 
     /// What was shown from there was not recognised, in this session if they
     /// are logged in. **Slowed, never locked**; and a success clears nothing.
-    /// It is counted for the session and for the address: only those not
-    /// logged in wait for the address, so a new login is no way to guess on.
+    /// It is counted for the session and for the address, for which wait those
+    /// not logged in, and whoever logs in.
     pub fn failed(&mut self, caller: &Caller, from: IpAddr, now: Duration) {
         self.of(&Caller::Origin(from), now).failed.again(now);
         if let Caller::Person(_, session) = caller {
@@ -425,10 +445,12 @@ mod tests {
     const WRITES: Asks = Asks {
         writes: true,
         proves: false,
+        logs_in: false,
     };
     const PROVES: Asks = Asks {
         writes: false,
         proves: true,
+        logs_in: false,
     };
 
     fn s(seconds: u64) -> Duration {
@@ -445,7 +467,7 @@ mod tests {
     }
 
     fn writes(l: &mut Limits, of: &Caller, now: Duration) -> Result<(), Refusal> {
-        l.enters(of, WRITES, now)?;
+        l.enters((of, HERE), WRITES, now)?;
         l.leaves(of);
         Ok(())
     }
@@ -494,7 +516,7 @@ mod tests {
         (0..99).for_each(|_| l.rejected(&sari(), s(701)));
         let told = writes(&mut l, &sari(), s(711)).expect_err("held back");
         assert_eq!(told.code, Code::HeldBack(591));
-        assert_eq!(l.enters(&sari(), Asks::default(), s(711)), Ok(()));
+        assert_eq!(l.enters((&sari(), HERE), Asks::default(), s(711)), Ok(()));
         assert_eq!(writes(&mut l, &sari(), s(1301)), Ok(()));
     }
 
@@ -503,7 +525,8 @@ mod tests {
         let mut l = Limits::default();
         let (here, there) = (Caller::Origin(HERE), Caller::Origin(THERE));
         let shows = |l: &mut Limits, of: &Caller, now| {
-            l.enters(of, PROVES, now)?;
+            let from = if *of == there { THERE } else { HERE };
+            l.enters((of, from), PROVES, now)?;
             l.leaves(of);
             Ok::<(), Refusal>(())
         };
@@ -522,7 +545,19 @@ mod tests {
         let other = Caller::Person("sari".into(), 3);
         assert_eq!(shows(&mut l, &other, s(10)), Ok(()));
         assert!(shows(&mut l, &there, s(10)).is_err());
+        // So does whoever logs in there, though logged in already.
+        let logs_in = Asks {
+            logs_in: true,
+            ..PROVES
+        };
+        assert!(l.enters((&other, THERE), logs_in, s(10)).is_err());
         assert_eq!(shows(&mut l, &here, s(12)), Ok(()));
+        // A new value of a session keeps what failed in it.
+        let (old, new) = ("old".to_owned(), "new".to_owned());
+        let [before, after] = [&old, &new].map(|v| l.person("sari", v));
+        (0..10).for_each(|_| l.failed(&before, HERE, s(12)));
+        l.renewed(&old, &new);
+        assert!(shows(&mut l, &after, s(12)).is_err());
         // At most fifteen minutes, and forgotten after as long again.
         (0..60).for_each(|_| l.failed(&here, HERE, s(20)));
         assert!(shows(&mut l, &here, s(919)).is_err());
@@ -535,10 +570,10 @@ mod tests {
     fn what_waits_and_what_is_open_has_an_end() {
         let mut l = Limits::default();
         let here = Caller::Origin(HERE);
-        let mut enter = || l.enters(&here, Asks::default(), s(1));
+        let mut enter = || l.enters((&here, HERE), Asks::default(), s(1));
         assert_eq!(passed(20, &mut enter), 8);
         l.leaves(&here);
-        assert_eq!(l.enters(&here, Asks::default(), s(1)), Ok(()));
+        assert_eq!(l.enters((&here, HERE), Asks::default(), s(1)), Ok(()));
         // Strangers fill half the line at most.
         assert_eq!(passed(100, || l.queues(&here)), 32);
         assert_eq!(passed(100, || l.queues(&sari())), 32);
