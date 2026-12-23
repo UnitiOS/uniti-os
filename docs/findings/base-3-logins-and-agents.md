@@ -63,7 +63,7 @@
 | `allow_for_oneself` | Constraint | A person allows a client only for themselves, and a task lives at most 30 days. "A task can only be for yourself, for at most 30 days." |
 | `agent_of_one_client` | Constraint, in System | An agent stays with its client, and a client has one agent (D-175; F-25). "A client has one agent, and an agent one client." |
 | `client_known_once` | Constraint, in System | No two clients have the same identifier (F-25). "This client is recorded already." |
-| `client_kind_by_administrators` | Constraint | Only an administrator marks a client's kind. "Only an administrator may do this." |
+| `client_kind_by_administrators` | Change rule (F-56) | Only an administrator marks a client's kind, of a client already recorded. "Only an administrator may do this." |
 | `own_acts_only_…` | Constraint, per concept | An invitation changes only by inviting, registering a passkey, or founding; a passkey only by registering and revoking; a client only by allowing it, marking its kind, or founding; an agent and a task only by allowing a client (F-12, F-14). Otherwise one who may import could record a passkey of their own for Sari, and log in as her. "This changes only through its own act." |
 | `own_logins` | Read rule | A person's own invitations, passkeys, and tasks — to that person |
 | `administrators_see_logins` | Read rule | Every invitation — used or not —, every passkey's holder and whether revoked, every task — to administrators |
