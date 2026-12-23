@@ -273,7 +273,7 @@ fn a_question_is_answered_within_five_minutes_and_they_do_not_pile_up() {
 }
 
 /// Revoking is confirmed, and the program stops: the passkey opens nothing,
-/// and it is recorded at the next start, once; the other logs in meanwhile.
+/// and it is recorded at the next start, once; the other logs in.
 #[test]
 fn a_revoking_broken_off_is_closed_and_carried_out_at_the_next_start() {
     let Some(mut t) = Trial::new("revoking") else {
@@ -325,6 +325,60 @@ fn a_revoking_broken_off_is_closed_and_carried_out_at_the_next_start() {
     assert!(t.people.recognise(&session, now).is_err(), "ended with it");
     let left = t.people.passkeys(&sari).expect("read");
     assert!(left.len() == 1 && left[0].entity != lost);
+}
+
+/// A fault stopped a revoking she confirmed: looking at it again finishes
+/// it. And an invitation not recorded leaves an earlier link as it was.
+#[test]
+fn what_a_fault_stopped_is_finished_or_never_was() {
+    let Some(mut t) = Trial::new("fault") else {
+        return;
+    };
+    let mut phone = Device::new(1, HERE);
+    let (now, secret) = (t.now, t.invitation.clone());
+    let (people, mut with) = t.with();
+    let sari = people.logins.invited(&secret, now).expect("read");
+    let login = sari.expect("invited").login;
+    let sari = people.person(&login).expect("Sari");
+    let invitation = identifier().expect("one");
+    let mut unread = inviting(&sari, &sari);
+    unread.request_key = Some("no key".to_owned());
+    let done = people.invite(&mut with, unread, (&invitation, &sari), now);
+    let answer = done.expect("told").answer;
+    assert!(matches!(answer, Answer::Door(_)), "{answer:?}");
+    let asked = people.invited(&mut with, &secret, now);
+    let asked = asked.expect("her link opens as before");
+    let made = phone.make(&asked.ask);
+    let of = (asked.question.as_str(), made.as_str());
+    people.register(&mut with, of, now).expect("in");
+
+    let held = people.passkeys(&sari).expect("read");
+    let kind = (
+        "uniti-base/system/revoke_passkey",
+        [(
+            "passkey".to_owned(),
+            vec![One {
+                id: Id::parse(&held[0].entity),
+                ..One::default()
+            }],
+        )]
+        .into(),
+    );
+    let revoking = own_act(sari.clone(), KEY, None, kind);
+    let act = people.link(revoking, now).expect("a link");
+    // Another way in for her, so that the rule lets it end.
+    let link = inviting(&sari, &sari);
+    let link = Sent {
+        request_key: Some(ENTITY.to_owned()),
+        ..link
+    };
+    assert!(matches!(submitted(&mut with, link), Answer::Recorded(_)));
+    let begun = people.begin_revoking((&login, held), (&sari, None), None);
+    begun.expect("kept");
+    let gone = people.shown(&mut with, (&sari, &act), now);
+    assert_eq!(gone, Err(Refused::NotThere), "revoked, and told so");
+    assert_eq!(people.logins.revoking(), Ok(vec![]));
+    assert_eq!(t.last(), 4);
 }
 
 /// The program stops before an invitation is submitted, whose old passkeys
@@ -401,7 +455,7 @@ fn what_awaits_is_open_for_a_day_and_twenty_of_one_person() {
     let now = t.now;
     let (people, mut with) = t.with();
     let act = people.link(inviting(&sari, &sari), now).expect("a link");
-    let mut at = |people: &People, act: &str, now| people.shown(&mut with, (&sari, act), now);
+    let mut at = |people: &mut People, act: &str, now| people.shown(&mut with, (&sari, act), now);
     assert!(at(people, &act, now + 5).is_ok());
     // A day later, and by a clock set back, it is there no longer.
     let gone = Err(Refused::NotThere);

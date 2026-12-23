@@ -176,7 +176,8 @@ fn stranger(of: Refused, request: u64) -> Answered {
         }
         Refused::Fault(what) => fault(what, request),
         Refused::Unknown(what) => {
-            let why = "it is not known whether the passkey was registered";
+            let why =
+                "it is not known whether this was recorded; look at it again in a little while";
             let (answer, _) = refused(Code::RecordingUnknown, why, request);
             (answer, Some(what))
         }

@@ -234,13 +234,28 @@ impl People {
         found.ok_or(Refused::NotThere)
     }
 
-    /// What the page shows of an act (door 12), read at this moment.
+    /// The login an act is about, where it has one.
+    fn about(&self, act: &Act) -> Result<Option<String>, Refused> {
+        let login = match act {
+            Act::Invite { invited, .. } => self.logins.login_of(KERNEL, invited.as_str()),
+            Act::Revoke(passkey) => self.logins.holder(passkey.as_str()),
+        };
+        login.map_err(fault(LOGINS))
+    }
+
+    /// What the page shows of an act (door 12), read at this moment. What
+    /// waits of the one it is about is carried out first, where it can be: so
+    /// a revoking stopped by a fault is finished by looking at it again.
     pub fn shown(
-        &self,
+        &mut self,
         with: &mut With<'_>,
         (person, act): (&Id, &str),
         now: i64,
     ) -> Result<Shown, Refused> {
+        let about = self.awaits(person, act, now)?.act.clone();
+        if let Some(login) = self.about(&about)? {
+            let _ = self.settle(with, Some(&login));
+        }
         let of = self.awaits(person, act, now)?;
         let reading = door_6::Asked {
             reader: person,
@@ -360,11 +375,8 @@ impl People {
         let login = login.ok_or(Refused::NotRecognised)?;
         self.prove(with, (showing, answer), Some(&login), now)?;
         // What waits of the one it is about is known first.
-        let about = match &self.awaits(person, &act, now)?.act {
-            Act::Invite { invited, .. } => self.logins.login_of(KERNEL, invited.as_str()),
-            Act::Revoke(passkey) => self.logins.holder(passkey.as_str()),
-        };
-        if let Some(about) = about.map_err(fault(LOGINS))? {
+        let about = self.awaits(person, &act, now)?.act.clone();
+        if let Some(about) = self.about(&about)? {
             self.settle(with, Some(&about))?;
         }
         let is = self.shown(with, (person, &act), now)?;
@@ -397,7 +409,7 @@ impl People {
         let all = self.begin_revoking((&login, held), (&of.actor, of.reason.as_ref()), None)?;
         let one = all.first().ok_or(Refused::NotThere)?;
         Ok(Done {
-            answer: self.carry_out_revoking(with, one),
+            answer: self.carry_out_revoking(with, one)?,
             invitation: None,
             partly: false,
         })
@@ -406,7 +418,7 @@ impl People {
     /// The passkeys the one invited had open nothing from before it is
     /// recorded, and are revoked right after it: in this order the rules on
     /// inviting refuse it before anything is recorded.
-    fn invite(
+    pub(crate) fn invite(
         &mut self,
         with: &mut With<'_>,
         sent: Sent,
@@ -438,21 +450,20 @@ impl People {
             }
             // Whether it is recorded is not known: they stay closed.
             Answer::Fault(Fault::RecordingUnknown) => return Ok(done(answer, None, false)),
+            // Not recorded: it never was, and an earlier link opens again.
             _ => {
                 self.stay(&ends)?;
+                let never = self.logins.uninvite(invitation.as_str());
+                never.map_err(fault(LOGINS))?;
                 return Ok(done(answer, None, false));
             }
         }
         for (n, of) in ends.iter().enumerate() {
-            let revoked = self.carry_out_revoking(with, of);
-            match &revoked {
-                Answer::Recorded(_) | Answer::First { .. } => {}
-                Answer::Rejected(_) => {
-                    self.stay(&ends[n..])?;
-                    let _ = self.logins.uninvite(invitation.as_str());
-                    return Ok(done(revoked, None, true));
-                }
-                _ => return Ok(done(revoked, None, false)),
+            let revoked = self.carry_out_revoking(with, of)?;
+            if matches!(revoked, Answer::Rejected(_)) {
+                self.stay(&ends[n..])?;
+                let _ = self.logins.uninvite(invitation.as_str());
+                return Ok(done(revoked, None, true));
             }
         }
         Ok(done(answer, Some(secret), false))
