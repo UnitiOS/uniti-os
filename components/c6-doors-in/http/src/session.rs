@@ -25,6 +25,9 @@ pub struct Shown {
     /// its own there.
     pub sessions: Vec<String>,
     pub person: Option<String>,
+    /// The person the limits let in. Only they are answered as themselves:
+    /// of two sessions shown, one may end while the request is still sent.
+    pub counted: Option<String>,
 }
 
 /// What an answer changes of the session kept.
@@ -77,7 +80,11 @@ pub fn shown(name: &str, headers: &HeaderMap) -> Shown {
         .filter(|(k, _)| *k == name);
     let sessions = ours.take(MOST).map(|(_, v)| v.to_owned()).collect();
     let person = texts(PERSON).next().map(str::to_owned);
-    Shown { sessions, person }
+    Shown {
+        sessions,
+        person,
+        counted: None,
+    }
 }
 
 pub fn kept(name: &str, session: &Session) -> Option<HeaderValue> {

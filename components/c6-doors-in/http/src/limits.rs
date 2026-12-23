@@ -51,6 +51,8 @@ const ORGANISATION: Rate = Rate {
 /// which take one at a time.
 const WAITING: usize = 8;
 const WAITING_IN_ALL: usize = 64;
+/// Of these, at most so many of those not known.
+const WAITING_UNKNOWN: usize = 32;
 /// Connections open at once; a server is given 1,024 files by default.
 const CONNECTIONS: usize = 100;
 const CONNECTIONS_IN_ALL: usize = 500;
@@ -67,9 +69,12 @@ pub const TOLD_EVERY: Duration = Duration::from_secs(60);
 /// Who is counted.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Caller {
-    /// Known by a session: their entity. One client serves them yet, the
-    /// shell; so the count per client and login is one per person.
-    Person(String),
+    /// Known by a session: their entity, and the hash of the session. One
+    /// client serves them yet, the shell; so the count per client and login
+    /// is one per person. **Only what fails to be recognised is counted per
+    /// session**: whoever holds one of a person's keeps them from confirming
+    /// nothing in another.
+    Person(String, u64),
     /// Not known: where they come from.
     Origin(IpAddr),
 }
@@ -103,6 +108,33 @@ impl Filled {
     }
 }
 
+/// What was shown and not recognised.
+#[derive(Clone, Copy, Default)]
+struct Failed {
+    times: u32,
+    /// Whoever fails here waits until then.
+    slowed: Duration,
+}
+
+impl Failed {
+    fn counts(&self, now: Duration) -> bool {
+        self.times > 0 && self.slowed + LONGEST > now
+    }
+
+    fn again(&mut self, now: Duration) {
+        if !self.counts(now) {
+            self.times = 0;
+        }
+        self.times += 1;
+        let more = self.times.saturating_sub(FAILURES);
+        self.slowed = match self.times >= FAILURES {
+            true => now + Duration::from_secs(1 << more.min(20)).min(LONGEST),
+            // Remembered from here, and not waited for.
+            false => now,
+        };
+    }
+}
+
 #[derive(Default)]
 struct Count {
     requests: Filled,
@@ -110,9 +142,7 @@ struct Count {
     rejected: VecDeque<Duration>,
     /// Writing is held back until then.
     held: Duration,
-    failures: u32,
-    /// Whoever fails here waits until then.
-    slowed: Duration,
+    failed: Failed,
     waiting: usize,
     connections: usize,
 }
@@ -126,7 +156,7 @@ impl Count {
             || self.requests.0 > now
             || self.writing.0 > now
             || self.held > now
-            || self.failures > 0 && !forgotten(self.slowed, LONGEST)
+            || self.failed.counts(now)
             || (self.rejected.back()).is_some_and(|t| !forgotten(*t, REJECTED_WITHIN))
     }
 }
@@ -145,10 +175,13 @@ pub struct Limits {
     /// Never one with another, however many addresses are counted.
     persons: HashMap<String, Count>,
     origins: HashMap<IpAddr, Count>,
+    /// What failed in a session, by its hash.
+    sessions: HashMap<u64, Failed>,
     /// Every address beyond those remembered.
     others: Count,
     organisation: Filled,
     waiting: usize,
+    waiting_unknown: usize,
     connections: usize,
     /// Whose a session is, by its hash: so that a person is counted as
     /// themselves before anything behind the doors is asked. The session
@@ -171,7 +204,7 @@ fn over(code: fn(i64) -> Code, wait: Duration, why: &str) -> Refusal {
 impl Limits {
     fn of(&mut self, caller: &Caller, now: Duration) -> &mut Count {
         match caller {
-            Caller::Person(person) => {
+            Caller::Person(person, _) => {
                 if !self.persons.contains_key(person) && self.persons.len() >= REMEMBERED {
                     self.persons.retain(|_, c| c.counts(now));
                 }
@@ -193,7 +226,7 @@ impl Limits {
     /// others is not found under its own address.
     fn taken(&mut self, caller: &Caller, has: fn(&Count) -> bool) -> Option<&mut Count> {
         let own = match caller {
-            Caller::Person(person) => self.persons.get_mut(person),
+            Caller::Person(person, _) => self.persons.get_mut(person),
             Caller::Origin(from) => self.origins.get_mut(from),
         };
         own.filter(|c| has(c))
@@ -224,11 +257,17 @@ impl Limits {
     /// Who shows this session, as far as it is known here. Of more than one,
     /// identity says which is meant, if any.
     pub fn who(&self, sessions: &[String], from: IpAddr) -> Caller {
-        let known = match sessions {
-            [one] => self.known.get(&self.hashed.hash_one(one)),
-            _ => None,
-        };
-        known.map_or(Caller::Origin(from), |p| Caller::Person(p.clone()))
+        if let [one] = sessions
+            && let Some(person) = self.known.get(&self.hashed.hash_one(one))
+        {
+            return self.person(person, one);
+        }
+        Caller::Origin(from)
+    }
+
+    /// This person, in this session.
+    pub fn person(&self, person: &str, session: &String) -> Caller {
+        Caller::Person(person.to_owned(), self.hashed.hash_one(session))
     }
 
     /// These sessions are this person's; or nobody's, any more.
@@ -253,7 +292,7 @@ impl Limits {
     /// nothing of the organisation's share**: a flood would close it to those
     /// who are.
     pub fn asked(&mut self, caller: &Caller, now: Duration) -> Result<(), Refusal> {
-        let person = matches!(caller, Caller::Person(_));
+        let person = matches!(caller, Caller::Person(..));
         let rate = if person { PERSON } else { ORIGIN };
         let why = "too many requests in a short time";
         let taken = self.of(caller, now).requests.take(rate, now);
@@ -270,14 +309,20 @@ impl Limits {
     ///
     /// [`leaves`]: Limits::leaves
     pub fn enters(&mut self, caller: &Caller, asks: Asks, now: Duration) -> Result<(), Refusal> {
-        let of = self.of(caller, now);
-        if asks.proves && of.slowed > now {
-            let why = match caller {
-                Caller::Person(_) => "it failed too often",
-                Caller::Origin(_) => "it failed too often from where you are",
-            };
-            return Err(over(Code::Slowed, of.slowed - now, why));
+        let (failed, why) = match caller {
+            Caller::Person(_, session) => (
+                self.sessions.get(session).copied().unwrap_or_default(),
+                "it failed too often",
+            ),
+            Caller::Origin(_) => (
+                self.of(caller, now).failed,
+                "it failed too often from where you are",
+            ),
+        };
+        if asks.proves && failed.slowed > now {
+            return Err(over(Code::Slowed, failed.slowed - now, why));
         }
+        let of = self.of(caller, now);
         if of.waiting >= WAITING {
             let why = "too many requests of yours are not answered yet";
             return Err(over(Code::RateLimit, Duration::ZERO, why));
@@ -301,18 +346,22 @@ impl Limits {
         }
     }
 
-    /// One more in the line of those behind the doors.
-    pub fn queues(&mut self) -> Result<(), Refusal> {
-        if self.waiting >= WAITING_IN_ALL {
+    /// One more in the line of those behind the doors. Strangers never fill
+    /// it whole.
+    pub fn queues(&mut self, caller: &Caller) -> Result<(), Refusal> {
+        let unknown = matches!(caller, Caller::Origin(_));
+        if self.waiting >= WAITING_IN_ALL || unknown && self.waiting_unknown >= WAITING_UNKNOWN {
             let why = "too many wait to be answered";
             return Err(over(Code::RateLimit, Duration::ZERO, why));
         }
         self.waiting += 1;
+        self.waiting_unknown += usize::from(unknown);
         Ok(())
     }
 
-    pub fn answered(&mut self) {
+    pub fn answered(&mut self, caller: &Caller) {
         self.waiting -= 1;
+        self.waiting_unknown -= usize::from(matches!(caller, Caller::Origin(_)));
     }
 
     /// The write gate rejected an action of theirs.
@@ -328,21 +377,18 @@ impl Limits {
         }
     }
 
-    /// What they showed was not recognised. **Slowed, never locked**; and a
-    /// success clears nothing, or whoever has a login could guess on. One who
-    /// is logged in slows nobody but themselves.
-    pub fn failed(&mut self, caller: &Caller, now: Duration) {
-        let of = self.of(caller, now);
-        if of.slowed + LONGEST <= now {
-            of.failures = 0;
+    /// What was shown from there was not recognised, in this session if they
+    /// are logged in. **Slowed, never locked**; and a success clears nothing.
+    /// It is counted for the session and for the address: only those not
+    /// logged in wait for the address, so a new login is no way to guess on.
+    pub fn failed(&mut self, caller: &Caller, from: IpAddr, now: Duration) {
+        self.of(&Caller::Origin(from), now).failed.again(now);
+        if let Caller::Person(_, session) = caller {
+            if self.sessions.len() >= REMEMBERED {
+                self.sessions.retain(|_, f| f.counts(now));
+            }
+            self.sessions.entry(*session).or_default().again(now);
         }
-        of.failures += 1;
-        let more = of.failures.saturating_sub(FAILURES);
-        of.slowed = match of.failures >= FAILURES {
-            true => now + Duration::from_secs(1 << more.min(20)).min(LONGEST),
-            // Remembered from here, and not waited for.
-            false => now,
-        };
     }
 
     /// A limit is met. The line for the operator's log, at the first time in a
@@ -390,7 +436,7 @@ mod tests {
     }
 
     fn sari() -> Caller {
-        Caller::Person("sari".into())
+        Caller::Person("sari".into(), 1)
     }
 
     /// How many of so many are let by.
@@ -412,14 +458,14 @@ mod tests {
         assert_eq!(told.code, Code::RateLimit(1));
         // Twenty more in a second; nobody else is held back by hers.
         assert_eq!(passed(50, || l.asked(&sari(), s(2))), 20);
-        assert_eq!(l.asked(&Caller::Person("budi".into()), s(2)), Ok(()));
+        assert_eq!(l.asked(&Caller::Person("budi".into(), 2), s(2)), Ok(()));
         let here = Caller::Origin(HERE);
         assert_eq!(passed(400, || l.asked(&here, s(2))), 300);
         assert_eq!(l.asked(&Caller::Origin(THERE), s(2)), Ok(()));
         // A flood of nobody known takes nothing of the organisation's.
         assert_eq!(l.asked(&sari(), s(60)), Ok(()));
         let mut l = Limits::default();
-        let many = (0..20).map(|n| Caller::Person(n.to_string()));
+        let many = (0..20).map(|n| Caller::Person(n.to_string(), n));
         let all: usize = many.map(|p| passed(100, || l.asked(&p, s(1)))).sum();
         assert_eq!(all, 500);
     }
@@ -430,7 +476,7 @@ mod tests {
         let one = ["a".to_owned(), "b".to_owned()];
         assert_eq!(l.who(&one[1..], HERE), Caller::Origin(HERE));
         l.learn(one[1..].iter(), Some("sari"));
-        assert_eq!(l.who(&one[1..], HERE), sari());
+        assert_eq!(l.who(&one[1..], HERE), l.person("sari", &one[1]));
         // Beside another it is not said here who is meant.
         assert_eq!(l.who(&one, HERE), Caller::Origin(HERE));
         l.learn(one.iter(), None);
@@ -461,24 +507,27 @@ mod tests {
             l.leaves(of);
             Ok::<(), Refusal>(())
         };
-        (0..9).for_each(|_| l.failed(&here, s(10)));
+        (0..9).for_each(|_| l.failed(&here, HERE, s(10)));
         assert_eq!(shows(&mut l, &here, s(10)), Ok(()));
-        l.failed(&here, s(10));
-        l.failed(&here, s(10));
+        l.failed(&here, HERE, s(10));
+        l.failed(&here, HERE, s(10));
         let told = shows(&mut l, &here, s(10)).expect_err("slowed");
         assert_eq!(told.code, Code::Slowed(3));
         assert_eq!(shows(&mut l, &there, s(10)), Ok(()));
         // Who is logged in there goes on, and slows only themselves.
         assert_eq!(shows(&mut l, &sari(), s(10)), Ok(()));
-        (0..10).for_each(|_| l.failed(&sari(), s(10)));
+        (0..10).for_each(|_| l.failed(&sari(), THERE, s(10)));
         assert!(shows(&mut l, &sari(), s(10)).is_err());
-        assert_eq!(shows(&mut l, &there, s(10)), Ok(()));
+        // Her other session goes on; a new login from there waits.
+        let other = Caller::Person("sari".into(), 3);
+        assert_eq!(shows(&mut l, &other, s(10)), Ok(()));
+        assert!(shows(&mut l, &there, s(10)).is_err());
         assert_eq!(shows(&mut l, &here, s(12)), Ok(()));
         // At most fifteen minutes, and forgotten after as long again.
-        (0..60).for_each(|_| l.failed(&here, s(20)));
+        (0..60).for_each(|_| l.failed(&here, HERE, s(20)));
         assert!(shows(&mut l, &here, s(919)).is_err());
         assert_eq!(shows(&mut l, &here, s(920)), Ok(()));
-        l.failed(&here, s(1820));
+        l.failed(&here, HERE, s(1820));
         assert_eq!(shows(&mut l, &here, s(1820)), Ok(()));
     }
 
@@ -490,9 +539,13 @@ mod tests {
         assert_eq!(passed(20, &mut enter), 8);
         l.leaves(&here);
         assert_eq!(l.enters(&here, Asks::default(), s(1)), Ok(()));
-        assert_eq!(passed(100, || l.queues()), 64);
-        l.answered();
-        assert_eq!(l.queues(), Ok(()));
+        // Strangers fill half the line at most.
+        assert_eq!(passed(100, || l.queues(&here)), 32);
+        assert_eq!(passed(100, || l.queues(&sari())), 32);
+        l.answered(&here);
+        assert_eq!(l.queues(&sari()), Ok(()));
+        l.answered(&sari());
+        assert_eq!(l.queues(&here), Ok(()));
 
         let opened = (0..200).filter(|_| l.connects(HERE, s(1))).count();
         assert_eq!(opened, 100);
@@ -520,7 +573,7 @@ mod tests {
         // Persons are never counted with them, nor with each other.
         (0..100).for_each(|_| l.rejected(&sari(), s(1)));
         assert!(writes(&mut l, &sari(), s(1)).is_err());
-        let budi = Caller::Person("budi".into());
+        let budi = Caller::Person("budi".into(), 2);
         assert_eq!(l.asked(&budi, s(1)), Ok(()));
         assert_eq!(writes(&mut l, &budi, s(1)), Ok(()));
         // What was taken as one of the others is given back there.
