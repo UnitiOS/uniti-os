@@ -75,7 +75,7 @@ Each is **open**: another module, or the organisation's own, may add a contribut
 | `add_member` | Make a person a member | The person | They are one already, or it is planned for them (F-29) |
 | `end_membership` | End a person's membership | The person | They are still an administrator, or may still add facts directly; they are a member again from a later day |
 | `appoint_administrator` | Appoint an administrator | The person, a member | They are one already, or it is planned for them |
-| `remove_administrator` | Remove an administrator | The person | It would leave no administrator who can log in; they are one again from a later day |
+| `remove_administrator` | Remove an administrator | The person | It would leave no administrator who holds a passkey; they are one again from a later day |
 | `allow_direct_writing` | Allow a person to add facts directly | The person, a member | They may already, or it is planned for them |
 | `end_direct_writing` | End a person's direct writing | The person | They may again from a later day |
 | `withdraw_membership`, `withdraw_appointment`, `withdraw_direct_writing` | Withdraw a planned membership, appointment, or permission to add facts directly (F-29) | The person, a time at which it is in force — the moment it was to begin, or later —, a reason | It has begun; for a membership, a later role still rests on it |

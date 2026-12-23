@@ -107,8 +107,8 @@ impl People {
         Ok(secret)
     }
 
-    fn linked(&self, secret: &str, now: i64) -> Result<String, Refused> {
-        let link = self.links.get(&sha256(secret.as_bytes()));
+    fn linked(&self, kept: &str, now: i64) -> Result<String, Refused> {
+        let link = self.links.get(kept);
         let link = link.filter(|l| l.open(now));
         link.map(|l| l.login.clone()).ok_or(Refused::NotRecognised)
     }
@@ -120,8 +120,9 @@ impl People {
         secret: &str,
         now: i64,
     ) -> Result<Question, Refused> {
-        let login = self.linked(secret, now)?;
-        self.ask_to_make(with, login, Right::Link(secret.to_owned()), now)
+        let kept = sha256(secret.as_bytes());
+        let login = self.linked(&kept, now)?;
+        self.ask_to_make(with, login, Right::Link(kept), now)
     }
 
     /// The one made there: recorded, and kept; its session begins, since the
@@ -135,18 +136,18 @@ impl People {
         let asked = self.take(question, now)?;
         let Asked::Makes {
             making,
-            by: Right::Link(secret),
+            by: Right::Link(kept),
             login,
             owner,
         } = asked
         else {
             return Err(Refused::NotRecognised);
         };
-        if self.linked(&secret, now)? != login {
+        if self.linked(&kept, now)? != login {
             return Err(Refused::NotRecognised);
         }
         // Used, whatever comes of it.
-        self.links.remove(&sha256(secret.as_bytes()));
+        self.links.remove(&kept);
         self.settle(with, Some(&login))?;
         self.keep_made(with, (&making, answer), (&login, owner), None, now)?;
         self.logins.begin(&login, now).map_err(fault(LOGINS))
