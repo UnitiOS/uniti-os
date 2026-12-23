@@ -11,10 +11,11 @@ export type Told = {
 
 export const NO_ANSWER = "The system did not answer, or something in it failed. Try again.";
 
-/** Too much in a short time: nothing was done, and how long to wait. */
+/** Too much, or too many failures: this was not looked at, and how long to
+ *  wait. What was sent before it may have been done. */
 export const limited = (told: Told): string | undefined =>
-  told.code === "rate_limit" || told.code === "held_back"
-    ? `Nothing was done: ${told.message?.text ?? "too many requests; wait a little"}.`
+  ["rate_limit", "held_back", "slowed"].includes(told.code ?? "")
+    ? `Not tried: ${told.message?.text ?? "too many requests; wait a little"}.`
     : undefined;
 
 /** What a device says that has one already. */

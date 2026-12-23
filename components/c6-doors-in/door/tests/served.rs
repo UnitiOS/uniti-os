@@ -923,18 +923,36 @@ fn flood(times: usize, one: impl Fn() -> (u16, Json)) -> (usize, Option<Json>) {
     (passed, refused.map(|(_, told)| told))
 }
 
+/// A request to act, sent and not waited for.
+fn hung_up(to: SocketAddr, path: &str, body: &str, cookie: &str) {
+    let port = to.port();
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nhost: localhost:{port}\r\norigin: http://localhost:{port}\r\n\
+         content-type: application/json\r\ncontent-length: {}\r\n{cookie}\r\n{body}",
+        body.len()
+    );
+    let mut s = TcpStream::connect(to).expect("connected");
+    s.write_all(request.as_bytes()).expect("sent");
+    drop(s);
+    // Ten a second may be sent.
+    std::thread::sleep(std::time::Duration::from_millis(120));
+}
+
 #[test]
 fn too_much_is_refused_and_told_how_long_to_wait() {
     let Some((to, invitation)) = served("flood") else {
         return;
     };
     let (phone, session) = joined(to, &invitation);
-    let sari = Desk { to, phone, session };
+    let mut sari = Desk { to, phone, session };
     let sari_is = sari.is();
 
-    // Rejected again and again: recording is held back, reading is not.
+    // Rejected again and again: recording is held back, reading is not. Who
+    // does not wait for the answer is counted too.
     let wrong = budi("8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11", r#"{"number": "5"}"#);
-    let (mut rejected, mut slower) = (0, false);
+    let cookie = format!("uniti_{}={}", to.port(), sari.session);
+    (0..30).for_each(|_| hung_up(to, RECORD, &wrong, &format!("cookie: {cookie}\r\n")));
+    let (mut rejected, mut slower) = (30, false);
     let held = loop {
         let (status, told) = sari.say(RECORD, &wrong);
         match (status, told.get("code").and_then(Json::as_text)) {
@@ -951,6 +969,18 @@ fn too_much_is_refused_and_told_how_long_to_wait() {
     let wait: u64 = at(&held, &["wait"]).parse().expect("seconds");
     assert!((590..=601).contains(&wait), "{wait}");
     assert_eq!(sari.is(), sari_is);
+    // Neither her session shown twice nor a new one frees her.
+    let twice = format!("cookie: {cookie}; {cookie}\r\n");
+    hung_up(to, "/api/page", "{}", &twice);
+    hung_up(to, RECORD, &wrong, &twice);
+    assert_eq!(sari.code(RECORD, &wrong), (429, "held_back".into()));
+    let phone = sari.phone;
+    let (_, asked, _) = browser(to, ("/login/ask", "{}"), None, "");
+    let shown = answered(&asked, &phone.show(at(&asked, &["ask"])));
+    let (_, _, session) = browser(to, ("/login/answer", &shown), None, "");
+    let session = session.expect("logged in again");
+    sari = Desk { to, phone, session };
+    assert_eq!(sari.code(RECORD, &wrong), (429, "held_back".into()));
 
     // Her own requests, then those of nobody known; neither holds back the
     // other, and what is refused says when to come again.
@@ -967,6 +997,10 @@ fn too_much_is_refused_and_told_how_long_to_wait() {
     let get = format!("GET /login HTTP/1.1\r\nhost: localhost:{}\r\n", to.port());
     let (status, head, _) = send(to, &format!("{get}connection: close\r\n\r\n"));
     assert!(status == 200 || head.contains("retry-after: 1"), "{head}");
+    // What is refused before any door is counted too.
+    let evil = "GET /health HTTP/1.1\r\nhost: evil.example\r\nconnection: close\r\n\r\n";
+    let refused: Vec<u16> = (0..1200).map(|_| send(to, evil).0).collect();
+    assert!(refused.contains(&401) && refused.contains(&429));
 }
 
 #[test]
@@ -979,13 +1013,16 @@ fn guessing_is_slowed_where_it_comes_from_and_never_locked() {
         let (status, told, _) = browser(to, ("/login/invited", body), None, "");
         (status, at(&told, &["code"]).to_owned())
     };
-    let all: Vec<_> = (0..11).map(|_| guess()).collect();
+    // Who does not wait for the answer is counted too.
+    let body = r#"{"invitation": "guessed"}"#;
+    (0..5).for_each(|_| hung_up(to, "/login/invited", body, ""));
+    let all: Vec<_> = (0..6).map(|_| guess()).collect();
     assert!(
-        all[..10]
+        all[..5]
             .iter()
             .all(|a| *a == (401, "not_recognised".into()))
     );
-    assert_eq!(all[10], (429, "slowed".into()));
+    assert_eq!(all[5], (429, "slowed".into()));
     // After the wait, whoever holds the right one comes in.
     std::thread::sleep(std::time::Duration::from_millis(1100));
     let (phone, session) = joined(to, &invitation);
@@ -995,9 +1032,31 @@ fn guessing_is_slowed_where_it_comes_from_and_never_locked() {
 
 #[test]
 fn who_is_slow_or_sends_too_much_gives_the_place_back() {
-    let Some((to, _)) = served("slow") else {
+    let Some((to, invitation)) = served("slow") else {
         return;
     };
+    // One who is logged in may send much, in their first request too.
+    let (phone, session) = joined(to, &invitation);
+    let sari = Desk { to, phone, session };
+    let long = format!(r#"{{"text": "{}"}}"#, "x".repeat(70_000));
+    let (_, told) = sari.say(RECORD, &budi("8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11", &long));
+    assert_eq!(at(&told, &["outcome"]), "recorded");
+    // Eight who never end what they send keep nobody there from logging in.
+    let part = format!(
+        "POST /login/ask HTTP/1.1\r\nhost: localhost:{0}\r\norigin: http://localhost:{0}\r\n\
+         content-type: application/json\r\ncontent-length: 2\r\n\r\n{{",
+        to.port()
+    );
+    let unended = |_| {
+        let mut s = TcpStream::connect(to).expect("connected");
+        s.write_all(part.as_bytes()).expect("sent");
+        s
+    };
+    let unended: Vec<TcpStream> = (0..8).map(unended).collect();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(browser(to, ("/login/ask", "{}"), None, "").0, 200);
+    drop(unended);
+
     // One who is not known sends little.
     let big = format!(r#"{{"invitation": "{}"}}"#, "x".repeat(70_000));
     let (status, told, _) = browser(to, ("/login/invited", &big), None, "");

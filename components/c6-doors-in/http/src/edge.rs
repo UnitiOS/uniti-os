@@ -55,10 +55,14 @@ impl Edge {
 
     /// A limit is met: the operator's log says so, once a minute (D-220).
     pub fn met(&self, limit: &'static str) {
-        let told = self.limits().tell(limit, self.now());
-        if let Some(line) = told {
-            eprintln!("uniti: {line}");
-        }
+        let told = self.limits().met(limit, self.now());
+        told.iter().for_each(|line| eprintln!("uniti: {line}"));
+    }
+
+    /// How often limits were met since the log said so.
+    pub fn tell(&self) {
+        let due = self.limits().due(self.now());
+        due.iter().for_each(|line| eprintln!("uniti: {line}"));
     }
 
     fn over(&self, of: &Refusal, request: u64) -> Response {
@@ -69,10 +73,17 @@ impl Edge {
 
 /// Who sent a request, as it is counted, and where from.
 #[derive(Clone)]
-struct Sender(Caller, std::net::IpAddr);
+struct Sender(Caller);
 
 /// One of a caller's that is not answered yet.
 struct Inside(Arc<Edge>, Caller);
+
+impl Inside {
+    fn new(edge: &Arc<Edge>, caller: &Caller, asks: Asks) -> Result<Inside, Refusal> {
+        edge.limits().enters(caller, asks, edge.now())?;
+        Ok(Inside(edge.clone(), caller.clone()))
+    }
+}
 
 impl Drop for Inside {
     fn drop(&mut self) {
@@ -154,9 +165,10 @@ pub fn serve(
         .fallback(no_door)
         .method_not_allowed_fallback(no_door)
         .layer(DefaultBodyLimit::max(MOST))
-        .layer(middleware::from_fn_with_state(edge.clone(), counted))
         .layer(middleware::from_fn(guard))
         .layer(middleware::from_fn(move |r, n| one_name(port, r, n)))
+        .layer(middleware::from_fn_with_state(edge.clone(), counted))
+        .layer(middleware::from_fn(dressed))
         .with_state(edge.clone());
     listener.set_nonblocking(true)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -189,12 +201,17 @@ async fn one_name(port: u16, request: Request, next: Next) -> Response {
 }
 
 /// Before any door: the caller is on this machine, and is no page of another
-/// site. After it: what every answer carries.
+/// site.
 async fn guard(request: Request, next: Next) -> Response {
-    let mut response = match refusal(request.method(), request.headers()) {
+    match refusal(request.method(), request.headers()) {
         Some(r) => respond(refused(&r, 0)),
         None => next.run(request).await,
-    };
+    }
+}
+
+/// What every answer carries, whoever gave it.
+async fn dressed(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
     let headers = response.headers_mut();
     let mut set = |name, value| headers.insert(name, HeaderValue::from_static(value));
     set(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
@@ -210,7 +227,8 @@ async fn guard(request: Request, next: Next) -> Response {
     response
 }
 
-/// Every request, of whatever door, is counted before its body is read.
+/// Every request is counted before anything else is asked of it, one that is
+/// refused at once too.
 async fn counted(State(edge): Asked, mut request: Request, next: Next) -> Response {
     let nowhere = Origin(std::net::Ipv4Addr::UNSPECIFIED.into());
     let Origin(from) = *request.extensions().get().unwrap_or(&nowhere);
@@ -225,7 +243,7 @@ async fn counted(State(edge): Asked, mut request: Request, next: Next) -> Respon
     if let Err(over) = asked {
         return edge.over(&over, 0);
     }
-    request.extensions_mut().insert(Sender(caller, from));
+    request.extensions_mut().insert(Sender(caller));
     next.run(request).await
 }
 
@@ -409,14 +427,14 @@ async fn out(State(edge): Asked, request: Request) -> Response {
 }
 
 /// The body, whole and in time.
-async fn whole(request: Request) -> Result<Bytes, Refusal> {
+async fn whole(request: Request, within: Duration) -> Result<Bytes, Refusal> {
     let refused = |code, why: &str| {
         Err(Refusal {
             code,
             why: why.into(),
         })
     };
-    match timeout(connection::BODY, Bytes::from_request(request, &())).await {
+    match timeout(within, Bytes::from_request(request, &())).await {
         Ok(Ok(body)) => Ok(body),
         Ok(Err(e)) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => refused(
             Code::TooLarge,
@@ -428,8 +446,52 @@ async fn whole(request: Request) -> Result<Bytes, Refusal> {
 }
 
 /// One request at a time goes behind the doors, off the network's thread:
-/// the kernel has one writer, and its disk is waited for. `broken`: what is
-/// told where it was broken off.
+/// the kernel has one writer, and its disk is waited for. `None` after a
+/// panic there: nothing behind the doors is trusted any more, and every
+/// request is a fault until the program is started again.
+///
+/// **What is done there is done whether the caller waits or not**, so what is
+/// counted and logged of it is done there too.
+async fn in_line<T: Send + 'static>(
+    edge: &Arc<Edge>,
+    inside: Inside,
+    ask: impl FnOnce(&Edge, &mut Behind) -> T + Send + 'static,
+) -> Result<Option<T>, Refusal> {
+    edge.limits().queues()?;
+    let queued = Queued(edge.clone());
+    let edge = edge.clone();
+    let asked = tokio::task::spawn_blocking(move || {
+        let _counted = (inside, queued);
+        let mut behind = edge.behind.lock().ok()?;
+        Some(ask(&edge, &mut behind))
+    });
+    Ok(asked.await.ok().flatten())
+}
+
+/// Who shows sessions that are not known here yet: asked of identity first,
+/// so that nobody is counted as a stranger, or as another. The session they
+/// go on with, and whether it is a new one.
+async fn known(
+    edge: &Arc<Edge>,
+    caller: &Caller,
+    shown: &Shown,
+) -> Result<Option<(String, String, bool)>, Refusal> {
+    let inside = Inside::new(edge, caller, Asks::default())?;
+    let shown = shown.clone();
+    let found = in_line(edge, inside, move |_, b| b.whose(&shown)).await?;
+    let Some((person, session, renewed)) = found.flatten() else {
+        return Ok(None);
+    };
+    let mut limits = edge.limits();
+    let both = [Some(&session), renewed.as_ref()];
+    limits.learn(both.into_iter().flatten(), Some(&person));
+    limits.asked(&Caller::Person(person.clone()), edge.now())?;
+    let new = renewed.is_some();
+    Ok(Some((person, renewed.unwrap_or(session), new)))
+}
+
+/// One request, to those behind the doors. `broken`: what is told where it
+/// was broken off.
 async fn behind<F>(
     edge: Arc<Edge>,
     asks: Asks,
@@ -442,49 +504,66 @@ where
 {
     let n = edge.requests.fetch_add(1, Ordering::Relaxed) + 1;
     // Every request passes [`counted`] first.
-    let Some(Sender(caller, from)) = request.extensions().get().cloned() else {
+    let Some(Sender(mut caller)) = request.extensions().get().cloned() else {
         return respond(broken(n).0);
     };
-    let entered = edge.limits().enters((&caller, from), asks, edge.now());
-    if let Err(over) = entered {
-        return edge.over(&over, n);
+    let mut shown = session::shown(&edge.cookie, request.headers());
+    let mut renewed = None;
+    if matches!(caller, Caller::Origin(_)) && !shown.sessions.is_empty() {
+        match known(&edge, &caller, &shown).await {
+            Ok(Some((person, session, new))) => {
+                caller = Caller::Person(person);
+                renewed = new.then(|| Session::Is(session.clone()));
+                shown.sessions = vec![session];
+            }
+            Ok(None) => {}
+            Err(over) => return edge.over(&over, n),
+        }
     }
-    let inside = Inside(edge.clone(), caller.clone());
-    if !matches!(caller, Caller::Person(_)) {
+    // One who is known holds a place while they send, which may be much; of
+    // strangers at one address, none keeps the others waiting by sending
+    // slowly.
+    let sent = if matches!(caller, Caller::Person(_)) {
+        match Inside::new(&edge, &caller, asks) {
+            Ok(inside) => whole(request, connection::BODY).await.map(|b| (inside, b)),
+            Err(over) => return edge.over(&over, n),
+        }
+    } else {
         DefaultBodyLimit::max(MOST_UNKNOWN).apply(&mut request);
-    }
-    let shown = session::shown(&edge.cookie, request.headers());
-    let sessions = shown.sessions.clone();
-    let body = match whole(request).await {
-        Ok(body) => body,
+        match whole(request, connection::BODY_UNKNOWN).await {
+            Ok(body) => match Inside::new(&edge, &caller, asks) {
+                Ok(inside) => Ok((inside, body)),
+                Err(over) => return edge.over(&over, n),
+            },
+            Err(r) => Err(r),
+        }
+    };
+    let (inside, body) = match sent {
+        Ok(sent) => sent,
         Err(r) => return respond(refused(&r, n)),
     };
-    let queued = edge.limits().queues();
-    let queued = match queued {
-        Ok(()) => Queued(edge.clone()),
-        Err(over) => return edge.over(&over, n),
-    };
-    let of = edge.clone();
-    let asked = tokio::task::spawn_blocking(move || {
-        // Counted until it is answered, whether the caller waits or not.
-        let _counted = (inside, queued);
-        // After a panic behind the doors nothing there is trusted any more:
-        // every request is a fault until the program is started again.
-        let mut behind = of.behind.lock().ok()?;
-        Some(ask(&mut behind, &shown, &body, n))
+    let asked = in_line(&edge, inside, move |edge, b| {
+        let reply = ask(b, &shown, &body, n);
+        count(edge, &reply, asks, caller, &shown.sessions);
+        if let Some(failed) = reply.answered.1 {
+            eprintln!("uniti: request {n}: {failed}");
+        }
+        reply
     });
     let reply = match asked.await {
         Ok(Some(reply)) => reply,
-        _ => broken(n).into(),
+        Ok(None) => {
+            let answered = broken(n);
+            if let Some(failed) = answered.1 {
+                eprintln!("uniti: request {n}: {failed}");
+            }
+            answered.into()
+        }
+        Err(over) => return edge.over(&over, n),
     };
-    count(&edge, &reply, asks, (caller, from), &sessions);
-    let (answer, failed) = reply.answered;
-    if let Some(failed) = failed {
-        eprintln!("uniti: request {n}: {failed}");
-    }
-    let mut response = respond(answer);
-    let kept = reply.session.and_then(|s| session::kept(&edge.cookie, &s));
-    if let Some(kept) = kept {
+    let mut response = respond(reply.answered.0);
+    let kept = reply.session.or(renewed);
+    if let Some(kept) = kept.and_then(|s| session::kept(&edge.cookie, &s)) {
         response.headers_mut().insert(header::SET_COOKIE, kept);
     }
     response
@@ -492,13 +571,7 @@ where
 
 /// What an answer adds to the counts: whose the sessions are, what was not
 /// recognised, and what the write gate rejected.
-fn count(
-    edge: &Edge,
-    reply: &Reply,
-    asks: Asks,
-    (caller, from): (Caller, std::net::IpAddr),
-    sessions: &[String],
-) {
+fn count(edge: &Edge, reply: &Reply, asks: Asks, caller: Caller, sessions: &[String]) {
     let now = edge.now();
     let mut limits = edge.limits();
     let caller = match &reply.who {
@@ -520,7 +593,7 @@ fn count(
     let ((status, told), _) = &reply.answered;
     // A session that is none is no passkey that failed.
     if asks.proves && reply.who != Who::Nobody && *status == Code::NotRecognised.status() {
-        limits.failed(from, now);
+        limits.failed(&caller, now);
     }
     if doors_in_shape::rejected(told) {
         limits.rejected(&caller, now);

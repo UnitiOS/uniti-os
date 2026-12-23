@@ -244,6 +244,33 @@ impl Behind {
         (&mut o.people, with)
     }
 
+    /// Whose the sessions shown are, and by which of them. A page of another
+    /// port of this machine can put a cookie of the same name beside ours: it
+    /// is passed over, unless it is a session too; then it is not known who
+    /// is meant.
+    fn recognise(
+        &mut self,
+        shown: &session::Shown,
+    ) -> Result<(door_1::Recognised, String), Refused> {
+        let now = self.now();
+        let mut found = Err(Refused::NotRecognised);
+        for value in &shown.sessions {
+            match (door_1::recognise(&mut self.0.people, value, now), &found) {
+                (Err(Refused::NotRecognised), _) => {}
+                (Ok(_), Ok(_)) => return Err(Refused::NotRecognised),
+                (Ok(who), _) => found = Ok((who, value.clone())),
+                (Err(why), _) => found = Err(why),
+            }
+        }
+        found
+    }
+
+    /// The person, their session, and the new value of it, if any.
+    pub fn whose(&mut self, shown: &session::Shown) -> Option<(String, String, Option<String>)> {
+        let (who, session) = self.recognise(shown).ok()?;
+        Some((who.person.as_str().to_owned(), session, who.renewed))
+    }
+
     /// One door for a person: who comes first, then what they ask.
     pub fn person(
         &mut self,
@@ -251,23 +278,7 @@ impl Behind {
         request: u64,
         ask: impl FnOnce(&mut Behind, &Id) -> Answered,
     ) -> Reply {
-        let now = self.now();
-        // A page of another port of this machine can put a cookie of the same
-        // name beside ours: it is passed over, unless it is a session too;
-        // then it is not known who is meant.
-        let mut found = Err(Refused::NotRecognised);
-        for value in &shown.sessions {
-            match (door_1::recognise(&mut self.0.people, value, now), &found) {
-                (Err(Refused::NotRecognised), _) => {}
-                (Ok(_), Ok(_)) => {
-                    found = Err(Refused::NotRecognised);
-                    break;
-                }
-                (Ok(who), _) => found = Ok((who, value)),
-                (Err(why), _) => found = Err(why),
-            }
-        }
-        let (who, session) = match found {
+        let (who, session) = match self.recognise(shown) {
             Ok(found) => found,
             Err(why) => {
                 let who = match why {
@@ -290,7 +301,7 @@ impl Behind {
         Reply {
             answered,
             session: who.renewed.map(Session::Is),
-            who: Who::Person(who.person.as_str().to_owned(), session.clone()),
+            who: Who::Person(who.person.as_str().to_owned(), session),
         }
     }
 

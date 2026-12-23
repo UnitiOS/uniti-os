@@ -11,8 +11,6 @@ let question: Told | undefined;
 
 function why(told: Told): string {
   switch (told.code) {
-    case "slowed":
-      return `This did not work too many times in a row: ${told.message?.text ?? "wait a little"}.`;
     case "not_recognised":
       return "This is not a passkey of yours, or it took too long. No passkey was added.";
     case "recording_unknown":
