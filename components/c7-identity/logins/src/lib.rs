@@ -43,7 +43,7 @@ const LONGEST_WAIT: i64 = 15 * MINUTE;
 const LATE: i64 = MINUTE;
 
 /// The form of the file (B-18); one of another form is not opened.
-const FORM: i64 = 2;
+const FORM: i64 = 3;
 
 const TABLES: &str = "
 CREATE TABLE IF NOT EXISTS login (
@@ -61,7 +61,12 @@ CREATE TABLE IF NOT EXISTS invitation (
 CREATE TABLE IF NOT EXISTS passkey (
     handle TEXT PRIMARY KEY, login TEXT NOT NULL REFERENCES login(id), owner TEXT NOT NULL UNIQUE,
     credential TEXT NOT NULL UNIQUE, key TEXT NOT NULL,
-    request_key TEXT NOT NULL, invitation TEXT, live INTEGER NOT NULL DEFAULT 0
+    request_key TEXT NOT NULL, invitation TEXT, live INTEGER NOT NULL DEFAULT 0,
+    entity TEXT NOT NULL UNIQUE, made INTEGER NOT NULL, used INTEGER NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS revoking (
+    handle TEXT PRIMARY KEY REFERENCES passkey(handle) ON DELETE CASCADE,
+    request_key TEXT NOT NULL, actor TEXT NOT NULL, reason TEXT
 ) STRICT;
 CREATE TABLE IF NOT EXISTS session (
     id INTEGER PRIMARY KEY, login TEXT NOT NULL REFERENCES login(id),
@@ -98,6 +103,34 @@ pub struct Waiting {
     /// Under which it is submitted, again after a crash.
     pub request_key: String,
     pub invitation: Option<String>,
+    /// Its own entity in the kernel.
+    pub entity: String,
+    pub made: i64,
+}
+
+/// A passkey that logs in, as its person tells it from their others: a
+/// device's name is never kept (D-343).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Held {
+    pub handle: String,
+    pub entity: String,
+    pub made: i64,
+    /// When it was last shown.
+    pub used: i64,
+}
+
+/// A passkey whose revoking is confirmed, and not yet known to be recorded:
+/// it opens nothing meanwhile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Revoking {
+    pub handle: String,
+    pub login: String,
+    pub entity: String,
+    /// Under which it is submitted, again after a crash.
+    pub request_key: String,
+    /// Who confirmed it, and why.
+    pub actor: String,
+    pub reason: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -195,13 +228,13 @@ impl Logins {
     }
 
     /// `None`: no such invitation, one used, one past its 72 hours, or one
-    /// for a login that has a passkey already — never said which. *Not yet:*
-    /// revoking the passkeys lost, which a new invitation then replaces;
-    /// until it is there, a link opens no login in use.
+    /// for a login that has a passkey — never said which. Inviting one again
+    /// revokes those they had; so no link opens a login in use.
     pub fn invited(&self, secret: &str, now: i64) -> Result<Option<Invited>> {
         let find = "SELECT login, entity FROM invitation i
                     WHERE secret = ?1 AND used = 0 AND abs(?2 - made) < ?3
-                    AND NOT EXISTS (SELECT 1 FROM passkey WHERE login = i.login AND live = 1)";
+                    AND NOT EXISTS (SELECT 1 FROM passkey p WHERE login = i.login AND live = 1
+                        AND NOT EXISTS (SELECT 1 FROM revoking WHERE handle = p.handle))";
         let of = params![fingerprint(secret), now, INVITATION];
         let found = self.0.query_row(find, of, |r| {
             Ok(Invited {
@@ -226,8 +259,9 @@ impl Logins {
     /// carried out, not lost (D-344).
     pub fn wait(&mut self, of: &Waiting) -> Result<()> {
         let keep =
-            "INSERT INTO passkey (handle, login, owner, credential, key, request_key, invitation)
-                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
+            "INSERT INTO passkey (handle, login, owner, credential, key, request_key, invitation,
+                                  entity, made, used)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)";
         let Waiting {
             handle,
             login,
@@ -236,6 +270,8 @@ impl Logins {
             key,
             request_key,
             invitation,
+            entity,
+            made,
         } = of;
         let of = params![
             handle,
@@ -244,14 +280,16 @@ impl Logins {
             credential,
             key,
             request_key,
-            invitation
+            invitation,
+            entity,
+            made
         ];
         self.0.execute(keep, of).map(|_| ())
     }
 
     pub fn waiting(&self) -> Result<Vec<Waiting>> {
         let mut find = self.0.prepare(
-            "SELECT handle, login, owner, credential, key, request_key, invitation
+            "SELECT handle, login, owner, credential, key, request_key, invitation, entity, made
              FROM passkey WHERE live = 0 ORDER BY rowid",
         )?;
         let read = |r: &Row<'_>| {
@@ -263,6 +301,8 @@ impl Logins {
                 key: r.get(4)?,
                 request_key: r.get(5)?,
                 invitation: r.get(6)?,
+                entity: r.get(7)?,
+                made: r.get(8)?,
             })
         };
         find.query_map([], read)?.collect()
@@ -285,9 +325,81 @@ impl Logins {
         self.0.execute(forget, [handle]).map(|_| ())
     }
 
+    /// The passkeys a login logs in with, in the order they were made.
+    pub fn held(&self, login: &str) -> Result<Vec<Held>> {
+        let find = "SELECT handle, entity, made, used FROM passkey WHERE login = ?1 AND live = 1
+                    AND handle NOT IN (SELECT handle FROM revoking) ORDER BY rowid";
+        let mut find = self.0.prepare(find)?;
+        let read = |r: &Row<'_>| {
+            Ok(Held {
+                handle: r.get(0)?,
+                entity: r.get(1)?,
+                made: r.get(2)?,
+                used: r.get(3)?,
+            })
+        };
+        find.query_map([login], read)?.collect()
+    }
+
+    /// Whose passkey an entity of the kernel is; `None` also of one revoked.
+    pub fn holder(&self, passkey: &str) -> Result<Option<String>> {
+        let find = "SELECT login FROM passkey WHERE entity = ?1 AND live = 1";
+        let found = self.0.query_row(find, [passkey], |r| r.get(0));
+        found.optional()
+    }
+
+    /// Before their revoking is submitted, all or none (D-344): from now on
+    /// they open nothing.
+    pub fn revoke(&mut self, all: &[Revoking]) -> Result<()> {
+        let keep = "INSERT INTO revoking (handle, request_key, actor, reason)
+                    VALUES (?1, ?2, ?3, ?4)";
+        let tx = self.0.transaction()?;
+        for of in all {
+            let of = params![of.handle, of.request_key, of.actor, of.reason];
+            tx.execute(keep, of)?;
+        }
+        tx.commit()
+    }
+
+    pub fn revoking(&self) -> Result<Vec<Revoking>> {
+        let mut find = self.0.prepare(
+            "SELECT handle, login, entity, r.request_key, actor, reason
+             FROM revoking r JOIN passkey USING (handle) ORDER BY r.rowid",
+        )?;
+        let read = |r: &Row<'_>| {
+            Ok(Revoking {
+                handle: r.get(0)?,
+                login: r.get(1)?,
+                entity: r.get(2)?,
+                request_key: r.get(3)?,
+                actor: r.get(4)?,
+                reason: r.get(5)?,
+            })
+        };
+        find.query_map([], read)?.collect()
+    }
+
+    /// Its revoking is recorded: nothing is kept of it, and **every session
+    /// of its login ends**, since a session does not outlive the device lost
+    /// it began on. Twice changes nothing.
+    pub fn revoked(&mut self, handle: &str) -> Result<()> {
+        let all = self.0.transaction()?;
+        let end = "DELETE FROM session WHERE login = (SELECT login FROM passkey WHERE handle = ?1)";
+        all.execute(end, [handle])?;
+        all.execute("DELETE FROM passkey WHERE handle = ?1", [handle])?;
+        all.commit()
+    }
+
+    /// Its revoking was refused: it logs in as before.
+    pub fn stays(&mut self, handle: &str) -> Result<()> {
+        let stays = "DELETE FROM revoking WHERE handle = ?1";
+        self.0.execute(stays, [handle]).map(|_| ())
+    }
+
     /// The passkeys of a login, as devices name them.
     pub fn credentials(&self, login: &str) -> Result<Vec<String>> {
-        let find = "SELECT credential FROM passkey WHERE login = ?1 AND live = 1";
+        let find = "SELECT credential FROM passkey WHERE login = ?1 AND live = 1
+                    AND handle NOT IN (SELECT handle FROM revoking)";
         let mut find = self.0.prepare(find)?;
         find.query_map([login], |r| r.get(0))?.collect()
     }
@@ -302,15 +414,18 @@ impl Logins {
 
     /// The key kept of a passkey that logs in.
     pub fn key(&self, owner: &str, credential: &str) -> Result<Option<String>> {
-        let find = "SELECT key FROM passkey WHERE owner = ?1 AND credential = ?2 AND live = 1";
+        let find = "SELECT key FROM passkey WHERE owner = ?1 AND credential = ?2 AND live = 1
+                    AND handle NOT IN (SELECT handle FROM revoking)";
         let found = self.0.query_row(find, [owner, credential], |r| r.get(0));
         found.optional()
     }
 
-    /// What its use changed of it.
-    pub fn used(&mut self, credential: &str, key: &str) -> Result<()> {
-        let keep = "UPDATE passkey SET key = ?2 WHERE credential = ?1";
-        self.0.execute(keep, [credential, key]).map(|_| ())
+    /// It was shown, at `now`; `key`: what that changed of it, if anything.
+    pub fn used(&mut self, credential: &str, key: Option<&str>, now: i64) -> Result<()> {
+        let keep = "UPDATE passkey SET key = coalesce(?2, key), used = ?3 WHERE credential = ?1";
+        self.0
+            .execute(keep, params![credential, key, now])
+            .map(|_| ())
     }
 
     /// The seconds a login still waits after failed passkeys: never locked,
@@ -439,6 +554,8 @@ mod tests {
             key: "{}".into(),
             request_key: format!("key {n}"),
             invitation: invitation.map(Into::into),
+            entity: format!("entity {n}"),
+            made: 0,
         }
     }
 
@@ -492,6 +609,49 @@ mod tests {
         assert!(open(&l, &one) && open(&l, &other));
         l.live("handle 1").expect("live");
         assert!(!open(&l, &one) && !open(&l, &other));
+    }
+
+    #[test]
+    fn a_passkey_revoked_opens_nothing_and_ends_every_session() {
+        let (mut l, sari) = logins("revoked");
+        for n in ["1", "2"] {
+            l.wait(&passkey(&sari, n, None)).expect("kept");
+            l.live(&format!("handle {n}")).expect("live");
+        }
+        l.used("credential 2", None, 70).expect("kept");
+        let held = |l: &Logins| -> Vec<(String, i64)> {
+            let all = l.held(&sari).expect("read").into_iter();
+            all.map(|h| (h.entity, h.used)).collect()
+        };
+        assert_eq!(held(&l), [("entity 1".into(), 0), ("entity 2".into(), 70)]);
+        let session = l.begin(&sari, 0).expect("a session");
+        let invited = l.invite(&sari, "invitation 1", 0).expect("invited");
+
+        let of = Revoking {
+            handle: "handle 1".into(),
+            login: sari.clone(),
+            entity: "entity 1".into(),
+            request_key: "key".into(),
+            actor: "sari".into(),
+            reason: None,
+        };
+        // Not known to be recorded: it opens nothing already, and is not lost.
+        l.revoke(std::slice::from_ref(&of)).expect("kept");
+        assert_eq!(l.revoking(), Ok(vec![of.clone()]));
+        assert_eq!(l.key("owner 1", "credential 1"), Ok(None));
+        assert_eq!(held(&l), [("entity 2".into(), 70)]);
+        l.stays("handle 1").expect("refused");
+        assert_eq!(l.key("owner 1", "credential 1"), Ok(Some("{}".into())));
+        assert!(l.session(&session, 1).expect("read").is_some());
+
+        l.revoke(&[of]).expect("kept");
+        for _ in 0..2 {
+            l.revoked("handle 1").expect("carried out");
+        }
+        assert_eq!((l.revoking(), l.owner("owner 1")), (Ok(vec![]), Ok(None)));
+        assert_eq!(l.holder("entity 1"), Ok(None));
+        assert_eq!(l.session(&session, 1), Ok(None));
+        assert_eq!(l.invited(&invited, 1), Ok(None), "one is left");
     }
 
     #[test]

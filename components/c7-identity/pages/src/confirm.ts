@@ -3,7 +3,7 @@
  *  their passkey, bound to what was shown. It asks for nothing else, and what
  *  it shows is only ever text. */
 
-import { device, NO_ANSWER, old, part, press, tell, type Told } from "./passkey";
+import { device, NO_ANSWER, old, part, press, tell, type Told, when } from "./passkey";
 
 type Words = { text: string; language?: string };
 
@@ -13,12 +13,16 @@ type Shown = Told & {
   act?: Words;
   definition?: Words;
   parts?: { label: Words; concept: Words; name: string; id: string }[];
-  in_use?: boolean;
+  /** How many passkeys end with it, and of the one revoked, which. */
+  revokes?: string;
+  passkey?: { made: string; last: boolean };
+  /** It is about the person who confirms. */
+  own?: boolean;
   reason?: string;
   shown?: string;
 };
 
-type Done = Told & { invitation?: string; reasons?: { name: string; message?: Words }[] };
+type Done = Told & { invitation?: string; partly?: boolean; reasons?: { name: string; message?: Words }[] };
 
 const act = new URLSearchParams(location.hash.slice(1)).get("act") ?? "";
 let seen: Shown = {};
@@ -56,7 +60,7 @@ function why(told: Told): string {
     case "not_recognised":
       return "This is not a passkey of the person logged in here. Nothing was done.";
     case "closed":
-      return "There is nothing to confirm here: it was confirmed already, is too old, or was asked for by someone else. If you confirmed an invitation and have no link of it, invite the person again.";
+      return "There is nothing to confirm here: it was confirmed already, is too old, was asked for by someone else, or is about a passkey that is revoked. If you confirmed an invitation and have no link of it, invite the person again.";
     case "confirmation_closed":
       return "A part of this is closed to you, so you cannot confirm it. Nothing was done.";
     case "recording_unknown":
@@ -88,6 +92,24 @@ function nothing(told: Told): void {
   part("none").focus();
 }
 
+/** What ends with the act, said before it is confirmed. */
+function ending(of: Shown): string {
+  const whom = of.parts?.[0]?.name ?? "this person";
+  if (of.passkey) {
+    if (of.own) {
+      const then = of.passkey.last
+        ? "It is your only passkey: you can log in again only if an administrator invites you again."
+        : "You log in again with another passkey.";
+      return `This passkey stops working, and you are logged out everywhere, here too. ${then}`;
+    }
+    const then = of.passkey.last ? ` It is the only passkey ${whom} has: to let them in again, invite them again.` : "";
+    return `This passkey stops working, and ${whom} is logged out everywhere.${then}`;
+  }
+  if (!of.revokes || of.revokes === "0") return "";
+  const all = of.revokes === "1" ? "a passkey, which stops" : `${of.revokes} passkeys, which stop`;
+  return `${whom} has ${all} working when you confirm: they are logged out everywhere, and come in only with the new link. Do this if ${whom} lost their passkeys.`;
+}
+
 /** Shows what stands there now: whether it can be confirmed, and what to say
  *  where it cannot. */
 async function show(): Promise<{ open: boolean; words?: string }> {
@@ -108,13 +130,18 @@ async function show(): Promise<{ open: boolean; words?: string }> {
   say(part("means"), told.definition);
   part("parts").replaceChildren();
   for (const p of told.parts ?? []) row(p.label, p.name, p.concept, p.id);
+  if (told.passkey) row({ text: "Passkey" }, `Made ${when(told.passkey.made)}`);
   if (told.reason) row({ text: "Reason" }, told.reason);
   row({ text: "Confirmed by" }, `${told.person ?? ""}, who is logged in here`);
   document.title = `Confirm: ${told.act?.text ?? ""} — Uniti OS`;
-  if (!told.in_use) return { open: true };
-  cannot();
-  const words = `${told.parts?.[0]?.name ?? "This person"} has a passkey, and logs in with it. To invite someone again who lost theirs is not possible yet.`;
-  return { open: false, words };
+  // Nobody invites themselves again: who confirms has a passkey.
+  if (told.own && !told.passkey) {
+    cannot();
+    part("add-one").hidden = false;
+    return { open: false, words: "You log in here already. To make another passkey, add it with the one you have." };
+  }
+  part("ends").textContent = ending(told);
+  return { open: true };
 }
 
 async function confirm(): Promise<string | undefined> {
@@ -146,6 +173,9 @@ async function confirm(): Promise<string | undefined> {
       say(p, r.message ?? { text: `Refused by the rule ${r.name}.` });
       part("reasons").append(p);
     }
+    if ((told as Done).partly) {
+      return "The invitation is recorded, but it has no link, and nobody can use it: the passkeys this person has could not be revoked.";
+    }
     return "Nothing was done.";
   }
   return why(told);
@@ -155,6 +185,9 @@ function finish(told: Done): void {
   part("act").hidden = true;
   part("done").hidden = false;
   part("is-done").textContent = `Done: ${seen.act?.text ?? ""}`;
+  if (seen.passkey) {
+    part("after").textContent = seen.own ? "The passkey is revoked. You are logged out everywhere." : "The passkey is revoked, and its holder is logged out everywhere.";
+  }
   if (told.invitation !== undefined) {
     part("hand-over").hidden = false;
     const whom = seen.parts?.[0]?.name ?? "the person invited";

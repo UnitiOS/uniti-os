@@ -56,6 +56,8 @@ fn opened(name: &str, port: u16) -> Option<(Opened, String)> {
         style: b"b{}".into(),
         confirm_page: b"<!doctype html>confirm".into(),
         confirm_script: b"2".into(),
+        passkeys_page: b"<!doctype html>passkeys".into(),
+        passkeys_script: b"3".into(),
     };
     let mut people = identity::start::open(&at, &address, pages).expect("the logins");
     let founding = door_13::Founding {
@@ -451,6 +453,53 @@ impl Desk {
         asked
     }
 
+    /// Who is logged in.
+    fn is(&self) -> String {
+        let (_, page) = self.say("/api/page", "{}");
+        at(&page, &["frame", "reader", "entity"]).to_owned()
+    }
+
+    fn passkeys(&self) -> Vec<String> {
+        let (status, told) = self.say("/passkeys/list", "{}");
+        assert_eq!(status, 200, "{told:?}");
+        let Some(Json::List(all)) = told.get("of") else {
+            panic!("{told:?}");
+        };
+        all.iter().map(|p| at(p, &["id"]).to_owned()).collect()
+    }
+
+    /// The question to make another, once this device is shown.
+    fn may_add(&self) -> Json {
+        let (_, asked) = self.say("/passkeys/ask", "{}");
+        let answer = answered(&asked, &self.phone.show(at(&asked, &["ask"])));
+        let (status, asked) = self.say("/passkeys/shown", &answer);
+        assert_eq!(status, 200, "{asked:?}");
+        asked
+    }
+
+    fn to_revoke(&self, key: u8, passkey: &str) -> String {
+        let body = format!(
+            r#"{{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c{key:02}",
+                "entities": {{"passkey": [{{"id": "{passkey}", "given": {{}}}}]}}}}"#
+        );
+        let (status, told) = self.say(REVOKE, &body);
+        assert_eq!(status, 200, "{told:?}");
+        let act = at(&told, &["link"]).strip_prefix("/confirm#act=");
+        act.expect("its own page").to_owned()
+    }
+
+    fn shown(&self, act: &str) -> Json {
+        let (status, page) = self.say("/confirm/show", &format!(r#"{{"act": "{act}"}}"#));
+        assert_eq!(status, 200, "{page:?}");
+        page
+    }
+
+    fn logs_in(&self, device: &Device) -> Option<String> {
+        let (_, asked, _) = browser(self.to, ("/login/ask", "{}"), None, "");
+        let answer = answered(&asked, &device.show(at(&asked, &["ask"])));
+        browser(self.to, ("/login/answer", &answer), None, "").2
+    }
+
     fn confirms(&self, act: &str) -> (u16, Json) {
         let asked = self.asked(act);
         let answer = answered(&asked, &self.phone.show(at(&asked, &["ask"])));
@@ -459,6 +508,19 @@ impl Desk {
 }
 
 const CONFIRM: &str = "/api/confirm/uniti-base/system/invite";
+const REVOKE: &str = "/api/confirm/uniti-base/system/revoke_passkey";
+
+/// One invited makes a passkey with their link, and is logged in.
+fn comes_in(to: SocketAddr, mut phone: Device, invitation: &str, name: &str) -> Desk {
+    let shown = format!(r#"{{"invitation": "{invitation}"}}"#);
+    let (_, asked, _) = browser(to, ("/login/invited", &shown), None, "");
+    assert!(at(&asked, &["ask"]).contains(name), "{asked:?}");
+    let made = answered(&asked, &phone.make(at(&asked, &["ask"])));
+    let (status, _, session) = browser(to, ("/login/register", &made), None, "");
+    assert_eq!(status, 200);
+    let session = session.expect("a session");
+    Desk { to, phone, session }
+}
 
 fn invite(key: u8, person: &str, more: &str) -> String {
     format!(
@@ -531,43 +593,20 @@ fn a_second_person_is_invited_on_the_confirmation_page_and_comes_in() {
     // Budi makes his passkey, and is himself; not Sari, nor an
     // administrator: what awaits her is not there for him, and what he
     // confirms the rule refuses.
-    let mut his = Device::new(3, &sari.phone.origin);
-    let shown = format!(r#"{{"invitation": "{}"}}"#, at(&told, &["invitation"]));
-    let (_, asked, _) = browser(to, ("/login/invited", &shown), None, "");
-    assert!(at(&asked, &["ask"]).contains("Budi"), "{asked:?}");
-    let made = answered(&asked, &his.make(at(&asked, &["ask"])));
-    let (status, _, session) = browser(to, ("/login/register", &made), None, "");
-    let session = session.expect("a session");
-    let budis = Desk {
-        to,
-        phone: his,
-        session,
-    };
-    assert_eq!(status, 200);
+    let his = Device::new(3, &sari.phone.origin);
+    let budis = comes_in(to, his, at(&told, &["invitation"]), "Budi");
     let (_, page) = budis.say("/api/page", "{}");
     assert_eq!(at(&page, &["frame", "reader", "entity"]), budi);
-    // Nobody is invited into a login in use.
     let hers = sari.to_invite(25, &budi);
-    let (_, page) = sari.say("/confirm/show", &format!(r#"{{"act": "{hers}"}}"#));
-    assert_eq!(page.get("in_use"), Some(&Json::YesNo(true)), "{page:?}");
-    let shown = at(&page, &["shown"]);
-    let ask = format!(r#"{{"act": "{hers}", "shown": "{shown}"}}"#);
-    assert_eq!(sari.code("/confirm/ask", &ask), changed);
     let show = format!(r#"{{"act": "{hers}"}}"#);
     assert_eq!(budis.code("/confirm/show", &show), gone);
-    // Budi may not see who can log in, and is not told that Sari can: the
-    // rule refuses him as it would for anyone.
-    let me = at(
-        &sari.say("/api/page", "{}").1,
-        &["frame", "reader", "entity"],
-    )
-    .to_owned();
+    // Budi may not see who can log in, so he confirms nothing that could end
+    // it; and is not told whether Sari can.
+    let me = sari.is();
     let act = budis.to_invite(29, &me);
-    let (_, page) = budis.say("/confirm/show", &format!(r#"{{"act": "{act}"}}"#));
-    assert_eq!(page.get("in_use"), Some(&Json::YesNo(false)), "{page:?}");
-    let (_, told) = budis.confirms(&act);
-    assert_eq!(at(&told, &["outcome"]), "rejected", "{told:?}");
-    assert!(told.get("invitation").is_none());
+    let show = format!(r#"{{"act": "{act}"}}"#);
+    let closed = (403, "confirmation_closed".to_owned());
+    assert_eq!(budis.code("/confirm/show", &show), closed);
 
     // Under the key of an action already recorded, whose answer is not taken
     // for this act's: Rina is no member, and no link is made for her.
@@ -590,9 +629,113 @@ fn a_second_person_is_invited_on_the_confirmation_page_and_comes_in() {
     let (_, told) = budis.say("/api/action/uniti-base/system/change_person", &named);
     assert_eq!(at(&told, &["outcome"]), "recorded", "{told:?}");
     let act = budis.to_invite(27, &rina);
+    let show = format!(r#"{{"act": "{act}"}}"#);
+    assert_eq!(budis.code("/confirm/show", &show), closed);
+}
+
+#[test]
+fn a_passkey_is_added_with_one_there_is_and_the_lost_are_revoked() {
+    let Some((to, invitation)) = served("passkeys") else {
+        return;
+    };
+    let (phone, session) = joined(to, &invitation);
+    let sari = Desk { to, phone, session };
+    let me = sari.is();
+    let budi = sari.records(41, "Budi");
+    let all = r#"{"page": {"model": "uniti-base/system/Organisation"}}"#;
+    let (_, page) = sari.say("/api/page", all);
+    let organisation = at(&page, &["regions", "rows", "0", "entity"]).to_owned();
+    let member = format!(
+        r#"{{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c42", "entities": {{
+            "organisation": [{{"id": "{organisation}"}}], "person": [{{"id": "{budi}"}}]}}}}"#
+    );
+    sari.say("/api/action/uniti-base/permissions/add_member", &member);
+    let act = sari.to_invite(43, &budi);
+    assert_eq!(at(&sari.shown(&act), &["revokes"]), "0");
+    let (_, told) = sari.confirms(&act);
+    let his = Device::new(3, &sari.phone.origin);
+    let mut budis = comes_in(to, his, at(&told, &["invitation"]), "Budi");
+    let nobody = (401, "not_recognised".to_owned());
+
+    // Another is made only by one of his own, shown at that moment: not by
+    // Sari's, nor by one asked for at the login page.
+    let (_, asked) = budis.say("/passkeys/ask", "{}");
+    let answer = answered(&asked, &sari.phone.show(at(&asked, &["ask"])));
+    assert_eq!(budis.code("/passkeys/shown", &answer), nobody);
+    let (_, asked, _) = browser(to, ("/login/ask", "{}"), None, "");
+    let answer = answered(&asked, &budis.phone.show(at(&asked, &["ask"])));
+    assert_eq!(budis.code("/passkeys/shown", &answer), nobody);
+    // What he may add, nobody else adds, nor comes in with.
+    let mut laptop = Device::new(4, &sari.phone.origin);
+    for (path, by) in [("/passkeys/add", &sari), ("/login/register", &budis)] {
+        let asked = budis.may_add();
+        let made = answered(&asked, &laptop.make(at(&asked, &["ask"])));
+        assert_eq!(by.code(path, &made), nobody, "{path}");
+    }
+    let asked = budis.may_add();
+    let made = answered(&asked, &laptop.make(at(&asked, &["ask"])));
+    let (_, told) = budis.say("/passkeys/add", &made);
+    assert_eq!(at(&told, &["outcome"]), "added", "{told:?}");
+    let two = budis.passkeys();
+    assert_eq!((two.len(), sari.passkeys().len()), (2, 1));
+    let second = budis.logs_in(&laptop).expect("the new one logs in");
+
+    // Not his: neither shown, nor told whether it is there.
+    let act = budis.to_revoke(44, &sari.passkeys()[0]);
+    let show = format!(r#"{{"act": "{act}"}}"#);
+    let closed = (403, "confirmation_closed".to_owned());
+    assert_eq!(budis.code("/confirm/show", &show), closed);
+
+    // He lost the phone: revoked with the laptop, wherever he was logged in.
+    let lost = std::mem::replace(&mut budis.phone, laptop);
+    let act = budis.to_revoke(45, &two[0]);
+    let page = budis.shown(&act);
+    assert_eq!(page.get("own"), Some(&Json::YesNo(true)));
+    let last = page.get("passkey").and_then(|p| p.get("last"));
+    assert_eq!(last, Some(&Json::YesNo(false)));
+    let twice = budis.to_revoke(46, &two[0]);
     let (_, told) = budis.confirms(&act);
+    assert_eq!(at(&told, &["outcome"]), "recorded", "{told:?}");
+    for session in [&budis.session, &second] {
+        let (status, _, _) = browser(to, ("/passkeys/list", "{}"), Some(session), "");
+        assert_eq!(status, 401, "every session of his is ended");
+    }
+    assert_eq!(budis.logs_in(&lost), None);
+    budis.session = budis.logs_in(&budis.phone).expect("the other one stays");
+    assert_eq!(budis.passkeys(), two[1..]);
+    let show = format!(r#"{{"act": "{twice}"}}"#);
+    let gone = (404, "closed".to_owned());
+    assert_eq!(budis.code("/confirm/show", &show), gone, "revoked already");
+
+    // He lost all: Sari invites him again, and is told what ends with it.
+    let act = sari.to_invite(47, &budi);
+    let page = sari.shown(&act);
+    assert_eq!(at(&page, &["revokes"]), "1");
+    let (_, told) = sari.confirms(&act);
+    assert_eq!(at(&told, &["outcome"]), "recorded", "{told:?}");
+    assert_eq!(budis.code("/passkeys/list", "{}"), nobody);
+    assert_eq!(budis.logs_in(&budis.phone), None);
+    let new = Device::new(5, &sari.phone.origin);
+    let budis = comes_in(to, new, at(&told, &["invitation"]), "Budi");
+    assert_eq!((budis.is(), budis.passkeys().len()), (budi, 1));
+
+    // The last administrator: the rule keeps her passkey; and nobody invites
+    // themselves again.
+    let act = sari.to_revoke(48, &sari.passkeys()[0]);
+    let last = sari.shown(&act);
+    let last = last.get("passkey").and_then(|p| p.get("last"));
+    assert_eq!(last, Some(&Json::YesNo(true)));
+    let (_, told) = sari.confirms(&act);
     assert_eq!(at(&told, &["outcome"]), "rejected", "{told:?}");
-    assert!(told.get("invitation").is_none());
+    assert!(sari.logs_in(&sari.phone).is_some() && sari.passkeys().len() == 1);
+    let act = sari.to_invite(49, &me);
+    let shown = sari.shown(&act);
+    let ask = format!(
+        r#"{{"act": "{act}", "shown": "{}"}}"#,
+        at(&shown, &["shown"])
+    );
+    let changed = (409, "confirmation_changed".to_owned());
+    assert_eq!(sari.code("/confirm/ask", &ask), changed);
 }
 
 #[test]
@@ -652,8 +795,12 @@ fn an_act_is_confirmed_by_its_persons_passkey_and_as_it_was_shown() {
     let long = format!(r#", "reason": "{}""#, "x".repeat(4001));
     let large = (413, "too_large".to_owned());
     assert_eq!(sari.code(CONFIRM, &invite(34, &budi, &long)), large);
-    let revoke = "/api/confirm/uniti-base/system/revoke_passkey";
-    assert_eq!(sari.code(revoke, &invite(34, &budi, "")), unread);
+    assert_eq!(sari.code(REVOKE, &invite(34, &budi, "")), unread);
+    let end = "/api/confirm/uniti-base/system/allow_client";
+    assert_eq!(sari.code(end, &invite(34, &budi, "")), unread);
+    let more = r#""passkey": [{"id": "x", "given": {"handle": {"text": "x"}}}]"#;
+    let more = format!(r#"{{"request_key": "x", "entities": {{{more}}}}}"#);
+    assert_eq!(sari.code(REVOKE, &more), unread);
     // One who is not there cannot be shown, so nothing is confirmed.
     let act = sari.to_invite(35, "00000000-0000-4000-8000-000000000001");
     let show = format!(r#"{{"act": "{act}"}}"#);

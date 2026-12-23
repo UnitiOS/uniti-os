@@ -2,13 +2,15 @@
 //! and is told. What a browser gives and is given of a passkey is JSON of
 //! another form than the system's, so it is carried whole, as text.
 
-use identity::door_12::{Shown, Stands, Words};
+use identity::door_10::Held;
+use identity::door_12::{Done, Shown, Stands, Words};
 use shared::json::Json;
+use shared::written::write_instant;
 
 use crate::{Refusal, unread};
 
 /// What a browser answered: to which question, and what.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Answered {
     pub question: String,
     pub answer: String,
@@ -105,19 +107,58 @@ pub fn shown(of: &Shown) -> (u16, Json) {
         ("definition", words(&of.definition)),
         ("parts", Json::List(of.parts.iter().map(part).collect())),
         ("shown", text(&of.fingerprint)),
-        ("in_use", Json::YesNo(of.in_use)),
+        ("revokes", text(&of.revokes.to_string())),
+        ("own", Json::YesNo(of.own)),
     ];
+    if let Some(made) = of.made {
+        let made = ("made", instant(made));
+        parts.push((
+            "passkey",
+            object(vec![made, ("last", Json::YesNo(of.last))]),
+        ));
+    }
     parts.extend(of.reason.as_deref().map(|r| ("reason", text(r))));
     (200, object(parts))
 }
 
 /// The answer to an act confirmed, with the secret of the invitation it made,
-/// told this once.
-pub fn invited((status, mut body): (u16, Json), secret: Option<&str>) -> (u16, Json) {
-    if let (Json::Object(parts), Some(secret)) = (&mut body, secret) {
-        parts.push(("invitation".to_owned(), text(secret)));
+/// told this once; or that one is recorded, and opens nothing.
+pub fn done((status, mut body): (u16, Json), of: &Done) -> (u16, Json) {
+    if let Json::Object(parts) = &mut body {
+        let secret = of.invitation.as_deref();
+        parts.extend(secret.map(|s| ("invitation".to_owned(), text(s))));
+        let partly = of
+            .partly
+            .then_some(("partly".to_owned(), Json::YesNo(true)));
+        parts.extend(partly);
     }
     (status, body)
+}
+
+/// In UTC; the page says it in the time of its reader.
+fn instant(of: i64) -> Json {
+    text(&write_instant(of, 0).unwrap_or_default())
+}
+
+/// A person's own passkeys, told apart by when they were made and last used.
+pub fn passkeys(all: &[Held]) -> (u16, Json) {
+    let one = |h: &Held| {
+        object(vec![
+            ("id", text(&h.entity)),
+            ("made", instant(h.made)),
+            ("used", instant(h.used)),
+        ])
+    };
+    let all = Json::List(all.iter().map(one).collect());
+    (
+        200,
+        object(vec![("outcome", text("passkeys")), ("of", all)]),
+    )
+}
+
+/// One more passkey is kept.
+pub fn added() -> (u16, Json) {
+    (200, object(vec![("outcome", text("added"))]))
 }
 
 #[cfg(test)]

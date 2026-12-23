@@ -13,6 +13,8 @@
 //! | `POST /login/ask`, `/login/answer` | A passkey asked for, and shown |
 //! | `POST /login/invited`, `/login/register` | An invitation shown, and a passkey made with it |
 //! | `POST /login/out` | Logging out |
+//! | `GET /passkeys`, `GET /passkeys/passkeys.js` | Identity's page of a person's own passkeys |
+//! | `POST /passkeys/list`, `/passkeys/ask`, `/passkeys/shown`, `/passkeys/add` | Those they have; one asked for, and shown; another made |
 //! | `GET /confirm`, `GET /confirm/confirm.js` | Identity's confirmation page |
 //! | `POST /api/confirm/<address>` | An act to confirm, asked by a client → a link to that page |
 //! | `POST /confirm/show`, `/confirm/ask`, `/confirm/answer` | What is confirmed, a passkey asked for, and shown |
@@ -202,6 +204,15 @@ pub(crate) enum Confirm {
     Show,
     Ask,
     Answer,
+}
+
+/// What the page of a person's own passkeys asks.
+#[derive(Clone, Copy)]
+pub(crate) enum Own {
+    List,
+    Ask,
+    Shown,
+    Add,
 }
 
 enum Told {
@@ -413,6 +424,44 @@ impl Behind {
         }
     }
 
+    /// Identity's page of their own passkeys, for the person logged in.
+    pub fn passkeys(&mut self, who: &Id, door: Own, body: &[u8], request: u64) -> Answered {
+        let now = self.now();
+        let (i, mut with) = self.identity();
+        let given = match door {
+            Own::List | Own::Ask => Ok(Default::default()),
+            Own::Shown | Own::Add => doors_in_shape::answered(body),
+        };
+        let given = match given {
+            Ok(given) => given,
+            Err(r) => return (doors_in_shape::refused(&r, request), None),
+        };
+        let of = (given.question.as_str(), given.answer.as_str());
+        let asked = |q: identity::Question| doors_in_shape::asked(&q.question, &q.ask);
+        let told = match door {
+            Own::List => door_10::passkeys(i, who).map(|all| doors_in_shape::passkeys(&all)),
+            Own::Ask => door_10::ask(i, who, now).map(asked),
+            Own::Shown => door_10::may_add(i, &mut with, who, of, now).map(asked),
+            Own::Add => {
+                let added = door_10::add(i, &mut with, who, of, now);
+                added.map(|()| doors_in_shape::added())
+            }
+        };
+        match told {
+            Ok(told) => (told, None),
+            Err(why) => {
+                // As at logging in (D-220).
+                let tried = match (door, &why) {
+                    (Own::Shown, Refused::NotRecognised) => Some("adding: a passkey not proved"),
+                    (Own::Shown, Refused::Slowed(_)) => Some("adding: a passkey slowed"),
+                    _ => None,
+                };
+                let (answer, failed) = stranger(why, request);
+                (answer, failed.or(tried))
+            }
+        }
+    }
+
     /// Identity's confirmation page, for the person logged in.
     pub fn confirm(&mut self, who: &Id, door: Confirm, body: &[u8], request: u64) -> Answered {
         let now = self.now();
@@ -441,8 +490,7 @@ impl Behind {
         match done {
             Ok(done) => {
                 let (answer, failed) = self.told(who, &done.answer, request);
-                let secret = done.invitation.as_deref();
-                (doors_in_shape::invited(answer, secret), failed)
+                (doors_in_shape::done(answer, &done), failed)
             }
             Err(why) => {
                 // As at logging in (D-220).

@@ -163,7 +163,7 @@ pub mod door_6 {
     use crate::{Error, Releases};
 
     /// `parts`: the properties the act gives, each with the entity there.
-    /// `also`: a property the page would tell of one, where it is open.
+    /// `also`: properties the page would tell of an entity, where each is open.
     pub fn confirmation<S>(
         at: (&Kernel, &ModelStore),
         from: (&S, &Clock),
@@ -171,7 +171,7 @@ pub mod door_6 {
         asked: &Asked<'_>,
         act: &str,
         parts: &[(&str, &Id)],
-        also: (&Id, &str),
+        also: &[(&Id, &str)],
     ) -> Result<Option<Confirmation>, Error>
     where
         S: SetResolver<Kernel>,

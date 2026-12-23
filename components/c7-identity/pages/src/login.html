@@ -16,11 +16,27 @@
         <h1>Log in</h1>
         <p>Use the passkey you made on this device, or on your phone or security key. There is no password.</p>
         <button type="button" id="show">Log in with a passkey</button>
+        <details>
+          <summary>It does not work</summary>
+          <ul>
+            <li><b>Your passkey is on another device?</b> Log in there. Or choose “phone or tablet” when your browser asks: this device and the phone then both need Bluetooth.</li>
+            <li><b>You lost it?</b> Ask an administrator to invite you again. Your old passkeys then stop working.</li>
+          </ul>
+        </details>
       </section>
       <section id="invited" hidden>
         <h1>Make your passkey</h1>
-        <p>You were invited to log in here. A passkey is a key this device keeps for you, and opens with your fingerprint, your face, or its screen lock. There is no password to remember, and nothing to give away.</p>
+        <p>You were invited to log in here. There is no password: you make a passkey, a key that is kept for you and that only you can open.</p>
         <button type="button" id="make">Make a passkey</button>
+        <details>
+          <summary>What happens next</summary>
+          <ul>
+            <li><b>Your device asks for your fingerprint, your face, or its PIN.</b> That only opens the key: it is never sent here.</li>
+            <li><b>It may ask where to keep the key.</b> On this device, it works here alone. In your Google or Apple account, it works on your other devices too. You need no Google or Apple account to log in here.</li>
+            <li><b>It asks for a USB key?</b> Then this device has no PIN yet. On Windows, make one under Settings, Accounts, Sign-in options, and open this link again.</li>
+            <li><b>Do others use this computer as you?</b> Then open this link on your own phone, and make the key there: whoever can unlock the device can log in as you.</li>
+          </ul>
+        </details>
         <p class="soft">The invitation works once, within 72 hours of being made.</p>
       </section>
       <p id="said" role="status"></p>

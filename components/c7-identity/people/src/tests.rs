@@ -48,13 +48,15 @@ struct Trial {
     now: i64,
 }
 
-fn people(at: &Path) -> People {
+fn people_at(at: &Path) -> People {
     let pages = Pages {
         page: Vec::new(),
         script: Vec::new(),
         style: Vec::new(),
         confirm_page: Vec::new(),
         confirm_script: Vec::new(),
+        passkeys_page: Vec::new(),
+        passkeys_script: Vec::new(),
     };
     People::open(at, HERE, pages).expect("the logins")
 }
@@ -77,7 +79,7 @@ impl Trial {
             founder_email: None,
             shell: format!("{HERE}/"),
         };
-        let mut people = people(&at);
+        let mut people = people_at(&at);
         let of = (graph, &sets, &clock);
         let founded = trial(
             &mut people,
@@ -137,6 +139,8 @@ impl Trial {
             key: made.key,
             request_key: request_key.to_owned(),
             invitation: invited.map(|i| i.invitation),
+            entity: ENTITY.to_owned(),
+            made: now,
         }
     }
 
@@ -153,6 +157,7 @@ impl Trial {
     }
 }
 
+const ENTITY: &str = "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c12";
 const KEY: &str = "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11";
 
 #[test]
@@ -164,7 +169,7 @@ fn a_passkey_kept_before_a_crash_is_registered_at_the_next_start() {
     let of = t.waiting(&mut phone, KEY);
     t.people.logins.wait(&of).expect("kept");
     // The crash; and the start after it, twice.
-    t.people = people(&t.at);
+    t.people = people_at(&t.at);
     for _ in 0..2 {
         let (people, mut with) = t.with();
         people.catch_up(&mut with).expect("caught up");
@@ -267,6 +272,50 @@ fn a_question_is_answered_within_five_minutes_and_they_do_not_pile_up() {
     assert_eq!(t.people.asked.len(), 1, "those too old are gone");
 }
 
+/// Revoking is confirmed, and the program stops: the passkey opens nothing,
+/// and it is recorded at the next start, once; the other logs in meanwhile.
+#[test]
+fn a_revoking_broken_off_is_closed_and_carried_out_at_the_next_start() {
+    let Some(mut t) = Trial::new("revoking") else {
+        return;
+    };
+    let (mut phone, mut laptop) = (Device::new(1, HERE), Device::new(2, HERE));
+    let (now, secret) = (t.now, t.invitation.clone());
+    let (people, mut with) = t.with();
+    let asked = people.invited(&mut with, &secret, now).expect("asked");
+    let made = phone.make(&asked.ask);
+    let session = people.register(&mut with, (&asked.question, &made), now);
+    let session = session.expect("in");
+    let sari = people.recognise(&session, now).expect("known").person;
+    let asked = people.ask_to_add(&sari, now).expect("asked");
+    let shown = phone.show(&asked.ask);
+    let of = (asked.question.as_str(), shown.as_str());
+    let asked = people.may_add(&mut with, &sari, of, now).expect("asked");
+    let made = laptop.make(&asked.ask);
+    let of = (asked.question.as_str(), made.as_str());
+    people.add(&mut with, &sari, of, now).expect("added");
+    let login = people.own(&sari).expect("a login");
+    let mut held = people.passkeys(&sari).expect("read");
+    held.truncate(1);
+    let lost = held[0].entity.clone();
+    let begun = people.begin_revoking((&login, held), &sari, None);
+    assert_eq!(begun.expect("kept").len(), 1);
+    assert_eq!(t.last(), 3);
+
+    // The crash; and the start after it, twice.
+    t.people = people_at(&t.at);
+    for _ in 0..2 {
+        let (people, mut with) = t.with();
+        people.catch_up(&mut with).expect("caught up");
+        assert_eq!(t.last(), 4, "recorded once");
+    }
+    assert_eq!(t.logs_in(&phone), Err(Refused::NotRecognised));
+    assert!(t.logs_in(&laptop).is_ok());
+    assert!(t.people.recognise(&session, now).is_err(), "ended with it");
+    let left = t.people.passkeys(&sari).expect("read");
+    assert!(left.len() == 1 && left[0].entity != lost);
+}
+
 /// Sari's act of inviting one who is there.
 fn inviting(actor: &Id, invited: &Id) -> Sent {
     let person = Part::Value(kernel::Value::Reference(invited.clone()));
@@ -335,13 +384,13 @@ fn a_confirmation_proved_counts_failures_anew() {
     let sari = people.recognise(&began.expect("in"), now).expect("known");
     let login = people.logins.login_of(KERNEL, sari.person.as_str());
     let login = login.expect("read").expect("a login");
-    // Of herself, who has a passkey: shown, and never asked for.
+    // Of herself, who can log in: shown, and never asked for.
     let of = inviting(&sari.person, &sari.person);
     let act = people.link(of, now).expect("a link");
     let is = people
         .shown(&mut with, (&sari.person, &act), now)
         .expect("shown");
-    assert!(is.in_use);
+    assert!(is.own);
     let asked = people.ask_to_confirm(&mut with, &sari.person, (&act, &is.fingerprint), now);
     assert_eq!(asked, Err(Refused::Changed));
 

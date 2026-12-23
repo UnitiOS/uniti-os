@@ -81,6 +81,9 @@ function Reader({ of }: { of: Frame }) {
       <p>
         Logged in as <Other of={of.reader} />
       </p>
+      <p>
+        <a href="/passkeys">Your passkeys</a>
+      </p>
       <button
         type="button"
         className="button"

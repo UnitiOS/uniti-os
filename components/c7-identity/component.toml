@@ -9,10 +9,13 @@ judges = "none"
 
 # The content addresses it relies on (D-84).
 addresses = [
+    "uniti-base/system/Passkey",
     "uniti-base/system/can_log_in",
+    "uniti-base/system/holder",
     "uniti-base/system/invite",
     "uniti-base/system/invited",
     "uniti-base/system/register_passkey",
+    "uniti-base/system/revoke_passkey",
 ]
 
 # Its doors, one [[offers]] per door of its door crate, as each is built:

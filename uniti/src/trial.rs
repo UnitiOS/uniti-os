@@ -66,6 +66,8 @@ pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         style: file(login, "login.css")?,
         confirm_page: file(login, "confirm.html")?,
         confirm_script: file(login, "confirm.js")?,
+        passkeys_page: file(login, "passkeys.html")?,
+        passkeys_script: file(login, "passkeys.js")?,
     };
     let mut documents = Vec::new();
     for from in modules {
