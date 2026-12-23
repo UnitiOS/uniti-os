@@ -123,9 +123,7 @@ enum Asked {
     Shows(Showing),
     Makes {
         making: Making,
-        /// The secret of the invitation; `None` for one added by a person
-        /// who just showed one they have.
-        invitation: Option<String>,
+        by: Right,
         login: String,
         owner: String,
     },
@@ -142,6 +140,17 @@ enum Asked {
     },
 }
 
+/// By what right a passkey is made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Right {
+    /// An invitation, by its secret.
+    Invitation(String),
+    /// One the person just showed, on this device.
+    Own,
+    /// A link made with it for another device, by its secret.
+    Link(String),
+}
+
 /// Those who come to one organisation.
 pub struct People {
     logins: Logins,
@@ -149,6 +158,7 @@ pub struct People {
     pages: Pages,
     asked: HashMap<String, (i64, Asked)>,
     awaiting: HashMap<String, Awaiting>,
+    links: HashMap<String, passkeys::Link>,
 }
 
 /// *Not yet:* a login mapped in more than one kernel; the kernel asked is
@@ -186,6 +196,7 @@ impl People {
             pages,
             asked: HashMap::new(),
             awaiting: HashMap::new(),
+            links: HashMap::new(),
         })
     }
 
@@ -321,14 +332,14 @@ impl People {
         self.settle(with, Some(&login))?;
         let invited = self.logins.invited(secret, now).map_err(fault(LOGINS))?;
         invited.ok_or(Refused::NotRecognised)?;
-        self.ask_to_make(with, login, Some(secret), now)
+        self.ask_to_make(with, login, Right::Invitation(secret.to_owned()), now)
     }
 
     fn ask_to_make(
         &mut self,
         with: &mut With<'_>,
         login: String,
-        invitation: Option<&str>,
+        by: Right,
         now: i64,
     ) -> Result<Question, Refused> {
         let person = self.person(&login)?;
@@ -352,7 +363,7 @@ impl People {
         let (ask, making) = made.map_err(fault("identity: asking to make a passkey"))?;
         let asked = Asked::Makes {
             making,
-            invitation: invitation.map(str::to_owned),
+            by,
             login,
             owner,
         };
@@ -370,7 +381,7 @@ impl People {
         let asked = self.take(question, now)?;
         let Asked::Makes {
             making,
-            invitation: Some(invitation),
+            by: Right::Invitation(invitation),
             login,
             owner,
         } = asked

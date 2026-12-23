@@ -69,7 +69,7 @@
 | `administrators_see_logins` | Read rule | Every invitation — used or not —, every passkey's holder and whether revoked, every task — to administrators |
 | `members_see_clients` | Read rule | Clients and their kind — to members |
 
-**"An administrator who can log in"** (part 2) now reads: a member and administrator, holding a passkey not revoked or an invitation not yet used — and whose login was not ended (stage 3). The founder counts from birth, through the first invitation.
+**"An administrator who can log in"** (part 2) now reads: a member and administrator, holding a passkey not revoked or an invitation not yet used — and whose login was not ended (stage 3). The founder counts from birth, through the first invitation. **Amended on 24 Dec 2026** (F-55, 8): the rule that keeps one administrator asks for a passkey; "can log in" itself still counts an invitation, also one past its 72 hours.
 
 ## Examples
 

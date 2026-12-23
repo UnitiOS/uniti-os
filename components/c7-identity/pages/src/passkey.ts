@@ -76,3 +76,15 @@ export function press(id: string, act: () => Promise<string | undefined>): void 
     button.removeAttribute("aria-disabled");
   });
 }
+
+/** Selected where the browser lets no page copy. */
+export async function copy(): Promise<string> {
+  const link = part("link") as HTMLTextAreaElement;
+  try {
+    await navigator.clipboard.writeText(link.value);
+    return "The link is copied.";
+  } catch {
+    link.select();
+    return "The link is selected: copy it with your keyboard.";
+  }
+}

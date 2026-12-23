@@ -201,6 +201,19 @@ STORIES = [
         ("Rina ends her own membership, still an administrator",
          role("end_membership", "rina", at(6), "rina"), ["administrators_are_members"]),
     ]),
+    ("An administrator invited who never comes is not one who can log in", ALONE, [
+        FOUNDED, *member("budi", 1), passkey("sari", 1),
+        ("Sari appoints Budi", role("appoint_administrator", "sari", at(2), "budi"), []),
+        ("Sari invites Budi", call("invite", "sari", at(2), invitation=("invitation_budi", {"person": to("budi")})), []),
+        ("Sari revokes her only passkey while he may still come",
+         call("revoke_passkey", "sari", at(2, 10), passkey="key_sari"), ["one_administrator"]),
+        ("Sari removes herself while he may still come",
+         role("remove_administrator", "sari", at(2, 10), "sari"), ["one_administrator"]),
+        passkey("budi", 3),
+        ("Budi came: Sari revokes hers", call("revoke_passkey", "sari", at(4), passkey="key_sari"), []),
+        ("Budi revokes the last one", call("revoke_passkey", "budi", at(5), passkey="key_budi"),
+         ["one_administrator"]),
+    ]),
     ("A right already lost is not brought back by an earlier date", ALONE, [
         FOUNDED, passkey("sari", 1), *member("budi", 2),
         ("Sari appoints Budi", role("appoint_administrator", "sari", at(3), "budi"), []),
@@ -234,7 +247,7 @@ STORIES = [
                 fact("dewi", "person_name", text("Dewi"), valid="2020-01-01"),
                 fact("nusantara", "administrators", to("dewi"), valid="2020-01-01"),
                 fact("nusantara", "members", to("dewi"), valid="2020-01-01")),
-         [ROLES, OWN + "organisation", "one_administrator", "role_given_once"]),
+         [ROLES, OWN + "organisation", "role_given_once"]),
         ("Dewi changes the time zone", direct("dewi", at(4), {
             "entity": "nusantara", "property": "time_zone", "value": text("+08:00"),
             "kind": "replacement", "target": "nusantara.time_zone"}), [ROLES, OWN + "organisation"]),
@@ -266,7 +279,8 @@ STORIES = [
          [ROLES, OWN + "organisation", "one_administrator"]),
     ]),
     # What the rules cannot refuse, and a fence of the write gate must (F-18):
-    # these two are accepted here.
+    # the ending is accepted here. The second founding is refused since the
+    # rule asks for a passkey (F-55).
     ("NOT CLOSED BY THE RULES: the organisation's type ended, then founded again", ALONE, [
         FOUNDED, passkey("sari", 1), *importer("dewi", 2),
         ("Dewi ends the types of the organisation and the system from 2030", direct(
@@ -276,7 +290,7 @@ STORIES = [
             "found", "dewi", at(5), valid="2030-01-01",
             organisation=("second", {"name": text("X"), "time_zone": text("+07:00")}),
             founder=("dewi_two", {"founder_name": text("Dewi")}), invitation="inv_two", system="sys_two",
-            shell=("shell_two", {"shell": text("x")})), []),
+            shell=("shell_two", {"shell": text("x")})), ["one_administrator"]),
     ]),
     ("Founding is done once", ALONE, [
         FOUNDED, passkey("sari", 1), *member("rina", 2),
@@ -284,7 +298,7 @@ STORIES = [
             "found", "rina", at(3), organisation=("second", {"name": text("X"), "time_zone": text("+07:00")}),
             founder=("rina_two", {"founder_name": text("Rina")}), invitation="inv_two", system="sys_two",
             shell=("shell_two", {"shell": text("x")})),
-         ["founded_once", "one_organisation", ROLES, OWN + "organisation",
+         ["founded_once", "one_organisation", "one_administrator", ROLES, OWN + "organisation",
           "client_kind_by_administrators"]),
     ]),
     ("A module of another owner is not a way either", WITH_THE_SHOP, [

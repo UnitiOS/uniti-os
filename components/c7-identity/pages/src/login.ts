@@ -7,6 +7,10 @@ import { device, NO_ANSWER, old, part, press, tell, type Told } from "./passkey"
 
 const said = new URLSearchParams(location.hash.slice(1));
 const invitation = said.get("invitation");
+/** Made by the person themselves, where they are logged in. */
+const link = said.get("passkey");
+
+const USED = "This link was used already, or is older than 10 minutes. If you made your passkey here, log in with it; otherwise make a new link where you are logged in.";
 
 /** Why it was refused, in words for this page. */
 function why(told: Told): string {
@@ -14,11 +18,13 @@ function why(told: Told): string {
     case "slowed":
       return `This did not work too many times in a row: ${told.message?.text ?? "wait a little"}.`;
     case "not_recognised":
+      if (link !== null) return USED;
       return invitation === null
         ? "This passkey is not known here. Try another one, or ask an administrator for a new invitation."
         : "This invitation was used already, or is too old. If you made your passkey, log in with it; otherwise ask for a new invitation.";
     case "recording_unknown":
-      return "It is not known whether your passkey was kept. Wait a little, then log in with it, or open your invitation again: a second one is made only if the first was not kept.";
+      if (link !== null) return "It is not known whether your passkey was kept. Wait a little, then log in with it. If it is not known here, make a new link where you are logged in.";
+      return "It is not known whether your passkey was kept. Wait a little, then log in with it, or open the link again: a second one is made only if the first was not kept.";
     default:
       return NO_ANSWER;
   }
@@ -41,12 +47,14 @@ async function through(ask: () => Promise<Told>, how: "make" | "show", to: strin
 }
 
 const make = () => through(() => tell("/login/invited", { invitation }), "make", "/login/register");
+const here = () => through(() => tell("/login/linked", { link }), "make", "/login/added");
 const show = () => through(() => tell("/login/ask", {}), "show", "/login/answer");
 
 /** An invitation that no longer works leaves the way of a passkey made. */
 async function come(act: () => Promise<string | undefined>): Promise<string | undefined> {
   const words = await act();
-  if (words !== undefined && invitation !== null) part("log-in").hidden = false;
+  if (words !== undefined && (invitation ?? link) !== null) part("log-in").hidden = false;
+  if (words === USED) part("another").hidden = true;
   return words;
 }
 
@@ -56,8 +64,9 @@ addEventListener("hashchange", () => location.reload());
 if (old()) {
   part("said").textContent = "This browser is too old for passkeys. Use a newer one.";
 } else {
-  part(invitation === null ? "log-in" : "invited").hidden = false;
-  if (invitation !== null) document.title = "Make your passkey — Uniti OS";
+  part(link !== null ? "another" : invitation === null ? "log-in" : "invited").hidden = false;
+  if ((invitation ?? link) !== null) document.title = "Make your passkey — Uniti OS";
   press("make", () => come(make));
+  press("make-here", () => come(here));
   press("show", () => come(show));
 }

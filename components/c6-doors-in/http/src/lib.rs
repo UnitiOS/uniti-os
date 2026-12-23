@@ -15,6 +15,7 @@
 //! | `POST /login/out` | Logging out |
 //! | `GET /passkeys`, `GET /passkeys/passkeys.js` | Identity's page of a person's own passkeys |
 //! | `POST /passkeys/list`, `/passkeys/ask`, `/passkeys/shown`, `/passkeys/add` | Those they have; one asked for, and shown; another made |
+//! | `POST /passkeys/link`; `/login/linked`, `/login/added` | In its place, a link for another device; opened there, and a passkey made |
 //! | `GET /confirm`, `GET /confirm/confirm.js` | Identity's confirmation page |
 //! | `POST /api/confirm/<address>` | An act to confirm, asked by a client → a link to that page |
 //! | `POST /confirm/show`, `/confirm/ask`, `/confirm/answer` | What is confirmed, a passkey asked for, and shown |
@@ -197,6 +198,8 @@ pub(crate) enum Login {
     Answer,
     Invited,
     Register,
+    Linked,
+    Added,
 }
 
 /// What the confirmation page asks.
@@ -214,6 +217,7 @@ pub(crate) enum Own {
     Ask,
     Shown,
     Add,
+    Link,
 }
 
 enum Told {
@@ -300,6 +304,17 @@ impl Behind {
                 Ok(secret) => door_10::invited(i, &mut with, &secret, now).map(Told::Question),
                 Err(r) => return read(r),
             },
+            Login::Linked => match doors_in_shape::link(body) {
+                Ok(secret) => door_10::linked(i, &mut with, &secret, now).map(Told::Question),
+                Err(r) => return read(r),
+            },
+            Login::Added => match doors_in_shape::answered(body) {
+                Ok(a) => {
+                    let of = (a.question.as_str(), a.answer.as_str());
+                    door_10::add_there(i, &mut with, of, now).map(Told::Session)
+                }
+                Err(r) => return read(r),
+            },
             Login::Register => match doors_in_shape::answered(body) {
                 Ok(a) => {
                     let of = (a.question.as_str(), a.answer.as_str());
@@ -325,6 +340,9 @@ impl Behind {
                 let tried = match (door, &why) {
                     (Login::Answer, Refused::NotRecognised) => Some("login: a passkey not proved"),
                     (Login::Answer, Refused::Slowed(_)) => Some("login: a passkey slowed"),
+                    (Login::Linked | Login::Added, Refused::NotRecognised) => {
+                        Some("login: a link for another device not known")
+                    }
                     (_, Refused::NotRecognised) => Some("login: an invitation not known"),
                     _ => None,
                 };
@@ -432,6 +450,10 @@ impl Behind {
         let given = match door {
             Own::List | Own::Ask => Ok(Default::default()),
             Own::Shown | Own::Add => doors_in_shape::answered(body),
+            Own::Link => doors_in_shape::question(body).map(|question| doors_in_shape::Answered {
+                question,
+                answer: String::new(),
+            }),
         };
         let given = match given {
             Ok(given) => given,
@@ -443,6 +465,10 @@ impl Behind {
             Own::List => door_10::passkeys(i, who).map(|all| doors_in_shape::passkeys(&all)),
             Own::Ask => door_10::ask(i, who, now).map(asked),
             Own::Shown => door_10::may_add(i, &mut with, who, of, now).map(asked),
+            Own::Link => {
+                let made = door_10::link(i, who, of.0, now);
+                made.map(|secret| doors_in_shape::link_made(&secret))
+            }
             Own::Add => {
                 let added = door_10::add(i, &mut with, who, of, now);
                 added.map(|()| doors_in_shape::added())

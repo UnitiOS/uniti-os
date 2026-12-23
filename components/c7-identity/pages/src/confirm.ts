@@ -3,7 +3,7 @@
  *  their passkey, bound to what was shown. It asks for nothing else, and what
  *  it shows is only ever text. */
 
-import { device, NO_ANSWER, old, part, press, tell, type Told, when } from "./passkey";
+import { copy, device, NO_ANSWER, old, part, press, tell, type Told, when } from "./passkey";
 
 type Words = { text: string; language?: string };
 
@@ -64,7 +64,7 @@ function why(told: Told): string {
     case "confirmation_closed":
       return "A part of this is closed to you, so you cannot confirm it. Nothing was done.";
     case "recording_unknown":
-      return "It is not known whether this was done. Wait a little, then confirm it again: it is not done twice.";
+      return "It is not known whether this was done. Wait a little, then open this page again: it is not done twice.";
     case "writing_closed":
       return "The system has stopped recording, and whoever runs it must look at it first.";
     default:
@@ -195,18 +195,6 @@ function finish(told: Done): void {
     (part("link") as HTMLTextAreaElement).value = `${location.origin}/login#invitation=${told.invitation}`;
   }
   part("is-done").focus();
-}
-
-/** Selected where the browser lets no page copy. */
-async function copy(): Promise<string> {
-  const link = part("link") as HTMLTextAreaElement;
-  try {
-    await navigator.clipboard.writeText(link.value);
-    return "The link is copied.";
-  } catch {
-    link.select();
-    return "The link is selected: copy it with your keyboard.";
-  }
 }
 
 addEventListener("hashchange", () => location.reload());

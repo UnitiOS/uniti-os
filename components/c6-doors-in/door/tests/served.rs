@@ -743,6 +743,63 @@ fn a_passkey_is_added_with_one_there_is_and_the_lost_are_revoked() {
 }
 
 #[test]
+fn another_device_is_added_by_a_link_used_once() {
+    let Some((to, invitation)) = served("link") else {
+        return;
+    };
+    let (phone, session) = joined(to, &invitation);
+    let sari = Desk { to, phone, session };
+    let nobody = (401, "not_recognised".to_owned());
+    let link = |asked: &Json| {
+        let of = format!(r#"{{"question": "{}"}}"#, at(asked, &["question"]));
+        sari.say("/passkeys/link", &of)
+    };
+    // Only for a passkey just shown: not for the session, nor for a question
+    // that asks for one; and a question gives one link.
+    let (_, asked) = sari.say("/passkeys/ask", "{}");
+    assert_eq!(link(&asked).0, 401);
+    let asked = sari.may_add();
+    let (_, first) = link(&asked);
+    assert_eq!(at(&first, &["outcome"]), "link", "{first:?}");
+    assert_eq!(link(&asked).0, 401);
+    let (_, told) = link(&sari.may_add());
+    let open = |told: &Json| format!(r#"{{"link": "{}"}}"#, at(told, &["link"]));
+    let there = |path: &str, body: &str| browser(to, (path, body), None, "");
+    let (status, _, _) = there("/login/linked", &open(&first));
+    assert_eq!(status, 401, "the newer takes its place");
+    // It is no invitation.
+    let as_one = open(&told).replace("link", "invitation");
+    assert_eq!(there("/login/invited", &as_one).0, 401);
+
+    let mut tablet = Device::new(6, &sari.phone.origin);
+    let (_, asked, _) = there("/login/linked", &open(&told));
+    let (_, twice, _) = there("/login/linked", &open(&told));
+    assert!(at(&asked, &["ask"]).contains("Sari Wulandari"));
+    let made = answered(&asked, &tablet.make(at(&asked, &["ask"])));
+    assert_eq!(sari.code("/passkeys/add", &made), nobody);
+    let (_, asked, _) = there("/login/linked", &open(&told));
+    let made = answered(&asked, &tablet.make(at(&asked, &["ask"])));
+    let (status, _, session) = there("/login/added", &made);
+    assert_eq!(status, 200);
+    let (phone, session) = (tablet, session.expect("logged in there"));
+    let there_too = Desk { to, phone, session };
+    assert_eq!((there_too.is(), sari.passkeys().len()), (sari.is(), 2));
+    assert!(there_too.logs_in(&there_too.phone).is_some());
+    // Used: by whoever has it still, also with a question asked before.
+    assert_eq!(there("/login/linked", &open(&told)).0, 401);
+    let mut thief = Device::new(7, &sari.phone.origin);
+    let made = answered(&twice, &thief.make(at(&twice, &["ask"])));
+    assert_eq!(there("/login/added", &made).0, 401);
+
+    // One not used dies with the passkey that is revoked.
+    let (_, told) = link(&sari.may_add());
+    let act = there_too.to_revoke(61, &sari.passkeys()[0]);
+    let (_, done) = there_too.confirms(&act);
+    assert_eq!(at(&done, &["outcome"]), "recorded", "{done:?}");
+    assert_eq!(there("/login/linked", &open(&told)).0, 401);
+}
+
+#[test]
 fn an_act_is_confirmed_by_its_persons_passkey_and_as_it_was_shown() {
     let Some((to, invitation)) = served("confirmed") else {
         return;

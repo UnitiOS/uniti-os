@@ -63,6 +63,8 @@ pub fn serve(
         .route("/login/answer", ask(Login::Answer))
         .route("/login/invited", ask(Login::Invited))
         .route("/login/register", ask(Login::Register))
+        .route("/login/linked", ask(Login::Linked))
+        .route("/login/added", ask(Login::Added))
         .route("/login/out", post(out))
         .route(
             "/confirm",
@@ -87,6 +89,7 @@ pub fn serve(
         .route("/passkeys/ask", own(Own::Ask))
         .route("/passkeys/shown", own(Own::Shown))
         .route("/passkeys/add", own(Own::Add))
+        .route("/passkeys/link", own(Own::Link))
         .route("/api/confirm/{owner}/{module}/{kind}", post(to_confirm))
         .route("/api/page", post(page))
         .route("/api/action/{owner}/{module}/{kind}", post(action))

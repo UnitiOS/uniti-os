@@ -116,6 +116,37 @@ pub mod door_10 {
         people.0.add(with, person, answered, now)
     }
 
+    /// In place of `add`: a link for another device, its secret told once.
+    /// `question`: the one `may_add` gave.
+    pub fn link(
+        people: &mut People,
+        person: &Id,
+        question: &str,
+        now: i64,
+    ) -> Result<String, Refused> {
+        people.0.link_to_add(person, question, now)
+    }
+
+    /// That link, opened there by whoever holds it → a question to make one.
+    pub fn linked(
+        people: &mut People,
+        with: &mut With<'_>,
+        secret: &str,
+        now: i64,
+    ) -> Result<Question, Refused> {
+        people.0.ask_by_link(with, secret, now)
+    }
+
+    /// The one made there → registered, and a session begun.
+    pub fn add_there(
+        people: &mut People,
+        with: &mut With<'_>,
+        answered: (&str, &str),
+        now: i64,
+    ) -> Result<String, Refused> {
+        people.0.add_by_link(with, answered, now)
+    }
+
     pub fn invited(
         people: &mut People,
         with: &mut With<'_>,
