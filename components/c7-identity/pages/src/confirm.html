@@ -28,6 +28,13 @@
         <button type="button" id="again" hidden>Try again</button>
         <a href="/">Back to the system</a>
       </section>
+      <section id="refused" hidden>
+        <h1 id="is-refused" tabindex="-1" aria-describedby="reasons still"></h1>
+        <div id="reasons"></div>
+        <p id="still"></p>
+        <a href="/passkeys" id="to-passkeys" hidden>Your passkeys</a>
+        <a href="/">Back to the system</a>
+      </section>
       <section id="done" hidden>
         <h1 id="is-done" tabindex="-1"></h1>
         <p id="after"></p>
@@ -41,7 +48,6 @@
         <a href="/">Back to the system</a>
       </section>
       <p id="said" role="status"></p>
-      <div id="reasons" role="status"></div>
       <noscript><p>This page needs JavaScript.</p></noscript>
     </main>
   </body>
