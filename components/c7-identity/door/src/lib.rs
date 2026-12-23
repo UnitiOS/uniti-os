@@ -169,7 +169,7 @@ pub mod door_12 {
     use crate::{People, Question, Refused, With};
 
     pub fn shown(
-        people: &People,
+        people: &mut People,
         with: &mut With<'_>,
         of: (&Id, &str),
         now: i64,

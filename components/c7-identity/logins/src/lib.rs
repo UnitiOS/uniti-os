@@ -43,7 +43,7 @@ const LONGEST_WAIT: i64 = 15 * MINUTE;
 const LATE: i64 = MINUTE;
 
 /// The form of the file (B-18); one of another form is not opened.
-const FORM: i64 = 3;
+const FORM: i64 = 4;
 
 const TABLES: &str = "
 CREATE TABLE IF NOT EXISTS login (
@@ -818,7 +818,7 @@ mod tests {
         std::fs::create_dir_all(&at).expect("a folder");
         let l = Logins::open(&at).expect("open");
         // Nor is one with no number, of before it was given.
-        for form in [FORM + 1, 0] {
+        for form in [FORM + 1, FORM - 1, 0] {
             l.0.pragma_update(None, "user_version", form).expect("set");
             assert!(Logins::open(&at).is_err());
         }

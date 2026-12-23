@@ -129,11 +129,13 @@ impl People {
     /// Recorded, and carried out; refused, it stays. Where neither is known,
     /// or a fault stopped it, it waits, closed, and may be recorded later: so
     /// it is never told as not recorded.
-    pub(crate) fn carry_out_revoking(&mut self, with: &mut With<'_>, of: &Revoking) -> Answer {
-        let unknown = Answer::Fault(Fault::RecordingUnknown);
-        let Some(actor) = Id::parse(&of.actor) else {
-            return unknown;
-        };
+    pub(crate) fn carry_out_revoking(
+        &mut self,
+        with: &mut With<'_>,
+        of: &Revoking,
+    ) -> Result<Answer, Refused> {
+        let person = Refused::Unknown("identity: a revoking of no person");
+        let actor = Id::parse(&of.actor).ok_or(person)?;
         let one = One {
             id: Id::parse(&of.entity),
             ..One::default()
@@ -144,9 +146,10 @@ impl People {
         let kept = match &answer {
             Answer::Recorded(_) | Answer::First { .. } => self.logins.revoked(&of.handle),
             Answer::Rejected(_) => self.logins.stays(&of.handle),
-            _ => return unknown,
+            other => return Err(waits(other)),
         };
-        kept.map_or(unknown, |()| answer)
+        kept.map_err(|_| Refused::Unknown(LOGINS))?;
+        Ok(answer)
     }
 
     /// The invitation a revoking follows, submitted again under its first
@@ -177,7 +180,6 @@ impl People {
     ) -> Result<(), Refused> {
         let all = self.logins.revoking().map_err(fault(LOGINS))?;
         let of = |r: &Revoking| login.is_none_or(|l| l == r.login);
-        const WAITS: Refused = Refused::Unknown("identity: not known if revoking was recorded");
         for of in all.into_iter().filter(of) {
             if let Some(invitation) = &of.invitation {
                 match self.invitation_first(with, &of, invitation)? {
@@ -188,14 +190,20 @@ impl People {
                         never.map_err(fault(LOGINS))?;
                         continue;
                     }
-                    _ => return Err(WAITS),
+                    other => return Err(waits(&other)),
                 }
             }
-            match self.carry_out_revoking(with, &of) {
-                Answer::Recorded(_) | Answer::First { .. } | Answer::Rejected(_) => {}
-                _ => return Err(WAITS),
-            }
+            self.carry_out_revoking(with, &of)?;
         }
         Ok(())
     }
+}
+
+/// It waits, closed; what stopped it, for the operator.
+fn waits(answer: &Answer) -> Refused {
+    Refused::Unknown(match answer {
+        Answer::Fault(Fault::System(_)) => "identity: revoking waits; the write gate failed",
+        Answer::Fault(Fault::WritingClosed) => "identity: revoking waits; writing is closed",
+        _ => "identity: revoking waits; not known if recorded",
+    })
 }
