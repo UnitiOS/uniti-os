@@ -298,8 +298,19 @@ fn a_revoking_broken_off_is_closed_and_carried_out_at_the_next_start() {
     let mut held = people.passkeys(&sari).expect("read");
     held.truncate(1);
     let lost = held[0].entity.clone();
-    let begun = people.begin_revoking((&login, held), &sari, None);
+    // Whoever holds the phone was just asked to make another.
+    let asked = people.ask_to_add(&sari, now).expect("asked");
+    let shown = phone.show(&asked.ask);
+    let of = (asked.question.as_str(), shown.as_str());
+    let asked = people.may_add(&mut with, &sari, of, now).expect("asked");
+    let begun = people.begin_revoking((&login, held), (&sari, None), None);
     assert_eq!(begun.expect("kept").len(), 1);
+    // Before anything is recorded: neither its session, nor that question.
+    assert!(people.recognise(&session, now).is_err());
+    let made = Device::new(9, HERE).make(&asked.ask);
+    let of = (asked.question.as_str(), made.as_str());
+    let added = people.add(&mut with, &sari, of, now);
+    assert_eq!(added, Err(Refused::NotRecognised));
     assert_eq!(t.last(), 3);
 
     // The crash; and the start after it, twice.
@@ -314,6 +325,43 @@ fn a_revoking_broken_off_is_closed_and_carried_out_at_the_next_start() {
     assert!(t.people.recognise(&session, now).is_err(), "ended with it");
     let left = t.people.passkeys(&sari).expect("read");
     assert!(left.len() == 1 && left[0].entity != lost);
+}
+
+/// The program stops before an invitation is submitted, whose old passkeys
+/// are closed already: at the next start it is recorded, and only then are
+/// they revoked; where it is refused, they stay.
+#[test]
+fn no_passkey_ends_for_an_invitation_that_is_not_recorded() {
+    for (name, by_her, last) in [("follows", true, 4), ("refused", false, 2)] {
+        let Some(mut t) = Trial::new(name) else {
+            return;
+        };
+        let mut phone = Device::new(1, HERE);
+        let (now, secret) = (t.now, t.invitation.clone());
+        let (people, mut with) = t.with();
+        let asked = people.invited(&mut with, &secret, now).expect("asked");
+        let made = phone.make(&asked.ask);
+        let session = people.register(&mut with, (&asked.question, &made), now);
+        let session = session.expect("in");
+        let sari = people.recognise(&session, now).expect("known").person;
+        let login = people.own(&sari).expect("a login");
+        let held = people.passkeys(&sari).expect("read");
+        let nobody = Id::parse("00000000-0000-4000-8000-000000000001").expect("one");
+        let invitation = identifier().expect("one");
+        let made = people.logins.invite(&login, invitation.as_str(), now);
+        made.expect("kept");
+        let by = (if by_her { &sari } else { &nobody }, None);
+        let begun = people.begin_revoking((&login, held), by, Some((&invitation, KEY)));
+        assert_eq!(begun.expect("kept").len(), 1);
+        t.people = people_at(&t.at);
+        for _ in 0..2 {
+            let (people, mut with) = t.with();
+            people.catch_up(&mut with).expect("caught up");
+            assert_eq!(t.last(), last, "the invitation, then the revoking");
+        }
+        assert_eq!(t.logs_in(&phone).is_ok(), !by_her);
+        assert_eq!(t.people.recognise(&session, now).is_ok(), !by_her);
+    }
 }
 
 /// Sari's act of inviting one who is there.

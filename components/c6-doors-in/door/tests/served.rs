@@ -653,6 +653,8 @@ fn a_passkey_is_added_with_one_there_is_and_the_lost_are_revoked() {
     let act = sari.to_invite(43, &budi);
     assert_eq!(at(&sari.shown(&act), &["revokes"]), "0");
     let (_, told) = sari.confirms(&act);
+    let older = format!(r#"{{"invitation": "{}"}}"#, at(&told, &["invitation"]));
+    let (_, told) = sari.confirms(&sari.to_invite(50, &budi));
     let his = Device::new(3, &sari.phone.origin);
     let mut budis = comes_in(to, his, at(&told, &["invitation"]), "Budi");
     let nobody = (401, "not_recognised".to_owned());
@@ -715,6 +717,8 @@ fn a_passkey_is_added_with_one_there_is_and_the_lost_are_revoked() {
     assert_eq!(at(&told, &["outcome"]), "recorded", "{told:?}");
     assert_eq!(budis.code("/passkeys/list", "{}"), nobody);
     assert_eq!(budis.logs_in(&budis.phone), None);
+    let (status, _, _) = browser(to, ("/login/invited", &older), None, "");
+    assert_eq!(status, 401, "an older link, never used, opens nothing");
     let new = Device::new(5, &sari.phone.origin);
     let budis = comes_in(to, new, at(&told, &["invitation"]), "Budi");
     assert_eq!((budis.is(), budis.passkeys().len()), (budi, 1));

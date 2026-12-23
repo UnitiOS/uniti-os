@@ -128,7 +128,7 @@ pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
     };
     // What cannot be recorded now waits on; who can log in still reads.
     if let Err(why) = identity::start::catch_up(&mut opened.people, &mut with) {
-        eprintln!("uniti: a passkey waits to be registered: {why:?}");
+        eprintln!("uniti: a passkey waits to be registered or revoked: {why:?}");
     }
 
     eprintln!("uniti: build {build}, a trial in {}", folder.display());
