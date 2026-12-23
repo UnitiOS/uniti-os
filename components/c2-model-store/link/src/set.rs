@@ -30,6 +30,8 @@ pub struct Set {
     pub action_kinds: BTreeMap<Address, crate::LinkedActionKind>,
     /// The read rules, their names resolved (D-82).
     pub read_rules: BTreeMap<Address, crate::LinkedReadRule>,
+    /// What each change rule guards, its names resolved (F-56).
+    pub change_rules: BTreeMap<Address, BTreeSet<Address>>,
     /// The views of its view modules (D-287), as far as this build reads them.
     pub views: BTreeMap<Address, crate::LinkedView>,
     pub helpers: BTreeMap<Address, LinkedHelper>,

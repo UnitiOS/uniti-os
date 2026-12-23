@@ -20,10 +20,12 @@ pub struct Plans {
     /// Every recorded property.
     pub properties: BTreeMap<Address, Type>,
     /// Computed properties, helpers, constraints, contributions, and the
-    /// conditions of read rules.
+    /// conditions of read rules and of change rules.
     pub rules: BTreeMap<Address, Rule>,
     /// The contributions to each open computed property.
     pub contributions: BTreeMap<Address, Vec<Address>>,
+    /// The recorded properties each change rule guards (F-56).
+    pub changes: BTreeMap<Address, BTreeSet<Address>>,
     /// The order of the choices of each list whose order means something.
     pub ordered: BTreeMap<Address, Vec<Address>>,
 }
@@ -91,6 +93,8 @@ pub enum RuleKind {
     Contribution,
     /// The condition of a read rule.
     Condition,
+    /// The condition of a change rule.
+    Change,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -106,7 +110,7 @@ pub struct Rule {
     pub formula: Node,
     /// The properties, computed properties, and helpers its formula names.
     pub reads: BTreeSet<Address>,
-    /// The message of a constraint, by language.
+    /// The message of a constraint, or of a change rule, by language.
     pub message: BTreeMap<String, String>,
 }
 

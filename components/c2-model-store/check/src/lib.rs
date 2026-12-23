@@ -151,6 +151,20 @@ pub fn complete(m: &Module) -> Vec<Finding> {
                     lack("read_rule.2", "the condition");
                 }
             }
+            Body::ChangeRule(r) => {
+                if r.concept.is_none() {
+                    lack("change_rule.4", "the concept it applies to");
+                }
+                if r.properties.is_none() && r.which_property.is_none() {
+                    lack("change_rule.4", "the properties it guards");
+                }
+                if r.condition.is_none() {
+                    lack("change_rule.2", "the condition");
+                }
+                if none(&r.message) {
+                    lack("change_rule.5", "the message");
+                }
+            }
             Body::Example(e) => example(e, &mut lack),
             // A view is read where the set is known, by the linker, which
             // refuses what this build does not read (slice 2, B-6).
@@ -298,6 +312,7 @@ fn calls(card: &Card, name: &str, out: &mut Vec<Finding>) {
         Body::Constraint(c) => nodes.extend(&c.rule.formula),
         Body::Contribution(c) => nodes.extend(&c.rule.formula),
         Body::ReadRule(r) => nodes.extend(&r.condition),
+        Body::ChangeRule(r) => nodes.extend(&r.condition),
         Body::Example(e) => {
             for q in e.questions.iter().flatten() {
                 nodes.extend(q.args.iter().flatten());

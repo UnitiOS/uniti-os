@@ -30,6 +30,7 @@ pub fn plans(set: &Set, store: &[&Module]) -> Plans {
             .map(|(a, c)| (a.clone(), c.parent.clone()))
             .collect(),
         contributions: set.contributions.clone(),
+        changes: set.change_rules.clone(),
         ordered: set
             .choice_lists
             .iter()
@@ -217,6 +218,14 @@ impl Emitter<'_> {
                 None,
                 r.condition.as_ref(),
                 None,
+            ),
+            Body::ChangeRule(r) => (
+                RuleKind::Change,
+                r.concept.as_ref(),
+                None,
+                None,
+                r.condition.as_ref(),
+                r.message.clone(),
             ),
             _ => return None,
         };

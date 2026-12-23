@@ -44,7 +44,7 @@ fn sales() -> Module {
 fn kinds(kinds: &str) -> Module {
     module(&format!(
         r#"{{"module":"o/work","version":"v1","uses":{{"u/sales":"v1"}},
-        "forms":{{"module":"1","action_kind":"1","read_rule":"1","formula":"1"}},
+        "forms":{{"module":"1","action_kind":"1","read_rule":"1","change_rule":"1","formula":"1"}},
         "content":{{{kinds}}}}}"#
     ))
 }
@@ -164,6 +164,31 @@ fn each_fault_is_refused() {
             "read_rule.4",
         ),
         (
+            "a change rule for a concept that does not exist",
+            r#""r":{"form":"change_rule","applies_to":{"concept":"Nothing","properties":["salary"]}}"#,
+            "change_rule.4",
+        ),
+        (
+            "a change rule naming a property that does not exist",
+            r#""r":{"form":"change_rule","applies_to":{"concept":"Person","properties":["wage"]}}"#,
+            "change_rule.4",
+        ),
+        (
+            "a change rule for a property of another concept",
+            r#""r":{"form":"change_rule","applies_to":{"concept":"Person","properties":["quantity"]}}"#,
+            "change_rule.4",
+        ),
+        (
+            "a change rule for what is computed",
+            r#""r":{"form":"change_rule","applies_to":{"concept":"Order","properties":["size"]}}"#,
+            "CALC-5",
+        ),
+        (
+            "a change rule that gives no yes or no",
+            r#""r":{"form":"change_rule","applies_to":{"concept":"Person","properties":["salary"]},"condition":{"op":"this"}}"#,
+            "change_rule.2",
+        ),
+        (
             "a fact stated of what is computed",
             r#""k":{"form":"action_kind","entities":{"o":{"concept":"Order","is":"existing"}},"given":{"t":{"entity":"o","property":"size"}}}"#,
             "CALC-5",
@@ -278,4 +303,25 @@ fn the_default_of_a_setting_fits() {
     let set = model_store_link::link(&[("u/sales", "v1")], &[&sales]);
     let found: Vec<_> = set.findings.iter().map(|f| f.check).collect();
     assert_eq!(found, ["setting.1"]);
+}
+
+/// Every setting an entity of its concept may have, of whichever module, and
+/// nothing else (F-56).
+#[test]
+fn a_change_rule_for_settings_guards_each() {
+    let m = kinds(
+        r#""r":{"form":"change_rule","applies_to":{"concept":"Party","which_property":"setting"},
+            "condition":{"op":"value","value":{"yes_no":true}}},
+          "s":{"form":"change_rule","applies_to":{"concept":"Person","properties":["salary","birth_date"]},
+            "condition":{"op":"value","value":{"yes_no":true}}}"#,
+    );
+    let sales = sales();
+    let set = model_store_link::link(&[("o/work", "v1")], &[&sales, &m]);
+    assert!(set.findings.is_empty(), "{:?}", set.findings);
+    let guards = |rule: &str| -> Vec<&str> {
+        let of = &set.change_rules[&format!("o/work/{rule}")];
+        of.iter().map(String::as_str).collect()
+    };
+    assert_eq!(guards("r"), ["u/sales/limit"]);
+    assert_eq!(guards("s"), ["u/sales/birth_date", "u/sales/salary"]);
 }

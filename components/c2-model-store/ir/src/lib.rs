@@ -121,6 +121,8 @@ pub enum Body {
     ActionKind(ActionKind),
     /// The system's: who may know what (D-82, D-181).
     ReadRule(ReadRule),
+    /// The system's: who may change what is recorded (F-56).
+    ChangeRule(ChangeRule),
     /// A card of a system form whose reader is built in a later stage: its
     /// form and its parts, kept exactly as written.
     NotYetRead {
@@ -319,6 +321,22 @@ pub struct ReadRule {
     pub closes: bool,
     /// Yes or no; `reader` and `question_time` are its own values.
     pub condition: Option<Node>,
+}
+
+/// A change rule (F-56): who may state, end, or repair a value of an entity
+/// there already. It reads who acts, and never what is sent.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChangeRule {
+    /// The card writes `applies_to`, whole or not.
+    pub applies_to: bool,
+    pub concept: Option<String>,
+    /// The properties it guards, by name; or `which_property`.
+    pub properties: Option<Vec<String>>,
+    /// Every setting of the concept, of whichever module.
+    pub which_property: Option<Which>,
+    /// Yes or no, read as it stood before the action.
+    pub condition: Option<Node>,
+    pub message: Option<ByLanguage<String>>,
 }
 
 /// A value written in a document.

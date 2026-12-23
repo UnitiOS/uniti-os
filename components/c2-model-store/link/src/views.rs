@@ -89,6 +89,7 @@ const LOGIC: &[&str] = &[
     "incoming_mapping",
     "outgoing_mapping",
     "read_rule",
+    "change_rule",
     "reading",
     "agent_workflow",
     "hold",
@@ -108,6 +109,7 @@ fn form(body: &Body) -> &str {
         Body::Example(_) => "example",
         Body::ActionKind(_) => "action_kind",
         Body::ReadRule(_) => "read_rule",
+        Body::ChangeRule(_) => "change_rule",
         Body::NotYetRead { form, .. } => form,
     }
 }
