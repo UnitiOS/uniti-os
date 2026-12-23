@@ -212,8 +212,9 @@ pub enum Stands {
     /// The one acted on, as it is named to the reader, so that no one changes
     /// another than they mean.
     On(Reference),
-    /// One there already, which the person chooses.
-    Chosen(Card, Among),
+    /// One there already, which the person chooses; the first proposed, which
+    /// they may change (D-255).
+    Chosen(Card, Among, Option<Reference>),
 }
 
 /// The entities one may be chosen from, as far as the reader may see: the

@@ -5,12 +5,15 @@
 
 import { device, NO_ANSWER, old, part, press, tell, type Told } from "./passkey";
 
+type Words = { text: string; language?: string };
+
 type Shown = Told & {
   organisation?: string;
   person?: string;
-  act?: string;
-  definition?: string;
-  parts?: { label: string; concept: string; name: string }[];
+  act?: Words;
+  definition?: Words;
+  parts?: { label: Words; concept: Words; name: string; id: string }[];
+  in_use?: boolean;
   reason?: string;
   shown?: string;
 };
@@ -20,10 +23,24 @@ type Done = Told & { invitation?: string; reasons?: { name: string; message?: { 
 const act = new URLSearchParams(location.hash.slice(1)).get("act") ?? "";
 let seen: Shown = {};
 
-function row(label: string, value: string): void {
+/** Words, marked with their language where it is not the page's. */
+function say(at: HTMLElement, of: Words | undefined): void {
+  at.textContent = of?.text ?? "";
+  if (of?.language) at.lang = of.language;
+  else at.removeAttribute("lang");
+}
+
+/** `id`: which one it is, since two may have one name. */
+function row(label: Words, value: string, id?: string): void {
   const [dt, dd] = [document.createElement("dt"), document.createElement("dd")];
-  dt.textContent = label;
+  say(dt, label);
   dd.textContent = value;
+  if (id !== undefined) {
+    const which = document.createElement("span");
+    which.className = "soft which";
+    which.textContent = id;
+    dd.append(which);
+  }
   part("parts").append(dt, dd);
 }
 
@@ -34,7 +51,7 @@ function why(told: Told): string {
     case "not_recognised":
       return "This is not a passkey of the person logged in here. Nothing was done.";
     case "closed":
-      return "There is nothing to confirm here: it was confirmed already, is too old, or was asked for by someone else.";
+      return "There is nothing to confirm here: it was confirmed already, is too old, or was asked for by someone else. If you confirmed an invitation and have no link of it, invite the person again.";
     case "confirmation_closed":
       return "A part of this is closed to you, so you cannot confirm it. Nothing was done.";
     case "recording_unknown":
@@ -46,6 +63,14 @@ function why(told: Told): string {
   }
 }
 
+/** It cannot be confirmed: what is left is to go back. */
+function cannot(): void {
+  const focused = document.activeElement === part("confirm");
+  part("confirm").hidden = true;
+  part("leave").textContent = "Back to the system";
+  if (focused) part("what").focus();
+}
+
 /** What stands there now; or why nothing does. */
 async function show(): Promise<string | undefined> {
   const told = await tell<Shown>("/confirm/show", { act });
@@ -54,23 +79,36 @@ async function show(): Promise<string | undefined> {
     return undefined;
   }
   part("act").hidden = told.outcome !== "shown";
-  if (told.outcome !== "shown") return why(told);
+  part("nothing").hidden = told.outcome === "shown";
+  if (told.outcome !== "shown") {
+    part("why").textContent = why(told);
+    return undefined;
+  }
   seen = told;
   part("organisation").textContent = told.organisation ?? "";
-  part("what").textContent = told.act ?? "";
-  part("means").textContent = told.definition ?? "";
+  say(part("what"), told.act);
+  say(part("means"), told.definition);
   part("parts").replaceChildren();
-  for (const p of told.parts ?? []) row(p.label, `${p.name} (${p.concept})`);
-  if (told.reason) row("Reason", told.reason);
-  row("Confirmed by", `${told.person ?? ""}, who is logged in here`);
-  document.title = `Confirm: ${told.act ?? ""} — Uniti OS`;
-  return undefined;
+  for (const p of told.parts ?? []) row(p.label, `${p.name} (${p.concept.text})`, p.id);
+  if (told.reason) row({ text: "Reason" }, told.reason);
+  row({ text: "Confirmed by" }, `${told.person ?? ""}, who is logged in here`);
+  document.title = `Confirm: ${told.act?.text ?? ""} — Uniti OS`;
+  if (!told.in_use) return undefined;
+  cannot();
+  return `${told.parts?.[0]?.name ?? "This person"} has a passkey, and logs in with it. To invite someone again who lost theirs is not possible yet.`;
 }
 
 async function confirm(): Promise<string | undefined> {
   const ask = () => tell("/confirm/ask", { act, shown: seen.shown ?? "" });
   const told = await device<Done>(ask, "show", "/confirm/answer");
   if (typeof told === "string") return `${told} Nothing was done.`;
+  if (told.code === "closed" || told.code === "confirmation_closed") {
+    part("act").hidden = true;
+    part("nothing").hidden = false;
+    part("why").textContent = why(told);
+    part("none").focus();
+    return undefined;
+  }
   if (told.code === "confirmation_changed") {
     return (await show()) ?? "This has changed since it was shown. Look at it again before you confirm it.";
   }
@@ -79,7 +117,7 @@ async function confirm(): Promise<string | undefined> {
     return undefined;
   }
   if (told.outcome === "rejected") {
-    part("confirm").hidden = true;
+    cannot();
     const reasons = ((told as Done).reasons ?? []).map((r) => r.message?.text ?? `Refused by the rule ${r.name}.`);
     return ["Nothing was done.", ...reasons].join(" ");
   }
@@ -89,7 +127,7 @@ async function confirm(): Promise<string | undefined> {
 function finish(told: Done): void {
   part("act").hidden = true;
   part("done").hidden = false;
-  part("is-done").textContent = `Done: ${seen.act ?? ""}`;
+  part("is-done").textContent = `Done: ${seen.act?.text ?? ""}`;
   if (told.invitation !== undefined) {
     part("hand-over").hidden = false;
     const whom = seen.parts?.[0]?.name ?? "the person invited";

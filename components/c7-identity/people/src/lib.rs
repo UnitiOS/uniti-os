@@ -40,7 +40,7 @@ use write_gate::{Answer, Fault};
 
 use confirming::Awaiting;
 
-pub use confirming::{Done, Shown, Stands, confirms};
+pub use confirming::{Done, Shown, Stands, Words, confirms};
 pub use founding::{Founded, Founding, NotFounded, trial};
 
 const REGISTER: &str = "uniti-base/system/register_passkey";
@@ -217,7 +217,8 @@ impl People {
     /// Answered once: whatever comes of it, it is asked no more.
     fn take(&mut self, question: &str, now: i64) -> Result<Asked, Refused> {
         let found = self.asked.remove(question);
-        let found = found.filter(|(until, _)| *until > now);
+        let open = |until: i64| until > now && until <= now + ANSWERED_WITHIN;
+        let found = found.filter(|(until, _)| open(*until));
         found.map(|(_, asked)| asked).ok_or(Refused::NotRecognised)
     }
 
@@ -277,6 +278,7 @@ impl People {
             let used = self.logins.used(&kept.credential, &kept.key);
             used.map_err(fault(LOGINS))?;
         }
+        self.logins.proved(&login).map_err(fault(LOGINS))?;
         Ok(login)
     }
 

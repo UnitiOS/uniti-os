@@ -2,7 +2,7 @@
 //! and is told. What a browser gives and is given of a passkey is JSON of
 //! another form than the system's, so it is carried whole, as text.
 
-use identity::door_12::{Shown, Stands};
+use identity::door_12::{Shown, Stands, Words};
 use shared::json::Json;
 
 use crate::{Refusal, unread};
@@ -80,23 +80,32 @@ pub fn linked(act: &str) -> (u16, Json) {
     )
 }
 
+/// As the page description writes a label (F-35).
+fn words(of: &Words) -> Json {
+    let mut parts = vec![("text", text(&of.text))];
+    parts.extend(of.language.as_deref().map(|l| ("language", text(l))));
+    object(parts)
+}
+
 /// What the confirmation page shows.
 pub fn shown(of: &Shown) -> (u16, Json) {
     let part = |p: &Stands| {
         object(vec![
-            ("label", text(&p.label)),
-            ("concept", text(&p.concept)),
+            ("label", words(&p.label)),
+            ("concept", words(&p.concept)),
             ("name", text(&p.name)),
+            ("id", text(p.id.as_str())),
         ])
     };
     let mut parts = vec![
         ("outcome", text("shown")),
         ("organisation", text(&of.organisation)),
         ("person", text(&of.person)),
-        ("act", text(&of.act)),
-        ("definition", text(&of.definition)),
+        ("act", words(&of.act)),
+        ("definition", words(&of.definition)),
         ("parts", Json::List(of.parts.iter().map(part).collect())),
         ("shown", text(&of.fingerprint)),
+        ("in_use", Json::YesNo(of.in_use)),
     ];
     parts.extend(of.reason.as_deref().map(|r| ("reason", text(r))));
     (200, object(parts))

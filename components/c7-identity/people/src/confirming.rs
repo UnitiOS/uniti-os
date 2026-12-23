@@ -9,8 +9,13 @@
 //! 3. A touch of their passkey answers a question made for this act and **the
 //!    fingerprint of what was shown**: what is shown then is read again, and
 //!    where it is another, nothing is done.
-//! 4. The act is recorded through the write gate (D-344), and only then
-//!    carried out: an invitation's link is made, and told once.
+//! 4. The act is recorded through the write gate (D-344), under a request key
+//!    of identity's own, so that no other action's answer is taken for its
+//!    own. An invitation's link is kept before, and told once, only when it is
+//!    recorded; until then nothing can be registered with it.
+//!
+//! **Nobody is invited who has a passkey**: whoever held the link would come
+//! into a login in use. *Not yet:* revoking the lost ones, which allows it.
 //!
 //! A link waits a day (F-52), in memory alone: after the program starts
 //! again it is asked for again. *Not yet:* any act but inviting; proposals.
@@ -32,6 +37,8 @@ const INVITED: &str = "uniti-base/system/invited";
 const AWAITS: i64 = 24 * 60 * 60;
 /// Of one person: the oldest makes room.
 const EACH: usize = 20;
+/// The longest reason: more than a page can show to be read.
+const REASON: usize = 4000;
 
 const LANGUAGE: &str = "en";
 
@@ -49,25 +56,43 @@ pub(crate) struct Awaiting {
     invited: Id,
 }
 
+impl Awaiting {
+    /// Asked while the clock ran ahead, it is not open for longer.
+    fn open(&self, now: i64) -> bool {
+        self.until > now && self.until <= now + AWAITS
+    }
+}
+
 /// What the page shows, in the words of the reader.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub organisation: String,
     pub person: String,
-    pub act: String,
-    pub definition: String,
+    pub act: Words,
+    pub definition: Words,
     pub parts: Vec<Stands>,
     pub reason: Option<String>,
+    /// The one invited has a passkey: it cannot be confirmed.
+    pub in_use: bool,
     /// Of all of it, and of the act itself.
     pub fingerprint: String,
 }
 
+/// Words of a card; their language, where it is not the page's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Words {
+    pub text: String,
+    pub language: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stands {
-    pub label: String,
+    pub label: Words,
     /// What kind of thing it is, and its name.
-    pub concept: String,
+    pub concept: Words,
     pub name: String,
+    /// Which one: two may have one name.
+    pub id: Id,
 }
 
 /// What came of a confirmation.
@@ -106,10 +131,20 @@ fn invites(sent: &Sent) -> Option<Id> {
     }
 }
 
-fn words(card: &CardWords) -> (String, String) {
+fn words(card: &CardWords) -> (Words, Words) {
     let pick = |by: &std::collections::BTreeMap<String, String>| {
-        let found = by.get(LANGUAGE).or_else(|| by.values().next());
-        found.cloned().unwrap_or_default()
+        let of = |(language, text): (&String, &String)| Words {
+            text: text.clone(),
+            language: Some(language.clone()).filter(|l| l != LANGUAGE),
+        };
+        let found = by.get_key_value(LANGUAGE).or_else(|| by.iter().next());
+        found.map_or_else(
+            || Words {
+                text: String::new(),
+                language: None,
+            },
+            of,
+        )
     };
     (pick(&card.label), pick(&card.definition))
 }
@@ -126,15 +161,21 @@ impl People {
     /// who asked.
     pub fn link(&mut self, mut sent: Sent, now: i64) -> Result<String, Refused> {
         let invited = invites(&sent).ok_or(Refused::NotReadable)?;
-        let invitation = identifier().map_err(fault("identity: an identifier"))?;
+        if sent.reason.as_ref().is_some_and(|r| r.len() > REASON) {
+            return Err(Refused::NotReadable);
+        }
+        let own = || identifier().map_err(fault("identity: an identifier"));
+        let invitation = own()?;
+        // The client's key could be one of another action already recorded,
+        // whose answer would then stand for this act's.
+        sent.request_key = Some(own()?.as_str().to_owned());
         SOURCE.clone_into(&mut sent.source);
         if let Content::Call(call) = &mut sent.content {
             for one in call.entities.values_mut().flatten() {
                 one.id = Some(invitation.clone());
             }
         }
-        let open = |a: &Awaiting| a.until > now && a.until <= now + AWAITS;
-        self.awaiting.retain(|_, a| open(a));
+        self.awaiting.retain(|_, a| a.open(now));
         let theirs = self.awaiting.iter();
         let theirs = theirs.filter(|(_, a)| a.sent.actor == sent.actor);
         if theirs.clone().count() >= EACH {
@@ -155,7 +196,7 @@ impl People {
     /// Of another person, too old, or made up: there is none.
     fn awaits(&self, person: &Id, act: &str, now: i64) -> Result<&Awaiting, Refused> {
         let found = self.awaiting.get(act);
-        let found = found.filter(|a| a.sent.actor == *person && a.until > now);
+        let found = found.filter(|a| a.sent.actor == *person && a.open(now));
         found.ok_or(Refused::NotThere)
     }
 
@@ -183,6 +224,7 @@ impl People {
             label: words(label).0,
             concept: words(&of.concept).0,
             name: name(of),
+            id: of.id.clone(),
         };
         let (label, definition) = words(&read.act);
         let mut shown = Shown {
@@ -192,10 +234,21 @@ impl People {
             definition,
             parts: read.parts.iter().map(part).collect(),
             reason: of.sent.reason.clone(),
+            in_use: self.in_use(&of.invited)?,
             fingerprint: String::new(),
         };
         shown.fingerprint = printed(act, of, &shown);
         Ok(shown)
+    }
+
+    /// Whether a person has a passkey that logs in.
+    fn in_use(&self, person: &Id) -> Result<bool, Refused> {
+        let login = self.logins.login_of(KERNEL, person.as_str());
+        let Some(login) = login.map_err(fault(LOGINS))? else {
+            return Ok(false);
+        };
+        let has = self.logins.credentials(&login).map_err(fault(LOGINS))?;
+        Ok(!has.is_empty())
     }
 
     /// Asks for the touch that confirms, of what was shown.
@@ -206,7 +259,8 @@ impl People {
         (act, shown): (&str, &str),
         now: i64,
     ) -> Result<Question, Refused> {
-        if self.shown(with, (person, act), now)?.fingerprint != shown {
+        let is = self.shown(with, (person, act), now)?;
+        if is.fingerprint != shown || is.in_use {
             return Err(Refused::Changed);
         }
         let asked = self.site.show();
@@ -243,12 +297,18 @@ impl People {
         let login = login.map_err(fault(LOGINS))?;
         let login = login.ok_or(Refused::NotRecognised)?;
         self.prove(with, (showing, answer), Some(&login), now)?;
-        if self.shown(with, (person, &act), now)?.fingerprint != shown {
+        let is = self.shown(with, (person, &act), now)?;
+        if is.fingerprint != shown || is.in_use {
             return Err(Refused::Changed);
         }
         let of = self.awaits(person, &act, now)?;
         let (sent, invitation) = (of.sent.clone(), of.invitation.clone());
         let invited = of.invited.clone();
+        // Before it is recorded, so that a fault here records nothing.
+        let login = self.logins.login(KERNEL, invited.as_str());
+        let login = login.map_err(fault(LOGINS))?;
+        let secret = self.logins.invite(&login, invitation.as_str(), now);
+        let secret = secret.map_err(fault(LOGINS))?;
         let mut answers = submit(
             with.kernel,
             with.graph,
@@ -261,14 +321,12 @@ impl People {
         let answer = answers.pop();
         let answer = answer.unwrap_or(Answer::Fault(Fault::RecordingUnknown));
         let made = match &answer {
-            Answer::Recorded(_) | Answer::First { .. } => {
-                let why = "identity: the link of an invitation recorded";
-                let login = self.logins.login(KERNEL, invited.as_str());
-                let login = login.map_err(fault(why))?;
-                let made = self.logins.invite(&login, invitation.as_str(), now);
-                Some(made.map_err(fault(why))?)
+            Answer::Recorded(_) | Answer::First { .. } => Some(secret),
+            Answer::Rejected(_) => {
+                // Left behind, it would open nothing: the act is told anyway.
+                let _ = self.logins.uninvite(invitation.as_str());
+                None
             }
-            Answer::Rejected(_) => None,
             _ => {
                 return Ok(Done {
                     answer,
@@ -293,12 +351,13 @@ fn printed(act: &str, of: &Awaiting, shown: &Shown) -> String {
         of.invited.as_str(),
         &shown.organisation,
         &shown.person,
-        &shown.act,
-        &shown.definition,
+        &shown.act.text,
+        &shown.definition.text,
         shown.reason.as_deref().unwrap_or_default(),
+        if shown.in_use { "in use" } else { "" },
     ];
     for p in &shown.parts {
-        all.extend([p.label.as_str(), &p.concept, &p.name]);
+        all.extend([&p.label.text, &p.concept.text, &p.name, p.id.as_str()]);
     }
     fingerprint(&Json::List(all.into_iter().map(text).collect()))
 }

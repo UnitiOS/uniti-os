@@ -482,8 +482,9 @@ fn a_second_person_is_invited_on_the_confirmation_page_and_comes_in() {
     assert_eq!(status, 200, "{page:?}");
     assert_eq!(at(&page, &["organisation"]), "PT Nusantara Sejahtera");
     assert_eq!(at(&page, &["person"]), "Sari Wulandari");
-    assert_eq!(at(&page, &["act"]), "Invite a person");
+    assert_eq!(at(&page, &["act", "text"]), "Invite a person");
     assert_eq!(at(&page, &["parts", "0", "name"]), "Budi");
+    assert_eq!(at(&page, &["parts", "0", "id"]), budi, "which Budi");
     let show = format!(r#"{{"act": "{act}"}}"#);
     let (status, told, _) = browser(to, ("/confirm/show", &show), None, "");
     assert_eq!((status, at(&told, &["code"])), (401, "not_recognised"));
@@ -545,12 +546,37 @@ fn a_second_person_is_invited_on_the_confirmation_page_and_comes_in() {
     assert_eq!(status, 200);
     let (_, page) = budis.say("/api/page", "{}");
     assert_eq!(at(&page, &["frame", "reader", "entity"]), budi);
+    // Nobody is invited into a login in use.
     let hers = sari.to_invite(25, &budi);
+    let (_, page) = sari.say("/confirm/show", &format!(r#"{{"act": "{hers}"}}"#));
+    assert_eq!(page.get("in_use"), Some(&Json::YesNo(true)), "{page:?}");
+    let shown = at(&page, &["shown"]);
+    let ask = format!(r#"{{"act": "{hers}", "shown": "{shown}"}}"#);
+    assert_eq!(sari.code("/confirm/ask", &ask), changed);
     let show = format!(r#"{{"act": "{hers}"}}"#);
     assert_eq!(budis.code("/confirm/show", &show), gone);
-    let act = budis.to_invite(26, &budi);
+    // Under the key of an action already recorded, whose answer is not taken
+    // for this act's: Rina is no member, and no link is made for her.
+    let rina = sari.records(26, "Rina");
+    let act = sari.to_invite(26, &rina);
+    let (_, told) = sari.confirms(&act);
+    assert_eq!(at(&told, &["outcome"]), "rejected", "{told:?}");
+    assert!(told.get("invitation").is_none());
+
+    // Nor for Budi, who may not invite, with a key of his own.
+    let member = member.replace("0c23", "0c28").replace(budi.as_str(), &rina);
+    let (_, told) = sari.say("/api/action/uniti-base/permissions/add_member", &member);
+    assert_eq!(at(&told, &["outcome"]), "recorded", "{told:?}");
+    let named = format!(
+        r#"{{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c27", "entities": {{"person":
+            [{{"id": "{budi}", "given": {{"email": {{"text": "budi@nusantara.example"}}}}}}]}}}}"#
+    );
+    let (_, told) = budis.say("/api/action/uniti-base/system/change_person", &named);
+    assert_eq!(at(&told, &["outcome"]), "recorded", "{told:?}");
+    let act = budis.to_invite(27, &rina);
     let (_, told) = budis.confirms(&act);
     assert_eq!(at(&told, &["outcome"]), "rejected", "{told:?}");
+    assert!(told.get("invitation").is_none());
 }
 
 #[test]
@@ -600,6 +626,7 @@ fn an_act_is_confirmed_by_its_persons_passkey_and_as_it_was_shown() {
     let unread = (400, "not_readable".to_owned());
     for body in [
         invite(34, &budi, r#", "valid": "2030-01-01""#),
+        invite(34, &budi, &format!(r#", "reason": "{}""#, "x".repeat(4001))),
         invite(34, &budi, "").replace(r#""given""#, r#""new": true, "given""#),
         invite(34, &budi, "").replace(r#""person": {"#, r#""used_by": {"text": "x"}, "person": {"#),
         invite(34, &budi, "").replace("entity\"", "text\""),
