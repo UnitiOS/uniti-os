@@ -58,6 +58,9 @@ export type Detail = {
   actions: Action[];
 };
 
+/** The entities one is chosen from; `more`: there are more than these. */
+export type Among = { of: Reference[]; more: boolean };
+
 export type Input = Part & {
   /** The entity of the action it is about, and its own name, in the call. */
   entity: string;
@@ -66,16 +69,22 @@ export type Input = Part & {
   units?: Choice[];
   choices?: Choice[];
   concept?: Card;
+  among?: Among;
   required: boolean;
   many: boolean;
   first: Value[];
 };
 
+/** `shown`: the one acted on, as it is named to the reader; `among`: one is
+ *  chosen. */
+export type Acts = { name: string; on?: string; shown?: Reference; concept?: Card; among?: Among };
+
 export type Form = {
   action: string;
-  /** `shown`: the one acted on, as it is named to the reader. */
-  entities: { name: string; on?: string; shown?: Reference }[];
+  entities: Acts[];
   reason_required: boolean;
+  /** The person confirms it on a page of the system's own (D-173). */
+  confirm?: boolean;
   groups: Group<Input>[];
 };
 

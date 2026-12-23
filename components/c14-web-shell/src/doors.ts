@@ -27,10 +27,12 @@ export type Answer =
   | { outcome: "rejected"; reasons: Reason[]; warnings?: Warning[] }
   | { outcome: "refused" | "closed" | "not_tried"; code: string; message?: Label }
   | { outcome: "fault"; code: string; again?: string; request?: string }
+  /** Where the person confirms it. */
+  | { outcome: "to_confirm"; link: string }
   /** No answer came: whether it was carried out is not known. */
   | { outcome: "no_answer" };
 
-const OUTCOMES = ["recorded", "first_result", "rejected", "refused", "closed", "not_tried", "fault", "logged_out"];
+const OUTCOMES = ["recorded", "first_result", "rejected", "refused", "closed", "not_tried", "fault", "logged_out", "to_confirm"];
 
 /** How long an answer is waited for. */
 const WAIT = 30_000;
@@ -62,6 +64,12 @@ export async function page(link?: Link, after?: string): Promise<Page | Answer> 
  *  another, who logged in meanwhile in this browser. */
 export async function act(kind: string, call: Call, person?: string): Promise<Answer> {
   const answer = await ask(`/api/action/${kind}`, call, person);
+  return (answer ?? { outcome: "no_answer" }) as Answer;
+}
+
+/** Asks where the person confirms an act: nothing is done by it. */
+export async function toConfirm(kind: string, call: Call, person?: string): Promise<Answer> {
+  const answer = await ask(`/api/confirm/${kind}`, call, person);
   return (answer ?? { outcome: "no_answer" }) as Answer;
 }
 

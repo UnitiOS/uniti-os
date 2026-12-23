@@ -143,6 +143,42 @@ pub mod door_4 {
     }
 }
 
+/// **Door 6 — the confirmation page** (D-173, D-178, D-355), as far as slice
+/// 3 of stage 1: one act whose parts are entities, the person confirming as
+/// reader → what the page shows, released whole; `None` where a part is
+/// closed to them, and identity refuses the confirmation. Called by identity
+/// (C7).
+pub mod door_6 {
+    pub use crate::door_1::Asked;
+    pub use model_store::door_2::CardWords;
+    pub use read_gate_judge::{Confirmation, Named};
+
+    use std::fmt::Display;
+
+    use kernel::{Id, Kernel};
+    use model_store::ModelStore;
+    use model_store::door_1::SetResolver;
+    use reactions_and_clock::Clock;
+
+    use crate::{Error, Releases};
+
+    /// `parts`: the properties the act gives, each with the entity there.
+    pub fn confirmation<S>(
+        at: (&Kernel, &ModelStore),
+        from: (&S, &Clock),
+        releases: &mut Releases,
+        asked: &Asked<'_>,
+        act: &str,
+        parts: &[(&str, &Id)],
+    ) -> Result<Option<Confirmation>, Error>
+    where
+        S: SetResolver<Kernel>,
+        S::Error: Display,
+    {
+        read_gate_judge::confirmation(at, from, &mut releases.0, asked, act, parts)
+    }
+}
+
 /// **Door 8 — a passkey's name** (D-343, D-354): the name a person's device
 /// shows for a passkey, read with that person as reader — their own name, as
 /// System holds it. `None` where there is none, or it is closed to them.

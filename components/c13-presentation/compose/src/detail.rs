@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 use std::fmt::Display;
 
 use kernel::{Id, Kernel};
-use model_store::door_48::EntityIs;
 use model_store::door_48::SetResolver;
 use presentation_page as page;
 use read_gate::door_1 as release;
@@ -75,15 +74,11 @@ where
             items,
         })
         .collect();
-    // What may be done to it, a heuristic: the kinds of action that change
-    // one existing entity of its concept, and create none.
+    // What may be done with it, a heuristic: the kinds of action it has one
+    // place in — acted on, or named by what they record.
     let mut actions = Vec::new();
-    for (address, k) in &c.base.kinds {
-        let fits = k.entities.values().all(|(of, is)| match is {
-            Some(EntityIs::Existing) => of.as_ref().is_some_and(|of| c.is_a(concept, of)),
-            _ => false,
-        });
-        if fits && k.entities.len() == 1 && c.has_form(address, Some(entity.as_str())) {
+    for address in c.base.kinds.keys() {
+        if c.place(address, &e.concepts).is_some() {
             actions.push(page::Action {
                 part: c.part(address),
                 link: page::Link {

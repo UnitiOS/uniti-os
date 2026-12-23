@@ -29,7 +29,8 @@ export function outcome(of: Form, answer: Answer, resent: boolean): Outcome {
     case "first_result":
       return { recorded: "Recorded.", to: acted(of) };
     case "no_answer":
-      return { unknown: WAIT };
+      // Only a link was asked for: nothing can have been recorded.
+      return of.confirm ? { refused: [{ words: { text: "The system did not answer. Nothing was done: try again." } }] } : { unknown: WAIT };
     case "fault": {
       const person = answer.again === "person_needed";
       const request = answer.request === undefined ? "" : ` For whoever runs the system: request ${answer.request}.`;
@@ -46,6 +47,8 @@ export function outcome(of: Form, answer: Answer, resent: boolean): Outcome {
       });
       return { refused: [...refused, ...(answer.warnings ?? []).map((w) => ({ words: { text: warned(of, w) } }))] };
     }
+    case "to_confirm":
+      return { refused: [{ words: { text: "Nothing was recorded: it awaits your confirmation." } }] };
     // Not judged at all this time: what was sent before may be recorded.
     default:
       if (answer.code === "not_recognised") {

@@ -2,7 +2,7 @@
  *  judges nothing: what is sent, the write gate accepts or refuses. */
 
 import type { Reason } from "./doors";
-import type { Form, Input } from "./page";
+import type { Among, Form, Input } from "./page";
 
 /** Of each input, the texts typed or chosen: one, or several where the part
  *  takes several. */
@@ -15,6 +15,13 @@ export type Call = {
 };
 
 export const key = (i: Input): string => `${i.entity}.${i.given}`;
+
+/** Of a list to choose from, what is chosen: where it must be one and there
+ *  is only one, that one. */
+export function chosen(among: Among | undefined, required: boolean, text: string | undefined): string {
+  const [only] = among?.of ?? [];
+  return text || (required && only && among?.of.length === 1 && !among.more ? only.entity : "");
+}
 
 /** The offset of the organisation's time zone, from a time it wrote. */
 export function offset(instant: string): string {
@@ -37,12 +44,15 @@ function value(i: Input, text: string, zone: string): unknown {
 
 export function call(form: Form, filled: Filled, reason: string, zone: string, request_key: string): Call {
   const entities: Call["entities"] = {};
-  for (const { name, on } of form.entities) {
-    entities[name] = [on === undefined ? { given: {} } : { id: on, given: {} }];
+  for (const { name, on, among } of form.entities) {
+    const id = on ?? chosen(among, true, filled[name]?.[0]);
+    entities[name] = [id === "" ? { given: {} } : { id, given: {} }];
   }
   for (const i of form.groups.flatMap((g) => g.items)) {
     // A field left empty says nothing: it is not sent.
-    const texts = (filled[key(i)] ?? []).filter((t) => t.trim() !== "");
+    const typed = filled[key(i)] ?? [];
+    const said = i.among && !i.many ? [chosen(i.among, i.required, typed[0])] : typed;
+    const texts = said.filter((t) => t.trim() !== "");
     const given = entities[i.entity]?.[0]?.given;
     if (texts.length === 0 || !given) continue;
     const values = texts.map((t) => value(i, t, zone));

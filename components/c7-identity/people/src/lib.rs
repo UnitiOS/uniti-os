@@ -15,9 +15,12 @@
 //! - A question to a browser is answered once, within five minutes, and is
 //!   kept in memory alone.
 //!
-//! *Not yet:* inviting and the confirmation page, adding and revoking a
-//! passkey, ending a login, clients other than the shell.
+//! - **An act that grants access is confirmed** with a passkey, on identity's
+//!   own page, bound to what was shown ([`confirming`]).
+//!
+//! *Not yet:* adding and revoking a passkey, ending a login, clients other than the shell.
 
+mod confirming;
 mod founding;
 #[cfg(test)]
 mod tests;
@@ -35,6 +38,9 @@ use read_gate::{Releases, door_8};
 use write_gate::door_1::{After, By, Call, Content, One, Part, Sent, identifier, submit};
 use write_gate::{Answer, Fault};
 
+use confirming::Awaiting;
+
+pub use confirming::{Done, Shown, Stands, confirms};
 pub use founding::{Founded, Founding, NotFounded, trial};
 
 const REGISTER: &str = "uniti-base/system/register_passkey";
@@ -55,6 +61,12 @@ pub enum Refused {
     Slowed(i64),
     /// Not what a browser answers.
     NotReadable,
+    /// Nothing awaits this person's confirmation there, or no longer.
+    NotThere,
+    /// A part of what is confirmed is closed to the person (D-178).
+    Closed,
+    /// It is no longer what was shown.
+    Changed,
     /// A fault of the system; nothing recorded. Which part, for the
     /// operator, never its words (D-230).
     Fault(&'static str),
@@ -78,12 +90,15 @@ pub struct Recognised {
     pub renewed: Option<String>,
 }
 
-/// The files of the login page, as they were built.
+/// The files of identity's pages, as they were built.
 #[derive(Clone, Debug)]
 pub struct Pages {
     pub page: Vec<u8>,
     pub script: Vec<u8>,
     pub style: Vec<u8>,
+    /// The confirmation page; its style is the same.
+    pub confirm_page: Vec<u8>,
+    pub confirm_script: Vec<u8>,
 }
 
 /// What identity needs of the others to record and to read.
@@ -103,6 +118,12 @@ enum Asked {
         login: String,
         owner: String,
     },
+    /// An act, by its link, and the fingerprint of what was shown of it.
+    Confirms {
+        showing: Showing,
+        act: String,
+        shown: String,
+    },
 }
 
 /// Those who come to one organisation.
@@ -111,6 +132,7 @@ pub struct People {
     site: Site,
     pages: Pages,
     asked: HashMap<String, (i64, Asked)>,
+    awaiting: HashMap<String, Awaiting>,
 }
 
 /// *Not yet:* a login mapped in more than one kernel; the kernel asked is
@@ -147,6 +169,7 @@ impl People {
             site: Site::new(address).map_err(|e| format!("{address}: {e:?}"))?,
             pages,
             asked: HashMap::new(),
+            awaiting: HashMap::new(),
         })
     }
 
@@ -215,11 +238,27 @@ impl People {
         let Asked::Shows(showing) = self.take(question, now)? else {
             return Err(Refused::NotRecognised);
         };
+        let login = self.prove(with, (showing, answer), None, now)?;
+        self.logins.begin(&login, now).map_err(fault(LOGINS))
+    }
+
+    /// Whose passkey answered a question, proved; counted where it was not.
+    /// `only`: the login it must be of.
+    fn prove(
+        &mut self,
+        with: &mut With<'_>,
+        (showing, answer): (Showing, &str),
+        only: Option<&str>,
+        now: i64,
+    ) -> Result<String, Refused> {
         let whose = self.site.whose(answer);
         let (owner, credential) = whose.map_err(|_| Refused::NotReadable)?;
         let owner = written(owner);
         let login = self.logins.owner(&owner).map_err(fault(LOGINS))?;
         let login = login.ok_or(Refused::NotRecognised)?;
+        if only.is_some_and(|only| only != login) {
+            return Err(Refused::NotRecognised);
+        }
         let wait = self.logins.held_back(&login, now).map_err(fault(LOGINS))?;
         if let Some(wait) = wait {
             return Err(Refused::Slowed(wait));
@@ -238,7 +277,7 @@ impl People {
             let used = self.logins.used(&kept.credential, &kept.key);
             used.map_err(fault(LOGINS))?;
         }
-        self.logins.begin(&login, now).map_err(fault(LOGINS))
+        Ok(login)
     }
 
     /// Logging out: at once (D-391).

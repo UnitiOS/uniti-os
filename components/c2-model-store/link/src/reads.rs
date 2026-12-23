@@ -33,6 +33,8 @@ pub struct Readable {
     pub of: BTreeMap<Address, BTreeSet<Address>>,
     /// Personal (CONCEPT-20): recorded ones, and computed ones that say so.
     pub personal: BTreeSet<Address>,
+    /// What names an entity of each concept that has a title (D-289).
+    pub titles: BTreeMap<Address, Address>,
 }
 
 /// `store`: the modules of the set, with what each uses.
@@ -56,6 +58,9 @@ pub fn readable(set: &Set, store: &[&Module]) -> Readable {
         of.retain(|p| set.properties.get(p).is_some_and(|p| p.parameters == 0));
         out.of.insert(concept.clone(), of);
         out.above.insert(concept.clone(), above);
+        if let Some(title) = set.title_of(concept) {
+            out.titles.insert(concept.clone(), title);
+        }
     }
     for (address, r) in &set.read_rules {
         let Some(concept) = &r.concept else {

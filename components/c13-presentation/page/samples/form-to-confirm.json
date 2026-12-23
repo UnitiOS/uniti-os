@@ -1,0 +1,144 @@
+{
+  "form": "1",
+  "frame": {
+    "language": "en",
+    "navigation": [
+      {
+        "items": [
+          {
+            "label": {
+              "text": "Person"
+            },
+            "link": {
+              "model": "uniti/party/Person"
+            }
+          }
+        ],
+        "label": {
+          "text": "Party"
+        },
+        "name": "uniti/party"
+      },
+      {
+        "items": [
+          {
+            "label": {
+              "text": "Colleagues"
+            },
+            "link": {
+              "view": "demo/people-views/people"
+            }
+          }
+        ],
+        "label": {
+          "text": "People"
+        },
+        "name": "demo/people-views"
+      }
+    ],
+    "page": {
+      "model": "uniti-base/system/invite"
+    },
+    "reader": {
+      "concept": {
+        "text": "Person"
+      },
+      "entity": "2c7e4b19-0d3a-4e58-b6f1-7a8c9d0e1f2a",
+      "link": {
+        "model": "uniti/party/Person",
+        "on": "2c7e4b19-0d3a-4e58-b6f1-7a8c9d0e1f2a"
+      },
+      "title": "Sari Wulandari"
+    },
+    "scope": {
+      "text": "As far as you may see."
+    },
+    "times": {
+      "known": "2026-12-20T09:00:00+07:00",
+      "now": true,
+      "valid": "2026-12-20T09:00:00+07:00"
+    },
+    "title": {
+      "text": "Invite a person"
+    }
+  },
+  "pattern": "form",
+  "regions": {
+    "action": "uniti-base/system/invite",
+    "confirm": true,
+    "entities": [
+      {
+        "name": "invitation"
+      }
+    ],
+    "groups": [
+      {
+        "card": {
+          "address": "uniti-base/system/Invitation",
+          "definition": {
+            "text": "A link for one person, used once."
+          },
+          "label": {
+            "text": "Invitation"
+          }
+        },
+        "items": [
+          {
+            "among": {
+              "more": true,
+              "of": [
+                {
+                  "concept": {
+                    "text": "Person"
+                  },
+                  "entity": "5f0c1f0e-3a52-4d0b-9a53-0b6f7c1d2e3f",
+                  "title": "Budi"
+                },
+                {
+                  "concept": {
+                    "text": "Person"
+                  },
+                  "entity": "9b2d7a44-6c1e-4f7a-8d90-1e2f3a4b5c6d",
+                  "title": "Siti"
+                }
+              ]
+            },
+            "card": {
+              "address": "uniti-base/system/invited",
+              "definition": {
+                "text": "The person the invitation is for."
+              },
+              "label": {
+                "text": "Invited"
+              }
+            },
+            "concept": {
+              "address": "uniti/party/Person",
+              "definition": {
+                "text": "A human being."
+              },
+              "label": {
+                "text": "Person"
+              }
+            },
+            "entity": "invitation",
+            "first": [],
+            "given": "person",
+            "label": {
+              "text": "Invited"
+            },
+            "many": false,
+            "name": "uniti-base/system/invited",
+            "required": true,
+            "type": "reference"
+          }
+        ],
+        "label": {
+          "text": "Invitation"
+        },
+        "name": "uniti-base/system/Invitation"
+      }
+    ],
+    "reason_required": false
+  }
+}

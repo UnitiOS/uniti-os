@@ -54,6 +54,8 @@ pub struct Asked<'a> {
     /// The kinds of action the doors in have no door for: neither offered
     /// nor given a form, since what a form sends would reach nothing.
     pub no_door: &'a [&'a str],
+    /// Those a person confirms on the system's own page (D-173).
+    pub confirmed: &'a [&'a str],
 }
 
 #[derive(Debug)]
@@ -140,6 +142,7 @@ where
         language: asked.language,
         titles: BTreeMap::new(),
         no_door: asked.no_door,
+        confirmed: asked.confirmed,
     };
     c.words = c.all_words()?;
     let navigation = c.navigation();
@@ -220,6 +223,7 @@ pub(crate) struct Composer<'a, 'r, S> {
     /// Entities referred to, once each: the concept, its label, the title.
     pub titles: BTreeMap<Id, (Option<String>, page::Label, page::Title)>,
     pub no_door: &'a [&'a str],
+    pub confirmed: &'a [&'a str],
 }
 
 impl<S> Composer<'_, '_, S>
@@ -322,7 +326,8 @@ where
     /// grouped by module. Which concepts, a heuristic: those a kind of
     /// action records one at a time. **The modules with a list a person may
     /// add to come first**, so that the first entry — the page opened first
-    /// (D-375) — is none that only the system fills.
+    /// (D-375) — is none that only the system fills, nor one of
+    /// acts to confirm.
     fn navigation(&self) -> Vec<page::Group<page::Entry>> {
         let mut groups: BTreeMap<&str, Vec<page::Entry>> = BTreeMap::new();
         for (address, c) in &self.base.concepts {
@@ -360,7 +365,10 @@ where
         let filled = |e: &page::Entry| match &e.link.to {
             page::Address::Model(concept) => {
                 let mut kinds = self.base.kinds.keys();
-                kinds.any(|k| list::records_alone(&self.base, k, concept) && self.has_form(k, None))
+                kinds.any(|k| {
+                    let recorded = list::records_alone(&self.base, k, concept) && self.has_form(k);
+                    recorded && !self.confirmed.contains(&k.as_str())
+                })
             }
             page::Address::View(_) => false,
         };

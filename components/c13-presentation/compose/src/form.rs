@@ -10,20 +10,21 @@ use std::fmt::Display;
 
 use kernel::{Id, Kernel};
 use model_store::door_48::SetResolver;
-use model_store::door_48::{EntityIs, Given, TypeKind};
+use model_store::door_48::{EntityIs, Given, Kind, Property, TypeKind};
 use presentation_page as page;
 use read_gate::door_1 as release;
 
 use crate::{Composer, Error};
 
-/// Whether this build's form asks everything the kind needs: an existing
-/// entity is the one acted on, and there is one at most; none is one of
-/// several; every part names its entity and its property. To choose another
-/// entity, or a property, comes with the search (slice 3).
-fn whole(kind: &model_store::door_48::Kind, on: Option<&str>) -> bool {
-    let existing = |(_, is): &&(Option<String>, Option<EntityIs>)| *is == Some(EntityIs::Existing);
+/// How many entities one is chosen from: a page of a list. More come with
+/// the search.
+const CHOICES: usize = 25;
+
+/// Whether this build's form asks everything the kind needs: none of its
+/// entities is one of several; every part names its entity and its property.
+/// To name a property comes later.
+fn whole(kind: &Kind) -> bool {
     !kind.entities.is_empty()
-        && kind.entities.values().filter(existing).count() == usize::from(on.is_some())
         && kind
             .entities
             .values()
@@ -35,23 +36,83 @@ fn whole(kind: &model_store::door_48::Kind, on: Option<&str>) -> bool {
             .all(|g| g.entity.is_some() && g.property.is_some())
 }
 
-impl<S> Composer<'_, '_, S> {
-    /// Whether the kind can be offered: it has a door, and a whole form.
-    pub(crate) fn has_form(&self, address: &str, on: Option<&str>) -> bool {
-        !self.no_door.contains(&address)
-            && self.base.kinds.get(address).is_some_and(|k| {
-                let mut given = k.given.values();
-                whole(k, on) && !given.any(|g| g.required && self.is_reference(g))
-            })
+/// Where an entity there already stands in a kind of action: as one acted
+/// on, or as what a part refers to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    Entity(String),
+    Given(String),
+}
+
+impl<S> Composer<'_, '_, S>
+where
+    S: SetResolver<Kernel>,
+    S::Error: Display,
+{
+    /// Whether the kind can be offered with nothing chosen yet: it has a
+    /// door, a whole form, and acts on nothing that is there already.
+    pub(crate) fn has_form(&self, address: &str) -> bool {
+        self.kind(address).is_some_and(|k| {
+            let mut is = k.entities.values().map(|(_, is)| *is);
+            !is.any(|is| is == Some(EntityIs::Existing))
+        })
     }
 
-    /// Whether a part is another entity, which cannot be chosen before there
-    /// is a search: a form that requires one could never be sent.
-    fn is_reference(&self, g: &Given) -> bool {
+    fn kind(&self, address: &str) -> Option<&Kind> {
+        let kind = self.base.kinds.get(address)?;
+        (!self.no_door.contains(&address) && whole(kind)).then_some(kind)
+    }
+
+    /// The one place of the kind an entity of these concepts stands in:
+    /// `None` where it fits none, or several, and it is not known which is
+    /// meant.
+    pub(crate) fn place(&self, address: &str, concepts: &[String]) -> Option<Place> {
+        let kind = self.kind(address)?;
+        let fits = |of: &str| concepts.iter().any(|c| self.is_a(c, of));
+        let acted = kind.entities.iter().filter(|(_, (of, is))| {
+            *is == Some(EntityIs::Existing) && of.as_deref().is_some_and(fits)
+        });
+        let named = kind.given.iter().filter(|(_, g)| {
+            let to = self.refers(g);
+            g.required && !g.many && to.as_deref().is_some_and(fits)
+        });
+        let acted = acted.map(|(name, _)| Place::Entity(name.clone()));
+        let mut all = acted.chain(named.map(|(name, _)| Place::Given(name.clone())));
+        all.next().filter(|_| all.next().is_none())
+    }
+
+    fn shape(&self, g: &Given) -> Option<&Property> {
         let mut all = self.base.concepts.values().flat_map(|c| &c.properties);
-        let of = all.find(|p| Some(&p.address) == g.property.as_ref());
-        let of = of.and_then(|p| p.of.as_ref());
-        of.is_some_and(|t| t.kind == TypeKind::Reference)
+        all.find(|p| Some(&p.address) == g.property.as_ref())
+    }
+
+    /// The concept a part refers to, where it is another entity.
+    fn refers(&self, g: &Given) -> Option<String> {
+        let of = self.shape(g)?.of.as_ref()?;
+        of.to.clone().filter(|_| of.kind == TypeKind::Reference)
+    }
+
+    /// The entities of a concept there for the reader, by their names.
+    fn among(&mut self, concept: &str) -> Result<page::Among, Error> {
+        let page = release::Page {
+            after: None,
+            most: CHOICES,
+        };
+        let of = (concept, Some(&[][..]));
+        let found = release::list(self.at, self.from, self.releases, &self.read, of, page)?;
+        let mut of = Vec::new();
+        for e in &found.of {
+            of.push(self.reference(&e.id)?);
+        }
+        let name = |r: &page::Reference| match &r.title {
+            page::Title::Text(t) => (false, t.to_lowercase()),
+            _ => (true, r.entity.clone()),
+        };
+        of.sort_by_key(name);
+        Ok(page::Among {
+            of,
+            more: found.more,
+        })
     }
 }
 
@@ -64,27 +125,18 @@ where
     S: SetResolver<Kernel>,
     S::Error: Display,
 {
-    if !c.has_form(address, on) {
-        return Err(Error::NoForm);
-    }
-    let kind = c.base.kinds[address].clone();
-    // The entity acted on is there for the reader, and is what the kind acts
-    // on; one that is not is as one closed (D-186).
-    let mut shown = None;
+    let kind = c.kind(address).cloned().ok_or(Error::NoForm)?;
+    // The entity it is opened for is there for the reader, and has a place
+    // in the kind; one that is not is as one closed (D-186).
+    let mut stands = None;
     if let Some(on) = on {
         let on = Id::parse(on).ok_or(Error::NotThere)?;
         let found = release::one(c.at, c.from, c.releases, &c.read, &on, Some(&[]))?;
         let of = found.of.ok_or(Error::NotThere)?.concepts;
-        let existing = kind.entities.values();
-        let mut existing = existing.filter(|(_, is)| *is == Some(EntityIs::Existing));
-        let fits = existing.all(|(concept, _)| {
-            let concept = concept.as_deref();
-            concept.is_some_and(|b| of.iter().any(|a| c.is_a(a, b)))
-        });
-        if !fits {
-            return Err(Error::NotThere);
-        }
-        shown = Some(c.reference(&on)?);
+        let place = c.place(address, &of).ok_or(Error::NotThere)?;
+        stands = Some((place, c.reference(&on)?));
+    } else if !c.has_form(address) {
+        return Err(Error::NoForm);
     }
     let mut groups: Vec<(usize, String, page::Group<page::Input>)> = Vec::new();
     for (entity, (concept, is)) in &kind.entities {
@@ -102,7 +154,13 @@ where
         let required = given.iter().filter(|(_, g)| g.required).count();
         let mut items = Vec::new();
         for (name, g) in given {
-            items.push(input(c, entity, name, g));
+            let at = Place::Given(name.clone());
+            let of = stands.iter().find(|(place, _)| *place == at);
+            let of = of.map(|(_, r)| page::Among {
+                of: vec![r.clone()],
+                more: false,
+            });
+            items.push(input(c, (entity, name), g, of)?);
         }
         let part = match concept {
             Some(concept) => c.part(concept),
@@ -115,32 +173,45 @@ where
         groups.push((required, entity.clone(), page::Group { part, items }));
     }
     groups.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let mut entities = Vec::new();
+    for (name, (concept, is)) in &kind.entities {
+        let at = Place::Entity(name.clone());
+        let on = stands.iter().find(|(place, _)| *place == at);
+        let is = match (on, concept) {
+            (Some((_, r)), _) => page::Stands::On(r.clone()),
+            (None, Some(concept)) if *is == Some(EntityIs::Existing) => {
+                page::Stands::Chosen(c.card(concept), c.among(concept)?)
+            }
+            _ => page::Stands::New,
+        };
+        entities.push(page::Entity {
+            name: name.clone(),
+            is,
+        });
+    }
     let body = page::Form {
         action: address.to_owned(),
-        entities: kind
-            .entities
-            .iter()
-            .map(|(name, (_, is))| page::Entity {
-                name: name.clone(),
-                on: shown.clone().filter(|_| *is == Some(EntityIs::Existing)),
-            })
-            .collect(),
+        entities,
+        confirm: c.confirmed.contains(&address),
         reason_required: kind.reason_required,
         groups: groups.into_iter().map(|(_, _, g)| g).collect(),
     };
     Ok((c.label(address), page::Body::Form(body)))
 }
 
-fn input<S>(c: &Composer<'_, '_, S>, entity: &str, name: &str, g: &Given) -> page::Input
+/// `among`: what it is, where the form was opened for it.
+fn input<S>(
+    c: &mut Composer<'_, '_, S>,
+    (entity, name): (&str, &str),
+    g: &Given,
+    among: Option<page::Among>,
+) -> Result<page::Input, Error>
 where
     S: SetResolver<Kernel>,
     S::Error: Display,
 {
     let property = g.property.as_deref();
-    let shape = property.and_then(|p| {
-        let all = c.base.concepts.values().flat_map(|c| c.properties.iter());
-        all.into_iter().find(|q| q.address == p).cloned()
-    });
+    let shape = c.shape(g).cloned();
     let kind = match shape.as_ref().and_then(|s| s.of.clone()) {
         None => page::Kind::Text,
         Some(t) => match t.kind {
@@ -164,7 +235,13 @@ where
                 )
             }
             TypeKind::Reference => match &t.to {
-                Some(to) => page::Kind::Reference(c.card(to)),
+                Some(to) => {
+                    let among = match among {
+                        Some(among) => among,
+                        None => c.among(to)?,
+                    };
+                    page::Kind::Reference(c.card(to), among)
+                }
                 None => page::Kind::Text,
             },
             _ => page::Kind::Text,
@@ -178,7 +255,7 @@ where
             card: None,
         },
     };
-    page::Input {
+    Ok(page::Input {
         part,
         entity: entity.to_owned(),
         given: name.to_owned(),
@@ -186,5 +263,5 @@ where
         required: g.required,
         many: g.many,
         first: Vec::new(),
-    }
+    })
 }

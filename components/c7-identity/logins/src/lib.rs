@@ -148,11 +148,16 @@ impl Logins {
         Ok(Logins(db))
     }
 
-    /// A login for an entity of a kernel, or the one it has.
-    pub fn login(&mut self, kernel: &str, entity: &str) -> Result<String> {
+    /// The login an entity of a kernel has.
+    pub fn login_of(&self, kernel: &str, entity: &str) -> Result<Option<String>> {
         let find = "SELECT login FROM mapped WHERE kernel = ?1 AND entity = ?2";
         let found = self.0.query_row(find, [kernel, entity], |r| r.get(0));
-        if let Some(login) = found.optional()? {
+        found.optional()
+    }
+
+    /// A login for an entity of a kernel, or the one it has.
+    pub fn login(&mut self, kernel: &str, entity: &str) -> Result<String> {
+        if let Some(login) = self.login_of(kernel, entity)? {
             return Ok(login);
         }
         let login = opaque()?;

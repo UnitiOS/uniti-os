@@ -1,4 +1,4 @@
-//! The page description on a small example: four pages about people, each held
+//! The page description on a small example: six pages about people, each held
 //! against its file in `samples/`, which the shell renders in its own tests.
 //! A change of the form shows there, and is F-35's to change.
 
@@ -11,6 +11,9 @@ use shared::json::{self, Json};
 const PERSON: &str = "uniti/party/Person";
 const NAME: &str = "uniti-base/system/person_name";
 const EMAIL: &str = "uniti-base/system/email";
+const INVITE: &str = "uniti-base/system/invite";
+const MEMBER: &str = "uniti-base/permissions/add_member";
+const NUSANTARA: &str = "7e1d3c5b-2a4f-4b6c-8d9e-0f1a2b3c4d5e";
 const RECORD: &str = "uniti-base/system/record_person";
 /// A view module of the sample alone.
 const PEOPLE: &str = "demo/people-views/people";
@@ -252,9 +255,10 @@ fn generated_form() -> Page {
         action: RECORD.into(),
         entities: vec![Entity {
             name: "person".into(),
-            on: None,
+            is: Stands::New,
         }],
         reason_required: false,
+        confirm: false,
         groups: vec![Group {
             part: from_card(person()),
             items: vec![input(name(), "name", true), input(email(), "email", false)],
@@ -270,12 +274,99 @@ fn generated_form() -> Page {
     )
 }
 
-fn samples() -> [(&'static str, Page); 4] {
+fn named(entity: &str, concept: &str, title: &str) -> Reference {
+    Reference {
+        entity: entity.into(),
+        concept: label(concept),
+        title: Title::Text(title.into()),
+        link: None,
+    }
+}
+
+/// Of someone already there, and confirmed on the system's own page.
+fn form_to_confirm() -> Page {
+    let invitation = card(
+        "uniti-base/system/Invitation",
+        "Invitation",
+        "A link for one person, used once.",
+    );
+    let invited = card(
+        "uniti-base/system/invited",
+        "Invited",
+        "The person the invitation is for.",
+    );
+    let among = Among {
+        of: vec![named(BUDI, "Person", "Budi"), named(SITI, "Person", "Siti")],
+        more: true,
+    };
+    let form = Form {
+        action: INVITE.into(),
+        entities: vec![Entity {
+            name: "invitation".into(),
+            is: Stands::New,
+        }],
+        reason_required: false,
+        confirm: true,
+        groups: vec![Group {
+            part: from_card(invitation),
+            items: vec![Input {
+                part: from_card(invited),
+                entity: "invitation".into(),
+                given: "person".into(),
+                kind: Kind::Reference(person(), among),
+                required: true,
+                many: false,
+                first: vec![],
+            }],
+        }],
+    };
+    let link = Link {
+        to: Address::Model(INVITE.into()),
+        on: None,
+    };
+    page(link, "Invite a person", Body::Form(form))
+}
+
+/// Of two who are there: one it was opened for, one to choose.
+fn form_of_two() -> Page {
+    let organisation = card(
+        "uniti-base/system/Organisation",
+        "Organisation",
+        "An organisation.",
+    );
+    let among = Among {
+        of: vec![named(NUSANTARA, "Organisation", "PT Nusantara Sejahtera")],
+        more: false,
+    };
+    let entity = |name: &str, is| Entity {
+        name: name.into(),
+        is,
+    };
+    let form = Form {
+        action: MEMBER.into(),
+        entities: vec![
+            entity("organisation", Stands::Chosen(organisation, among)),
+            entity("person", Stands::On(named(BUDI, "Person", "Budi"))),
+        ],
+        reason_required: false,
+        confirm: false,
+        groups: vec![],
+    };
+    let link = Link {
+        to: Address::Model(MEMBER.into()),
+        on: Some(BUDI.into()),
+    };
+    page(link, "Make a person a member", Body::Form(form))
+}
+
+fn samples() -> [(&'static str, Page); 6] {
     [
         ("list", generated_list()),
         ("list-of-a-view-module", list_of_a_view_module()),
         ("detail", generated_detail()),
         ("form", generated_form()),
+        ("form-to-confirm", form_to_confirm()),
+        ("form-of-two", form_of_two()),
     ]
 }
 
@@ -360,7 +451,13 @@ fn the_seven_types_of_value_are_told_apart() {
         ),
         (
             budi(Title::Text("Budi".into())),
-            Kind::Reference(person()),
+            Kind::Reference(
+                person(),
+                Among {
+                    of: vec![],
+                    more: false,
+                },
+            ),
             "reference",
         ),
     ];
@@ -399,6 +496,7 @@ fn the_seven_types_of_value_are_told_apart() {
             action: RECORD.into(),
             entities: vec![],
             reason_required: false,
+            confirm: false,
             groups: vec![Group {
                 part: name(),
                 items: vec![input],

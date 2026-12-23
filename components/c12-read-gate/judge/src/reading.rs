@@ -102,13 +102,13 @@ pub struct List {
 }
 
 /// One request: the judge, and the point it asks about.
-struct Request<'a> {
-    judge: Judge<'a>,
+pub(crate) struct Request<'a> {
+    pub(crate) judge: Judge<'a>,
     example: bool,
-    r: AsOf,
+    pub(crate) r: AsOf,
     /// The set as it was at *R*, with what there is to read in it; `None`
     /// before the birth.
-    then: Option<(SetFingerprint, Readable)>,
+    pub(crate) then: Option<(SetFingerprint, Readable)>,
     /// Whether an entity a value refers to is there for the reader.
     there: RefCell<HashMap<Id, bool>>,
     /// Personal values of others that what is shown was computed from.
@@ -153,7 +153,7 @@ fn tried<T>(found: Result<T, Unanswered>) -> Result<Option<T>, Error> {
 
 impl<'a> Request<'a> {
     /// `None` where nothing is installed: nobody sees anything.
-    fn new<S>(
+    pub(crate) fn new<S>(
         (kernel, graph): (&'a Kernel, &'a ModelStore),
         (sets, the_clock): (&S, &Clock),
         asked: &Asked<'a>,
@@ -220,7 +220,7 @@ impl<'a> Request<'a> {
         }))
     }
 
-    fn concepts(&self, entity: &Id) -> Result<Vec<String>, Error> {
+    pub(crate) fn concepts(&self, entity: &Id) -> Result<Vec<String>, Error> {
         Ok(ask::concepts(
             self.judge.kernel,
             entity,
@@ -264,7 +264,7 @@ impl<'a> Request<'a> {
     /// An entity as the reader is shown it; `None` where it is not there.
     /// `properties`: those asked for; none named, every one it has that some
     /// rule may open — of another not even the name is told.
-    fn entity(
+    pub(crate) fn entity(
         &self,
         id: &Id,
         concepts: &[String],
@@ -370,7 +370,7 @@ impl<'a> Request<'a> {
 
     /// Writes down what is told of personal values, before it leaves
     /// (D-179, D-185). An example holds no one's data.
-    fn release(&self, releases: &mut Releases) -> Result<(), Error> {
+    pub(crate) fn release(&self, releases: &mut Releases) -> Result<(), Error> {
         // Nothing is noted of an example.
         let (told, used) = (self.told.borrow(), self.used.borrow());
         if told.is_empty() {

@@ -17,7 +17,7 @@ mod value;
 
 pub use answer::{answer, closed, mentions, refused};
 pub use call::{Asked, action, page};
-pub use login::{Answered, answered, asked, invitation, logged};
+pub use login::{Answered, act, answered, asked, asks, invitation, invited, linked, logged, shown};
 
 /// A refusal at the door (D-194, point 3): for a mechanism, never for
 /// content; nothing is recorded, and no request key used.
@@ -36,6 +36,10 @@ pub enum Code {
     Slowed,
     NotReadable,
     TooLarge,
+    /// A part of what is confirmed is closed to the person (D-178).
+    ConfirmationClosed,
+    /// What is confirmed is no longer what was shown (F-52).
+    ConfirmationChanged,
     /// A fault of the system; nothing recorded.
     SystemError,
     /// A fault, and it is not known whether it was recorded (F-32).
@@ -49,6 +53,8 @@ impl Code {
             Code::Slowed => "slowed",
             Code::NotReadable => "not_readable",
             Code::TooLarge => "too_large",
+            Code::ConfirmationClosed => "confirmation_closed",
+            Code::ConfirmationChanged => "confirmation_changed",
             Code::SystemError => "system_error",
             Code::RecordingUnknown => "recording_unknown",
         }
@@ -57,8 +63,8 @@ impl Code {
     /// Whether it may be tried again, as the catalogue marks it.
     pub fn again(self) -> &'static str {
         match self {
-            Code::NotRecognised => "person_needed",
-            Code::NotReadable | Code::TooLarge => "after_change",
+            Code::NotRecognised | Code::ConfirmationClosed => "person_needed",
+            Code::NotReadable | Code::TooLarge | Code::ConfirmationChanged => "after_change",
             Code::SystemError => "as_is",
             Code::Slowed | Code::RecordingUnknown => "after_wait",
         }
@@ -70,6 +76,8 @@ impl Code {
             Code::Slowed => 429,
             Code::NotReadable => 400,
             Code::TooLarge => 413,
+            Code::ConfirmationClosed => 403,
+            Code::ConfirmationChanged => 409,
             Code::SystemError | Code::RecordingUnknown => 503,
         }
     }

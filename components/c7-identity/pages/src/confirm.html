@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Confirm — Uniti OS</title>
+    <link rel="icon" href="/shell/icon.svg" />
+    <link rel="stylesheet" href="/login/login.css" />
+    <script type="module" src="/confirm/confirm.js"></script>
+  </head>
+  <body>
+    <main>
+      <p class="whose" id="organisation">Uniti OS</p>
+      <section id="act" hidden>
+        <h1 id="what" tabindex="-1"></h1>
+        <p id="means"></p>
+        <dl id="parts"></dl>
+        <p class="soft">Nothing is done until you confirm. If you did not ask for this, close this page.</p>
+        <button type="button" id="confirm">Confirm with your passkey</button>
+        <a href="/">Do not confirm</a>
+      </section>
+      <section id="done" hidden>
+        <h1 id="is-done" tabindex="-1"></h1>
+        <div id="hand-over" hidden>
+          <p id="to-whom"></p>
+          <label for="link">Link of the invitation</label>
+          <textarea id="link" rows="4" readonly></textarea>
+          <button type="button" id="copy">Copy the link</button>
+          <p class="soft">It works once, within 72 hours, and is shown only now. Whoever opens it first can log in as this person, so give it to nobody else.</p>
+        </div>
+        <a href="/">Back to the system</a>
+      </section>
+      <p id="said" role="status"></p>
+      <noscript><p>This page needs JavaScript.</p></noscript>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,71 @@
+/** What identity's pages share: a question of the system, answered by the
+ *  person's device. */
+
+export type Told = {
+  outcome?: string;
+  code?: string;
+  question?: string;
+  ask?: string;
+  message?: { text: string };
+};
+
+export const NO_ANSWER = "The system did not answer, or something in it failed. Try again.";
+
+export const part = (id: string): HTMLElement => {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(id);
+  return found;
+};
+
+export async function tell<T extends Told>(path: string, body: object): Promise<T> {
+  try {
+    const answer = await fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30_000),
+    });
+    return (await answer.json()) as T;
+  } catch {
+    return {} as T;
+  }
+}
+
+/** Whether the browser knows passkeys as these pages ask for them. */
+export const old = (): boolean =>
+  typeof PublicKeyCredential === "undefined" || !("parseRequestOptionsFromJSON" in PublicKeyCredential);
+
+/** Asks the system for a question, the device for its answer, and gives it
+ *  back: what was told, or words, where the device gave none. */
+export async function device<T extends Told>(ask: () => Promise<Told>, how: "make" | "show", to: string): Promise<T | Told | string> {
+  const asked = await ask();
+  if (asked.outcome !== "asked" || asked.ask === undefined) return asked;
+  const question = JSON.parse(asked.ask);
+  let shown: Credential | null;
+  try {
+    shown =
+      how === "make"
+        ? await navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(question) })
+        : await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(question) });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "InvalidStateError") {
+      return "This device holds a passkey of yours for this address already. Log in with it.";
+    }
+    return "No passkey was used: it was cancelled, took too long, or this device has none for this address.";
+  }
+  if (!shown) return NO_ANSWER;
+  const answer = JSON.stringify((shown as PublicKeyCredential).toJSON());
+  return tell<T>(to, { question: asked.question, answer });
+}
+
+/** One at a time; the button keeps the focus while it is waited for. */
+export function press(id: string, act: () => Promise<string | undefined>): void {
+  const button = part(id);
+  button.addEventListener("click", async () => {
+    if (button.getAttribute("aria-disabled") === "true") return;
+    button.setAttribute("aria-disabled", "true");
+    part("said").textContent = "Follow what your device asks.";
+    part("said").textContent = (await act()) ?? "";
+    button.removeAttribute("aria-disabled");
+  });
+}
