@@ -293,8 +293,8 @@ const NAMED: &[&str] = &[
 const ACTION_PARTS: &[&str] = &["kind", "task", "on_behalf_of", "recorded"];
 
 /// The state before the action, and the action itself, are read only in a
-/// constraint (CALC-40): a helper a constraint uses is given them as
-/// arguments.
+/// constraint (CALC-40), and who acts in a change rule too (F-56): a helper
+/// they use is given them as arguments.
 fn only_in_a_constraint(c: &mut Ctx, what: &str) {
     if !c.constraint {
         c.bad("CALC-40", format!("{what} is written only in a constraint"));

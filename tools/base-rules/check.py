@@ -243,8 +243,7 @@ class Judge:
         what = card["applies_to"]
         if "properties" in what:
             return set(what["properties"])
-        settings = {n for d in self.docs.values() for n, c in d["content"].items() if c.get("setting")}
-        return {p for d in self.docs.values() for p in d["applies_to"].get(what["concept"], {}) if p in settings}
+        return {n for d in self.docs.values() for n, c in d["content"].items() if c.get("setting")}
 
     def may_not_change(self, rows: list[dict], step: dict, facts: list[dict]) -> set[str]:
         """The change rules that say no to the one who acts (F-56): each asked

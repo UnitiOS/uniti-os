@@ -305,12 +305,12 @@ fn the_default_of_a_setting_fits() {
     assert_eq!(found, ["setting.1"]);
 }
 
-/// Every setting an entity of its concept may have, of whichever module, and
-/// nothing else (F-56).
+/// Every setting of the set, of a concept apart too, since an entity may be of
+/// two; and nothing else (F-56).
 #[test]
 fn a_change_rule_for_settings_guards_each() {
     let m = kinds(
-        r#""r":{"form":"change_rule","applies_to":{"concept":"Party","which_property":"setting"},
+        r#""r":{"form":"change_rule","applies_to":{"concept":"Order","which_property":"setting"},
             "condition":{"op":"value","value":{"yes_no":true}}},
           "s":{"form":"change_rule","applies_to":{"concept":"Person","properties":["salary","birth_date"]},
             "condition":{"op":"value","value":{"yes_no":true}}}"#,
