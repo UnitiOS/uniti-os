@@ -8,8 +8,7 @@ use model_store::{ModelStore, door_8};
 use reactions_and_clock::{Clock, door_1 as the_clock};
 
 use crate::answer::{
-    Answer, Checked, Code, Fault, NotComputable, Reason, Recorded, Rejection, Source, Stop,
-    Warning, fault,
+    Answer, Checked, Code, Fault, Reason, Recorded, Rejection, Source, Stop, Warning, fault, time,
 };
 use crate::call::{Who, expand, misfit};
 use crate::ids::Ids;
@@ -185,11 +184,25 @@ fn check(frame: &Frame<'_>, by: &By, sent: &Sent, (warnings, made): Beside<'_>) 
     if !birth && !frame.example {
         fences::may_try(frame, by, sent)?;
     }
-    let (mut action, new) = as_facts(frame, by, sent)?;
+    let mut ids = Ids::open().map_err(fault)?;
+    let action = head(frame, &mut ids, sent)?;
+    if !birth {
+        // Of an example kernel too: they are content, which its examples
+        // prove.
+        fences::may_change(frame, &action, &fences::stated(frame, &sent.content)?)?;
+    }
+    let (mut action, new) = as_facts(frame, &mut ids, action, by, sent)?;
     made.clone_from(&new);
 
     // 2. The form of facts; 3. fences: each stops.
     let targets = form::check(frame, &mut action, &new, birth)?;
+    if !birth {
+        // Asked again of the facts themselves, for whatever the declaration
+        // of the kind did not say.
+        let touches = |f: &kernel::Fact| (f.entity.clone(), f.property.clone());
+        let stated: Vec<_> = action.facts.iter().map(touches).collect();
+        fences::may_change(frame, &action, &stated)?;
+    }
     if !frame.example {
         fences::check(frame, &action, by, &targets)?;
     }
@@ -248,37 +261,10 @@ fn may_enter(frame: &Frame<'_>, birth: bool, sent: &Sent) -> Checked<()> {
     Err(Stop::Door(why.to_owned()))
 }
 
-/// 1. Frame: what was sent as an action, a call turned into facts.
-fn as_facts(frame: &Frame<'_>, by: &By, sent: &Sent) -> Checked<Passed> {
-    let mut ids = Ids::open().map_err(fault)?;
-    let id = ids.fresh().map_err(fault)?;
-    let reason = sent.reason.as_deref().unwrap_or("").trim();
-    let (kind, mut facts, new, given): (_, _, _, &[Given]) = match &sent.content {
-        Content::Facts(given) => (None, Vec::new(), Vec::new(), given),
-        Content::Call(call) => {
-            let Some(kind) = door_8::kind(frame.graph, &frame.set, &call.kind)? else {
-                let by = Source::Code(Code::UnknownActionKind);
-                let reason = Reason::new(by, 3, "no such kind of action is installed");
-                return Err(Stop::Rejected(vec![reason.part(&call.kind)]));
-            };
-            let who = Who {
-                actor: &sent.actor,
-                approver: sent.approver.as_ref(),
-                reason: !reason.is_empty(),
-            };
-            let x = expand(frame, &mut ids, &kind, call, &who)?;
-            (Some(call.kind.clone()), x.facts, x.new, &[])
-        }
-    };
-    let beside: &[Given] = match by {
-        By::Birth { beside, .. } => beside,
-        _ => &[],
-    };
-    for g in given.iter().chain(beside) {
-        facts.push(g.fact(ids.fresh().map_err(fault)?, &frame.recorded));
-    }
-    let action = Action {
-        id,
+/// Frame (stage 1): who acts, and when it is recorded; no fact yet.
+fn head(frame: &Frame<'_>, ids: &mut Ids, sent: &Sent) -> Checked<Action> {
+    Ok(Action {
+        id: ids.fresh().map_err(fault)?,
         recorded: frame.recorded.as_str().to_owned(),
         actor: sent.actor.clone(),
         on_behalf_of: None,
@@ -291,11 +277,49 @@ fn as_facts(frame: &Frame<'_>, by: &By, sent: &Sent) -> Checked<Passed> {
         authority: sent.authority.clone(),
         task: None,
         request_key: sent.request_key.clone(),
-        kind,
+        kind: match &sent.content {
+            Content::Facts(_) => None,
+            Content::Call(call) => Some(call.kind.clone()),
+        },
         attachments: sent.attachments.clone(),
-        facts,
+        facts: Vec::new(),
+    })
+}
+
+/// What was sent, a call turned into facts.
+fn as_facts(
+    frame: &Frame<'_>,
+    ids: &mut Ids,
+    head: Action,
+    by: &By,
+    sent: &Sent,
+) -> Checked<Passed> {
+    let reason = sent.reason.as_deref().unwrap_or("").trim();
+    let (mut facts, new, given): (_, _, &[Given]) = match &sent.content {
+        Content::Facts(given) => (Vec::new(), Vec::new(), given),
+        Content::Call(call) => {
+            let Some(kind) = door_8::kind(frame.graph, &frame.set, &call.kind)? else {
+                let by = Source::Code(Code::UnknownActionKind);
+                let reason = Reason::new(by, 3, "no such kind of action is installed");
+                return Err(Stop::Rejected(vec![reason.part(&call.kind)]));
+            };
+            let who = Who {
+                actor: &sent.actor,
+                approver: sent.approver.as_ref(),
+                reason: !reason.is_empty(),
+            };
+            let x = expand(frame, ids, &kind, call, &who)?;
+            (x.facts, x.new, &[])
+        }
     };
-    Ok((action, new))
+    let beside: &[Given] = match by {
+        By::Birth { beside, .. } => beside,
+        _ => &[],
+    };
+    for g in given.iter().chain(beside) {
+        facts.push(g.fact(ids.fresh().map_err(fault)?, &frame.recorded));
+    }
+    Ok((Action { facts, ..head }, new))
 }
 
 /// 5. Constraints: the evaluator reads every one, before and after (D-109).
@@ -306,26 +330,8 @@ fn constraints(
     warnings: &mut Vec<Warning>,
 ) -> Checked<()> {
     let checked = door_3::check(frame.kernel, frame.graph, &frame.set, action)?;
-    let time = |t: &evaluator::Time| {
-        kernel::Time::parse(&t.to_string()).ok_or_else(|| fault(format!("{t}: not a valid time")))
-    };
     for n in checked.refused {
-        reasons.push(Reason {
-            at: Some(time(&n.at)?),
-            by: Source::Constraint {
-                address: n.constraint,
-                module: n.module,
-            },
-            stage: 5,
-            entity: Some(n.entity),
-            part: None,
-            message: n.message,
-            not_computable: n.reason.map(|(r, detail, at)| NotComputable {
-                reason: r.written(),
-                detail,
-                at,
-            }),
-        });
+        reasons.push(Reason::unmet(n, 5)?);
     }
     for n in checked.old {
         warnings.push(Warning::OldViolation {

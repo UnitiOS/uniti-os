@@ -105,6 +105,11 @@ pub struct Reason {
     pub not_computable: Option<NotComputable>,
 }
 
+/// A time the evaluator tells.
+pub(crate) fn time(t: &evaluator::Time) -> Checked<Time> {
+    Time::parse(&t.to_string()).ok_or_else(|| fault(format!("{t}: not a valid time")))
+}
+
 /// Why a constraint gave no answer, and where that arose (CALC-28).
 #[derive(Clone, Debug, PartialEq)]
 pub struct NotComputable {
@@ -115,6 +120,26 @@ pub struct NotComputable {
 }
 
 impl Reason {
+    /// A rule of a module that is not met, as the evaluator tells it.
+    pub(crate) fn unmet(n: evaluator::door_3::NotMet, stage: u8) -> Checked<Reason> {
+        Ok(Reason {
+            at: Some(time(&n.at)?),
+            by: Source::Constraint {
+                address: n.constraint,
+                module: n.module,
+            },
+            stage,
+            entity: Some(n.entity),
+            part: None,
+            message: n.message,
+            not_computable: n.reason.map(|(r, detail, at)| NotComputable {
+                reason: r.written(),
+                detail,
+                at,
+            }),
+        })
+    }
+
     pub(crate) fn new(by: Source, stage: u8, why: impl Into<String>) -> Reason {
         Reason {
             by,

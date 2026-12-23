@@ -2,14 +2,16 @@
 //! closed, checking stops, so that nothing of what the rules would say is
 //! learnt by one who may not try.
 //!
-//! None stands in an example kernel: there the actor is only a name (D-88),
-//! and the results are the standard's (D-98).
+//! None stands in an example kernel, where the actor is only a name (D-88)
+//! and the results are the standard's (D-98), but the change rules: they are
+//! content, which its examples prove.
 //!
 //! *Not yet:* what an agent may do — its task, its limits, its workflow
 //! (slice 4 of stage 1, and stage 3).
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use evaluator::door_3;
 use kernel::{Action, Fact, FactKind, Holding, Id, Time, door_7};
 use model_store::{door_8, door_10};
 
@@ -26,32 +28,6 @@ const INSTALLED: [&str; 2] = [
     "uniti-base/system/installed_set",
 ];
 pub const FOUND: &str = "uniti-base/permissions/found";
-const IS_ADMINISTRATOR: &str = "uniti-base/permissions/is_administrator";
-/// The roles, with the rule that says who changes them, and its words.
-const ROLES: Guarded = Guarded {
-    concept: "uniti-base/system/Organisation",
-    themselves: false,
-    properties: &[
-        "uniti-base/permissions/administrators",
-        "uniti-base/permissions/direct_writers",
-        "uniti-base/permissions/members",
-        "uniti-base/system/time_zone",
-    ],
-    rule: "uniti-base/permissions/who_changes_the_organisation",
-    words: "Only an administrator may do this.",
-};
-/// The details of a person already recorded, which they may change too.
-const DETAILS: Guarded = Guarded {
-    concept: "uniti/party/Person",
-    themselves: true,
-    properties: &[
-        "uniti-base/system/email",
-        "uniti-base/system/own_language",
-        "uniti-base/system/person_name",
-    ],
-    rule: "uniti-base/permissions/who_changes_a_person",
-    words: "Only an administrator or the person may change these details.",
-};
 const REPAIRS: [&str; 2] = [
     "uniti-base/system/correct_value",
     "uniti-base/system/retract_value",
@@ -66,33 +42,6 @@ pub const CONFIRMED: [&str; 6] = [
     "uniti-base/system/register_passkey",
     "uniti-base/system/revoke_passkey",
 ];
-
-/// What a constraint guards by who acts alone, and how it refuses.
-const SETTINGS: Guarded = Guarded {
-    concept: "uniti-base/system/Organisation",
-    themselves: false,
-    properties: &["uniti-base/system/language"],
-    rule: "uniti-base/permissions/who_changes_settings",
-    words: "Only an administrator may change this setting.",
-};
-const CLIENTS: Guarded = Guarded {
-    concept: "uniti-base/system/Client",
-    themselves: false,
-    properties: &["uniti-base/system/client_kind"],
-    rule: "uniti-base/permissions/client_kind_by_administrators",
-    words: "Only an administrator may do this.",
-};
-/// Every value whose constraint asks who changes it (F-44, F-47).
-const GUARDED: [&Guarded; 4] = [&ROLES, &DETAILS, &SETTINGS, &CLIENTS];
-struct Guarded {
-    /// Of whom: the concept the constraint is written for.
-    concept: &'static str,
-    /// Whether each may change their own.
-    themselves: bool,
-    properties: &'static [&'static str],
-    rule: &'static str,
-    words: &'static str,
-}
 
 fn refuse(code: Code, why: &str) -> Reason {
     Reason::new(Source::Code(code), 3, why)
@@ -137,7 +86,7 @@ pub fn may_try(frame: &Frame<'_>, by: &By, sent: &Sent) -> Checked<()> {
                 "a value is repaired by an administrator",
             )
         }
-        _ => return may_change(frame, sent),
+        _ => return Ok(()),
     };
     Err(Stop::Rejected(vec![reason]))
 }
@@ -154,54 +103,40 @@ fn setting(frame: &Frame<'_>, facts: &[Given]) -> Checked<Option<String>> {
     Ok(None)
 }
 
-/// **Who may change the roles, a person's details, the organisation's
-/// language and time zone, and a client's kind, is asked of the one who acts,
-/// whatever the value** (F-44, F-47): in the words of the constraint that
-/// says so, before anything is compared with what is recorded. Asked by the
-/// constraint alone, "no such value is in force" would tell a member who
-/// guesses wrong from one who guesses right. It looks at what is stated, not
-/// at the name of the kind (F-14); the constraint stays, for the birth and
-/// for whatever this does not see.
-fn may_change(frame: &Frame<'_>, sent: &Sent) -> Checked<()> {
-    for (entity, property) in stated(frame, &sent.content)? {
-        let guards = |g: &&Guarded| g.properties.contains(&property.as_str());
-        // Every setting of the organisation, a module's own too: its rule
-        // refuses each "change a setting" of it by one who is no
-        // administrator, whatever the setting.
-        let guarded = match GUARDED.into_iter().find(guards) {
-            Some(g) => g,
-            None if door_10::is_setting(frame.graph, &frame.set, &property)? => &SETTINGS,
-            None => continue,
-        };
-        // Of a concept of a module's own — a club has members too —, and of a
-        // new person (F-23, 2), the rule says nothing.
-        let is = history(frame, &entity, None)?;
-        if !is.iter().any(|p| p.1.contains(guarded.concept)) {
-            continue;
-        }
-        if guarded.themselves && entity == sent.actor {
-            continue;
-        }
-        // The module of the rule, where it is installed.
-        let Some((_, module)) = frame.property(ROLES.properties[0])? else {
-            return Ok(());
-        };
-        if frame.may(IS_ADMINISTRATOR, &sent.actor)? {
-            return Ok(());
-        }
-        let by = Source::Constraint {
-            address: guarded.rule.to_owned(),
-            module,
-        };
-        let reason = Reason::new(by, 3, guarded.words);
-        return Err(Stop::Rejected(vec![reason.at(&entity, &frame.recorded)]));
+/// **Who may change what is recorded is asked of the one who acts, whatever
+/// the value** (F-44, F-47, F-56): by the change rules of the modules, in
+/// their words, before anything sent is compared with what is recorded — "no
+/// such value is in force" would tell one who guesses wrong from one who
+/// guesses right. **The gate names no property and no role**: what is
+/// guarded, and who may, is content. It looks at what is stated, not at the
+/// name of the kind (F-14). Of a new entity no rule is asked (F-23, 2).
+///
+/// `action`: who acts; `stated`: the properties of whom it touches.
+pub fn may_change(frame: &Frame<'_>, action: &Action, stated: &[(Id, String)]) -> Checked<()> {
+    let mut touched: BTreeMap<Id, door_3::Touched> = BTreeMap::new();
+    for (entity, property) in stated {
+        let of = touched.entry(entity.clone()).or_default();
+        of.properties.insert(property.clone());
     }
-    Ok(())
+    for (entity, of) in &mut touched {
+        let periods = frame.types_over_time(entity, None)?;
+        of.concepts = periods.into_iter().flat_map(|(_, types)| types).collect();
+    }
+    touched.retain(|_, of| !of.concepts.is_empty());
+    if touched.is_empty() {
+        return Ok(());
+    }
+    let refused = door_3::may_change(frame.kernel, frame.graph, &frame.set, action, &touched)?;
+    let reasons: Checked<Vec<Reason>> = refused.into_iter().map(|n| Reason::unmet(n, 3)).collect();
+    match reasons? {
+        reasons if reasons.is_empty() => Ok(()),
+        reasons => Err(Stop::Rejected(reasons)),
+    }
 }
 
 /// Which properties of whom this is to state or end, from the declaration of
 /// its kind alone; nothing of a new one.
-fn stated(frame: &Frame<'_>, content: &Content) -> Checked<Vec<(Id, String)>> {
+pub fn stated(frame: &Frame<'_>, content: &Content) -> Checked<Vec<(Id, String)>> {
     let call: &Call = match content {
         Content::Facts(facts) => {
             let of = facts.iter().map(|f| (f.entity.clone(), f.property.clone()));
