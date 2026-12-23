@@ -140,9 +140,11 @@ pub mod door_1 {
 /// alone. *Not yet:* the read set (D-97) — in slice 1 of stage 1 nothing
 /// enters between a check and its recording.
 pub mod door_3 {
-    pub use evaluator_formula::{Checked, NotMet};
+    pub use evaluator_formula::{Checked, NotMet, Touched};
 
-    use kernel::{Action, Kernel};
+    use std::collections::BTreeMap;
+
+    use kernel::{Action, Id, Kernel};
     use model_store::ModelStore;
     use model_store::door_1::SetFingerprint;
     use model_store::door_14::plans;
@@ -160,6 +162,24 @@ pub mod door_3 {
             kernel,
             &*plans(graph, set)?,
             action,
+        )?)
+    }
+
+    /// **Who may change what is recorded** (F-56): every change rule that
+    /// says no to the one who acts, asked before the facts of the action are
+    /// made. Of `action`, its facts are never read.
+    pub fn may_change(
+        kernel: &Kernel,
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        action: &Action,
+        touched: &BTreeMap<Id, Touched>,
+    ) -> Result<Vec<NotMet>, Error> {
+        Ok(evaluator_formula::may_change(
+            kernel,
+            &*plans(graph, set)?,
+            action,
+            touched,
         )?)
     }
 }

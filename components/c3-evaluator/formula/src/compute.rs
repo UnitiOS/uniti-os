@@ -323,9 +323,10 @@ impl<'a> Evaluator<'a> {
         if let Some(concept) = &rule.concept {
             // CALC-54: for an entity that is not of its concept, empty. Of a
             // read rule that is asked at the times of the question, not of
-            // reading (the read rule, rule 8), by the read gate.
+            // reading (the read rule, rule 8), by the read gate; of a change
+            // rule, over the whole of valid time, by the write gate (F-56).
             match entity {
-                Some(_) if rule.kind == RuleKind::Condition => {}
+                Some(_) if matches!(rule.kind, RuleKind::Condition | RuleKind::Change) => {}
                 Some(e) if self.is_a(env, e, concept)? => {}
                 _ => return Ok(Value::Empty),
             }
