@@ -2,6 +2,7 @@
 //! slowly, or says nothing holds a place, and gives it back. HTTP itself is
 //! the library's.
 
+use std::io::ErrorKind;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,7 +18,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{sleep, timeout};
 
 use crate::edge::Edge;
-use crate::limits::origin;
+use crate::limits::{TOLD_EVERY, origin};
 
 /// For the head of a request, and for saying nothing between two.
 const HEAD: Duration = Duration::from_secs(15);
@@ -26,8 +27,10 @@ const HEAD_BYTES: usize = 64 * 1024;
 /// In all: then it takes no more requests, and what is on its way has as
 /// long as a body.
 const LIFE: Duration = Duration::from_secs(10 * 60);
-/// For the body of a request.
+/// For the body of a request; and of one whose sender is not known, who
+/// sends little.
 pub const BODY: Duration = Duration::from_secs(60);
+pub const BODY_UNKNOWN: Duration = Duration::from_secs(15);
 
 /// Where a request comes from, as it is counted.
 #[derive(Clone, Copy)]
@@ -42,14 +45,28 @@ impl Drop for Place {
     }
 }
 
+fn left(why: ErrorKind) -> bool {
+    use ErrorKind::{ConnectionAborted, ConnectionRefused, ConnectionReset};
+    matches!(why, ConnectionAborted | ConnectionRefused | ConnectionReset)
+}
+
 pub async fn serve(listener: TcpListener, edge: Arc<Edge>, doors: Router) {
     let doors = TowerToHyperService::new(doors);
+    let log = edge.clone();
+    tokio::spawn(async move {
+        loop {
+            sleep(TOLD_EVERY).await;
+            log.tell();
+        }
+    });
     loop {
         let (stream, from) = match listener.accept().await {
             Ok((stream, from)) => (stream, origin(from.ip())),
+            // The caller left already: nobody else waits for that.
+            Err(e) if left(e.kind()) => continue,
             Err(_) => {
-                // The machine has no more to give, or the caller left: tried
-                // again, and not at once for ever.
+                // The machine has no more to give: tried again, and not at
+                // once for ever.
                 sleep(Duration::from_millis(100)).await;
                 continue;
             }

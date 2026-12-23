@@ -15,8 +15,6 @@ const USED = "This link was used already, or is older than 10 minutes. If you ma
 /** Why it was refused, in words for this page. */
 function why(told: Told): string {
   switch (told.code) {
-    case "slowed":
-      return `This did not work too many times in a row: ${told.message?.text ?? "wait a little"}.`;
     case "not_recognised":
       if (link !== null) return USED;
       return invitation === null

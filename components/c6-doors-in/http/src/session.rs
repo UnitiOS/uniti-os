@@ -19,6 +19,7 @@ const MOST: usize = 8;
 pub const PERSON: &str = "uniti-person";
 
 /// What a request shows of who it is of.
+#[derive(Clone)]
 pub struct Shown {
     /// Every value kept under our cookie's name: one, but where another put
     /// its own there.

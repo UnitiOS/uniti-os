@@ -55,8 +55,6 @@ function row(label: Words, value: string, concept?: Words, id?: string): void {
 
 function why(told: Told): string {
   switch (told.code) {
-    case "slowed":
-      return `This did not work too many times in a row: ${told.message?.text ?? "wait a little"}.`;
     case "not_recognised":
       return "This is not a passkey of the person logged in here. Nothing was done.";
     case "closed":
