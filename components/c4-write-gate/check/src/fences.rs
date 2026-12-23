@@ -127,7 +127,14 @@ pub fn may_change(frame: &Frame<'_>, action: &Action, stated: &[(Id, String)]) -
         return Ok(());
     }
     let refused = door_3::may_change(frame.kernel, frame.graph, &frame.set, action, &touched)?;
-    let reasons: Checked<Vec<Reason>> = refused.into_iter().map(|n| Reason::unmet(n, 3)).collect();
+    let told = |n| {
+        let mut reason = Reason::unmet(n, 3)?;
+        // Why a rule cannot tell says something of what is recorded: not to
+        // one who may not try.
+        reason.not_computable = None;
+        Ok(reason)
+    };
+    let reasons: Checked<Vec<Reason>> = refused.into_iter().map(told).collect();
     match reasons? {
         reasons if reasons.is_empty() => Ok(()),
         reasons => Err(Stop::Rejected(reasons)),

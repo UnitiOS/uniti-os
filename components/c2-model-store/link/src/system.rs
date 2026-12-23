@@ -131,8 +131,7 @@ pub(crate) fn link(l: &mut Linker, set: &mut Set, members: &[&Module]) {
 }
 
 /// `change_rule.4`: what a change rule guards — the recorded properties it
-/// names, or every setting an entity of its concept may have, of any module
-/// of the set (F-56).
+/// names, or every setting of the set, of any module (F-56).
 fn change_rule(
     l: &mut Linker,
     set: &Set,
@@ -156,10 +155,11 @@ fn change_rule(
         }
         out.insert(p);
     }
-    if let (Some(Which::Setting), Some(c)) = (r.which_property, &concept) {
+    if r.which_property == Some(Which::Setting) {
+        // Whatever concept a setting is of: an entity may be of two, and
+        // then hold the settings of both.
         let settings = set.properties.iter().filter(|(_, p)| p.setting);
-        let of = settings.filter(|(p, _)| set.may_have(c, p, true));
-        out.extend(of.map(|(p, _)| p.clone()));
+        out.extend(settings.map(|(p, _)| p.clone()));
     }
     out
 }

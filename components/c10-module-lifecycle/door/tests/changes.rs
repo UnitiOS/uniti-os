@@ -10,10 +10,10 @@ use std::collections::BTreeMap;
 
 use kernel::Id;
 use shared::json::Json;
-use write_gate::door_1::{Call, Content, One, Part};
+use write_gate::door_1::{Call, Content, Given, One, Part};
 use write_gate::{Answer, Source};
 
-use nusantara::Nusantara;
+use nusantara::{Nusantara, concept};
 use package::text;
 
 const ANYONE: &str = r#"{"op":"value","value":{"yes_no":true}}"#;
@@ -24,6 +24,11 @@ const MEMBERS: &str = r#"{"op":"get","name":"is_member",
 /// It rests on what is not there: who has no e-mail has none to compare.
 const CANNOT_TELL: &str = r#"{"op":"equal","a":{"op":"value","value":{"text":"x"}},
     "b":{"op":"get","name":"own_language","from":{"op":"this"}}}"#;
+
+const CLUB: &str = r#"{"form":"concept","label":{"en":"Club"},"definition":{"en":"A club."},
+    "includes":{"en":["Sport: a football club."]},"excludes":{"en":["Shop: a list of customers."]}}"#;
+const DUES: &str = r#"{"form":"property","label":{"en":"Dues"},"definition":{"en":"What a member pays."},
+    "personal":false,"setting":true,"type":{"type":"text"}}"#;
 
 fn part<'j>(x: &'j mut Json, name: &str) -> &'j mut Json {
     let Json::Object(parts) = x else {
@@ -102,6 +107,8 @@ fn the_module_alone_says_who() {
                     };
                     assert_eq!((&only.by, only.stage), (&by, 3));
                     assert_eq!(only.message["en"], "As the module says.");
+                    // Not even that it could not tell, nor why.
+                    assert_eq!(only.not_computable, None);
                 }
                 other => panic!("{other:?}"),
             }
@@ -119,5 +126,68 @@ fn a_rule_holds_for_the_concepts_below() {
     let sari = n.born.founder.clone();
     let answer = renames(&mut n, &sari, &sari);
     assert!(matches!(answer, Answer::Rejected(_)), "{answer:?}");
+    let _ = std::fs::remove_dir_all(&n.at);
+}
+
+/// Every setting of the organisation is guarded, one of a concept it is said
+/// to be of besides too.
+#[test]
+fn a_setting_of_another_concept_is_guarded() {
+    let change = |package: &mut Vec<String>| {
+        let it = |d: &&mut String| d.contains("\"module\": \"uniti-base/permissions\"");
+        let document = package.iter_mut().find(it).expect("Permissions");
+        let mut module = shared::json::read(document).expect("a document");
+        for (into, name, card) in [
+            ("content", "Club", CLUB),
+            ("content", "dues", DUES),
+            ("applies_to", "Club", r#"{"dues":{}}"#),
+            ("forms", "concept", r#""1""#),
+            ("forms", "setting", r#""1""#),
+        ] {
+            let Json::Object(parts) = part(&mut module, into) else {
+                panic!("{into}")
+            };
+            if parts.iter().all(|(k, _)| k != name) {
+                let card = shared::json::read(card).expect("a card");
+                parts.push((name.into(), card));
+            }
+        }
+        *document = String::from_utf8(shared::canonical::canonical(&module)).expect("text");
+    };
+    let Some(mut n) = Nusantara::born_with("club", change) else {
+        return;
+    };
+    let (sari, organisation) = (n.born.founder.clone(), n.born.organisation.clone());
+    let budi = n.person("Budi", "budi@example");
+    n.role("add_member", &budi);
+    n.role("allow_direct_writing", &sari);
+    let club = concept("uniti-base/permissions/Club");
+    let club = Given::statement(&organisation, "standard/type", club);
+    let answer = n.facts(&sari, vec![club]);
+    assert!(matches!(answer, Answer::Recorded(_)), "{answer:?}");
+    for (who, may) in [(&budi, false), (&sari, true)] {
+        let dues = Part::Of("uniti-base/permissions/dues".into(), Some(text("999")));
+        let one = One {
+            id: Some(organisation.clone()),
+            given: BTreeMap::from([("setting".into(), dues)]),
+            ..One::default()
+        };
+        let call = Call {
+            kind: "uniti-base/system/change_setting".into(),
+            valid: None,
+            entities: BTreeMap::from([("subject".into(), vec![one])]),
+        };
+        match n.send(who, None, Content::Call(call)) {
+            Answer::Recorded(_) => assert!(may),
+            Answer::Rejected(r) => {
+                assert!(!may, "{:?}", r.reasons);
+                assert_eq!(
+                    r.reasons[0].message["en"],
+                    "Only an administrator may change this setting."
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+    }
     let _ = std::fs::remove_dir_all(&n.at);
 }
