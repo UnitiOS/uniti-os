@@ -4,6 +4,7 @@
 
 mod ask;
 mod card;
+mod change;
 mod check;
 mod compute;
 mod facts;
@@ -12,6 +13,7 @@ mod value;
 mod written;
 
 pub use ask::{Answer, Ask, Asked, compute, compute_and_read, concepts, entities, questions};
+pub use change::{Touched, may_change};
 pub use check::{Checked, NotMet, check};
 pub use compute::with_room;
 pub use facts::Read;
