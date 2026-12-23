@@ -31,6 +31,8 @@ Of its doors to outside parties: the `ui://` resource of MCP Apps, **7**; a test
 
 - *From [limits of mechanism](../../../specification/spec/3-components/c6-doors-in.md#limits-of-mechanism):* every number of the limits is an assumption, measured again in step 3 of measuring, the load test of the whole system ([testing](../3-testing.md#speed-and-load)).
 
+- *F-57, B-21:* **the limits** are `http/src/limits.rs`, given the time and asking nothing; `http/src/connection.rs` times each connection; `edge.rs` counts a request before its body is read. Not built: the load of questions (stage 2), the operator changing a limit, the address of origin in the log.
+
 ## Other notes for building
 
 - *From [the shape of the doors](../../../specification/spec/3-components/c6-doors-in.md#the-shape-of-the-doors), point 6:* **The MCP library.** The official Rust SDK (`rmcp`, version 3.x, its list of tools computed per request) **if it supports the current revision of MCP**; otherwise **a thin layer of our own** — small, since MCP is JSON over HTTP, and since the revision of 28 Jul 2026 without sessions. So MCP puts no pressure on the choice of Rust ([§5](../../../specification/spec/5-technology.md), the risk accepted with D-151). *Not verified:* `rmcp`'s licence — checked against the two filters (D-120) at implementation. That revision also changed authorisation; identity's design holds against it ([MCP tools](../../../specification/spec/3-components/c6-doors-in.md#mcp-tools), point 7).

@@ -3,7 +3,7 @@
  *  cannot read. The invitation stands after the `#`, which a browser never
  *  sends in an address. */
 
-import { device, NO_ANSWER, old, part, press, tell, type Told } from "./passkey";
+import { device, limited, NO_ANSWER, old, part, press, tell, type Told } from "./passkey";
 
 const said = new URLSearchParams(location.hash.slice(1));
 const invitation = said.get("invitation");
@@ -26,7 +26,7 @@ function why(told: Told): string {
       if (link !== null) return "It is not known whether your passkey was kept. Wait a little, then log in with it. If it is not known here, make a new link where you are logged in.";
       return "It is not known whether your passkey was kept. Wait a little, then log in with it, or open the link again: a second one is made only if the first was not kept.";
     default:
-      return NO_ANSWER;
+      return limited(told) ?? NO_ANSWER;
   }
 }
 

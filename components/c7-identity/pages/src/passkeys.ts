@@ -2,7 +2,7 @@
  *  one more, and the way to revoke one, which is confirmed on the
  *  confirmation page as any act that ends access. */
 
-import { copy, device, HELD, NO_ANSWER, old, part, press, tell, type Told, when } from "./passkey";
+import { copy, device, HELD, limited, NO_ANSWER, old, part, press, tell, type Told, when } from "./passkey";
 
 type Mine = Told & { of?: { id: string; made: string; used: string }[] };
 
@@ -18,7 +18,7 @@ function why(told: Told): string {
     case "recording_unknown":
       return "It is not known whether the passkey was added. Wait a little, then open this page again.";
     default:
-      return NO_ANSWER;
+      return limited(told) ?? NO_ANSWER;
   }
 }
 

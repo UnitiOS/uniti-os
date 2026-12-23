@@ -152,6 +152,11 @@ pub fn answer(answer: &Answer, open: &[bool], language: &str, request: u64) -> (
     }
 }
 
+/// Whether an answer told says that an action was rejected.
+pub fn rejected(told: &Json) -> bool {
+    told.get("outcome").and_then(Json::as_text) == Some("rejected")
+}
+
 /// "Closed to you": said in so many words, never left out in silence.
 fn told(open: bool, what: &str) -> Option<Json> {
     match open {
@@ -260,6 +265,7 @@ pub fn refused(r: &Refusal, request: u64) -> (u16, Json) {
         ("outcome", text(if fault { "fault" } else { "refused" })),
         ("code", text(r.code.word())),
         ("again", text(r.code.again())),
+        ("wait", r.code.wait().map(|s| Json::Text(s.to_string()))),
         ("message", Some(object([("text", text(&r.why))]))),
         ("request", fault.then(|| Json::Text(request.to_string()))),
     ]);

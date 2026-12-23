@@ -11,6 +11,12 @@ export type Told = {
 
 export const NO_ANSWER = "The system did not answer, or something in it failed. Try again.";
 
+/** Too much in a short time: nothing was done, and how long to wait. */
+export const limited = (told: Told): string | undefined =>
+  told.code === "rate_limit" || told.code === "held_back"
+    ? `Nothing was done: ${told.message?.text ?? "too many requests; wait a little"}.`
+    : undefined;
+
 /** What a device says that has one already. */
 export const HELD = "This device holds a passkey of yours for this address already. Log in with it.";
 

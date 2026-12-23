@@ -12,6 +12,8 @@ workspace = true
 [dependencies]
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
 doors-in-shape = { path = "../shape" }
+hyper = { version = "=1.13.1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "=0.1.22", default-features = false, features = ["http1", "server", "service", "tokio"] }
 identity = { path = "../../c7-identity/door" }
 kernel = { path = "../../c1-kernel/door" }
 model-store = { path = "../../c2-model-store/door" }
@@ -20,5 +22,5 @@ presentation = { path = "../../c13-presentation/door" }
 reactions-and-clock = { path = "../../c5-reactions-and-clock/door" }
 read-gate = { path = "../../c12-read-gate/door" }
 shared = { path = "../../../shared" }
-tokio = { version = "=1.54.2", default-features = false, features = ["net", "rt"] }
+tokio = { version = "=1.54.2", default-features = false, features = ["net", "rt", "time"] }
 write-gate = { path = "../../c4-write-gate/door" }

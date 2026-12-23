@@ -914,3 +914,116 @@ fn a_trial_is_served_to_this_machine_alone() {
     let served = start::trial(everyone, "7", of, &shell());
     assert!(matches!(served, Err(Error::NotThisMachine)), "{served:?}");
 }
+
+/// How a flood is answered: how many of so many pass, and the first refusal.
+fn flood(times: usize, one: impl Fn() -> (u16, Json)) -> (usize, Option<Json>) {
+    let all: Vec<_> = (0..times).map(|_| one()).collect();
+    let passed = all.iter().filter(|(status, _)| *status != 429).count();
+    let refused = all.into_iter().find(|(status, _)| *status == 429);
+    (passed, refused.map(|(_, told)| told))
+}
+
+#[test]
+fn too_much_is_refused_and_told_how_long_to_wait() {
+    let Some((to, invitation)) = served("flood") else {
+        return;
+    };
+    let (phone, session) = joined(to, &invitation);
+    let sari = Desk { to, phone, session };
+    let sari_is = sari.is();
+
+    // Rejected again and again: recording is held back, reading is not.
+    let wrong = budi("8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11", r#"{"number": "5"}"#);
+    let (mut rejected, mut slower) = (0, false);
+    let held = loop {
+        let (status, told) = sari.say(RECORD, &wrong);
+        match (status, told.get("code").and_then(Json::as_text)) {
+            (200, None) => rejected += 1,
+            (429, Some("rate_limit")) => slower = true,
+            (429, Some("held_back")) => break told,
+            _ => panic!("{told:?}"),
+        }
+        // Ten a second.
+        std::thread::sleep(std::time::Duration::from_millis(60));
+    };
+    assert_eq!((rejected, slower), (100, true));
+    assert_eq!(at(&held, &["again"]), "after_wait");
+    let wait: u64 = at(&held, &["wait"]).parse().expect("seconds");
+    assert!((590..=601).contains(&wait), "{wait}");
+    assert_eq!(sari.is(), sari_is);
+
+    // Her own requests, then those of nobody known; neither holds back the
+    // other, and what is refused says when to come again.
+    let (passed, told) = flood(400, || sari.say("/api/page", "nothing"));
+    assert!((60..400).contains(&passed), "{passed}");
+    assert_eq!(at(&told.expect("over"), &["code"]), "rate_limit");
+    let nobody = || {
+        let (status, told, _) = browser(to, ("/login/out", "{}"), None, "");
+        (status, told)
+    };
+    let (passed, told) = flood(1200, nobody);
+    assert!((200..1200).contains(&passed), "{passed}");
+    assert_eq!(at(&told.expect("over"), &["wait"]), "1");
+    let get = format!("GET /login HTTP/1.1\r\nhost: localhost:{}\r\n", to.port());
+    let (status, head, _) = send(to, &format!("{get}connection: close\r\n\r\n"));
+    assert!(status == 200 || head.contains("retry-after: 1"), "{head}");
+}
+
+#[test]
+fn guessing_is_slowed_where_it_comes_from_and_never_locked() {
+    let Some((to, invitation)) = served("guess") else {
+        return;
+    };
+    let guess = || {
+        let body = r#"{"invitation": "guessed"}"#;
+        let (status, told, _) = browser(to, ("/login/invited", body), None, "");
+        (status, at(&told, &["code"]).to_owned())
+    };
+    let all: Vec<_> = (0..11).map(|_| guess()).collect();
+    assert!(
+        all[..10]
+            .iter()
+            .all(|a| *a == (401, "not_recognised".into()))
+    );
+    assert_eq!(all[10], (429, "slowed".into()));
+    // After the wait, whoever holds the right one comes in.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let (phone, session) = joined(to, &invitation);
+    let sari = Desk { to, phone, session };
+    assert!(!sari.is().is_empty());
+}
+
+#[test]
+fn who_is_slow_or_sends_too_much_gives_the_place_back() {
+    let Some((to, _)) = served("slow") else {
+        return;
+    };
+    // One who is not known sends little.
+    let big = format!(r#"{{"invitation": "{}"}}"#, "x".repeat(70_000));
+    let (status, told, _) = browser(to, ("/login/invited", &big), None, "");
+    assert_eq!((status, at(&told, &["code"])), (413, "too_large"));
+
+    // Of one address, a hundred connections; those beyond are closed unread,
+    // and one that says nothing is closed after a while, so another comes in.
+    let open = |_| TcpStream::connect(to).expect("connected");
+    let mut silent: Vec<TcpStream> = (0..100).map(open).collect();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let ended = |s: &mut TcpStream, seconds: u64| {
+        let within = std::time::Duration::from_secs(seconds);
+        s.set_read_timeout(Some(within)).expect("set");
+        matches!(s.read(&mut [0; 64]), Ok(0)) || s.write_all(b"x").is_err()
+    };
+    assert!(ended(&mut open(0), 5));
+    let since = std::time::Instant::now();
+    // The first drips its head, a byte at a time.
+    let _ = silent[0].write_all(b"GET /login HTTP/1.1\r\nhost: ");
+    assert!(ended(&mut silent[1], 25));
+    assert!(since.elapsed().as_secs() >= 13, "{:?}", since.elapsed());
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (status, _, body) = send(
+        to,
+        "GET /health HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n\r\n",
+    );
+    assert_eq!((status, body.as_str()), (200, "ok 7\n"));
+    assert!(ended(&mut silent[0], 5), "a head never whole");
+}

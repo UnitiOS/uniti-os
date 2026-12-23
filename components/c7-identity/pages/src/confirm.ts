@@ -3,7 +3,7 @@
  *  their passkey, bound to what was shown. It asks for nothing else, and what
  *  it shows is only ever text. */
 
-import { copy, device, NO_ANSWER, old, part, press, tell, type Told, when } from "./passkey";
+import { copy, device, limited, NO_ANSWER, old, part, press, tell, type Told, when } from "./passkey";
 
 type Words = { text: string; language?: string };
 
@@ -68,7 +68,7 @@ function why(told: Told): string {
     case "writing_closed":
       return "The system has stopped recording, and whoever runs it must look at it first.";
     default:
-      return NO_ANSWER;
+      return limited(told) ?? NO_ANSWER;
   }
 }
 
