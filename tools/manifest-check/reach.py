@@ -16,6 +16,7 @@ LIBRARIES: dict[str, tuple[str, ...]] = {
     "sha2": (), "unicode-normalization": (), "num-bigint": (), "num-integer": (),
     "getrandom": (), "serde_json": (), "webauthn-rs": (),
     "rusqlite": ("tables",), "axum": ("network",), "tokio": ("network",),
+    "hyper": ("network",), "hyper-util": ("network",),
 }
 KINDS = ("files", "tables", "network")
 # What of the standard library reaches outside.

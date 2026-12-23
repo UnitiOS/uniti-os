@@ -580,6 +580,8 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "doors-in-shape",
+ "hyper",
+ "hyper-util",
  "identity",
  "kernel",
  "model-store",

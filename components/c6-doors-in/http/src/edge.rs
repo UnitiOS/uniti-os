@@ -3,12 +3,13 @@
 
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::rejection::{BytesRejection, PathRejection};
-use axum::extract::{DefaultBodyLimit, Path, Request, State};
+use axum::extract::rejection::PathRejection;
+use axum::extract::{DefaultBodyLimit, FromRequest, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
@@ -17,20 +18,75 @@ use doors_in_shape::{Code, Refusal, refused};
 use identity::door_8;
 use shared::canonical::canonical;
 use shared::json::Json;
+use tokio::time::timeout;
 
-use crate::session::{self, Reply, Shown};
+use crate::connection::{self, Origin};
+use crate::limits::{Asks, Caller, Limits};
+use crate::session::{self, Reply, Session, Shown, Who};
 use crate::{Answered, Behind, Confirm, Login, Own, Shell};
 
 /// The body of a request (D-199).
 const MOST: usize = 10 * 1024 * 1024;
+/// And of one whose sender is not known yet: what a page of identity sends,
+/// many times over.
+const MOST_UNKNOWN: usize = 64 * 1024;
 
-struct Edge {
+pub struct Edge {
     build: &'static str,
     behind: Mutex<Behind>,
     /// Of the cookie that keeps a session.
     cookie: String,
     /// The number of each request, told with a fault (D-240).
     requests: AtomicU64,
+    limits: Mutex<Limits>,
+    /// What the limits count their time from: no clock set back moves it.
+    began: Instant,
+}
+
+impl Edge {
+    /// The counts mean the same after a panic: at worst one is off by one.
+    pub fn limits(&self) -> MutexGuard<'_, Limits> {
+        self.limits.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn now(&self) -> Duration {
+        self.began.elapsed()
+    }
+
+    /// A limit is met: the operator's log says so, once a minute (D-220).
+    pub fn met(&self, limit: &'static str) {
+        let told = self.limits().tell(limit, self.now());
+        if let Some(line) = told {
+            eprintln!("uniti: {line}");
+        }
+    }
+
+    fn over(&self, of: &Refusal, request: u64) -> Response {
+        self.met(of.code.word());
+        respond(refused(of, request))
+    }
+}
+
+/// Who sent a request, as it is counted, and where from.
+#[derive(Clone)]
+struct Sender(Caller, std::net::IpAddr);
+
+/// One of a caller's that is not answered yet.
+struct Inside(Arc<Edge>, Caller);
+
+impl Drop for Inside {
+    fn drop(&mut self) {
+        self.0.limits().leaves(&self.1);
+    }
+}
+
+/// One of those in line behind the doors.
+struct Queued(Arc<Edge>);
+
+impl Drop for Queued {
+    fn drop(&mut self) {
+        self.0.limits().answered();
+    }
 }
 
 pub fn serve(
@@ -41,14 +97,16 @@ pub fn serve(
 ) -> std::io::Result<()> {
     let port = listener.local_addr()?.port();
     let login = door_8::pages(&behind.0.people).clone();
-    let ask = |door| post(move |s, h, b| login_door(s, door, h, b));
-    let confirm = |door| post(move |s, h, b| confirm_door(s, door, h, b));
-    let own = |door| post(move |s, h, b| own_door(s, door, h, b));
+    let ask = |door| post(move |s, r| login_door(s, door, r));
+    let confirm = |door| post(move |s, r| confirm_door(s, door, r));
+    let own = |door| post(move |s, r| own_door(s, door, r));
     let edge = Arc::new(Edge {
         build,
         behind: Mutex::new(behind),
         cookie: session::name(port),
         requests: AtomicU64::new(0),
+        limits: Mutex::new(Limits::default()),
+        began: Instant::now(),
     });
     let doors = Router::new()
         .route("/health", get(health))
@@ -96,16 +154,19 @@ pub fn serve(
         .fallback(no_door)
         .method_not_allowed_fallback(no_door)
         .layer(DefaultBodyLimit::max(MOST))
+        .layer(middleware::from_fn_with_state(edge.clone(), counted))
         .layer(middleware::from_fn(guard))
         .layer(middleware::from_fn(move |r, n| one_name(port, r, n)))
-        .with_state(edge);
+        .with_state(edge.clone());
     listener.set_nonblocking(true)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_io()
+        .enable_time()
         .build()?;
     runtime.block_on(async {
         let listener = tokio::net::TcpListener::from_std(listener)?;
-        axum::serve(listener, doors).await
+        connection::serve(listener, edge, doors).await;
+        Ok(())
     })
 }
 
@@ -147,6 +208,25 @@ async fn guard(request: Request, next: Next) -> Response {
          frame-ancestors 'none'",
     );
     response
+}
+
+/// Every request, of whatever door, is counted before its body is read.
+async fn counted(State(edge): Asked, mut request: Request, next: Next) -> Response {
+    let nowhere = Origin(std::net::Ipv4Addr::UNSPECIFIED.into());
+    let Origin(from) = *request.extensions().get().unwrap_or(&nowhere);
+    let shown = session::shown(&edge.cookie, request.headers());
+    let now = edge.now();
+    let (caller, asked) = {
+        let mut limits = edge.limits();
+        let caller = limits.who(&shown.sessions, from);
+        let asked = limits.asked(&caller, now);
+        (caller, asked)
+    };
+    if let Err(over) = asked {
+        return edge.over(&over, 0);
+    }
+    request.extensions_mut().insert(Sender(caller, from));
+    next.run(request).await
 }
 
 fn refusal(method: &Method, headers: &HeaderMap) -> Option<Refusal> {
@@ -213,7 +293,12 @@ fn named(host: &str) -> bool {
 }
 
 fn respond((status, body): (u16, Json)) -> Response {
+    let wait = body.get("wait").and_then(Json::as_text);
+    let wait = wait.and_then(|s| HeaderValue::from_str(s).ok());
     let mut response = Response::new(Body::from(canonical(&body)));
+    if let Some(wait) = wait {
+        response.headers_mut().insert(header::RETRY_AFTER, wait);
+    }
     *response.status_mut() =
         StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let kind = HeaderValue::from_static("application/json");
@@ -245,21 +330,19 @@ async fn no_door() -> Response {
     respond(refused(&r, 0))
 }
 
-type Sent = Result<Bytes, BytesRejection>;
-
 type Asked = State<Arc<Edge>>;
 
 type Kind = Result<Path<(String, String, String)>, PathRejection>;
 
-async fn page(State(edge): Asked, headers: HeaderMap, body: Sent) -> Response {
+async fn page(State(edge): Asked, request: Request) -> Response {
     let broken = |n| crate::fault("page: broken off behind the doors", n);
     let ask = |b: &mut Behind, shown: &Shown, body: &[u8], n| {
         b.person(shown, n, |b, who| b.page(who, body, n))
     };
-    behind(edge, &headers, body, ask, broken).await
+    behind(edge, Asks::default(), request, ask, broken).await
 }
 
-async fn action(State(edge): Asked, kind: Kind, headers: HeaderMap, body: Sent) -> Response {
+async fn action(State(edge): Asked, kind: Kind, request: Request) -> Response {
     let Ok(Path((owner, module, kind))) = kind else {
         return no_door().await;
     };
@@ -267,10 +350,14 @@ async fn action(State(edge): Asked, kind: Kind, headers: HeaderMap, body: Sent) 
     let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
         b.person(shown, n, |b, who| b.action(who, &kind, body, n))
     };
-    behind(edge, &headers, body, ask, crate::unknown).await
+    let asks = Asks {
+        writes: true,
+        proves: false,
+    };
+    behind(edge, asks, request, ask, crate::unknown).await
 }
 
-async fn to_confirm(State(edge): Asked, kind: Kind, headers: HeaderMap, body: Sent) -> Response {
+async fn to_confirm(State(edge): Asked, kind: Kind, request: Request) -> Response {
     let Ok(Path((owner, module, kind))) = kind else {
         return no_door().await;
     };
@@ -279,38 +366,65 @@ async fn to_confirm(State(edge): Asked, kind: Kind, headers: HeaderMap, body: Se
     let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
         b.person(shown, n, |b, who| b.confirm_at(who, &kind, body, n))
     };
-    behind(edge, &headers, body, ask, broken).await
+    behind(edge, Asks::default(), request, ask, broken).await
 }
 
-async fn confirm_door(
-    State(edge): Asked,
-    door: Confirm,
-    headers: HeaderMap,
-    body: Sent,
-) -> Response {
+async fn confirm_door(State(edge): Asked, door: Confirm, request: Request) -> Response {
     let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
         b.person(shown, n, |b, who| b.confirm(who, door, body, n))
     };
-    behind(edge, &headers, body, ask, crate::unknown).await
+    let answers = matches!(door, Confirm::Answer);
+    let asks = Asks {
+        writes: answers,
+        proves: answers,
+    };
+    behind(edge, asks, request, ask, crate::unknown).await
 }
 
-async fn own_door(State(edge): Asked, door: Own, headers: HeaderMap, body: Sent) -> Response {
+async fn own_door(State(edge): Asked, door: Own, request: Request) -> Response {
     let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
         b.person(shown, n, |b, who| b.passkeys(who, door, body, n))
     };
-    behind(edge, &headers, body, ask, crate::unknown).await
+    let asks = Asks {
+        writes: matches!(door, Own::Add),
+        proves: matches!(door, Own::Shown | Own::Add),
+    };
+    behind(edge, asks, request, ask, crate::unknown).await
 }
 
-async fn login_door(State(edge): Asked, door: Login, headers: HeaderMap, body: Sent) -> Response {
+async fn login_door(State(edge): Asked, door: Login, request: Request) -> Response {
     let broken = |n| crate::fault("login: broken off behind the doors", n);
     let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| b.login(door, shown, body, n);
-    behind(edge, &headers, body, ask, broken).await
+    let asks = Asks {
+        writes: matches!(door, Login::Register | Login::Added),
+        proves: !matches!(door, Login::Ask),
+    };
+    behind(edge, asks, request, ask, broken).await
 }
 
-async fn out(State(edge): Asked, headers: HeaderMap, body: Sent) -> Response {
+async fn out(State(edge): Asked, request: Request) -> Response {
     let broken = |n| crate::fault("logging out: broken off behind the doors", n);
     let ask = |b: &mut Behind, shown: &Shown, _: &[u8], n| b.out(shown, n);
-    behind(edge, &headers, body, ask, broken).await
+    behind(edge, Asks::default(), request, ask, broken).await
+}
+
+/// The body, whole and in time.
+async fn whole(request: Request) -> Result<Bytes, Refusal> {
+    let refused = |code, why: &str| {
+        Err(Refusal {
+            code,
+            why: why.into(),
+        })
+    };
+    match timeout(connection::BODY, Bytes::from_request(request, &())).await {
+        Ok(Ok(body)) => Ok(body),
+        Ok(Err(e)) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => refused(
+            Code::TooLarge,
+            "a request holds at most 10 MB, and 64 kB before you are known here",
+        ),
+        Ok(Err(_)) => refused(Code::NotReadable, "the body did not arrive whole"),
+        Err(_) => refused(Code::NotReadable, "the body took too long to arrive"),
+    }
 }
 
 /// One request at a time goes behind the doors, off the network's thread:
@@ -318,8 +432,8 @@ async fn out(State(edge): Asked, headers: HeaderMap, body: Sent) -> Response {
 /// told where it was broken off.
 async fn behind<F>(
     edge: Arc<Edge>,
-    headers: &HeaderMap,
-    body: Sent,
+    asks: Asks,
+    mut request: Request,
     ask: F,
     broken: fn(u64) -> Answered,
 ) -> Response
@@ -327,20 +441,33 @@ where
     F: FnOnce(&mut Behind, &Shown, &[u8], u64) -> Reply + Send + 'static,
 {
     let n = edge.requests.fetch_add(1, Ordering::Relaxed) + 1;
-    let body = match body {
-        Ok(body) => body,
-        Err(e) => {
-            let (code, why) = match e.status() == StatusCode::PAYLOAD_TOO_LARGE {
-                true => (Code::TooLarge, "a request holds at most 10 MB"),
-                false => (Code::NotReadable, "the body did not arrive whole"),
-            };
-            let why = why.into();
-            return respond(refused(&Refusal { code, why }, n));
-        }
+    // Every request passes [`counted`] first.
+    let Some(Sender(caller, from)) = request.extensions().get().cloned() else {
+        return respond(broken(n).0);
     };
-    let shown = session::shown(&edge.cookie, headers);
+    let entered = edge.limits().enters((&caller, from), asks, edge.now());
+    if let Err(over) = entered {
+        return edge.over(&over, n);
+    }
+    let inside = Inside(edge.clone(), caller.clone());
+    if !matches!(caller, Caller::Person(_)) {
+        DefaultBodyLimit::max(MOST_UNKNOWN).apply(&mut request);
+    }
+    let shown = session::shown(&edge.cookie, request.headers());
+    let sessions = shown.sessions.clone();
+    let body = match whole(request).await {
+        Ok(body) => body,
+        Err(r) => return respond(refused(&r, n)),
+    };
+    let queued = edge.limits().queues();
+    let queued = match queued {
+        Ok(()) => Queued(edge.clone()),
+        Err(over) => return edge.over(&over, n),
+    };
     let of = edge.clone();
     let asked = tokio::task::spawn_blocking(move || {
+        // Counted until it is answered, whether the caller waits or not.
+        let _counted = (inside, queued);
         // After a panic behind the doors nothing there is trusted any more:
         // every request is a fault until the program is started again.
         let mut behind = of.behind.lock().ok()?;
@@ -350,6 +477,7 @@ where
         Ok(Some(reply)) => reply,
         _ => broken(n).into(),
     };
+    count(&edge, &reply, asks, (caller, from), &sessions);
     let (answer, failed) = reply.answered;
     if let Some(failed) = failed {
         eprintln!("uniti: request {n}: {failed}");
@@ -360,6 +488,43 @@ where
         response.headers_mut().insert(header::SET_COOKIE, kept);
     }
     response
+}
+
+/// What an answer adds to the counts: whose the sessions are, what was not
+/// recognised, and what the write gate rejected.
+fn count(
+    edge: &Edge,
+    reply: &Reply,
+    asks: Asks,
+    (caller, from): (Caller, std::net::IpAddr),
+    sessions: &[String],
+) {
+    let now = edge.now();
+    let mut limits = edge.limits();
+    let caller = match &reply.who {
+        Who::NotAsked => caller,
+        Who::Nobody => {
+            limits.learn(sessions.iter(), None);
+            caller
+        }
+        Who::Person(person, session) => {
+            // Only what identity recognised: another put beside it, and sent
+            // by others, would count as hers.
+            limits.learn([session].into_iter(), Some(person));
+            if let Some(Session::Is(renewed)) = &reply.session {
+                limits.learn([renewed].into_iter(), Some(person));
+            }
+            Caller::Person(person.clone())
+        }
+    };
+    let ((status, told), _) = &reply.answered;
+    // A session that is none is no passkey that failed.
+    if asks.proves && reply.who != Who::Nobody && *status == Code::NotRecognised.status() {
+        limits.failed(from, now);
+    }
+    if doors_in_shape::rejected(told) {
+        limits.rejected(&caller, now);
+    }
 }
 
 #[cfg(test)]

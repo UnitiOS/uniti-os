@@ -15,7 +15,7 @@ mod call;
 mod login;
 mod value;
 
-pub use answer::{answer, closed, mentions, refused};
+pub use answer::{answer, closed, mentions, refused, rejected};
 pub use call::{Asked, action, page};
 pub use login::{Answered, act, answered, asked, asks, invitation, linked, logged, shown};
 pub use login::{added, done, link, link_made, passkeys, question};
@@ -33,8 +33,13 @@ pub struct Refusal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Code {
     NotRecognised,
-    /// A passkey failed too often: tried again after a wait (D-199).
-    Slowed,
+    /// What was shown failed too often: tried again after so many seconds
+    /// (D-199).
+    Slowed(i64),
+    /// A count over its limit, for so many seconds (D-199).
+    RateLimit(i64),
+    /// Writing held back after too many rejections (D-199).
+    HeldBack(i64),
     NotReadable,
     TooLarge,
     /// A part of what is confirmed is closed to the person (D-178).
@@ -51,7 +56,9 @@ impl Code {
     pub fn word(self) -> &'static str {
         match self {
             Code::NotRecognised => "not_recognised",
-            Code::Slowed => "slowed",
+            Code::Slowed(_) => "slowed",
+            Code::RateLimit(_) => "rate_limit",
+            Code::HeldBack(_) => "held_back",
             Code::NotReadable => "not_readable",
             Code::TooLarge => "too_large",
             Code::ConfirmationClosed => "confirmation_closed",
@@ -67,14 +74,24 @@ impl Code {
             Code::NotRecognised | Code::ConfirmationClosed => "person_needed",
             Code::NotReadable | Code::TooLarge | Code::ConfirmationChanged => "after_change",
             Code::SystemError => "as_is",
-            Code::Slowed | Code::RecordingUnknown => "after_wait",
+            Code::Slowed(_) | Code::RateLimit(_) | Code::HeldBack(_) | Code::RecordingUnknown => {
+                "after_wait"
+            }
+        }
+    }
+
+    /// The seconds to wait, where they are known.
+    pub fn wait(self) -> Option<i64> {
+        match self {
+            Code::Slowed(wait) | Code::RateLimit(wait) | Code::HeldBack(wait) => Some(wait),
+            _ => None,
         }
     }
 
     pub fn status(self) -> u16 {
         match self {
             Code::NotRecognised => 401,
-            Code::Slowed => 429,
+            Code::Slowed(_) | Code::RateLimit(_) | Code::HeldBack(_) => 429,
             Code::NotReadable => 400,
             Code::TooLarge => 413,
             Code::ConfirmationClosed => 403,

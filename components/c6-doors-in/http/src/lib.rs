@@ -31,10 +31,12 @@
 //! browser, reaches nothing: a request says the name of this machine, and
 //! comes from no other origin.
 //!
-//! *Not yet*, before a door opens to the outside (slice 3): the limits of
-//! rate, and the time a caller may take to send a request.
+//! **Too much, or too slow, is refused before anything behind the doors is
+//! asked** (D-199): [`limits`], [`connection`].
 
+mod connection;
 mod edge;
+mod limits;
 mod session;
 
 use std::fmt::Display;
@@ -52,7 +54,7 @@ use shared::json::Json;
 use write_gate::door_1::{After, By, CONFIRMED, FOUND, submit};
 use write_gate::{Answer, Fault};
 
-use session::{Reply, Session};
+use session::{Reply, Session, Who};
 
 /// What the program opened: the one organisation it serves.
 pub struct Opened {
@@ -159,7 +161,7 @@ fn stranger(of: Refused, request: u64) -> Answered {
         }
         Refused::Slowed(wait) => {
             let why = format!("it failed too often; try again in {wait} s");
-            refused(Code::Slowed, why, request)
+            refused(Code::Slowed(wait), why, request)
         }
         Refused::NotReadable => unread("this is no answer of a passkey", request),
         Refused::TooLong(most) => {
@@ -257,13 +259,24 @@ impl Behind {
         for value in &shown.sessions {
             match (door_1::recognise(&mut self.0.people, value, now), &found) {
                 (Err(Refused::NotRecognised), _) => {}
-                (Ok(_), Ok(_)) => return stranger(Refused::NotRecognised, request).into(),
-                (told, _) => found = told,
+                (Ok(_), Ok(_)) => {
+                    found = Err(Refused::NotRecognised);
+                    break;
+                }
+                (Ok(who), _) => found = Ok((who, value)),
+                (Err(why), _) => found = Err(why),
             }
         }
-        let who = match found {
-            Ok(who) => who,
-            Err(why) => return stranger(why, request).into(),
+        let (who, session) = match found {
+            Ok(found) => found,
+            Err(why) => {
+                let who = match why {
+                    Refused::NotRecognised => Who::Nobody,
+                    _ => Who::NotAsked,
+                };
+                let reply = Reply::from(stranger(why, request));
+                return Reply { who, ..reply };
+            }
         };
         // A page drawn for one person never acts as another, who logged in
         // meanwhile in the same browser.
@@ -277,6 +290,7 @@ impl Behind {
         Reply {
             answered,
             session: who.renewed.map(Session::Is),
+            who: Who::Person(who.person.as_str().to_owned(), session.clone()),
         }
     }
 
@@ -332,6 +346,7 @@ impl Behind {
                 Reply {
                     answered: (doors_in_shape::logged(true), failed),
                     session: Some(Session::Is(value)),
+                    who: Who::NotAsked,
                 }
             }
             Err(why) => {
@@ -360,6 +375,7 @@ impl Behind {
             Ok(()) => Reply {
                 answered: (doors_in_shape::logged(false), None),
                 session: Some(Session::Ended),
+                who: Who::Nobody,
             },
             Err(why) => stranger(why, request).into(),
         }

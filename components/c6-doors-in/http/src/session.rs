@@ -32,9 +32,21 @@ pub enum Session {
     Ended,
 }
 
+/// Whose the sessions shown were found to be.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Who {
+    /// It was not asked.
+    NotAsked,
+    /// Nobody's, any more.
+    Nobody,
+    /// This person's, by this session.
+    Person(String, String),
+}
+
 pub struct Reply {
     pub answered: Answered,
     pub session: Option<Session>,
+    pub who: Who,
 }
 
 impl From<Answered> for Reply {
@@ -42,6 +54,7 @@ impl From<Answered> for Reply {
         Reply {
             answered,
             session: None,
+            who: Who::NotAsked,
         }
     }
 }
