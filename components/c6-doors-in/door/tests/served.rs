@@ -555,6 +555,20 @@ fn a_second_person_is_invited_on_the_confirmation_page_and_comes_in() {
     assert_eq!(sari.code("/confirm/ask", &ask), changed);
     let show = format!(r#"{{"act": "{hers}"}}"#);
     assert_eq!(budis.code("/confirm/show", &show), gone);
+    // Budi may not see who can log in, and is not told that Sari can: the
+    // rule refuses him as it would for anyone.
+    let me = at(
+        &sari.say("/api/page", "{}").1,
+        &["frame", "reader", "entity"],
+    )
+    .to_owned();
+    let act = budis.to_invite(29, &me);
+    let (_, page) = budis.say("/confirm/show", &format!(r#"{{"act": "{act}"}}"#));
+    assert_eq!(page.get("in_use"), Some(&Json::YesNo(false)), "{page:?}");
+    let (_, told) = budis.confirms(&act);
+    assert_eq!(at(&told, &["outcome"]), "rejected", "{told:?}");
+    assert!(told.get("invitation").is_none());
+
     // Under the key of an action already recorded, whose answer is not taken
     // for this act's: Rina is no member, and no link is made for her.
     let rina = sari.records(26, "Rina");
@@ -571,6 +585,8 @@ fn a_second_person_is_invited_on_the_confirmation_page_and_comes_in() {
         r#"{{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c27", "entities": {{"person":
             [{{"id": "{budi}", "given": {{"email": {{"text": "budi@nusantara.example"}}}}}}]}}}}"#
     );
+    // Changed at a later second than it was given (FACT-10).
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     let (_, told) = budis.say("/api/action/uniti-base/system/change_person", &named);
     assert_eq!(at(&told, &["outcome"]), "recorded", "{told:?}");
     let act = budis.to_invite(27, &rina);
@@ -626,7 +642,6 @@ fn an_act_is_confirmed_by_its_persons_passkey_and_as_it_was_shown() {
     let unread = (400, "not_readable".to_owned());
     for body in [
         invite(34, &budi, r#", "valid": "2030-01-01""#),
-        invite(34, &budi, &format!(r#", "reason": "{}""#, "x".repeat(4001))),
         invite(34, &budi, "").replace(r#""given""#, r#""new": true, "given""#),
         invite(34, &budi, "").replace(r#""person": {"#, r#""used_by": {"text": "x"}, "person": {"#),
         invite(34, &budi, "").replace("entity\"", "text\""),
@@ -634,6 +649,9 @@ fn an_act_is_confirmed_by_its_persons_passkey_and_as_it_was_shown() {
     ] {
         assert_eq!(sari.code(CONFIRM, &body), unread, "{body}");
     }
+    let long = format!(r#", "reason": "{}""#, "x".repeat(4001));
+    let large = (413, "too_large".to_owned());
+    assert_eq!(sari.code(CONFIRM, &invite(34, &budi, &long)), large);
     let revoke = "/api/confirm/uniti-base/system/revoke_passkey";
     assert_eq!(sari.code(revoke, &invite(34, &budi, "")), unread);
     // One who is not there cannot be shown, so nothing is confirmed.

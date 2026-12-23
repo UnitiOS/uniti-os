@@ -31,6 +31,8 @@ use crate::{Asked, KERNEL, LOGINS, People, Question, Refused, SOURCE, With, faul
 
 const INVITE: &str = "uniti-base/system/invite";
 const INVITED: &str = "uniti-base/system/invited";
+/// Who may see it of a person may be told that they have a passkey.
+const CAN_LOG_IN: &str = "uniti-base/system/can_log_in";
 
 /// A reader of a page may take as long as they need (WCAG 2.2.1: no limit
 /// under 20 hours); what is short is the question to the device.
@@ -72,7 +74,9 @@ pub struct Shown {
     pub definition: Words,
     pub parts: Vec<Stands>,
     pub reason: Option<String>,
-    /// The one invited has a passkey: it cannot be confirmed.
+    /// The one invited has a passkey: it cannot be confirmed. Told only to
+    /// who may see that they can log in; another is judged by the write gate,
+    /// and no link of theirs opens that login.
     pub in_use: bool,
     /// Of all of it, and of the act itself.
     pub fingerprint: String,
@@ -162,7 +166,7 @@ impl People {
     pub fn link(&mut self, mut sent: Sent, now: i64) -> Result<String, Refused> {
         let invited = invites(&sent).ok_or(Refused::NotReadable)?;
         if sent.reason.as_ref().is_some_and(|r| r.len() > REASON) {
-            return Err(Refused::NotReadable);
+            return Err(Refused::TooLong(REASON));
         }
         let own = || identifier().map_err(fault("identity: an identifier"));
         let invitation = own()?;
@@ -217,7 +221,8 @@ impl People {
         let at = (&*with.kernel, with.graph);
         let from = (with.sets, with.clock);
         let parts = [(INVITED, &of.invited)];
-        let read = door_6::confirmation(at, from, with.releases, &reading, INVITE, &parts);
+        let also = (&of.invited, CAN_LOG_IN);
+        let read = door_6::confirmation(at, from, with.releases, &reading, INVITE, &parts, also);
         let read = read.map_err(fault("identity: what is confirmed"))?;
         let read = read.ok_or(Refused::Closed)?;
         let part = |(label, of): &(CardWords, Named)| Stands {
@@ -234,7 +239,7 @@ impl People {
             definition,
             parts: read.parts.iter().map(part).collect(),
             reason: of.sent.reason.clone(),
-            in_use: self.in_use(&of.invited)?,
+            in_use: read.also && self.in_use(&of.invited)?,
             fingerprint: String::new(),
         };
         shown.fingerprint = printed(act, of, &shown);

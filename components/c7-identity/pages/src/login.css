@@ -134,6 +134,7 @@ button[aria-disabled="true"] {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
-#said:not(:empty) {
+#said:not(:empty),
+#reasons:not(:empty) {
   margin-top: 1rem;
 }
