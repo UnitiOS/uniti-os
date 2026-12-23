@@ -1,4 +1,5 @@
-//! The system's forms of stage 1: the kind of action and the read rule, and
+//! The system's forms of stage 1: the kind of action, the read rule, the
+//! change rule (F-56; `change_rule.1` – `change_rule.3`), and
 //! the parts of their examples, `call` and `sees` (the module text format,
 //! "The kind of action", "The read rule"; checks `action_kind.5`,
 //! `read_rule.1` – `read_rule.3`, `example.2`).
@@ -7,8 +8,9 @@ use crate::ctx::{Ctx, Parts, SHAPE};
 use crate::formula::{self, Names};
 use crate::written;
 use model_store_ir::{
-    ActionEntity, ActionKind, Body, Call, CallEntity, ClosedWhy, EntityIs, Fixed, FixedValue,
-    Given, GivenValue, Json, Mark, Mode, Outcome, ReadRule, Recorded, Value, Which,
+    ActionEntity, ActionKind, Body, Call, CallEntity, ChangeRule, ClosedWhy, EntityIs, Fixed,
+    FixedValue, Given, GivenValue, Json, Mark, Mode, Node, Outcome, ReadRule, Recorded, Value,
+    Which,
 };
 
 pub const ACTION_KIND: &[&str] = &[
@@ -19,6 +21,7 @@ pub const ACTION_KIND: &[&str] = &[
     "as_written",
 ];
 pub const READ_RULE: &[&str] = &["applies_to", "closes", "condition", "readers"];
+pub const CHANGE_RULE: &[&str] = &["applies_to", "condition", "message"];
 
 pub fn action_kind(c: &mut Ctx, p: &Parts) -> Body {
     let k = ActionKind {
@@ -225,57 +228,108 @@ pub fn read_rule(c: &mut Ctx, p: &Parts) -> Body {
         ..ReadRule::default()
     };
     p.read(c, "applies_to", |c, v| {
-        if let Json::Text(t) = v {
-            c.bad(
-                "read_rule.1",
-                format!("what a rule applies to is a concept and a list, never one text: {t:?}"),
-            );
-            return None;
-        }
-        let q = c.object(v, &["concept", "properties"], &[])?;
-        r.concept = q.read(c, "concept", |c, v| {
-            let t = c.text(v)?;
-            if t.contains('.') {
-                c.bad(
-                    "read_rule.1",
-                    format!("a concept, never one text with a dot: {t:?}"),
-                );
-            } else if !written::name(&t) {
-                c.bad("formula.1", format!("not written as a name: {t:?}"));
-            }
-            Some(t)
-        });
-        r.properties = q.read(c, "properties", |c, v| {
-            let names = c.texts(v)?;
-            if names.is_empty() {
-                c.bad("read_rule.1", "a list of properties has members");
-            }
-            for (n, name) in names.iter().enumerate() {
-                if names[..n].contains(name) {
-                    c.bad("read_rule.1", format!("{name:?} is named twice"));
-                }
-                if !written::name(name) {
-                    c.bad("formula.1", format!("not written as a name: {name:?}"));
-                }
-            }
-            Some(names)
-        });
+        let q = applied(c, v, "read_rule.1", &["concept", "properties"])?;
+        (r.concept, r.properties) = concept_and_properties(c, &q, "read_rule.1");
         Some(())
     });
     r.condition = p.read(c, "condition", |c, v| {
-        if let Json::Text(t) = v {
-            c.bad(
-                "read_rule.2",
-                format!("the condition is a formula, never a text: {t:?}"),
-            );
-            return None;
-        }
+        let v = a_formula(c, v, "read_rule.2")?;
         let before = std::mem::replace(&mut c.own_values, &["reader", "question_time"]);
         let n = formula::node(c, v);
         c.own_values = before;
         Some(n)
     });
     Body::ReadRule(r)
+}
+
+/// What a rule applies to: a concept and a list, never one text.
+fn applied<'j>(c: &mut Ctx, v: &'j Json, check: &'static str, parts: &[&str]) -> Option<Parts<'j>> {
+    if let Json::Text(t) = v {
+        let why = format!("what a rule applies to is a concept and a list, never one text: {t:?}");
+        c.bad(check, why);
+        return None;
+    }
+    c.object(v, parts, &[])
+}
+
+type Applied = (Option<String>, Option<Vec<String>>);
+
+fn concept_and_properties(c: &mut Ctx, q: &Parts, check: &'static str) -> Applied {
+    let concept = q.read(c, "concept", |c, v| {
+        let t = c.text(v)?;
+        if t.contains('.') {
+            c.bad(
+                check,
+                format!("a concept, never one text with a dot: {t:?}"),
+            );
+        } else if !written::name(&t) {
+            c.bad("formula.1", format!("not written as a name: {t:?}"));
+        }
+        Some(t)
+    });
+    let properties = q.read(c, "properties", |c, v| {
+        let names = c.texts(v)?;
+        if names.is_empty() {
+            c.bad(check, "a list of properties has members");
+        }
+        for (n, name) in names.iter().enumerate() {
+            if names[..n].contains(name) {
+                c.bad(check, format!("{name:?} is named twice"));
+            }
+            if !written::name(name) {
+                c.bad("formula.1", format!("not written as a name: {name:?}"));
+            }
+        }
+        Some(names)
+    });
+    (concept, properties)
+}
+
+fn a_formula<'j>(c: &mut Ctx, v: &'j Json, check: &'static str) -> Option<&'j Json> {
+    if let Json::Text(t) = v {
+        let why = format!("the condition is a formula, never a text: {t:?}");
+        c.bad(check, why);
+        return None;
+    }
+    Some(v)
+}
+
+/// A change rule (F-56): `this` is the entity changed, `this_action` who
+/// acts. All of it is read as it stood before the action, so
+/// `before_action` is never written.
+pub fn change_rule(c: &mut Ctx, p: &Parts) -> Body {
+    let mut r = ChangeRule {
+        applies_to: p.has("applies_to"),
+        ..ChangeRule::default()
+    };
+    p.read(c, "applies_to", |c, v| {
+        let parts = ["concept", "properties", "which_property"];
+        let q = applied(c, v, "change_rule.1", &parts)?;
+        (r.concept, r.properties) = concept_and_properties(c, &q, "change_rule.1");
+        r.which_property = q.read(c, "which_property", |c, v| {
+            c.one_of(v, &[("setting", Which::Setting)])
+        });
+        if q.has("properties") && q.has("which_property") {
+            let why = "`which_property` is written instead of `properties`, not beside it";
+            c.bad("change_rule.1", why);
+        }
+        Some(())
+    });
+    r.condition = p.read(c, "condition", |c, v| {
+        let v = a_formula(c, v, "change_rule.2")?;
+        let before = std::mem::replace(&mut c.constraint, true);
+        let n = formula::node(c, v);
+        c.constraint = before;
+        let mut twice = false;
+        n.each(&mut |n| twice |= matches!(n, Node::Call { name, .. } if name == "before_action"));
+        if twice {
+            let why = "the condition is read as it stood before the action: `before_action` is not written";
+            c.bad("change_rule.3", why);
+        }
+        Some(n)
+    });
+    r.message = p.read(c, "message", |c, v| c.by_language(v));
+    Body::ChangeRule(r)
 }
 
 /// The parts of an example of each kind beyond those every example has.

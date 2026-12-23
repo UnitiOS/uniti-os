@@ -1,7 +1,7 @@
 //! The system's forms of stage 1, linked: kinds of action and read rules,
 //! their names resolved, with the checks that need the whole set —
 //! `action_kind.1`, `action_kind.2`, `action_kind.3`, `action_kind.6`,
-//! `read_rule.4`, and `setting.1` for the default of a setting.
+//! `read_rule.4`, `change_rule.4`, and `setting.1` for the default of a setting.
 //!
 //! A fact is never stated for a computed property (CALC-5). Which modules are the configuration layer
 //! (`action_kind.4`, `action_kind.5`) and the organisation's own
@@ -12,7 +12,7 @@ use crate::units::{of_card, written};
 use model_store_ir::{
     Body, Direction, EntityIs, FixedValue, Mode, Module, Powers, TypeKind, Value, Which,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkedActionKind {
@@ -105,6 +105,10 @@ pub(crate) fn link(l: &mut Linker, set: &mut Set, members: &[&Module]) {
                         },
                     );
                 }
+                Body::ChangeRule(r) => {
+                    let guarded = change_rule(l, set, m, &path, r);
+                    set.change_rules.insert(address, guarded);
+                }
                 Body::Property(p) => {
                     if let Some(default) = &p.default {
                         let fits = fits(
@@ -124,6 +128,40 @@ pub(crate) fn link(l: &mut Linker, set: &mut Set, members: &[&Module]) {
             }
         }
     }
+}
+
+/// `change_rule.4`: what a change rule guards — the recorded properties it
+/// names, or every setting an entity of its concept may have, of any module
+/// of the set (F-56).
+fn change_rule(
+    l: &mut Linker,
+    set: &Set,
+    m: &Module,
+    path: &str,
+    r: &model_store_ir::ChangeRule,
+) -> BTreeSet<Address> {
+    let check = "change_rule.4";
+    let at = format!("{path}.applies_to.concept");
+    let concept = r.concept.as_ref();
+    let concept = concept.and_then(|c| l.resolve_as(m, &at, c, Kind::Concept, check));
+    let mut out = BTreeSet::new();
+    for (n, p) in r.properties.iter().flatten().enumerate() {
+        let at = format!("{path}.applies_to.properties.{n}");
+        let Some(p) = recorded(l, m, &at, p, check) else {
+            continue;
+        };
+        if concept.as_ref().is_some_and(|c| !set.may_have(c, &p, true)) {
+            let why = format!("{p} applies to no entity the rule speaks of");
+            l.bad(m, &at, check, why);
+        }
+        out.insert(p);
+    }
+    if let (Some(Which::Setting), Some(c)) = (r.which_property, &concept) {
+        let settings = set.properties.iter().filter(|(_, p)| p.setting);
+        let of = settings.filter(|(p, _)| set.may_have(c, p, true));
+        out.extend(of.map(|(p, _)| p.clone()));
+    }
+    out
 }
 
 /// The property a fact of a kind of action is for: recorded, since the value

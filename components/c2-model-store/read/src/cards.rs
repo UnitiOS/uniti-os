@@ -106,6 +106,7 @@ pub fn card(c: &mut Ctx, x: &Json) -> Option<Card> {
         "contribution" => &["to", "formula"],
         "action_kind" => system::ACTION_KIND,
         "read_rule" => system::READ_RULE,
+        "change_rule" => system::CHANGE_RULE,
         other => {
             c.at("form", |c| {
                 c.shape(format!("{other:?} is not a form of a card"))
@@ -234,6 +235,7 @@ pub fn card(c: &mut Ctx, x: &Json) -> Option<Card> {
         }),
         "action_kind" => system::action_kind(c, &p),
         "read_rule" => system::read_rule(c, &p),
+        "change_rule" => system::change_rule(c, &p),
         _ => Body::Contribution(Contribution {
             to: p.read(c, "to", |c, v| {
                 let q = c.object(v, &["concept", "property"], &["concept", "property"])?;

@@ -10,7 +10,7 @@ fn checks(text: &str) -> Vec<&'static str> {
     }
 }
 
-const FORMS: &str = r#""forms":{"module":"1","concept":"1","property":"1","action_kind":"1","read_rule":"1","example":"1","formula":"1","computed":"1"}"#;
+const FORMS: &str = r#""forms":{"module":"1","concept":"1","property":"1","action_kind":"1","read_rule":"1","change_rule":"1","example":"1","formula":"1","computed":"1"}"#;
 
 fn card(name: &str, body: &str) -> String {
     format!(r#"{{"module":"a/b","version":"v1",{FORMS},"content":{{"{name}":{body}}}}}"#)
@@ -28,6 +28,14 @@ const RULE: &str = r#"{"form":"read_rule","label":{"en":"A lead sees the salarie
   "applies_to":{"concept":"Employee","properties":["salary"]},
   "condition":{"op":"equal","a":{"op":"get","name":"lead","from":{"op":"this"}},"b":{"op":"reader"}}}"#;
 
+const CHANGE: &str = r#"{"form":"change_rule","label":{"en":"Who changes a salary"},"message":{"en":"Only a lead."},
+  "applies_to":{"concept":"Employee","properties":["salary"]},
+  "condition":{"op":"equal","a":{"op":"get","name":"lead","from":{"op":"this"}},
+               "b":{"op":"get","name":"actor","from":{"op":"this_action"}}}}"#;
+
+const SETTINGS: &str = r#"{"form":"change_rule","applies_to":{"concept":"Shop","which_property":"setting"},
+  "condition":{"op":"value","value":{"yes_no":true}}}"#;
+
 const CALL: &str = r#"{"form":"example","kind":"call","title":"t",
   "call":{"action_kind":"set_members","recorded":"2026-10-12T09:00:00+07:00","actor":"eva","valid":"2026-10-12",
     "entities":{"team":[{"id":"support","given":{"members":[{"entity":"budi"},{"entity":"citra"}]}}]},
@@ -44,6 +52,8 @@ fn sound_cards_read_clean_and_write_back() {
     for (name, body) in [
         ("record_order", KIND),
         ("leads_see", RULE),
+        ("who_changes", CHANGE),
+        ("who_sets", SETTINGS),
         ("a_call", CALL),
         ("fina_sees", SEES),
     ] {
@@ -90,6 +100,20 @@ fn faults_are_refused() {
          card("r", r#"{"form":"read_rule","applies_to":{"concept":"Employee"},"readers":["fina"],"condition":{"op":"value","value":{"yes_no":true}}}"#), "read_rule.3"),
         ("closes written as false",
          card("r", r#"{"form":"read_rule","applies_to":{"concept":"Employee"},"closes":false,"condition":{"op":"value","value":{"yes_no":true}}}"#), "module.5"),
+        ("a change rule for one text",
+         card("r", r#"{"form":"change_rule","applies_to":"Employee.salary","condition":{"op":"value","value":{"yes_no":true}}}"#), "change_rule.1"),
+        ("a change rule for no property",
+         card("r", r#"{"form":"change_rule","applies_to":{"concept":"Employee","properties":[]}}"#), "change_rule.1"),
+        ("a change rule that names properties, and every setting",
+         card("r", r#"{"form":"change_rule","applies_to":{"concept":"Employee","properties":["salary"],"which_property":"setting"}}"#), "change_rule.1"),
+        ("a change rule for any property",
+         card("r", r#"{"form":"change_rule","applies_to":{"concept":"Employee","which_property":"any"}}"#), "module.8"),
+        ("a condition of a change rule written as text",
+         card("r", r#"{"form":"change_rule","condition":"this.lead = actor"}"#), "change_rule.2"),
+        ("a change rule that reads before the action twice",
+         card("r", r#"{"form":"change_rule","condition":{"op":"call","name":"before_action","args":[{"op":"value","value":{"yes_no":true}}]}}"#), "change_rule.3"),
+        ("a reader in a change rule",
+         card("r", r#"{"form":"change_rule","condition":{"op":"equal","a":{"op":"reader"},"b":{"op":"this"}}}"#), "formula.5"),
         ("the reader in a computed property",
          card("c", r#"{"form":"computed","concept":"Employee","formula":{"op":"reader"}}"#), "formula.5"),
         ("an example `sees` with an action",

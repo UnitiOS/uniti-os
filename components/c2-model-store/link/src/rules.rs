@@ -256,6 +256,13 @@ impl<'a> Rules<'_, 'a> {
                     self.yes_no(&mut env, condition, "read_rule.2", "the condition");
                 }
             }
+            Body::ChangeRule(r) => {
+                if let Some(condition) = &r.condition {
+                    let this = self.this(m, r.concept.as_ref());
+                    let mut env = self.env(m, name, "condition", this);
+                    self.yes_no(&mut env, condition, "change_rule.2", "the condition");
+                }
+            }
             Body::Contribution(c) => {
                 let Some(formula) = &c.rule.formula else {
                     return;

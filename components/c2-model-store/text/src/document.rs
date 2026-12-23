@@ -32,6 +32,7 @@ pub const FORMS_V1: &[&str] = &[
     "outgoing_mapping",
     "incoming_mapping",
     "read_rule",
+    "change_rule",
     "agent_workflow",
     "hold",
     "reading",

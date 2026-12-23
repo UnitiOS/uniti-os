@@ -257,6 +257,7 @@ pub(crate) fn levels(
                 Body::Constraint(c) => &c.rule.formula,
                 Body::Contribution(c) => &c.rule.formula,
                 Body::ReadRule(r) => &r.condition,
+                Body::ChangeRule(r) => &r.condition,
                 _ => continue,
             };
             let mut level = 1;

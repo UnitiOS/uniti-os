@@ -123,6 +123,7 @@ fn card(c: &Card) -> Json {
         Body::Example(_) => "example",
         Body::ActionKind(_) => "action_kind",
         Body::ReadRule(_) => "read_rule",
+        Body::ChangeRule(_) => "change_rule",
         Body::NotYetRead { form, .. } => form,
     };
     o.put("form", Json::Text(form.to_string()));
@@ -240,6 +241,23 @@ fn card(c: &Card) -> Json {
             o.flag("closes", r.closes);
             if let Some(f) = &r.condition {
                 o.put("condition", node(f));
+            }
+        }
+        Body::ChangeRule(r) => {
+            if r.applies_to {
+                let mut applies = Obj::default();
+                applies.text("concept", &r.concept);
+                applies.texts("properties", &r.properties);
+                if let Some(w) = r.which_property {
+                    applies.put("which_property", which(w));
+                }
+                o.put("applies_to", applies.done());
+            }
+            if let Some(f) = &r.condition {
+                o.put("condition", node(f));
+            }
+            if let Some(m) = &r.message {
+                o.put("message", text_map(m));
             }
         }
         Body::NotYetRead { parts, .. } => {
