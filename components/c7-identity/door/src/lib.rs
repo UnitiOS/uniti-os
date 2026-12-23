@@ -75,9 +75,46 @@ pub mod door_8 {
 
 /// **Door 10 — registering a passkey** (D-176, D-343), from an invitation →
 /// a question to the browser; its answer → the passkey registered, and a
-/// session begun. Carried by the doors in (C6). *Not yet:* adding one.
+/// session begun; or adding one: a passkey they have, shown, and then another made.
+/// With it the page of a person's own passkeys (F-55). Carried by the doors
+/// in (C6).
 pub mod door_10 {
+    pub use identity_people::Held;
+
+    use kernel::Id;
+
     use crate::{People, Question, Refused, With};
+
+    /// Those `person` logs in with, for themselves alone.
+    pub fn passkeys(people: &People, person: &Id) -> Result<Vec<Held>, Refused> {
+        people.0.passkeys(person)
+    }
+
+    /// Asks for one they have.
+    pub fn ask(people: &mut People, person: &Id, now: i64) -> Result<Question, Refused> {
+        people.0.ask_to_add(person, now)
+    }
+
+    /// One they have, shown → a question to make another.
+    pub fn may_add(
+        people: &mut People,
+        with: &mut With<'_>,
+        person: &Id,
+        answered: (&str, &str),
+        now: i64,
+    ) -> Result<Question, Refused> {
+        people.0.may_add(with, person, answered, now)
+    }
+
+    pub fn add(
+        people: &mut People,
+        with: &mut With<'_>,
+        person: &Id,
+        answered: (&str, &str),
+        now: i64,
+    ) -> Result<(), Refused> {
+        people.0.add(with, person, answered, now)
+    }
 
     pub fn invited(
         people: &mut People,
@@ -101,7 +138,8 @@ pub mod door_10 {
 
 /// **Door 11 — a link to confirm** (D-173, D-354): made by identity at the
 /// request of the client, through the doors in, naming the act that awaits;
-/// it holds no secret. *Not yet:* any act but inviting; a proposal, a list.
+/// it holds no secret. *Not yet:* any act but inviting and
+/// revoking a passkey; a proposal, a list.
 pub mod door_11 {
     use write_gate::door_1::Sent;
 

@@ -18,14 +18,17 @@
 //! - **An act that grants access is confirmed** with a passkey, on identity's
 //!   own page, bound to what was shown ([`confirming`]).
 //!
-//! *Not yet:* adding and revoking a passkey, ending a login, clients other than the shell.
+//! - **A person's own passkeys**: seen, added to, and revoked ([`passkeys`]).
+//!
+//! *Not yet:* ending a login, clients other than the shell.
 
 mod confirming;
 mod founding;
+mod passkeys;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use identity_logins::{Logins, Waiting};
@@ -42,6 +45,7 @@ use confirming::Awaiting;
 
 pub use confirming::{Done, Shown, Stands, Words, confirms};
 pub use founding::{Founded, Founding, NotFounded, trial};
+pub use identity_logins::Held;
 
 const REGISTER: &str = "uniti-base/system/register_passkey";
 /// Where these facts come from (FACT-19).
@@ -101,6 +105,9 @@ pub struct Pages {
     /// The confirmation page; its style is the same.
     pub confirm_page: Vec<u8>,
     pub confirm_script: Vec<u8>,
+    /// The page of a person's own passkeys; its style is the same.
+    pub passkeys_page: Vec<u8>,
+    pub passkeys_script: Vec<u8>,
 }
 
 /// What identity needs of the others to record and to read.
@@ -116,9 +123,16 @@ enum Asked {
     Shows(Showing),
     Makes {
         making: Making,
-        invitation: String,
+        /// The secret of the invitation; `None` for one added by a person
+        /// who just showed one they have.
+        invitation: Option<String>,
         login: String,
         owner: String,
+    },
+    /// The person's own, before they add one: their login.
+    Adds {
+        showing: Showing,
+        login: String,
     },
     /// An act, by its link, and the fingerprint of what was shown of it.
     Confirms {
@@ -266,20 +280,23 @@ impl People {
         if let Some(wait) = wait {
             return Err(Refused::Slowed(wait));
         }
-        self.settle(with, Some(&login))?;
+        // What waits of the others keeps this one from nothing.
+        let settled = self.settle(with, Some(&login));
         let key = self.logins.key(&owner, &credential);
         let proved = match key.map_err(fault(LOGINS))? {
             Some(key) => self.site.shown(answer, showing, &key).ok(),
-            None => None,
+            None => {
+                settled?;
+                None
+            }
         };
         let Some(changed) = proved else {
             self.logins.failed(&login, now).map_err(fault(LOGINS))?;
             return Err(Refused::NotRecognised);
         };
-        if let Some(kept) = changed {
-            let used = self.logins.used(&kept.credential, &kept.key);
-            used.map_err(fault(LOGINS))?;
-        }
+        let changed = changed.map(|kept| kept.key);
+        let used = self.logins.used(&credential, changed.as_deref(), now);
+        used.map_err(fault(LOGINS))?;
         self.logins.proved(&login).map_err(fault(LOGINS))?;
         Ok(login)
     }
@@ -304,6 +321,16 @@ impl People {
         self.settle(with, Some(&login))?;
         let invited = self.logins.invited(secret, now).map_err(fault(LOGINS))?;
         invited.ok_or(Refused::NotRecognised)?;
+        self.ask_to_make(with, login, Some(secret), now)
+    }
+
+    fn ask_to_make(
+        &mut self,
+        with: &mut With<'_>,
+        login: String,
+        invitation: Option<&str>,
+        now: i64,
+    ) -> Result<Question, Refused> {
         let person = self.person(&login)?;
         let reading = door_8::Asked {
             reader: &person,
@@ -325,7 +352,7 @@ impl People {
         let (ask, making) = made.map_err(fault("identity: asking to make a passkey"))?;
         let asked = Asked::Makes {
             making,
-            invitation: secret.to_owned(),
+            invitation: invitation.map(str::to_owned),
             login,
             owner,
         };
@@ -343,7 +370,7 @@ impl People {
         let asked = self.take(question, now)?;
         let Asked::Makes {
             making,
-            invitation,
+            invitation: Some(invitation),
             login,
             owner,
         } = asked
@@ -356,23 +383,38 @@ impl People {
         let invited = invited.map_err(fault(LOGINS))?;
         let invited = invited.filter(|i| i.login == login);
         let invitation = invited.ok_or(Refused::NotRecognised)?.invitation;
-        let made = self.site.made(answer, &making).map_err(|e| match e {
+        let made = (&making, answer);
+        self.keep_made(with, made, (&login, owner), Some(invitation), now)?;
+        self.logins.begin(&login, now).map_err(fault(LOGINS))
+    }
+
+    /// A passkey a device made, kept and recorded.
+    fn keep_made(
+        &mut self,
+        with: &mut With<'_>,
+        (making, answer): (&Making, &str),
+        (login, owner): (&str, String),
+        invitation: Option<String>,
+        now: i64,
+    ) -> Result<(), Refused> {
+        let made = self.site.made(answer, making).map_err(|e| match e {
             identity_passkey::Error::NotReadable => Refused::NotReadable,
             _ => Refused::NotRecognised,
         })?;
-        let request_key = identifier().map_err(fault("identity: an identifier"))?;
+        let own = || identifier().map_err(fault("identity: an identifier"));
         let waiting = Waiting {
             handle: identity_logins::opaque().map_err(fault(LOGINS))?,
-            login: login.clone(),
+            login: login.to_owned(),
             owner,
             credential: made.credential,
             key: made.key,
-            request_key: request_key.as_str().to_owned(),
-            invitation: Some(invitation),
+            request_key: own()?.as_str().to_owned(),
+            invitation,
+            entity: own()?.as_str().to_owned(),
+            made: now,
         };
         self.logins.wait(&waiting).map_err(fault(LOGINS))?;
-        self.carry_out(with, &waiting, false)?;
-        self.logins.begin(&login, now).map_err(fault(LOGINS))
+        self.carry_out(with, &waiting, false)
     }
 
     /// Records the registering of a passkey that waits; it logs in once
@@ -385,6 +427,7 @@ impl People {
             lang: None,
         });
         let passkey = One {
+            id: Id::parse(&of.entity),
             given: [("handle".to_owned(), handle)].into(),
             ..One::default()
         };
@@ -392,49 +435,26 @@ impl People {
             id: Id::parse(i),
             ..One::default()
         });
-        let sent = Sent {
-            actor: person,
-            approver: None,
-            source: SOURCE.to_owned(),
-            request_key: Some(of.request_key.clone()),
-            name: None,
-            reason: None,
-            confidence: None,
-            authority: None,
-            attachments: Vec::new(),
-            content: Content::Call(Call {
-                kind: REGISTER.to_owned(),
-                valid: None,
-                entities: [
-                    ("passkey".to_owned(), vec![passkey]),
-                    ("invitation".to_owned(), invitation.into_iter().collect()),
-                ]
-                .into(),
-            }),
-        };
-        let mut answers = submit(
-            with.kernel,
-            with.graph,
-            with.sets,
-            with.clock,
-            &By::Identity,
-            &[sent],
-            After::Stop,
-        );
-        match answers.pop() {
-            Some(Answer::Recorded(_) | Answer::First { .. }) => {
+        let entities = [
+            ("passkey".to_owned(), vec![passkey]),
+            ("invitation".to_owned(), invitation.into_iter().collect()),
+        ];
+        let kind = (REGISTER, entities.into());
+        let sent = own_act(person, &of.request_key, None, kind);
+        match submitted(with, sent) {
+            Answer::Recorded(_) | Answer::First { .. } => {
                 let live = self.logins.live(&of.handle);
                 live.map_err(|_| Refused::Unknown(LOGINS))
             }
-            Some(Answer::Rejected(_)) => {
+            Answer::Rejected(_) => {
                 self.logins.forget(&of.handle).map_err(fault(LOGINS))?;
                 Err(Refused::NotRecognised)
             }
-            Some(Answer::Fault(Fault::RecordingUnknown)) | None => Err(Refused::Unknown(
+            Answer::Fault(Fault::RecordingUnknown) => Err(Refused::Unknown(
                 "identity: not known if registering was recorded",
             )),
             // Not recorded this time: the person may begin again.
-            Some(Answer::Fault(_) | Answer::NotTried | Answer::Door(_)) => {
+            Answer::Fault(_) | Answer::NotTried | Answer::Door(_) => {
                 if !again {
                     self.logins.forget(&of.handle).map_err(fault(LOGINS))?;
                 }
@@ -459,6 +479,45 @@ impl People {
                 Err(why) => return Err(why),
             }
         }
-        Ok(())
+        self.settle_revoking(with, login)
     }
+}
+
+/// An act of identity's own, under a request key of its own.
+fn own_act(
+    actor: Id,
+    request_key: &str,
+    reason: Option<String>,
+    (kind, entities): (&str, BTreeMap<String, Vec<One>>),
+) -> Sent {
+    Sent {
+        actor,
+        approver: None,
+        source: SOURCE.to_owned(),
+        request_key: Some(request_key.to_owned()),
+        name: None,
+        reason,
+        confidence: None,
+        authority: None,
+        attachments: Vec::new(),
+        content: Content::Call(Call {
+            kind: kind.to_owned(),
+            valid: None,
+            entities,
+        }),
+    }
+}
+
+fn submitted(with: &mut With<'_>, sent: Sent) -> Answer {
+    let mut answers = submit(
+        with.kernel,
+        with.graph,
+        with.sets,
+        with.clock,
+        &By::Identity,
+        &[sent],
+        After::Stop,
+    );
+    let answer = answers.pop();
+    answer.unwrap_or(Answer::Fault(Fault::RecordingUnknown))
 }

@@ -17,7 +17,8 @@ mod value;
 
 pub use answer::{answer, closed, mentions, refused};
 pub use call::{Asked, action, page};
-pub use login::{Answered, act, answered, asked, asks, invitation, invited, linked, logged, shown};
+pub use login::{Answered, act, answered, asked, asks, invitation, linked, logged, shown};
+pub use login::{added, done, passkeys};
 
 /// A refusal at the door (D-194, point 3): for a mechanism, never for
 /// content; nothing is recorded, and no request key used.

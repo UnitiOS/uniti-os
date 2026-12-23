@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Your passkeys — Uniti OS</title>
+    <link rel="icon" href="/shell/icon.svg" />
+    <link rel="stylesheet" href="/login/login.css" />
+    <script type="module" src="/passkeys/passkeys.js"></script>
+  </head>
+  <body>
+    <main>
+      <p class="whose">Uniti OS</p>
+      <section id="passkeys" hidden>
+        <h1 id="yours" tabindex="-1">Your passkeys</h1>
+        <p id="advice"></p>
+        <ul id="list" aria-labelledby="yours"></ul>
+        <button type="button" id="add">Add a passkey</button>
+        <p class="soft">First you use a passkey you have, so that nobody else can add one. Then you make the new one.</p>
+      </section>
+      <section id="second" hidden>
+        <h1 id="next" tabindex="-1">Now make the new passkey</h1>
+        <p>Your device asks where to keep it. Choose another place than your first: a phone, a security key, or an account of yours that all your devices share, such as Google or Apple.</p>
+        <button type="button" id="make">Make the new passkey</button>
+        <button type="button" id="stop" class="plain">Do not add one</button>
+      </section>
+      <a href="/">Back to the system</a>
+      <p id="said" role="status"></p>
+      <noscript><p>This page needs JavaScript.</p></noscript>
+    </main>
+  </body>
+</html>

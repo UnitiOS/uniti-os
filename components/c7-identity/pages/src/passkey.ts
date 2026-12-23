@@ -11,6 +11,13 @@ export type Told = {
 
 export const NO_ANSWER = "The system did not answer, or something in it failed. Try again.";
 
+/** What a device says that has one already. */
+export const HELD = "This device holds a passkey of yours for this address already. Log in with it.";
+
+/** An instant of the system's, in the time of the reader. */
+export const when = (instant: string): string =>
+  new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeStyle: "short" }).format(new Date(instant));
+
 export const part = (id: string): HTMLElement => {
   const found = document.getElementById(id);
   if (!found) throw new Error(id);
@@ -49,7 +56,7 @@ export async function device<T extends Told>(ask: () => Promise<Told>, how: "mak
         : await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(question) });
   } catch (e) {
     if (e instanceof DOMException && e.name === "InvalidStateError") {
-      return "This device holds a passkey of yours for this address already. Log in with it.";
+      return HELD;
     }
     return "No passkey was used: it was cancelled, took too long, or this device has none for this address.";
   }

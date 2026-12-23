@@ -19,7 +19,7 @@ use shared::canonical::canonical;
 use shared::json::Json;
 
 use crate::session::{self, Reply, Shown};
-use crate::{Answered, Behind, Confirm, Login, Shell};
+use crate::{Answered, Behind, Confirm, Login, Own, Shell};
 
 /// The body of a request (D-199).
 const MOST: usize = 10 * 1024 * 1024;
@@ -43,6 +43,7 @@ pub fn serve(
     let login = door_8::pages(&behind.0.people).clone();
     let ask = |door| post(move |s, h, b| login_door(s, door, h, b));
     let confirm = |door| post(move |s, h, b| confirm_door(s, door, h, b));
+    let own = |door| post(move |s, h, b| own_door(s, door, h, b));
     let edge = Arc::new(Edge {
         build,
         behind: Mutex::new(behind),
@@ -74,6 +75,18 @@ pub fn serve(
         .route("/confirm/show", confirm(Confirm::Show))
         .route("/confirm/ask", confirm(Confirm::Ask))
         .route("/confirm/answer", confirm(Confirm::Answer))
+        .route(
+            "/passkeys",
+            file("text/html; charset=utf-8", &login.passkeys_page),
+        )
+        .route(
+            "/passkeys/passkeys.js",
+            file("text/javascript", &login.passkeys_script),
+        )
+        .route("/passkeys/list", own(Own::List))
+        .route("/passkeys/ask", own(Own::Ask))
+        .route("/passkeys/shown", own(Own::Shown))
+        .route("/passkeys/add", own(Own::Add))
         .route("/api/confirm/{owner}/{module}/{kind}", post(to_confirm))
         .route("/api/page", post(page))
         .route("/api/action/{owner}/{module}/{kind}", post(action))
@@ -98,7 +111,7 @@ pub fn serve(
 async fn one_name(port: u16, request: Request, next: Next) -> Response {
     let host = request.headers().get(header::HOST);
     let host = host.and_then(|h| h.to_str().ok()).unwrap_or_default();
-    let page = ["/", "/login", "/confirm"].contains(&request.uri().path());
+    let page = ["/", "/login", "/confirm", "/passkeys"].contains(&request.uri().path());
     if request.method() != Method::GET || !page || !this_machine(host) || named(host) {
         return next.run(request).await;
     }
@@ -274,6 +287,13 @@ async fn confirm_door(
 ) -> Response {
     let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
         b.person(shown, n, |b, who| b.confirm(who, door, body, n))
+    };
+    behind(edge, &headers, body, ask, crate::unknown).await
+}
+
+async fn own_door(State(edge): Asked, door: Own, headers: HeaderMap, body: Sent) -> Response {
+    let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
+        b.person(shown, n, |b, who| b.passkeys(who, door, body, n))
     };
     behind(edge, &headers, body, ask, crate::unknown).await
 }

@@ -14,23 +14,31 @@
 //!    own. An invitation's link is kept before, and told once, only when it is
 //!    recorded; until then nothing can be registered with it.
 //!
-//! **Nobody is invited who has a passkey**: whoever held the link would come
-//! into a login in use. *Not yet:* revoking the lost ones, which allows it.
+//! **Who is invited again loses the passkeys they had**, in the same
+//! confirmation, and the page says so: whoever holds the link would otherwise
+//! come into a login in use. Nobody invites themselves again: who can confirm
+//! has a passkey, and adds another with it.
 //!
 //! A link waits a day (F-52), in memory alone: after the program starts
-//! again it is asked for again. *Not yet:* any act but inviting; proposals.
+//! again it is asked for again. *Not yet:* any act but inviting and revoking
+//! a passkey; proposals.
 
 use kernel::{Id, Value};
 use read_gate::door_6::{self, CardWords, Named};
 use shared::canonical::fingerprint;
 use shared::json::Json;
-use write_gate::door_1::{After, By, Content, One, Part, Sent, identifier, submit};
+use write_gate::door_1::{Content, One, Part, Sent, identifier};
 use write_gate::{Answer, Fault};
 
-use crate::{Asked, KERNEL, LOGINS, People, Question, Refused, SOURCE, With, fault};
+use identity_logins::Held;
+
+use crate::{Asked, KERNEL, LOGINS, People, Question, Refused, SOURCE, With, fault, submitted};
 
 const INVITE: &str = "uniti-base/system/invite";
 const INVITED: &str = "uniti-base/system/invited";
+pub(crate) const REVOKE: &str = "uniti-base/system/revoke_passkey";
+const PASSKEY: &str = "uniti-base/system/Passkey";
+const HOLDER: &str = "uniti-base/system/holder";
 /// Who may see it of a person may be told that they have a passkey.
 const CAN_LOG_IN: &str = "uniti-base/system/can_log_in";
 
@@ -46,16 +54,22 @@ const LANGUAGE: &str = "en";
 
 /// Whether an act of this kind can be confirmed here.
 pub fn confirms(kind: &str) -> bool {
-    kind == INVITE
+    [INVITE, REVOKE].contains(&kind)
 }
 
 /// An act that awaits its person's confirmation.
 pub(crate) struct Awaiting {
     until: i64,
     sent: Sent,
+    act: Act,
+}
+
+#[derive(Clone)]
+enum Act {
     /// The invitation it makes, and whom it is for.
-    invitation: Id,
-    invited: Id,
+    Invite { invitation: Id, invited: Id },
+    /// Which passkey.
+    Revoke(Id),
 }
 
 impl Awaiting {
@@ -74,10 +88,14 @@ pub struct Shown {
     pub definition: Words,
     pub parts: Vec<Stands>,
     pub reason: Option<String>,
-    /// The one invited has a passkey: it cannot be confirmed. Told only to
-    /// who may see that they can log in; another is judged by the write gate,
-    /// and no link of theirs opens that login.
-    pub in_use: bool,
+    /// How many passkeys end with it: one, or all of who is invited again.
+    pub revokes: usize,
+    /// The one revoked was made then, and is the last its holder has.
+    pub made: Option<i64>,
+    pub last: bool,
+    /// It is of the person who confirms: their own passkey; or an invitation
+    /// of themselves, which cannot be confirmed.
+    pub own: bool,
     /// Of all of it, and of the act itself.
     pub fingerprint: String,
 }
@@ -106,33 +124,47 @@ pub struct Done {
     pub answer: Answer,
     /// The secret of the invitation made, told this once.
     pub invitation: Option<String>,
+    /// An invitation is recorded, and opens nothing: the passkeys of who is
+    /// invited could not be revoked.
+    pub partly: bool,
 }
 
-/// Only what the page shows may be in the act: an invitation, new, of one
-/// person, from now. Whatever more it says is refused, not passed over.
-fn invites(sent: &Sent) -> Option<Id> {
+/// The one entity of an act that says nothing its page would not show.
+fn only<'s>(sent: &'s Sent, name: &str) -> Option<(&'s str, &'s One)> {
     let Content::Call(call) = &sent.content else {
         return None;
     };
-    let [one] = &call.entities.get("invitation")?[..] else {
+    let [one] = &call.entities.get(name)?[..] else {
         return None;
     };
-    let plain = One {
-        given: one.given.clone(),
-        ..One::default()
-    };
-    let more = one.id.is_some()
-        || one.new != plain.new
+    let more = one.new
         || one.concept.is_some()
         || one.within.is_some()
-        || one.given.len() != 1
         || call.entities.len() != 1
         || call.valid.is_some()
         || sent.approver.is_some();
-    match one.given.get("person") {
-        Some(Part::Value(Value::Reference(person))) if !more => Some(person.clone()),
-        _ => None,
+    (!more).then_some((call.kind.as_str(), one))
+}
+
+/// Only what the page shows may be in the act: an invitation, new, of one
+/// person, from now; or one passkey. Whatever more it says is refused, not
+/// passed over.
+fn understood(sent: &Sent, new: Id) -> Option<Act> {
+    if let Some((INVITE, one)) = only(sent, "invitation") {
+        let plain = one.id.is_none() && one.given.len() == 1;
+        return match one.given.get("person") {
+            Some(Part::Value(Value::Reference(person))) if plain => Some(Act::Invite {
+                invitation: new,
+                invited: person.clone(),
+            }),
+            _ => None,
+        };
     }
+    let (REVOKE, one) = only(sent, "passkey")? else {
+        return None;
+    };
+    let id = one.id.clone().filter(|_| one.given.is_empty());
+    id.map(Act::Revoke)
 }
 
 fn words(card: &CardWords) -> (Words, Words) {
@@ -164,17 +196,16 @@ impl People {
     /// `/confirm#act=`. `sent`: as the client gave it, its actor the person
     /// who asked.
     pub fn link(&mut self, mut sent: Sent, now: i64) -> Result<String, Refused> {
-        let invited = invites(&sent).ok_or(Refused::NotReadable)?;
+        let own = || identifier().map_err(fault("identity: an identifier"));
+        let is = understood(&sent, own()?).ok_or(Refused::NotReadable)?;
         if sent.reason.as_ref().is_some_and(|r| r.len() > REASON) {
             return Err(Refused::TooLong(REASON));
         }
-        let own = || identifier().map_err(fault("identity: an identifier"));
-        let invitation = own()?;
         // The client's key could be one of another action already recorded,
         // whose answer would then stand for this act's.
         sent.request_key = Some(own()?.as_str().to_owned());
         SOURCE.clone_into(&mut sent.source);
-        if let Content::Call(call) = &mut sent.content {
+        if let (Content::Call(call), Act::Invite { invitation, .. }) = (&mut sent.content, &is) {
             for one in call.entities.values_mut().flatten() {
                 one.id = Some(invitation.clone());
             }
@@ -190,8 +221,7 @@ impl People {
         let awaiting = Awaiting {
             until: now + AWAITS,
             sent,
-            invitation,
-            invited,
+            act: is,
         };
         self.awaiting.insert(act.clone(), awaiting);
         Ok(act)
@@ -220,11 +250,43 @@ impl People {
         };
         let at = (&*with.kernel, with.graph);
         let from = (with.sets, with.clock);
-        let parts = [(INVITED, &of.invited)];
-        let also = (&of.invited, CAN_LOG_IN);
-        let read = door_6::confirmation(at, from, with.releases, &reading, INVITE, &parts, also);
-        let read = read.map_err(fault("identity: what is confirmed"))?;
-        let read = read.ok_or(Refused::Closed)?;
+        let mut read = |kind: &str, parts: &[(&str, &Id)], also: &[(&Id, &str)]| {
+            let read = door_6::confirmation(at, from, with.releases, &reading, kind, parts, also);
+            let read = read.map_err(fault("identity: what is confirmed"))?;
+            // One confirms only what is wholly open to them (D-178): so also
+            // that the one it is about has passkeys, which end with it.
+            let read = read.filter(|r| r.also.iter().all(|open| *open));
+            read.ok_or(Refused::Closed)
+        };
+        let held = |login: &str| self.logins.held(login).map_err(fault(LOGINS));
+        let (read, about, ends) = match &of.act {
+            Act::Invite { invited, .. } => {
+                let parts = [(INVITED, invited)];
+                let read = read(INVITE, &parts, &[(invited, CAN_LOG_IN)])?;
+                let login = self.logins.login_of(KERNEL, invited.as_str());
+                let login = login.map_err(fault(LOGINS))?;
+                let ends = login.map_or(Ok(Vec::new()), |l| held(&l))?;
+                (read, invited.clone(), ends)
+            }
+            Act::Revoke(passkey) => {
+                // First whether it is open to them: one revoked, or never
+                // there, is told only to who may see it.
+                let first = read(REVOKE, &[(PASSKEY, passkey)], &[(passkey, HOLDER)])?;
+                drop(first);
+                let login = self.logins.holder(passkey.as_str());
+                let login = login.map_err(fault(LOGINS))?.ok_or(Refused::NotThere)?;
+                let holder = self.person(&login)?;
+                let parts = [(HOLDER, &holder)];
+                let read = read(REVOKE, &parts, &[(&holder, CAN_LOG_IN)])?;
+                (read, holder, held(&login)?)
+            }
+        };
+        let (mut made, mut last, mut revokes) = (None, false, ends.len());
+        if let Act::Revoke(passkey) = &of.act {
+            let one = ends.iter().find(|h| h.entity == passkey.as_str());
+            made = Some(one.ok_or(Refused::NotThere)?.made);
+            (last, revokes) = (ends.len() == 1, 1);
+        }
         let part = |(label, of): &(CardWords, Named)| Stands {
             label: words(label).0,
             concept: words(&of.concept).0,
@@ -239,21 +301,14 @@ impl People {
             definition,
             parts: read.parts.iter().map(part).collect(),
             reason: of.sent.reason.clone(),
-            in_use: read.also && self.in_use(&of.invited)?,
+            revokes,
+            made,
+            last,
+            own: about == *person,
             fingerprint: String::new(),
         };
-        shown.fingerprint = printed(act, of, &shown);
+        shown.fingerprint = printed(act, of, &shown, &ends);
         Ok(shown)
-    }
-
-    /// Whether a person has a passkey that logs in.
-    fn in_use(&self, person: &Id) -> Result<bool, Refused> {
-        let login = self.logins.login_of(KERNEL, person.as_str());
-        let Some(login) = login.map_err(fault(LOGINS))? else {
-            return Ok(false);
-        };
-        let has = self.logins.credentials(&login).map_err(fault(LOGINS))?;
-        Ok(!has.is_empty())
     }
 
     /// Asks for the touch that confirms, of what was shown.
@@ -265,7 +320,7 @@ impl People {
         now: i64,
     ) -> Result<Question, Refused> {
         let is = self.shown(with, (person, act), now)?;
-        if is.fingerprint != shown || is.in_use {
+        if is.fingerprint != shown || !is.open() {
             return Err(Refused::Changed);
         }
         let asked = self.site.show();
@@ -302,67 +357,131 @@ impl People {
         let login = login.map_err(fault(LOGINS))?;
         let login = login.ok_or(Refused::NotRecognised)?;
         self.prove(with, (showing, answer), Some(&login), now)?;
+        // What waits of the one it is about is known first.
+        let about = match &self.awaits(person, &act, now)?.act {
+            Act::Invite { invited, .. } => self.logins.login_of(KERNEL, invited.as_str()),
+            Act::Revoke(passkey) => self.logins.holder(passkey.as_str()),
+        };
+        if let Some(about) = about.map_err(fault(LOGINS))? {
+            self.settle(with, Some(&about))?;
+        }
         let is = self.shown(with, (person, &act), now)?;
-        if is.fingerprint != shown || is.in_use {
+        if is.fingerprint != shown || !is.open() {
             return Err(Refused::Changed);
         }
         let of = self.awaits(person, &act, now)?;
-        let (sent, invitation) = (of.sent.clone(), of.invitation.clone());
-        let invited = of.invited.clone();
+        let (sent, what) = (of.sent.clone(), of.act.clone());
+        let done = match what {
+            Act::Invite {
+                invitation,
+                invited,
+            } => self.invite(with, sent, (&invitation, &invited), now)?,
+            Act::Revoke(passkey) => self.revoke(with, &sent, &passkey)?,
+        };
+        if matches!(
+            done.answer,
+            Answer::Recorded(_) | Answer::First { .. } | Answer::Rejected(_)
+        ) {
+            self.awaiting.remove(&act);
+        }
+        Ok(done)
+    }
+
+    fn revoke(&mut self, with: &mut With<'_>, of: &Sent, passkey: &Id) -> Result<Done, Refused> {
+        let login = self.logins.holder(passkey.as_str());
+        let login = login.map_err(fault(LOGINS))?.ok_or(Refused::NotThere)?;
+        let mut held = self.logins.held(&login).map_err(fault(LOGINS))?;
+        held.retain(|h| h.entity == passkey.as_str());
+        let all = self.begin_revoking((&login, held), &of.actor, of.reason.as_ref())?;
+        let one = all.first().ok_or(Refused::NotThere)?;
+        Ok(Done {
+            answer: self.carry_out_revoking(with, one),
+            invitation: None,
+            partly: false,
+        })
+    }
+
+    /// The passkeys the one invited had open nothing from before it is
+    /// recorded, and are revoked right after it: in this order the rules on
+    /// inviting refuse it before anything is recorded.
+    fn invite(
+        &mut self,
+        with: &mut With<'_>,
+        sent: Sent,
+        (invitation, invited): (&Id, &Id),
+        now: i64,
+    ) -> Result<Done, Refused> {
         // Before it is recorded, so that a fault here records nothing.
         let login = self.logins.login(KERNEL, invited.as_str());
         let login = login.map_err(fault(LOGINS))?;
         let secret = self.logins.invite(&login, invitation.as_str(), now);
         let secret = secret.map_err(fault(LOGINS))?;
-        let mut answers = submit(
-            with.kernel,
-            with.graph,
-            with.sets,
-            with.clock,
-            &By::Identity,
-            &[sent],
-            After::Stop,
-        );
-        let answer = answers.pop();
-        let answer = answer.unwrap_or(Answer::Fault(Fault::RecordingUnknown));
-        let made = match &answer {
-            Answer::Recorded(_) | Answer::First { .. } => Some(secret),
+        let held = self.logins.held(&login).map_err(fault(LOGINS))?;
+        let ends = self.begin_revoking((&login, held), &sent.actor, sent.reason.as_ref())?;
+        let answer = submitted(with, sent);
+        let done = |answer, invitation, partly| Done {
+            answer,
+            invitation,
+            partly,
+        };
+        match &answer {
+            Answer::Recorded(_) | Answer::First { .. } => {}
             Answer::Rejected(_) => {
+                self.stay(&ends)?;
                 // Left behind, it would open nothing: the act is told anyway.
                 let _ = self.logins.uninvite(invitation.as_str());
-                None
+                return Ok(done(answer, None, false));
             }
+            // Whether it is recorded is not known: they stay closed.
+            Answer::Fault(Fault::RecordingUnknown) => return Ok(done(answer, None, false)),
             _ => {
-                return Ok(Done {
-                    answer,
-                    invitation: None,
-                });
+                self.stay(&ends)?;
+                return Ok(done(answer, None, false));
             }
-        };
-        self.awaiting.remove(&act);
-        Ok(Done {
-            answer,
-            invitation: made,
-        })
+        }
+        for (n, of) in ends.iter().enumerate() {
+            let revoked = self.carry_out_revoking(with, of);
+            match &revoked {
+                Answer::Recorded(_) | Answer::First { .. } => {}
+                Answer::Rejected(_) => {
+                    self.stay(&ends[n..])?;
+                    let _ = self.logins.uninvite(invitation.as_str());
+                    return Ok(done(revoked, None, true));
+                }
+                _ => return Ok(done(revoked, None, false)),
+            }
+        }
+        Ok(done(answer, Some(secret), false))
     }
 }
 
-fn printed(act: &str, of: &Awaiting, shown: &Shown) -> String {
+impl Shown {
+    /// Whether it can be confirmed: nobody invites themselves again.
+    fn open(&self) -> bool {
+        !self.own || self.made.is_some()
+    }
+}
+
+fn printed(act: &str, of: &Awaiting, shown: &Shown, ends: &[Held]) -> String {
     let text = |s: &str| Json::Text(s.to_owned());
+    let (kind, what) = match &of.act {
+        Act::Invite { invitation, .. } => (INVITE, invitation),
+        Act::Revoke(passkey) => (REVOKE, passkey),
+    };
     let mut all = vec![
         act,
+        kind,
+        what.as_str(),
         of.sent.actor.as_str(),
-        of.invitation.as_str(),
-        of.invited.as_str(),
         &shown.organisation,
         &shown.person,
         &shown.act.text,
         &shown.definition.text,
         shown.reason.as_deref().unwrap_or_default(),
-        if shown.in_use { "in use" } else { "" },
     ];
     for p in &shown.parts {
         all.extend([&p.label.text, &p.concept.text, &p.name, p.id.as_str()]);
     }
+    all.extend(ends.iter().map(|h| h.handle.as_str()));
     fingerprint(&Json::List(all.into_iter().map(text).collect()))
 }
