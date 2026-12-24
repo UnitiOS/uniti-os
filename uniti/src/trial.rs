@@ -108,8 +108,14 @@ fn catch_up(opened: &mut Opened<'_>) {
     }
 }
 
+/// All of it on a thread with the room the deepest answer takes (F-39).
+pub fn with_room(build: &'static str, given: &[String]) -> Result<(), String> {
+    let ran = evaluator::start::with_room(|| run(build, given));
+    ran.map_err(|e| format!("no thread to run on: {e}"))?
+}
+
 /// Serves until the program is stopped; or says why it does not.
-pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
+fn run(build: &'static str, given: &[String]) -> Result<(), String> {
     let (folder, shell, login, modules) = match given {
         [folder, shell, login, modules @ ..] if !modules.is_empty() => (
             Path::new(folder),

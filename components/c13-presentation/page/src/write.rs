@@ -61,6 +61,7 @@ fn link(l: &Link) -> Json {
         ("model", model),
         ("view", view),
         ("on", l.on.as_deref().and_then(text)),
+        ("property", l.property.as_deref().and_then(text)),
     ])
 }
 
@@ -115,14 +116,25 @@ fn rows(l: &List) -> Json {
         ("columns", list(&l.columns, |c| part(c, []))),
         ("rows", list(&l.rows, row)),
         ("more", l.more.as_deref().and_then(text)),
+        ("search", l.search.as_ref().map(search)),
         ("actions", list(&l.actions, action)),
     ])
 }
 
+fn search(s: &Search) -> Json {
+    object([
+        ("text", s.text.as_deref().and_then(text)),
+        ("more", Some(Json::YesNo(s.more))),
+    ])
+}
+
 fn row(r: &Row) -> Json {
+    let (title, refused) = titled(&r.title);
     object([
         ("entity", text(&r.entity)),
         ("concept", Some(label(&r.concept))),
+        ("title", title),
+        ("signal", refused),
         ("link", r.link.as_ref().map(link)),
         ("cells", list(&r.cells, cell)),
     ])
@@ -139,7 +151,9 @@ fn detail(d: &Detail) -> Json {
 }
 
 fn field(f: &Field) -> Json {
-    part(&f.part, [("cell", Some(cell(&f.cell)))])
+    let actions = (!f.actions.is_empty()).then(|| list(&f.actions, action));
+    let cell = Some(cell(&f.cell));
+    part(&f.part, [("cell", cell), ("actions", actions.flatten())])
 }
 
 fn related(r: &Related) -> Json {
@@ -147,7 +161,8 @@ fn related(r: &Related) -> Json {
         Ok(l) => (Some(rows(l)), None),
         Err(s) => (None, Some(signal(s))),
     };
-    part(&r.part, [("list", there), ("signal", refused)])
+    let of = r.of.as_ref().map(label);
+    part(&r.part, [("of", of), ("list", there), ("signal", refused)])
 }
 
 fn form(f: &Form) -> Json {
@@ -186,6 +201,7 @@ fn among(a: &Among) -> Json {
     object([
         ("of", list(&a.of, reference)),
         ("more", Some(Json::YesNo(a.more))),
+        ("search", a.search.then_some(Json::YesNo(true))),
     ])
 }
 
@@ -204,6 +220,7 @@ fn input(i: &Input) -> Json {
         [
             ("entity", text(&i.entity)),
             ("given", text(&i.given)),
+            ("names", i.names.then_some(Json::YesNo(true))),
             ("type", text(kind)),
             ("units", units),
             ("choices", choices),
@@ -258,12 +275,16 @@ fn value(v: &Value) -> Json {
     }
 }
 
-fn reference(r: &Reference) -> Json {
-    let (title, refused) = match &r.title {
+fn titled(t: &Title) -> (Option<Json>, Option<Json>) {
+    match t {
         Title::Text(t) => (text(t), None),
         Title::None => (None, None),
         Title::Signal(s) => (None, Some(signal(s))),
-    };
+    }
+}
+
+fn reference(r: &Reference) -> Json {
+    let (title, refused) = titled(&r.title);
     object([
         ("entity", text(&r.entity)),
         ("concept", Some(label(&r.concept))),

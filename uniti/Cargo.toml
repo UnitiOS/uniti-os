@@ -14,6 +14,7 @@ workspace = true
 # release.
 trial = [
     "dep:doors-in",
+    "dep:evaluator",
     "dep:identity",
     "dep:kernel",
     "dep:model-store",
@@ -24,6 +25,7 @@ trial = [
 
 [dependencies]
 doors-in = { path = "../components/c6-doors-in/door", optional = true }
+evaluator = { path = "../components/c3-evaluator/door", optional = true }
 identity = { path = "../components/c7-identity/door", optional = true }
 kernel = { path = "../components/c1-kernel/door", optional = true }
 model-store = { path = "../components/c2-model-store/door", optional = true }

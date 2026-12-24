@@ -7,7 +7,7 @@
 //! times of the question (rule 8), and given here.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use evaluator::{Error as Unanswered, Fault, Value, door_4};
 use kernel::{AsOf, Id, Kernel, Time};
@@ -44,11 +44,21 @@ pub struct Judge<'a> {
     pub latest: AsOf,
     /// Kept within this request only (D-185): by rule and entity.
     pub kept: RefCell<HashMap<(usize, Id), Option<bool>>>,
+    /// The rules whose computing failed, each told to the log once.
+    pub failed: RefCell<BTreeSet<String>>,
 }
 
 type Judged = Result<Result<(), Why>, Error>;
 
 impl Judge<'_> {
+    /// The operator's log says which rule's computing failed (F-39), by its
+    /// address: never of whom, nor what stood there (D-230).
+    pub fn fails(&self, rule: &str) {
+        if self.failed.borrow_mut().insert(rule.to_owned()) {
+            eprintln!("uniti: read gate: the computing of {rule} failed");
+        }
+    }
+
     /// The condition of a rule: yes, no, or it cannot tell. One whose
     /// computing ends in a fault cannot tell either: an error in its place
     /// would say that something is there.
@@ -72,7 +82,10 @@ impl Judge<'_> {
             },
             // What is recorded could not be read: nothing can be answered.
             Err(e @ Unanswered::Computing(Fault::Kernel(_))) => return Err(e.into()),
-            Err(Unanswered::Computing(_)) => None,
+            Err(Unanswered::Computing(_)) => {
+                self.fails(&self.readable.rules[n].address);
+                None
+            }
             Err(e) => return Err(e.into()),
         };
         self.kept.borrow_mut().insert(key, found);

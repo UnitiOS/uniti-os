@@ -1,10 +1,11 @@
 /** The pattern *form*: one kind of action, filled and sent. What is typed is
  *  the only thing the shell keeps, and it is no testimony (D-252). */
 
-import { useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { call, key, offset, proposed } from "./call";
 import { all, closed, EMPTY, keep, opened, send, watch, type Done, type Draft } from "./drafts";
-import type { Among, Form, Input, Label, Reference } from "./page";
+import { page as ask } from "./doors";
+import type { Among, Card, Form, Input, Label, Reference } from "./page";
 import { Other, Term, Words } from "./parts";
 
 export function FormPage({ of, title, now, here, done }: { of: Form; title: Label; now: string; here: string; done: Done }) {
@@ -106,6 +107,7 @@ export function FormPage({ of, title, now, here, done }: { of: Form; title: Labe
                 )}
                 <Choose
                   among={e.among}
+                  concept={e.concept}
                   text={(filled[e.name] ?? proposed(e.first))[0]}
                   set={(t) => setDraft({ ...draft, filled: { ...filled, [e.name]: [t] } })}
                   said={{ id: field(e.name), name: e.name, "aria-required": true, "aria-describedby": e.concept && `${field(e.name)}-help` }}
@@ -307,7 +309,7 @@ function Typed({ of, id, text, set, said }: { of: Input; id: string; text: strin
     case "number":
       return <input {...common} type="text" inputMode="decimal" autoComplete="off" onChange={(e) => set(e.target.value)} />;
     case "reference":
-      return <Choose among={of.among} text={text} set={set} said={common} />;
+      return <Choose among={of.among} concept={of.concept} text={text} set={set} said={common} />;
     default:
       return <input {...common} type="text" autoComplete="off" onChange={(e) => set(e.target.value)} />;
   }
@@ -315,13 +317,27 @@ function Typed({ of, id, text, set, said }: { of: Input; id: string; text: strin
 
 /** One of the entities there, by its name; two of one name are told apart by
  *  their identifiers. */
-function Choose({ among, text, set, said }: { among: Among | undefined; text: string | undefined; set: (t: string) => void; said: Partial<Said> & { id: string; name: string } }) {
-  const of = among?.of ?? [];
+function Choose({ among, concept, text, set, said }: ChooseOf) {
+  const [found, setFound] = useState<Found>();
+  const first = among?.of ?? [];
+  // The one chosen stays to be seen, whatever is searched after it.
+  const [chosen, setChosen] = useState<Reference | undefined>(() => first.find((r) => r.entity === text));
+  const listed = found?.of ?? first;
+  const kept = chosen && chosen.entity === text ? chosen : before(text, concept);
+  const of = !text || listed.some((r) => r.entity === text) ? listed : [kept, ...listed];
   const names = of.map(named);
   const alone = (n: number) => names.filter((x) => x === names[n]).length === 1;
   return (
-    <>
-      <select {...said} value={text ?? ""} onChange={(e) => set(e.target.value)}>
+    <div className="choose">
+      {among?.more && among.search && concept && <Find of={concept} id={`${said.id}-find`} found={setFound} />}
+      <select
+        {...said}
+        value={text ?? ""}
+        onChange={(e) => {
+          setChosen(of.find((r) => r.entity === e.target.value));
+          set(e.target.value);
+        }}
+      >
         <option value="">Not given</option>
         {of.map((r, n) => (
           <option key={r.entity} value={r.entity}>
@@ -329,9 +345,83 @@ function Choose({ among, text, set, said }: { among: Among | undefined; text: st
           </option>
         ))}
       </select>
-      {of.length === 0 && <p className="none">There is none to choose, as far as you may see.</p>}
-      {among?.more && <p className="none">There are more than these. To find another, open its own page and begin from there.</p>}
-    </>
+      {first.length === 0 && <p className="none">There is none to choose, as far as you may see.</p>}
+      {among?.more && !found && (
+        <p className="none">
+          There are more than these. {among.search ? "Search for another by its name." : "To find another, open its own page and begin from there."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+type ChooseOf = {
+  among: Among | undefined;
+  concept: Card | undefined;
+  text: string | undefined;
+  set: (t: string) => void;
+  said: Partial<Said> & { id: string; name: string };
+};
+
+type Found = { of: Reference[] };
+
+/** One chosen when the page was drawn before, whose name is no longer here. */
+const before = (entity: string | undefined, concept: Card | undefined): Reference => ({
+  entity: entity ?? "",
+  concept: concept?.label ?? { text: "Chosen before" },
+});
+
+/** Another than those listed, by its words: the list of its concept, searched
+ *  as its own page is. */
+function Find({ of, id, found }: { of: Card; id: string; found: (f: Found | undefined) => void }) {
+  const [words, setWords] = useState("");
+  const [said, setSaid] = useState("");
+  const asked = useRef(0);
+  async function find() {
+    const search = words.trim();
+    const mine = ++asked.current;
+    if (search === "") {
+      found(undefined);
+      return setSaid("");
+    }
+    setSaid("Searching…");
+    const answer = await ask({ link: { model: of.address }, search });
+    // An older answer never takes the place of a newer one.
+    if (mine !== asked.current) return;
+    if (!("pattern" in answer) || answer.pattern !== "list") return setSaid("The search was not answered. Try it again.");
+    const { rows, search: how } = answer.regions;
+    found({ of: rows });
+    const many = rows.length === 1 ? "1 found: choose it below." : `${rows.length} found: choose one below.`;
+    if (rows.length === 0) setSaid(`Nothing you may see has “${search}” in it.`);
+    else setSaid(how?.more ? `The best ${rows.length} are below. There are more: more words find fewer.` : many);
+  }
+  return (
+    <div className="find">
+      <label htmlFor={id}>
+        Find another: <Words of={of.label} />
+      </label>
+      <div className="one">
+        <input
+          id={id}
+          type="search"
+          autoComplete="off"
+          value={words}
+          onChange={(e) => setWords(e.target.value)}
+          onKeyDown={(e) => {
+            // It searches, and never sends the form it stands in.
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            void find();
+          }}
+        />
+        <button type="button" className="button" onClick={() => void find()}>
+          Find
+        </button>
+      </div>
+      <p role="status" className="none">
+        {said}
+      </p>
+    </div>
   );
 }
 

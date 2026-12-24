@@ -1,7 +1,9 @@
 {
  "applies_to": {
   "Employee": {
+   "alias": {},
    "badge": {},
+   "called": {},
    "desk": {},
    "doctor": {},
    "locker": {},
@@ -9,10 +11,12 @@
   },
   "Notice": {
    "about": {},
+   "told_by": {},
    "whose": {}
   },
   "Patient": {
    "blood": {},
+   "called": {},
    "illness": {},
    "locker": {},
    "notes": {},
@@ -132,6 +136,14 @@
     "type": "number"
    }
   },
+  "alias": {
+   "form": "property",
+   "personal": true,
+   "searchable": true,
+   "type": {
+    "type": "text"
+   }
+  },
   "badge": {
    "form": "property",
    "named_only": true,
@@ -147,6 +159,14 @@
    "type": {
     "direction": "position",
     "type": "number"
+   }
+  },
+  "called": {
+   "form": "property",
+   "personal": false,
+   "searchable": true,
+   "type": {
+    "type": "text"
    }
   },
   "desk": {
@@ -450,6 +470,24 @@
     "type": "number"
    }
   },
+  "own_alias": {
+   "applies_to": {
+    "concept": "Employee",
+    "properties": [
+     "alias"
+    ]
+   },
+   "condition": {
+    "a": {
+     "op": "reader"
+    },
+    "b": {
+     "op": "this"
+    },
+    "op": "equal"
+   },
+   "form": "read_rule"
+  },
   "own_phone": {
    "applies_to": {
     "concept": "Employee",
@@ -599,6 +637,15 @@
    "result": {
     "direction": "position",
     "type": "number"
+   }
+  },
+  "told_by": {
+   "form": "property",
+   "named_only": true,
+   "personal": false,
+   "type": {
+    "to": "Employee",
+    "type": "reference"
    }
   },
   "too_large": {

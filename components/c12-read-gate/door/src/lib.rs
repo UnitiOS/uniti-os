@@ -24,10 +24,11 @@ pub mod start {
     }
 }
 
-/// **Door 1 — release a reading** (D-352, D-355), as far as slice 2 of stage
-/// 1: one entity, or a page of a list of a concept, as one reader may see
-/// it; and the words of the model, through the meta view. Called by the doors in (C6) and presentation (C13); [`why`] by the
-/// module lifecycle (C10), for the examples `sees`.
+/// **Door 1 — release a reading** (D-352, D-355), as far as slice 3 of stage
+/// 1: one entity, a page of a list of a concept, a search in it, and what
+/// refers to an entity, as one reader may see it (F-60); and the words of the
+/// model, through the meta view. Called by the doors in (C6) and presentation
+/// (C13); [`why`] by the module lifecycle (C10), for the examples `sees`.
 ///
 /// [`why`]: door_1::why
 pub mod door_1 {
@@ -76,6 +77,40 @@ pub mod door_1 {
         S::Error: Display,
     {
         read_gate_judge::list(at, from, &mut releases.0, asked, of, page)
+    }
+
+    /// The entities of a concept with a text that holds the words, the best
+    /// match first: `of` the concept, and the properties to give of each.
+    pub fn search<S>(
+        at: (&Kernel, &ModelStore),
+        from: (&S, &Clock),
+        releases: &mut Releases,
+        asked: &Asked<'_>,
+        of: (&str, &[&str]),
+        what: (&str, usize),
+    ) -> Result<List, Error>
+    where
+        S: SetResolver<Kernel>,
+        S::Error: Display,
+    {
+        read_gate_judge::search(at, from, &mut releases.0, asked, of, what)
+    }
+
+    /// What refers to an entity, by each of these properties, with the
+    /// properties to give of those that do; a page of each.
+    pub fn referring<S>(
+        at: (&Kernel, &ModelStore),
+        from: (&S, &Clock),
+        releases: &mut Releases,
+        asked: &Asked<'_>,
+        of: (&Id, &[(&str, &[&str])]),
+        page: Page<'_>,
+    ) -> Result<Vec<List>, Error>
+    where
+        S: SetResolver<Kernel>,
+        S::Error: Display,
+    {
+        read_gate_judge::referring(at, from, &mut releases.0, asked, of, page)
     }
 
     /// The model itself, through the meta view (D-82, point 7): the words of

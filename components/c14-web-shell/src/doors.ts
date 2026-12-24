@@ -2,7 +2,8 @@
  *  that gave it its page, and nothing else. */
 
 import type { Call } from "./call";
-import type { Label, Link, Page } from "./page";
+import type { Place } from "./link";
+import type { Label, Page } from "./page";
 
 /** A place an answer names: told, or closed to the reader. */
 export type Told = string | { signal: string };
@@ -56,8 +57,9 @@ async function ask(path: string, body: unknown, person?: string): Promise<unknow
 }
 
 /** With no link: the page a person begins at, which the system chooses. */
-export async function page(link?: Link, after?: string): Promise<Page | Answer> {
-  const answer = await ask("/api/page", { page: link, after });
+export async function page(place?: Place): Promise<Page | Answer> {
+  const { link, ...part } = place ?? {};
+  const answer = await ask("/api/page", { page: link, ...part });
   return (answer ?? { outcome: "no_answer" }) as Page | Answer;
 }
 

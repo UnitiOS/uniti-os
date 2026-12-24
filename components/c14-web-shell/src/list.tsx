@@ -2,12 +2,14 @@
 
 import { written } from "./link";
 import type { Label, Link, List, Row } from "./page";
-import { Actions, Shown, Term, To, Unnamed, Words } from "./parts";
+import { Actions, Other, Shown, Term, To, Unnamed, Words } from "./parts";
 
 export function ListPage({ of, title, page, after }: { of: List; title: Label; page: Link; after?: string | undefined }) {
   return (
     <>
       <Actions of={of.actions} />
+      {of.search && <Search of={of.search} page={page} />}
+      {page.property !== undefined && <To link={bare(page)}>What these refer to</To>}
       <Table of={of} title={title} />
       {(after !== undefined || of.more !== undefined) && (
         <nav className="pages" aria-label="Pages of this list">
@@ -16,6 +18,37 @@ export function ListPage({ of, title, page, after }: { of: List; title: Label; p
         </nav>
       )}
     </>
+  );
+}
+
+/** Found again by its address, as any page: the words are part of it. */
+function Search({ of, page }: { of: NonNullable<List["search"]>; page: Link }) {
+  return (
+    <search>
+      <form
+        className="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const words = String(new FormData(e.currentTarget).get("words") ?? "").trim();
+          location.assign(written({ link: page, search: words === "" ? undefined : words }));
+        }}
+      >
+        <label>
+          <span>Search this list</span>
+          <input name="words" type="search" defaultValue={of.text ?? ""} autoComplete="off" />
+        </label>
+        <button type="submit" className="button">
+          Search
+        </button>
+        {of.text !== undefined && <To link={page}>The whole list</To>}
+      </form>
+      {of.text !== undefined && (
+        <p className="none">
+          What you may see with “{of.text}” in it, the best match first.
+          {of.more && " There are more than these: more words find fewer."}
+        </p>
+      )}
+    </search>
   );
 }
 
@@ -43,7 +76,9 @@ export function Table({ of, title }: { of: List; title: Label }) {
             <tr key={r.entity}>
               {!named && (
                 <td>
-                  {r.link ? (
+                  {of.columns.length === 0 ? (
+                    <Other of={r} />
+                  ) : r.link ? (
                     <To link={r.link}>
                       <Unnamed concept={r.concept} entity={r.entity} />
                     </To>
@@ -63,6 +98,11 @@ export function Table({ of, title }: { of: List; title: Label }) {
       </table>
     </div>
   );
+}
+
+/** The page of the entity itself. */
+function bare({ property: _, ...link }: Link): Link {
+  return link;
 }
 
 /** Whether the first cell can be the row's link: one value, and no link of

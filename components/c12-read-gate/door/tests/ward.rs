@@ -8,7 +8,9 @@ use kernel::{Action, AsOf, Fact, FactKind, Id, Kernel, Time, Value, door_1, door
 use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::{ModelStore, door_44};
 use reactions_and_clock::door_1 as the_clock;
-use read_gate::door_1::{Asked, Cell, Entity, Page, Scope, Shown, list, one};
+use read_gate::door_1::{
+    Asked, Cell, Entity, List, Page, Scope, Shown, list, one, referring, search,
+};
 use read_gate::{Error, Releases, start};
 
 const FIRST: &str = include_str!("own/test.ward@v1.json");
@@ -27,6 +29,7 @@ const OUTSIDE: usize = 3;
 const VAULT: usize = 4;
 const NOTICE: usize = 5;
 const CANNOT_TELL: usize = 6;
+const LATER: usize = 7;
 
 fn id(n: usize) -> Id {
     Id::parse(&format!("00000000-0000-4000-8000-{n:012x}")).expect("an identifier")
@@ -139,6 +142,65 @@ impl Ward {
         found.expect("read").of.into_iter().map(|e| e.id).collect()
     }
 
+    /// Who a reader finds of a concept by these words, and whether there are
+    /// more.
+    fn found(&mut self, reader: usize, concept: &str, words: &str, most: usize) -> (Vec<Id>, bool) {
+        let (reader, clock) = (id(reader), the_clock::set(NOW));
+        let asked = Asked {
+            reader: &reader,
+            now: None,
+            t: None,
+            r: None,
+        };
+        let found = search(
+            (&self.kernel, &self.graph),
+            (&self.first, &clock),
+            &mut self.releases,
+            &asked,
+            (&address(concept), &[]),
+            (words, most),
+        );
+        let List { of, more, .. } = found.expect("read");
+        (of.into_iter().map(|e| e.id).collect(), more)
+    }
+
+    /// The notices about somebody.
+    fn notices(&mut self, reader: usize, about: usize, after: Option<usize>) -> (Vec<Id>, bool) {
+        self.referring(reader, about, "whose", after)
+    }
+
+    /// What refers to somebody by a property, one at a time.
+    fn referring(
+        &mut self,
+        reader: usize,
+        about: usize,
+        by: &str,
+        after: Option<usize>,
+    ) -> (Vec<Id>, bool) {
+        let (reader, clock) = (id(reader), the_clock::set(NOW));
+        let asked = Asked {
+            reader: &reader,
+            now: None,
+            t: None,
+            r: None,
+        };
+        let after = after.map(id);
+        let page = Page {
+            after: after.as_ref(),
+            most: 1,
+        };
+        let found = referring(
+            (&self.kernel, &self.graph),
+            (&self.first, &clock),
+            &mut self.releases,
+            &asked,
+            (&id(about), &[(&address(by), &[])]),
+            page,
+        );
+        let List { of, more, .. } = found.expect("read").pop().expect("one property");
+        (of.into_iter().map(|e| e.id).collect(), more)
+    }
+
     fn record(&self) -> String {
         std::fs::read_to_string(self.at.join("kernel/releases.jsonl")).expect("the record")
     }
@@ -157,11 +219,19 @@ fn kernel(at: &std::path::Path) -> Kernel {
         unit: None,
     };
     let is = |c: &str| Value::Choice(address(c));
+    let text = |t: &str| Value::Text {
+        text: t.into(),
+        lang: None,
+    };
     let rows = [
         (DOCTOR, "type", is("Employee")),
         (DOCTOR, "doctor", Value::YesNo(true)),
+        (DOCTOR, "called", text("Sandewa")),
+        (DOCTOR, "alias", text("Dew")),
         (BOTH, "type", is("Employee")),
         (BOTH, "type", is("Patient")),
+        (BOTH, "called", text("Rina Dewi")),
+        (BOTH, "alias", text("Sari")),
         (BOTH, "desk", number("12")),
         (BOTH, "phone", number("500")),
         (BOTH, "badge", number("7")),
@@ -175,8 +245,13 @@ fn kernel(at: &std::path::Path) -> Kernel {
         (NOTICE, "type", is("Notice")),
         (NOTICE, "about", number("2")),
         (NOTICE, "whose", Value::Reference(id(BOTH))),
+        (NOTICE, "told_by", Value::Reference(id(BOTH))),
         (CANNOT_TELL, "type", is("Notice")),
         (CANNOT_TELL, "about", number("1")),
+        (CANNOT_TELL, "whose", Value::Reference(id(BOTH))),
+        (LATER, "type", is("Notice")),
+        (LATER, "about", number("4")),
+        (LATER, "whose", Value::Reference(id(BOTH))),
     ];
     let named = |p: &str| match p {
         "type" => "standard/type".to_owned(),
@@ -184,12 +259,12 @@ fn kernel(at: &std::path::Path) -> Kernel {
     };
     let known = [
         "type", "doctor", "desk", "phone", "badge", "ward", "illness", "notes", "about", "blood",
-        "locker", "whose",
+        "locker", "whose", "called", "alias", "told_by",
     ];
     let known = known.map(|p| door_9::Property {
         address: named(p),
         many: matches!(p, "type" | "notes"),
-        searchable: false,
+        searchable: matches!(p, "called" | "alias"),
     });
     door_9::register(&mut kernel, &known).expect("registered");
     let facts = rows.into_iter().enumerate().map(|(n, (e, p, v))| Fact {
@@ -269,6 +344,46 @@ fn a_rule_for_one_concept_opens_nothing_of_another() {
     assert!(!record.contains("test/ward/ward"), "{record}");
 }
 
+/// D-119, D-183: what is closed to them is not found, nor said to be more,
+/// nor moves what is found.
+#[test]
+fn a_search_says_nothing_of_what_is_closed() {
+    let mut w = Ward::new("search");
+    // The alias of another holds the word; one's own is found by it.
+    assert_eq!(w.found(DOCTOR, "Employee", "sari", 1), (vec![], false));
+    assert!(!w.record().contains("alias"), "{}", w.record());
+    assert_eq!(w.found(BOTH, "Employee", "SARI", 1).0, [id(BOTH)]);
+    assert!(w.record().contains("alias"), "personal, and told");
+    // The doctor's alias is the word itself: it puts them first for them
+    // alone, for the other the start of a word stands before a part of one.
+    let found = w.found(DOCTOR, "Employee", "dew", 5);
+    assert_eq!(found, (vec![id(DOCTOR), id(BOTH)], false));
+    let found = w.found(BOTH, "Employee", "dew", 5);
+    assert_eq!(found, (vec![id(BOTH), id(DOCTOR)], false));
+    assert_eq!(w.found(BOTH, "Employee", "dew", 1), (vec![id(BOTH)], true));
+    // One who may see no employee finds none, nor does a search of another
+    // concept say that somebody is of it, but to a doctor.
+    assert_eq!(w.found(OUTSIDE, "Employee", "dew", 5), (vec![], false));
+    assert_eq!(w.found(BOTH, "Patient", "dew", 5), (vec![], false));
+    assert_eq!(w.found(DOCTOR, "Patient", "dew", 5).0, [id(BOTH)]);
+}
+
+/// What refers to somebody is told as far as the reader may see: a notice
+/// closed to them is neither given nor counted, and of one who is not there
+/// for them nothing is said to refer.
+#[test]
+fn what_refers_to_an_entity_is_told_as_far_as_the_reader_may_see() {
+    let mut w = Ward::new("refers");
+    assert_eq!(w.notices(DOCTOR, BOTH, None), (vec![id(NOTICE)], true));
+    let next = w.notices(DOCTOR, BOTH, Some(NOTICE));
+    assert_eq!(next, (vec![id(LATER)], false));
+    assert_eq!(w.notices(DOCTOR, DOCTOR, None), (vec![], false));
+    assert_eq!(w.notices(OUTSIDE, BOTH, None), (vec![], false));
+    // Nor by a property that no rule opens, of a notice they see.
+    let told = w.referring(DOCTOR, BOTH, "told_by", None);
+    assert_eq!(told, (vec![], false));
+}
+
 /// Rule 6: one that cannot tell does not open, and closes — and an error
 /// told instead would say that something is there.
 #[test]
@@ -285,7 +400,8 @@ fn a_condition_whose_computing_fails_tells_nothing() {
     );
     assert_eq!(shown(&seen, "about").as_deref(), Some("2"));
     // One that fails does not stop the others.
-    assert_eq!(w.list(OUTSIDE, "Notice"), [id(OUTSIDE), id(NOTICE)]);
+    let notices = [id(OUTSIDE), id(NOTICE), id(LATER)];
+    assert_eq!(w.list(OUTSIDE, "Notice"), notices);
 }
 
 /// F-42, 2: personal as the card says it now, or said it then.

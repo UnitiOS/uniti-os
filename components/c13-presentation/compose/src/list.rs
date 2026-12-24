@@ -35,15 +35,15 @@ pub(crate) fn recorded_alone(base: &Base, concept: &str) -> bool {
     base.kinds.keys().any(|k| records_alone(base, k, concept))
 }
 
-/// The generated base's list of a concept. **A personal property is never a
-/// column but the title** (D-267, D-289); nor is one whose card does not say.
-/// The rest of its columns, a heuristic: the title, then what has one value — the required first, or asked when one
-/// is recorded, then the concept's own module's — up to four.
-pub(crate) fn of_concept<S>(
-    c: &mut Composer<'_, '_, S>,
-    concept: &str,
-    after: Option<&Id>,
-) -> Result<(page::Label, page::Body), Error>
+/// The part of a list asked for: after which entity, or found by which words.
+pub(crate) type Part<'a> = (Option<&'a Id>, Option<&'a str>);
+
+/// The columns of the generated base's list of a concept. **A personal
+/// property is never a column but the title** (D-267, D-289); nor is one
+/// whose card does not say. The rest, a heuristic: the title, then what has
+/// one value — the required first, or asked when one is recorded, then the
+/// concept's own module's — up to four.
+pub(crate) fn columns<S>(c: &Composer<'_, '_, S>, concept: &str) -> Vec<String>
 where
     S: SetResolver<Kernel>,
     S::Error: Display,
@@ -79,6 +79,20 @@ where
         }
         chosen.push(p.address.clone());
     }
+    chosen
+}
+
+/// The generated base's list of a concept.
+pub(crate) fn of_concept<S>(
+    c: &mut Composer<'_, '_, S>,
+    concept: &str,
+    part: Part<'_>,
+) -> Result<(page::Label, page::Body), Error>
+where
+    S: SetResolver<Kernel>,
+    S::Error: Display,
+{
+    let chosen = columns(c, concept);
     let columns: Vec<page::Part> = chosen.iter().map(|a| c.part(a)).collect();
     let actions = c
         .base
@@ -91,10 +105,11 @@ where
             link: page::Link {
                 to: page::Address::Model(k.clone()),
                 on: None,
+                property: None,
             },
         })
         .collect();
-    let mut list = rows(c, concept, &chosen, columns, after)?;
+    let mut list = rows(c, (concept, true), &chosen, columns, part)?;
     list.actions = actions;
     Ok((c.label(concept), page::Body::List(list)))
 }
@@ -104,7 +119,7 @@ pub(crate) fn of_view<S>(
     c: &mut Composer<'_, '_, S>,
     address: &str,
     view: &View,
-    after: Option<&Id>,
+    part: Part<'_>,
 ) -> Result<(page::Label, page::Body), Error>
 where
     S: SetResolver<Kernel>,
@@ -124,57 +139,91 @@ where
         .collect();
     let properties: Vec<String> = columns.iter().map(|col| col.property.clone()).collect();
     let title = c.label(address);
-    let list = rows(c, concept, &properties, parts, after)?;
+    let list = rows(c, (concept, false), &properties, parts, part)?;
     Ok((title, page::Body::List(list)))
 }
 
-/// The rows of a page of the list, as the read gate releases them.
+/// The rows of a page of the list, as the read gate releases them. `titled`:
+/// of the generated base, whose rows say their titles.
 fn rows<S>(
     c: &mut Composer<'_, '_, S>,
-    concept: &str,
+    (concept, titled): (&str, bool),
     properties: &[String],
     columns: Vec<page::Part>,
-    after: Option<&Id>,
+    (after, search): Part<'_>,
 ) -> Result<page::List, Error>
 where
     S: SetResolver<Kernel>,
     S::Error: Display,
 {
     let asked: Vec<&str> = properties.iter().map(String::as_str).collect();
-    let found = release::list(
-        c.at,
-        c.from,
-        c.releases,
-        &c.read,
-        (concept, Some(&asked)),
-        release::Page { after, most: ROWS },
-    )?;
+    let found = match search {
+        None => {
+            let page = release::Page { after, most: ROWS };
+            let of = (concept, Some(&asked[..]));
+            release::list(c.at, c.from, c.releases, &c.read, of, page)?
+        }
+        Some(text) => {
+            let of = (concept, &asked[..]);
+            release::search(c.at, c.from, c.releases, &c.read, of, (text, ROWS))?
+        }
+    };
+    let rows = released(c, (Some(concept), titled), properties, &found.of)?;
+    let last = found.of.last().map(|e| e.id.as_str().to_owned());
+    Ok(page::List {
+        columns,
+        rows,
+        more: last.filter(|_| found.more && search.is_none()),
+        search: c.searched(concept).then(|| page::Search {
+            text: search.map(str::to_owned),
+            more: found.more && search.is_some(),
+        }),
+        actions: Vec::new(),
+    })
+}
+
+/// What was released, as rows. `concept`: whose title is among the
+/// properties, where it has one. `titled`: where it is not, each entity's own
+/// is asked; a view that leaves the title out is told none, for nothing is
+/// released that nobody sees.
+pub(crate) fn released<S>(
+    c: &mut Composer<'_, '_, S>,
+    (concept, titled): (Option<&str>, bool),
+    properties: &[String],
+    found: &[release::Entity],
+) -> Result<Vec<page::Row>, Error>
+where
+    S: SetResolver<Kernel>,
+    S::Error: Display,
+{
+    let naming = concept.and_then(|of| c.naming(of));
+    let naming = naming.filter(|t| properties.contains(t));
     let mut rows = Vec::new();
-    for e in &found.of {
+    for e in found {
         let mut cells = Vec::new();
         for p in properties {
             cells.push(c.cell(e.properties.get(p))?);
         }
-        let shown = c
-            .most_specific(&e.concepts)
-            .unwrap_or_else(|| concept.to_owned());
+        let title = match &naming {
+            Some(t) => c.title(e.properties.get(t))?,
+            None if titled => c.reference(&e.id)?.title,
+            None => page::Title::None,
+        };
+        let shown = c.most_specific(&e.concepts);
         rows.push(page::Row {
             entity: e.id.as_str().to_owned(),
-            concept: c.label(&shown),
-            link: Some(page::Link {
+            concept: match &shown {
+                Some(shown) => c.label(shown),
+                None => crate::words("Something"),
+            },
+            title,
+            link: shown.map(|shown| page::Link {
                 to: page::Address::Model(shown),
                 on: Some(e.id.as_str().to_owned()),
+                property: None,
             }),
             cells,
         });
     }
-    let more = found
-        .more
-        .then(|| found.of.last().map(|e| e.id.as_str().to_owned()));
-    Ok(page::List {
-        columns,
-        rows,
-        more: more.flatten(),
-        actions: Vec::new(),
-    })
+    Ok(rows)
 }

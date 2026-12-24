@@ -8,7 +8,7 @@ use std::fmt::Display;
 
 use evaluator::door_4::Answer;
 use evaluator::{Error as Unanswered, Fault, Reason, Value, door_1 as ask};
-use kernel::{AsOf, Id, Kernel, Time, door_13};
+use kernel::{AsOf, Id, Kernel, Time, door_10, door_11, door_13};
 use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::door_2::{self as cards, CardWords};
 use model_store::door_33::{Readable, readable};
@@ -213,6 +213,7 @@ impl<'a> Request<'a> {
                 now,
                 latest,
                 kept: RefCell::default(),
+                failed: RefCell::default(),
             },
             there: RefCell::default(),
             used: RefCell::default(),
@@ -301,7 +302,7 @@ impl<'a> Request<'a> {
         let (personal, open): (Vec<&str>, Vec<&str>) = open.into_iter().partition(alone);
         for p in personal {
             let (value, read) = ask::value_and_read(kernel, graph, set, id, p, at)?;
-            let cell = self.cell(tried(value.map_err(Unanswered::Computing))?)?;
+            let cell = self.cell(p, tried(value.map_err(Unanswered::Computing))?)?;
             // An empty one tells something too where it was computed from a
             // personal value: it may be empty for one value alone.
             let from = |(of, names): (&Id, &BTreeSet<String>)| {
@@ -328,7 +329,7 @@ impl<'a> Request<'a> {
             }
         }
         for (p, value) in open.into_iter().zip(found) {
-            cells.insert(p.to_owned(), self.cell(value)?);
+            cells.insert(p.to_owned(), self.cell(p, value)?);
         }
         Ok(Some(Entity {
             id: id.clone(),
@@ -344,11 +345,14 @@ impl<'a> Request<'a> {
     }
 
     /// A value as the reader is shown it; none where its computing failed.
-    fn cell(&self, value: Option<Answer>) -> Result<Cell, Error> {
+    fn cell(&self, property: &str, value: Option<Answer>) -> Result<Cell, Error> {
         Ok(match value {
             Some(Answer::Value(v)) => Cell::Shown(self.shown(&v)?),
             Some(Answer::NotComputable { reason, .. }) => Cell::NotComputable(reason),
-            None => Cell::Failed,
+            None => {
+                self.judge.fails(property);
+                Cell::Failed
+            }
         })
     }
 
@@ -437,10 +441,7 @@ where
     let Some((_, readable)) = &request.then else {
         return Ok(out);
     };
-    let is = |c: &String| {
-        let above = readable.above.get(c);
-        above.is_some_and(|a| a.iter().any(|a| a == concept))
-    };
+    let is = |c: &String| is_a(readable, c, concept);
     for (id, concepts) in ask::entities(at.0, &request.judge.t, request.r)? {
         if page.after.is_some_and(|a| id <= *a) || !concepts.iter().any(is) {
             continue;
@@ -459,6 +460,176 @@ where
             break;
         }
         out.of.extend(request.entity(&id, &concepts, properties)?);
+    }
+    request.release(releases)?;
+    Ok(out)
+}
+
+fn is_a(readable: &Readable, c: &str, concept: &str) -> bool {
+    let above = readable.above.get(c);
+    above.is_some_and(|a| a.iter().any(|a| a == concept))
+}
+
+/// **Search: a way in** (D-198): the entities of a concept with a text that
+/// holds the words, the best match first. A match counts only on a value the
+/// reader may read, of an entity there for them, before anything is counted
+/// (D-119, D-183): neither the answer, nor whether there are more, says that
+/// something closed holds the words. **What matched is told**, and written
+/// down as any release. As it holds now, by the latest known (F-6).
+pub fn search<S>(
+    at: (&Kernel, &ModelStore),
+    from: (&S, &Clock),
+    releases: &mut Releases,
+    asked: &Asked<'_>,
+    (concept, properties): (&str, &[&str]),
+    (text, most): (&str, usize),
+) -> Result<List, Error>
+where
+    S: SetResolver<Kernel>,
+    S::Error: Display,
+{
+    let mut out = List {
+        of: Vec::new(),
+        more: false,
+        scope: Scope::AsFarAsYouMaySee,
+    };
+    if asked.r.is_some() {
+        return Err(Error::Wrong("search is of what is known now".into()));
+    }
+    let Some(request) = Request::new(at, from, asked)? else {
+        return Ok(out);
+    };
+    let Some((_, readable)) = &request.then else {
+        return Ok(out);
+    };
+    let below = readable.above.keys().filter(|c| is_a(readable, c, concept));
+    let below: Vec<String> = below.cloned().collect();
+    let searched = readable.searchable.iter().filter(|p| {
+        let mut of = below.iter().filter_map(|c| readable.of.get(c));
+        of.any(|of| of.contains(*p))
+    });
+    // **Each property is searched alone**: searched together, one closed to
+    // the reader would move an entity up, and so say that it holds the words.
+    let mut matches = Vec::new();
+    for p in searched {
+        let mut search = door_11::Search {
+            text: text.to_owned(),
+            matching: door_11::Match::Part,
+            properties: vec![p.clone()],
+            concepts: Some(below.clone()),
+            t: request.judge.t.clone(),
+            limit: 2 * most + 1,
+        };
+        // Those judged already; more are asked for where too few of them may
+        // be told.
+        let (mut judged, mut open) = (0, 0);
+        loop {
+            let found = door_11::search(at.0, &search)?;
+            for f in &found[judged..] {
+                let concepts = request.concepts(&f.entity)?;
+                let shown_as = request.judge.shown_as(&f.entity, &concepts)?;
+                if !shown_as.iter().any(|c| is_a(readable, c, concept))
+                    || !request.is_there(&f.entity)?
+                    || request.judge.open(&f.entity, &concepts, p)?.is_err()
+                {
+                    continue;
+                }
+                let written = f.matched.first().and_then(|(_, h)| h.fact.value.as_ref());
+                let written = match written {
+                    Some(kernel::Value::Text { text, .. }) => text.to_lowercase(),
+                    _ => String::new(),
+                };
+                matches.push((f.how, written, f.entity.clone(), p.as_str()));
+                open += 1;
+                if open > most {
+                    break;
+                }
+            }
+            judged = found.len();
+            if open > most || judged < search.limit {
+                break;
+            }
+            search.limit *= 4;
+        }
+    }
+    matches.sort();
+    let mut order: Vec<(&Id, Vec<&str>)> = Vec::new();
+    for (_, _, id, p) in &matches {
+        match order.iter_mut().find(|(of, _)| *of == id) {
+            Some((_, by)) => by.push(p),
+            None => order.push((id, vec![p])),
+        }
+    }
+    out.more = order.len() > most;
+    for (id, by) in order.into_iter().take(most) {
+        let mut told = properties.to_vec();
+        told.extend(by.into_iter().filter(|p| !properties.contains(p)));
+        let concepts = request.concepts(id)?;
+        out.of.extend(request.entity(id, &concepts, Some(&told))?);
+    }
+    request.release(releases)?;
+    Ok(out)
+}
+
+/// **What refers to an entity** (D-198), by each of these properties: the
+/// entities there for the reader that hold a reference to it, in a property
+/// open to them there; in the order of their identifiers, a page of each.
+/// Of one that is not there for the reader, nothing refers.
+pub fn referring<S>(
+    at: (&Kernel, &ModelStore),
+    from: (&S, &Clock),
+    releases: &mut Releases,
+    asked: &Asked<'_>,
+    (entity, by): (&Id, &[(&str, &[&str])]),
+    page: Page<'_>,
+) -> Result<Vec<List>, Error>
+where
+    S: SetResolver<Kernel>,
+    S::Error: Display,
+{
+    let nothing = || List {
+        of: Vec::new(),
+        more: false,
+        scope: Scope::AsFarAsYouMaySee,
+    };
+    let mut out: Vec<List> = by.iter().map(|_| nothing()).collect();
+    let Some(request) = Request::new(at, from, asked)? else {
+        return Ok(out);
+    };
+    if by.is_empty() || !request.is_there(entity)? {
+        return Ok(out);
+    }
+    let names: Vec<String> = by.iter().map(|(p, _)| (*p).to_owned()).collect();
+    let (t, of) = (&request.judge.t, std::slice::from_ref(entity));
+    let found = door_10::referring(at.0, of, t, request.r, Some(&names), None)?;
+    let mut refer: Vec<BTreeSet<Id>> = by.iter().map(|_| BTreeSet::new()).collect();
+    for h in found.into_iter().flatten() {
+        if let Some(n) = names.iter().position(|p| *p == h.fact.property) {
+            refer[n].insert(h.fact.entity);
+        }
+    }
+    for (n, (property, columns)) in by.iter().enumerate() {
+        for id in &refer[n] {
+            if page.after.is_some_and(|a| id <= a) {
+                continue;
+            }
+            let concepts = request.concepts(id)?;
+            if request.judge.open(id, &concepts, property)?.is_err() {
+                continue;
+            }
+            if out[n].of.len() == page.most {
+                out[n].more = true;
+                break;
+            }
+            // The property itself is told: that it holds this one.
+            let mut told = columns.to_vec();
+            if !told.contains(property) {
+                told.push(property);
+            }
+            out[n]
+                .of
+                .extend(request.entity(id, &concepts, Some(&told))?);
+        }
     }
     request.release(releases)?;
     Ok(out)

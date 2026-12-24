@@ -1423,7 +1423,8 @@ fn what_a_fault_leaves_is_opened_again_by_itself() {
     let people = r#"{"page": {"model": "uniti/party/Person"}}"#;
     let listed = shared::canonical::canonical(&post("/api/page", people).1);
     let listed = String::from_utf8(listed).expect("text");
-    assert_eq!(listed.matches("\"Budi\"").count(), 1, "{listed}");
+    let shown = listed.matches(r#"{"text":"Budi"}"#).count();
+    assert_eq!(shown, 1, "{listed}");
 
     // Stuck, and the disk full: read all the while, and let go only once
     // there is room.

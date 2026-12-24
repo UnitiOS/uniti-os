@@ -1,0 +1,69 @@
+{
+  "form": "1",
+  "frame": {
+    "page": {"model": "uniti-base/system/Organisation", "on": "7e1d3c5b-2a4f-4b6c-8d9e-0f1a2b3c4d5e"},
+    "reader": {
+      "concept": {"text": "Person"},
+      "entity": "2c7e4b19-0d3a-4e58-b6f1-7a8c9d0e1f2a",
+      "link": {"model": "uniti/party/Person", "on": "2c7e4b19-0d3a-4e58-b6f1-7a8c9d0e1f2a"},
+      "title": "Sari Wulandari"
+    },
+    "title": {"text": "PT Nusantara Sejahtera"},
+    "language": "en",
+    "times": {"valid": "2026-12-20T09:00:00+07:00", "known": "2026-12-20T09:00:00+07:00", "now": true},
+    "scope": {"text": "As far as you may see."},
+    "navigation": [
+      {
+        "name": "uniti/party",
+        "label": {"text": "Party"},
+        "items": [{"label": {"text": "Person"}, "link": {"model": "uniti/party/Person"}}]
+      },
+      {
+        "name": "demo/people-views",
+        "label": {"text": "People"},
+        "items": [{"label": {"text": "Colleagues"}, "link": {"view": "demo/people-views/people"}}]
+      }
+    ]
+  },
+  "pattern": "detail",
+  "regions": {
+    "actions": [],
+    "entity": "7e1d3c5b-2a4f-4b6c-8d9e-0f1a2b3c4d5e",
+    "head": [],
+    "related": [],
+    "sections": [
+      {
+        "items": [
+          {
+            "actions": [
+              {
+                "card": {
+                  "address": "uniti-base/system/change_setting",
+                  "definition": {"text": "Changes one setting of anything."},
+                  "label": {"text": "Change a setting"}
+                },
+                "label": {"text": "Change a setting"},
+                "link": {
+                  "model": "uniti-base/system/change_setting",
+                  "on": "7e1d3c5b-2a4f-4b6c-8d9e-0f1a2b3c4d5e",
+                  "property": "uniti-base/system/language"
+                },
+                "name": "uniti-base/system/change_setting"
+              }
+            ],
+            "card": {
+              "address": "uniti-base/system/language",
+              "definition": {"text": "The language the organisation works in."},
+              "label": {"text": "Language"}
+            },
+            "cell": {"values": [{"text": "id"}]},
+            "label": {"text": "Language"},
+            "name": "uniti-base/system/language"
+          }
+        ],
+        "label": {"text": "System"},
+        "name": "uniti-base/system"
+      }
+    ]
+  }
+}

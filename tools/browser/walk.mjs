@@ -41,11 +41,11 @@ function so(holds, what) {
 
 const invitation = await start();
 const page = await open(browser, () => system.address);
-const { go, see, press, js, type, key, there, focused } = page;
+const { go, see, press, click, js, type, key, there, focused } = page;
 
 const RECORD = "/#model=uniti-base/system/record_person";
 const PEOPLE = "/#view=demo/people-views/people";
-const submit = () => js(`document.querySelector("button[type=submit]").click()`);
+const submit = () => click("button[type=submit]");
 const logOut = () => js(`fetch("/login/out", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) => r.status)`);
 const fits = async () => so(await js("document.documentElement.scrollWidth <= 360"), "wider than a phone");
 const passkeys = (n) => until(async () => (await js(`document.querySelectorAll("#list li").length`)) === n, `not ${n} passkeys in the list`);
@@ -103,6 +103,18 @@ async function walk() {
   await go(PEOPLE);
   await see("Budi Santoso");
 
+  step("a person is found in the list by a part of their name, and not by what nobody has");
+  await type(`input[name="words"]`, "santo");
+  await key("Enter");
+  await see("“santo” in it, the best match first");
+  await see("Budi Santoso");
+  so((await js(`document.querySelectorAll("tbody tr").length`)) === 1, "another is found with him");
+  await type(`input[name="words"]`, "nobody of that name");
+  await key("Enter");
+  await see("There is nothing here that you may see");
+  await press("The whole list");
+  await see("Sari Wulandari");
+
   step("a form sent when the session has ended keeps what was typed");
   await go(RECORD);
   await type(`[name="person.name"]`, "Rina");
@@ -132,7 +144,7 @@ async function walk() {
   await passkeys(2);
 
   step("the first is revoked, on the confirmation page, which says what ends");
-  await js(`document.querySelector("#list button").click()`);
+  await click("#list button");
   const revoking = await see("Confirm with your passkey");
   so(revoking.includes("Revoke a passkey") && revoking.includes("logged out everywhere, here too"), revoking);
   await press("Confirm with your passkey");
@@ -144,7 +156,7 @@ async function walk() {
   step("the last passkey of the last administrator stays, and the rule is told");
   await go("/passkeys");
   await passkeys(1);
-  await js(`document.querySelector("#list button").click()`);
+  await click("#list button");
   await see("It is your only passkey");
   await press("Confirm with your passkey");
   await see("Not done: Revoke a passkey");
@@ -195,6 +207,60 @@ async function walk() {
   await press("Confirm with your passkey");
   await see("Done: Invite a person");
 
+  // What refers to someone, a setting, and many to choose from ----------------------
+  step("a page says what refers to its person, and leads there");
+  await go(budi);
+  await see("What refers to it");
+  await press("PT Nusantara Sejahtera");
+  await see("Change a setting");
+  const organisation = `/${await js("location.hash")}`;
+
+  step("a setting is changed from where it stands, with a reason, and as the rules allow");
+  await press("Change a setting");
+  await see("(required)");
+  await type(`[name="subject.setting"]`, "id");
+  await type("textarea", "Everyone here reads it.");
+  await submit();
+  await see("The system has no texts in this language yet");
+  await type(`[name="subject.setting"]`, "en");
+  await submit();
+  await see("Recorded.");
+  await see("What refers to it");
+
+  step("where there are more people than a form lists, one is found by name");
+  const all = await js(`(async () => {
+    for (let n = 0; n < 26; ) {
+      const answer = await fetch("/api/action/uniti-base/system/record_person", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ request_key: crypto.randomUUID(), entities: { person: [{ given: { name: { text: "Person " + n } } }] } }),
+      });
+      // As fast as the limits of one person let it.
+      if (answer.status === 429) await new Promise((on) => setTimeout(on, 300));
+      else if ((await answer.json()).outcome === "recorded") n += 1;
+      else return answer.status;
+    }
+    return "recorded";
+  })()`);
+  so(all === "recorded", `not all were recorded: ${all}`);
+  await record("Zainal Arifin");
+  await go("/#model=uniti-base/system/invite");
+  await see("There are more than these");
+  await type(`input[type="search"]`, "zainal");
+  await key("Enter");
+  await see("1 found");
+  const zainal = await js(`[...document.querySelectorAll("select option")].find((o) => o.text === "Zainal Arifin")?.value`);
+  so(zainal, "not among those to choose");
+  await js(`(() => {
+    const chooser = document.querySelector("select");
+    chooser.value = ${JSON.stringify(zainal)};
+    chooser.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await type(`input[type="search"]`, "budi");
+  await key("Enter");
+  await see("found");
+  so((await value("select")) === zainal, "the one chosen is gone after another search");
+
   // Another device, and a phone -------------------------------------------------
   step("a link for another device: its secret behind the #, and gone once seen");
   await go("/passkeys");
@@ -230,7 +296,7 @@ async function walk() {
   await see("Log in with a passkey");
 
   step("the pages of the system fit a phone");
-  for (const path of [PEOPLE, RECORD, budi]) {
+  for (const path of [PEOPLE, RECORD, budi, organisation]) {
     await go(path);
     await there("main h1");
     await fits();
@@ -241,7 +307,7 @@ async function walk() {
   step("the program stopped and started again: the session lasts, and what was recorded is there");
   await stop();
   await start();
-  await go(PEOPLE);
+  await go(budi);
   await see("Budi Santoso");
   await see("Logged in as Sari");
 

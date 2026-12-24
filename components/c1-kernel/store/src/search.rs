@@ -41,6 +41,8 @@ pub struct Search {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     pub entity: Id,
+    /// How well its best match matches.
+    pub how: Match,
     /// The property and the fact in force, with its provenance — best match
     /// first.
     pub matched: Vec<(String, Holding)>,
@@ -108,6 +110,7 @@ impl Kernel {
                 Some(at) => out[at].matched.push((c.property, holding)),
                 None => out.push(Found {
                     entity: c.entity,
+                    how: c.rank,
                     matched: vec![(c.property, holding)],
                 }),
             }

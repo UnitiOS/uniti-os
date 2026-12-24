@@ -65,6 +65,7 @@ pub struct Property {
     pub personal: Option<bool>,
     pub named_only: bool,
     pub setting: bool,
+    pub searchable: bool,
     /// How many parameters it takes: a computed property only.
     pub parameters: usize,
 }
@@ -444,6 +445,7 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
                             personal: p.personal,
                             named_only: p.named_only,
                             setting: p.setting,
+                            searchable: p.searchable,
                             parameters: 0,
                         },
                     );
@@ -475,6 +477,7 @@ pub fn link(roots: &[(&str, &str)], store: &[&Module]) -> Set {
                             personal: c.rule.personal,
                             named_only: c.named_only,
                             setting: false,
+                            searchable: false,
                             parameters: c.parameters.as_ref().map_or(0, Vec::len),
                         },
                     );

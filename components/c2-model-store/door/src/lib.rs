@@ -455,7 +455,7 @@ pub mod door_48 {
     /// The set a page is of, and the question presentation hands on to
     /// the read gate, never asks (B-7).
     pub use crate::door_1::{SetFingerprint, SetResolver};
-    pub use model_store_ir::{EntityIs, TypeKind};
+    pub use model_store_ir::{EntityIs, TypeKind, Which};
     pub use model_store_link::{Column, LinkedType, LinkedView as View, ViewBody, Words};
 
     use std::collections::{BTreeMap, BTreeSet};
@@ -490,6 +490,10 @@ pub mod door_48 {
         /// `None` for one whose type is not known.
         pub of: Option<LinkedType>,
         pub computed: bool,
+        /// Changed by the one kind of action that names a setting (D-85).
+        pub setting: bool,
+        /// Whether its text is searched (D-198).
+        pub searchable: bool,
         /// Whether its value is personal, where its card says.
         pub personal: Option<bool>,
         pub required: bool,
@@ -515,6 +519,8 @@ pub mod door_48 {
         pub entity: Option<String>,
         /// `None` where the caller names the property.
         pub property: Option<Address>,
+        /// Which the caller may name.
+        pub which: Option<Which>,
         pub required: bool,
         pub many: bool,
         /// Given only where its entity is created.
@@ -533,6 +539,8 @@ pub mod door_48 {
                 address: address.clone(),
                 module: p.map(|p| p.module.clone()).unwrap_or_default(),
                 computed: p.is_some_and(|p| p.computed),
+                setting: p.is_some_and(|p| p.setting),
+                searchable: p.is_some_and(|p| p.searchable),
                 personal: p.and_then(|p| p.personal),
                 required,
                 choices: list.map(|l| l.choices.clone()).unwrap_or_default(),
@@ -562,6 +570,7 @@ pub mod door_48 {
             let given = |g: &model_store_link::LinkedGiven| Given {
                 entity: g.entity.clone(),
                 property: g.property.clone(),
+                which: g.which_property,
                 required: g.required,
                 many: g.many,
                 when_new: g.when_new,

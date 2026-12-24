@@ -5,35 +5,42 @@
 //! of the action each is about; a group with more required fields first,
 //! ties by the entity's name; within a group the required fields first,
 //! then by the part's name. A view of the pattern form sets its own.
+//!
+//! **A kind that leaves the property to its caller** — to change a setting
+//! (D-85) — has one form for each property it may name, opened from where
+//! the property stands.
 
 use std::fmt::Display;
 
 use kernel::{Id, Kernel};
 use model_store::door_48::SetResolver;
-use model_store::door_48::{EntityIs, Given, Kind, Property, TypeKind};
+use model_store::door_48::{EntityIs, Given, Kind, Property, TypeKind, Which};
 use presentation_page as page;
 use read_gate::door_1 as release;
 
 use crate::{Composer, Error};
 
-/// How many entities one is chosen from: a page of a list. More come with
-/// the search.
+/// How many entities one is chosen from: a page of a list.
 const CHOICES: usize = 25;
 
 /// Whether this build's form asks everything the kind needs: none of its
-/// entities is one of several; every part names its entity and its property.
-/// To name a property comes later.
+/// entities is one of several; every part names its entity, and its property
+/// or that it is a setting; one of any concept is there already.
 fn whole(kind: &Kind) -> bool {
+    let known = |(of, is): &(Option<String>, Option<EntityIs>)| match is {
+        Some(EntityIs::Existing) => true,
+        Some(_) => of.is_some(),
+        None => false,
+    };
+    let named = |g: &&Given| g.property.is_none();
     !kind.entities.is_empty()
-        && kind
-            .entities
-            .values()
-            .all(|(of, is)| of.is_some() && is.is_some())
+        && kind.entities.values().all(known)
         && kind.repeats.is_empty()
-        && kind
-            .given
-            .values()
-            .all(|g| g.entity.is_some() && g.property.is_some())
+        && kind.given.values().filter(named).count() <= 1
+        && kind.given.values().all(|g| {
+            let setting = g.which == Some(Which::Setting) && !g.many;
+            g.entity.is_some() && (g.property.is_some() || setting)
+        })
 }
 
 /// Where an entity there already stands in a kind of action: as one acted
@@ -70,7 +77,8 @@ where
         let kind = self.kind(address)?;
         let fits = |of: &str| concepts.iter().any(|c| self.is_a(c, of));
         let acted = kind.entities.iter().filter(|(_, (of, is))| {
-            *is == Some(EntityIs::Existing) && of.as_deref().is_some_and(fits)
+            // One of any concept may be this one too.
+            *is == Some(EntityIs::Existing) && of.as_deref().is_none_or(fits)
         });
         let named = kind.given.iter().filter(|(_, g)| {
             let to = self.refers(g);
@@ -81,14 +89,33 @@ where
         all.next().filter(|_| all.next().is_none())
     }
 
-    fn shape(&self, g: &Given) -> Option<&Property> {
+    /// Whether its caller names the property.
+    pub(crate) fn names(&self, address: &str) -> bool {
+        let kind = self.base.kinds.get(address);
+        kind.is_some_and(|k| k.given.values().any(|g| g.property.is_none()))
+    }
+
+    /// The kinds of action that change this property where it stands: one
+    /// that is a setting, by the kind that names one.
+    pub(crate) fn changes(&self, property: &str) -> Vec<String> {
+        let shape = self.shape(property);
+        let many = |p: &Property| p.of.as_ref().is_some_and(|t| t.many);
+        if !shape.is_some_and(|p| p.setting && !many(p)) {
+            return Vec::new();
+        }
+        let kinds = self.base.kinds.keys();
+        let kinds = kinds.filter(|k| self.names(k) && self.kind(k).is_some());
+        kinds.cloned().collect()
+    }
+
+    fn shape(&self, property: &str) -> Option<&Property> {
         let mut all = self.base.concepts.values().flat_map(|c| &c.properties);
-        all.find(|p| Some(&p.address) == g.property.as_ref())
+        all.find(|p| p.address == property)
     }
 
     /// The concept a part refers to, where it is another entity.
     fn refers(&self, g: &Given) -> Option<String> {
-        let of = self.shape(g)?.of.as_ref()?;
+        let of = self.shape(g.property.as_deref()?)?.of.as_ref()?;
         of.to.clone().filter(|_| of.kind == TypeKind::Reference)
     }
 
@@ -112,27 +139,55 @@ where
         Ok(page::Among {
             of,
             more: found.more,
+            search: self.searched(concept),
         })
+    }
+
+    /// Whether some text of the concept, or of one below it, is searched.
+    pub(crate) fn searched(&self, concept: &str) -> bool {
+        let mut of = self
+            .base
+            .concepts
+            .iter()
+            .filter(|(a, _)| self.is_a(a, concept));
+        of.any(|(_, of)| of.properties.iter().any(|p| p.searchable))
     }
 }
 
 pub(crate) fn form<S>(
     c: &mut Composer<'_, '_, S>,
     address: &str,
-    on: Option<&str>,
+    (on, property): (Option<&str>, Option<&str>),
 ) -> Result<(page::Label, page::Body), Error>
 where
     S: SetResolver<Kernel>,
     S::Error: Display,
 {
     let kind = c.kind(address).cloned().ok_or(Error::NoForm)?;
+    match property {
+        None if c.names(address) => return Err(Error::NoForm),
+        Some(_) if !c.names(address) => {
+            return Err(Error::NotAsked(
+                "this kind of action names its properties itself",
+            ));
+        }
+        Some(p) if !c.changes(p).iter().any(|k| k == address) => return Err(Error::NotThere),
+        _ => {}
+    }
     // The entity it is opened for is there for the reader, and has a place
     // in the kind; one that is not is as one closed (D-186).
     let mut stands = None;
     if let Some(on) = on {
         let on = Id::parse(on).ok_or(Error::NotThere)?;
-        let found = release::one(c.at, c.from, c.releases, &c.read, &on, Some(&[]))?;
-        let of = found.of.ok_or(Error::NotThere)?.concepts;
+        let asked = property.as_slice();
+        let found = release::one(c.at, c.from, c.releases, &c.read, &on, Some(asked))?;
+        let of = found.of.ok_or(Error::NotThere)?;
+        // One it does not have, or closed to the reader, is not changed here.
+        let open = |p: &&str| !matches!(of.properties.get(*p), None | Some(release::Cell::Closed));
+        if !asked.iter().all(open) {
+            return Err(Error::NotThere);
+        }
+        let of = of.concepts;
         let place = c.place(address, &of).ok_or(Error::NotThere)?;
         stands = Some((place, c.reference(&on)?));
     } else if !c.has_form(address) {
@@ -159,16 +214,21 @@ where
             let of = of.map(|(_, r)| page::Among {
                 of: vec![r.clone()],
                 more: false,
+                search: false,
             });
-            items.push(input(c, (entity, name), g, of)?);
+            items.push(input(c, (entity, name), (g, property), of)?);
         }
         let part = match concept {
             Some(concept) => c.part(concept),
-            None => page::Part {
-                name: entity.clone(),
-                label: crate::words(entity),
-                card: None,
-            },
+            None => {
+                let at = Place::Entity(entity.clone());
+                let on = stands.iter().find(|(place, _)| *place == at);
+                page::Part {
+                    name: entity.clone(),
+                    label: on.map_or_else(|| crate::words(entity), |(_, r)| r.concept.clone()),
+                    card: None,
+                }
+            }
         };
         groups.push((required, entity.clone(), page::Group { part, items }));
     }
@@ -184,6 +244,8 @@ where
                 let first = only(&among).cloned();
                 page::Stands::Chosen(c.card(concept), among, first)
             }
+            // One of any concept is never chosen from a list.
+            (None, None) => return Err(Error::NoForm),
             _ => page::Stands::New,
         };
         entities.push(page::Entity {
@@ -209,19 +271,21 @@ fn only(among: &page::Among) -> Option<&page::Reference> {
     }
 }
 
+/// `property`: the one named, where the kind leaves it to its caller;
 /// `among`: what it is, where the form was opened for it.
 fn input<S>(
     c: &mut Composer<'_, '_, S>,
     (entity, name): (&str, &str),
-    g: &Given,
+    (g, property): (&Given, Option<&str>),
     among: Option<page::Among>,
 ) -> Result<page::Input, Error>
 where
     S: SetResolver<Kernel>,
     S::Error: Display,
 {
-    let property = g.property.as_deref();
-    let shape = c.shape(g).cloned();
+    let names = g.property.is_none();
+    let property = g.property.as_deref().or(property);
+    let shape = property.and_then(|p| c.shape(p)).cloned();
     let kind = match shape.as_ref().and_then(|s| s.of.clone()) {
         None => page::Kind::Text,
         Some(t) => match t.kind {
@@ -274,6 +338,7 @@ where
         part,
         entity: entity.to_owned(),
         given: name.to_owned(),
+        names,
         required: g.required,
         many: g.many,
         first: first.into_iter().collect(),
