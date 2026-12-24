@@ -8,6 +8,9 @@ use kernel::{Fact, FactKind, Fingerprint, Id, Time, Value};
 use model_store::door_1::SetFingerprint;
 use model_store::door_7;
 
+use shared::canonical;
+use shared::json::Json;
+
 use crate::state::held;
 
 /// One action to record.
@@ -27,6 +30,72 @@ pub struct Sent {
     pub authority: Option<String>,
     pub attachments: Vec<Fingerprint>,
     pub content: Content,
+}
+
+/// The form a fingerprint is written in: a new one, whenever [`Sent`] or its
+/// writing below changes.
+const FORM: &str = "1/";
+
+impl Sent {
+    /// The fingerprint of **what the writer sent** (D-97, rule c; F-38): every
+    /// part of it, as it was sent, but who and under which key; never what
+    /// the gate fills in. It names the form it is written in, so that one of
+    /// another form is never taken for other content.
+    pub(crate) fn fingerprint(&self) -> String {
+        let id = |i: &Id| text(i.as_str());
+        let files = self.attachments.iter().map(|f| text(f.as_str())).collect();
+        let of = canonical::fingerprint(&object([
+            ("approver", self.approver.as_ref().map(id)),
+            ("source", Some(text(&self.source))),
+            ("name", self.name.as_ref().map(text)),
+            ("reason", self.reason.as_ref().map(text)),
+            ("confidence", self.confidence.as_ref().map(text)),
+            ("authority", self.authority.as_ref().map(text)),
+            ("attachments", Some(Json::List(files))),
+            match &self.content {
+                Content::Call(call) => ("call", Some(call.json())),
+                Content::Facts(all) => {
+                    let all = all.iter().map(Given::json).collect();
+                    ("facts", Some(Json::List(all)))
+                }
+            },
+        ]));
+        format!("{FORM}{of}")
+    }
+
+    /// Whether what was sent before, by its fingerprint, was something else.
+    pub(crate) fn is_other(&self, before: &str) -> bool {
+        before.starts_with(FORM) && before != self.fingerprint()
+    }
+}
+
+fn text(s: impl Into<String>) -> Json {
+    Json::Text(s.into())
+}
+
+fn object<const N: usize>(parts: [(&str, Option<Json>); N]) -> Json {
+    let there = parts
+        .into_iter()
+        .filter_map(|(k, v)| Some((k.to_owned(), v?)));
+    Json::Object(there.collect())
+}
+
+fn value(v: &Value) -> Json {
+    match v {
+        Value::Text { text: t, lang } => object([
+            ("text", Some(text(t))),
+            ("language", lang.as_ref().map(text)),
+        ]),
+        Value::Number { number, unit } => {
+            let unit = unit.as_ref().map(text);
+            object([("number", Some(text(number))), ("unit", unit)])
+        }
+        Value::YesNo(x) => object([("yes_no", Some(Json::YesNo(*x)))]),
+        Value::Date(s) => object([("date", Some(text(s)))]),
+        Value::Instant(s) => object([("instant", Some(text(s)))]),
+        Value::Choice(c) => object([("choice", Some(text(c)))]),
+        Value::Reference(id) => object([("reference", Some(text(id.as_str())))]),
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -49,6 +118,18 @@ pub struct Call {
     pub entities: BTreeMap<String, Vec<One>>,
 }
 
+impl Call {
+    fn json(&self) -> Json {
+        let of = |all: &Vec<One>| Json::List(all.iter().map(One::json).collect());
+        let entities = self.entities.iter().map(|(k, all)| (k.clone(), of(all)));
+        object([
+            ("kind", Some(text(&self.kind))),
+            ("valid", self.valid.as_ref().map(|t| text(t.as_str()))),
+            ("entities", Some(Json::Object(entities.collect()))),
+        ])
+    }
+}
+
 /// One entity of a call.
 #[derive(Clone, Debug, Default)]
 pub struct One {
@@ -62,6 +143,29 @@ pub struct One {
     pub within: Option<Id>,
     /// By the name of the part.
     pub given: BTreeMap<String, Part>,
+}
+
+impl One {
+    fn json(&self) -> Json {
+        let part = |p: &Part| match p {
+            Part::Value(v) => object([("value", Some(value(v)))]),
+            Part::List(all) => {
+                object([("list", Some(Json::List(all.iter().map(value).collect())))])
+            }
+            Part::Of(property, v) => object([
+                ("property", Some(text(property))),
+                ("value", v.as_ref().map(value)),
+            ]),
+        };
+        let given = self.given.iter().map(|(k, p)| (k.clone(), part(p)));
+        object([
+            ("id", self.id.as_ref().map(|i| text(i.as_str()))),
+            ("new", self.new.then_some(Json::YesNo(true))),
+            ("concept", self.concept.as_ref().map(text)),
+            ("within", self.within.as_ref().map(|i| text(i.as_str()))),
+            ("given", Some(Json::Object(given.collect()))),
+        ])
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -102,6 +206,17 @@ impl Given {
     /// hold so: an entity or a concept by its name.
     pub fn written(entity: &Id, property: &str, value: &door_7::Value) -> Option<Given> {
         held(value).map(|v| Given::statement(entity, property, v))
+    }
+
+    fn json(&self) -> Json {
+        object([
+            ("entity", Some(text(self.entity.as_str()))),
+            ("property", Some(text(&self.property))),
+            ("value", self.value.as_ref().map(value)),
+            ("valid", self.valid.as_ref().map(|t| text(t.as_str()))),
+            ("kind", Some(text(self.kind.name()))),
+            ("target", self.target.as_ref().map(|t| text(t.as_str()))),
+        ])
     }
 
     pub(crate) fn fact(&self, id: Id, valid: &Time) -> Fact {

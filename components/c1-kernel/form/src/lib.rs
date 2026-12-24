@@ -16,11 +16,13 @@
 mod action;
 mod guard;
 mod id;
+mod rejected;
 mod value;
 
 pub use action::{Action, Fact, FactKind, Time, WORDS};
 pub use guard::{Guard, Held, KernelError, Use};
 pub use id::{Fingerprint, Id};
+pub use rejected::{Ground, Rejected, Why};
 pub use value::{Value, address};
 
 /// The address of the basic property *type*, owned by the form (FACT-7).

@@ -46,7 +46,7 @@ name = "The result by request key"
 
 [[uses]]
 component = "c1-kernel"
-doors = [1, 2, 4, 5, 7, 9, 10, 13]
+doors = [1, 2, 4, 5, 7, 8, 9, 10, 13]
 
 [[uses]]
 component = "c2-model-store"

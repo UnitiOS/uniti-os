@@ -51,10 +51,15 @@ pub fn write(value: &Value) -> Json {
 /// A value read back; `None` if it is not one written so, or not well
 /// formed.
 pub fn read(json: &Json) -> Option<Value> {
+    read_tried(json).filter(|v| v.check().is_ok())
+}
+
+/// The same of a value that was tried and rejected: it may not be well formed.
+pub fn read_tried(json: &Json) -> Option<Value> {
     let parts = json.as_object()?;
     let get = |k: &str| json.get(k).and_then(Json::as_text).map(str::to_owned);
     let only = |n: usize| parts.len() == n;
-    let value = if let Some(t) = get("text") {
+    Some(if let Some(t) = get("text") {
         let lang = get("lang");
         only(1 + usize::from(lang.is_some())).then_some(Value::Text { text: t, lang })?
     } else if let Some(n) = get("number") {
@@ -72,8 +77,7 @@ pub fn read(json: &Json) -> Option<Value> {
         Value::Choice(c)
     } else {
         Value::Reference(Id::parse(&get("reference")?)?)
-    };
-    value.check().is_ok().then_some(value)
+    })
 }
 
 #[cfg(test)]

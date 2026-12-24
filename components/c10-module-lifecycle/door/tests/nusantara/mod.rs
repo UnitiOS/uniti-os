@@ -28,6 +28,8 @@ pub struct Nusantara {
     pub born: Born,
     /// Each action a minute after the one before.
     pub now: i64,
+    /// The request key of what is sent, until it is changed.
+    pub key: Option<String>,
 }
 
 pub fn concept(address: &str) -> Value {
@@ -65,6 +67,7 @@ impl Nusantara {
             sets,
             born,
             now: NINE,
+            key: None,
         })
     }
 
@@ -74,7 +77,7 @@ impl Nusantara {
             actor: actor.clone(),
             approver: approver.cloned(),
             source: "test".into(),
-            request_key: None,
+            request_key: self.key.clone(),
             name: None,
             reason: Some("a test".into()),
             confidence: None,

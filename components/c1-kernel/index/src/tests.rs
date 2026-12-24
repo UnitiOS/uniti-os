@@ -51,6 +51,7 @@ fn action(n: u64, key: Option<&str>, facts: Vec<Fact>) -> Action {
         authority: None,
         task: None,
         request_key: key.map(str::to_owned),
+        sent: None,
         kind: Some("alex/rental/record_rental".into()),
         attachments: Vec::new(),
         facts,
@@ -87,7 +88,7 @@ fn facts_come_back_by_entity_and_property() {
     assert_eq!(ix.properties(&id(30)).unwrap(), ["alex/rental/customer"]);
     assert_eq!(ix.last().unwrap().map(|l| l.0), Some(2));
     let frame = ix.frame(1).unwrap().unwrap();
-    assert!(frame.has[0] && frame.action.facts.is_empty() && frame.action.name.is_none());
+    assert!(frame.facts.is_empty() && frame.name.as_deref() == Some(""));
     assert_eq!(
         ix.by_request_key(&id(1), "r-1")
             .unwrap()

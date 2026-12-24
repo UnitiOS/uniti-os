@@ -180,14 +180,6 @@ pub struct Row {
     pub place: usize,
 }
 
-/// An action's frame: the action with no fact and none of its words, and
-/// which of them the value store holds.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Frame {
-    pub action: Action,
-    pub has: kernel_journal::Has,
-}
-
 /// One organisation's derived indexes.
 #[derive(Debug)]
 pub struct Index {
@@ -506,19 +498,16 @@ impl Index {
         Ok(out)
     }
 
-    /// The frame of the action at `position`.
-    pub fn frame(&self, position: u64) -> Result<Option<Frame>, Error> {
+    /// The frame of the action at `position`: the action with no fact; each of
+    /// its own words, which the value store holds, an empty text.
+    pub fn frame(&self, position: u64) -> Result<Option<Action>, Error> {
         let bytes: Option<Vec<u8>> = self
             .db
             .prepare("SELECT frame FROM indexed_action WHERE position = ?1")?
             .query_row(params![int(position)?], |row| row.get(0))
             .optional()?;
         bytes
-            .map(|b| {
-                let (action, has) =
-                    kernel_journal::read_frame(&b).map_err(|why| bad(why.to_owned()))?;
-                Ok(Frame { action, has })
-            })
+            .map(|b| kernel_journal::read_frame(&b).map_err(|why| bad(why.to_owned())))
             .transpose()
     }
 

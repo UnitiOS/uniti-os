@@ -28,14 +28,14 @@ pub fn check(
         let types = frame.types(&f.entity, &f.valid, Some(action))?;
         if !frame.applies(&types)?.contains_key(&f.property) {
             let why = "this property does not apply to what the entity is then";
-            let rule = Source::Rule("CONCEPT-6");
+            let rule = Source::Rule("CONCEPT-6".to_owned());
             out.push(broken(rule, why, &f.entity, &f.valid, &f.property));
         }
         if let Some(Value::Reference(other)) = &f.value
             && !points_well(frame, action, &f.property, other, &f.valid)?
         {
             let why = "what it refers to is not there then, or is something else";
-            let rule = Source::Rule("VALUE-16");
+            let rule = Source::Rule("VALUE-16".to_owned());
             out.push(broken(rule, why, &f.entity, &f.valid, &f.property));
         }
     }
@@ -71,7 +71,7 @@ fn one_line_of_types(frame: &Frame<'_>, action: &Action, out: &mut Vec<Reason>) 
                     &from
                 };
                 let why = "it is something above or below this already";
-                let rule = Source::Rule("CONCEPT-15");
+                let rule = Source::Rule("CONCEPT-15".to_owned());
                 out.push(broken(rule, why, &f.entity, at, TYPE));
                 break;
             }
@@ -127,7 +127,7 @@ fn required(
                 continue;
             }
             let why = "a required property has no value";
-            let rule = Source::Rule("CONCEPT-18");
+            let rule = Source::Rule("CONCEPT-18".to_owned());
             out.push(broken(rule, why, &f.entity, t, &property));
         }
     }

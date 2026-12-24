@@ -348,7 +348,7 @@ fn a_mistake_of_the_writer_is_no_fault_of_the_system() {
     ) {
         // She has one; this is only for an answer of the gate.
         Answer::Rejected(r) => {
-            assert_eq!(r.reasons[0].by, Source::Rule("FACT-14"));
+            assert_eq!(r.reasons[0].by, Source::Rule("FACT-14".into()));
             let all = kernel::door_6::changes(&n.kernel, 1, 1).expect("the founding");
             all[0].1.id.clone()
         }

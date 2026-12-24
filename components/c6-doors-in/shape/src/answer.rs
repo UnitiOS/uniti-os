@@ -115,6 +115,8 @@ pub fn answer(answer: &Answer, open: &[bool], language: &str, request: u64) -> (
             }
             let body = object([
                 ("outcome", text("rejected")),
+                // The first result of a request key sent again (D-97).
+                ("first", r.first.then_some(Json::YesNo(true))),
                 ("again", again),
                 ("reasons", Some(Json::List(reasons))),
                 ("warnings", warnings(&r.warnings, &mut next)),
@@ -138,6 +140,16 @@ pub fn answer(answer: &Answer, open: &[bool], language: &str, request: u64) -> (
             ]);
             (400, body)
         }
+        Answer::KeyReused => {
+            let why = "this request key was used for something else: send this with a new one";
+            let body = object([
+                ("outcome", text("refused")),
+                ("code", answer.word().and_then(text)),
+                ("again", again),
+                ("message", Some(object([("text", text(why))]))),
+            ]);
+            (409, body)
+        }
         // What failed is the operator's to read in the log, by the number of
         // the request (D-240): never told to the writer.
         Answer::Fault(_) => {
@@ -152,9 +164,10 @@ pub fn answer(answer: &Answer, open: &[bool], language: &str, request: u64) -> (
     }
 }
 
-/// Whether an answer told says that an action was rejected.
+/// Whether an answer told says that an action was rejected, now: told again
+/// for its request key, nothing was tried, and nothing new is learnt.
 pub fn rejected(told: &Json) -> bool {
-    told.get("outcome").and_then(Json::as_text) == Some("rejected")
+    told.get("outcome").and_then(Json::as_text) == Some("rejected") && told.get("first").is_none()
 }
 
 /// "Closed to you": said in so many words, never left out in silence.
@@ -187,7 +200,7 @@ fn reason(r: &Reason, open: Option<Open>, new: &[(String, Id)], language: &str) 
     });
     let (by, name, module) = match &r.by {
         Source::Constraint { address, module } => ("constraint", address.as_str(), Some(module)),
-        Source::Rule(rule) => ("rule", *rule, None),
+        Source::Rule(rule) => ("rule", rule.as_str(), None),
         Source::Code(code) => ("code", code.word(), None),
     };
     object([
@@ -211,7 +224,7 @@ fn reason(r: &Reason, open: Option<Open>, new: &[(String, Id)], language: &str) 
         // Its details may hold values: not given.
         (
             "not_computable",
-            r.not_computable.as_ref().and_then(|n| text(n.reason)),
+            r.not_computable.as_ref().and_then(|n| text(&n.reason)),
         ),
     ])
 }

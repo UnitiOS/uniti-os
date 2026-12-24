@@ -146,6 +146,7 @@ impl<'a> Run<'a> {
             authority: None,
             task: None,
             request_key: None,
+            sent: None,
             kind: None,
             attachments: Vec::new(),
             facts,

@@ -142,6 +142,9 @@ pub struct Action {
     pub task: Option<Id>,
     /// Unique per actor (D-28, D-97).
     pub request_key: Option<String>,
+    /// The fingerprint of what the writer sent under it, so that the same key
+    /// with other content is told (D-97; F-38).
+    pub sent: Option<String>,
     /// The address of its kind of action in the graph (D-71).
     pub kind: Option<String>,
     /// Files named as evidence (D-34).
@@ -149,24 +152,32 @@ pub struct Action {
     pub facts: Vec<Fact>,
 }
 
-/// The parts of an action that its writer fills in with words of their own,
-/// by their names in the form (D-43). They may name a person, so they are
-/// kept apart from the journal (F-2, 3; F-31).
-pub const WORDS: [&str; 4] = ["name", "reason", "confidence", "authority"];
+/// The parts of an action that are kept apart from the journal, by their
+/// names in the form (D-43): those its writer fills in with words of their
+/// own, which may name a person (F-2, 3; F-31), and the fingerprint of what
+/// they sent, from which short content could be guessed (F-38).
+pub const WORDS: [&str; 5] = ["name", "reason", "confidence", "authority", "sent"];
 
 impl Action {
-    /// Its own words, each in its place in [`WORDS`].
-    pub fn words(&self) -> [&Option<String>; 4] {
-        [&self.name, &self.reason, &self.confidence, &self.authority]
+    /// These, each in its place in [`WORDS`].
+    pub fn words(&self) -> [&Option<String>; WORDS.len()] {
+        [
+            &self.name,
+            &self.reason,
+            &self.confidence,
+            &self.authority,
+            &self.sent,
+        ]
     }
 
     /// The same, to be put back or taken out.
-    pub fn words_mut(&mut self) -> [&mut Option<String>; 4] {
+    pub fn words_mut(&mut self) -> [&mut Option<String>; WORDS.len()] {
         [
             &mut self.name,
             &mut self.reason,
             &mut self.confidence,
             &mut self.authority,
+            &mut self.sent,
         ]
     }
 }

@@ -18,6 +18,7 @@
 //! | `values.sqlite` | The value store and the register (`kernel-values`) | Truth |
 //! | `attachments/`, `files.sqlite` | The attachment store and its waiting room (`kernel-files`) | Truth |
 //! | `index.sqlite` | The per-entity index, the references, the actions, the files they name, the search index (`kernel-index`) | Derived |
+//! | `rejections/`, `rejected.sqlite` | The rejection records, a journal of their own, and their values (`rejections.rs`; F-58) | Truth |
 //! | `kernel.lock` | Nothing: held while the kernel is open | Neither |
 //! | `chain-broken` | Where the chain was found broken, until it holds again | Neither |
 //!
@@ -57,8 +58,10 @@
 //! then it is withheld. The doors that give whole actions — 6, the holders
 //! of 7, the whole reading — give such a fact with no value (F-30). From the
 //! journal, only a record the chain proves destroys anything; past a break,
-//! what any record that can be read redacts is withheld. *Not yet:* the
-//! content of a file, the same value in rejection records, backups.
+//! what any record that can be read redacts is withheld. With a value goes the
+//! fingerprint of what its writer sent, from which it could be guessed
+//! (F-38). *Not yet:* the content of a file, the same value in rejection
+//! records, backups.
 //!
 //! **Writing closes** when the chain does not hold (D-238), wherever a
 //! reading meets the break: the kernel stays readable — as far as the
@@ -73,6 +76,7 @@
 mod attachments;
 mod error;
 mod reading;
+mod rejections;
 mod scan;
 mod search;
 mod writing;
@@ -84,7 +88,7 @@ use std::path::{Path, PathBuf};
 use kernel_files::Files;
 use kernel_form::{Action, FactKind, Guard, Id, KernelError, Time, WORDS};
 use kernel_index::Index;
-use kernel_journal::{Failed, Fault, Has, Journal, Record, value, word_key};
+use kernel_journal::{Failed, Fault, Journal, Record, value, word_key};
 use kernel_values::{Entry, Kept, Values};
 use shared::canonical::canonical;
 use shared::json::Json;
@@ -96,6 +100,7 @@ pub use reading::{Ask, Holding, Period};
 pub use scan::{Filter, Scan};
 pub use search::{Found, Match, Search};
 
+use rejections::Rejections;
 use writing::Writing;
 
 const JOURNAL: &str = "journal";
@@ -103,6 +108,8 @@ const VALUES: &str = "values.sqlite";
 const INDEX: &str = "index.sqlite";
 const ATTACHMENTS: &str = "attachments";
 const FILES: &str = "files.sqlite";
+const REJECTIONS: &str = "rejections";
+const REJECTED: &str = "rejected.sqlite";
 const LOCK: &str = "kernel.lock";
 
 /// The indexes take this many actions in one transaction when catching up.
@@ -132,6 +139,7 @@ pub struct Kernel {
     values: Values,
     index: Index,
     files: Files,
+    rejections: Rejections,
     kind: Kind,
     zone: String,
     /// The zone in seconds east of UTC.
@@ -221,21 +229,31 @@ impl Kernel {
         let indexed = index.last().map_err(Error::Index)?.map_or(0, |l| l.0);
         let known = values.confirmed()?.max(indexed);
         let journal = Journal::open(&folder.join(JOURNAL), known)?;
+        let mut rejections = Rejections::open(folder)?;
         let mut broken = journal.broken().cloned();
+        let mut also = rejections.broken();
         let writing = Writing::open(folder);
-        if broken.is_none() && writing.was_broken() {
-            // Met once, perhaps where opening does not look.
-            match journal.scan(|_| {}) {
-                Ok(()) => writing.whole(),
-                Err(Fault::Broken(b)) => broken = Some(b),
-                Err(Fault::Io(e)) => return Err(Error::Io(e)),
+        if broken.is_none() && also.is_none() && writing.was_broken() {
+            // Met once, perhaps where opening does not look, in either.
+            let met = |read: Result<(), Fault>| match read {
+                Ok(()) => Ok(None),
+                Err(Fault::Broken(b)) => Ok(Some(b)),
+                Err(Fault::Io(e)) => Err(Error::Io(e)),
+            };
+            broken = met(journal.scan(|_| {}))?;
+            also = met(rejections.scan())?;
+            if broken.is_none() && also.is_none() {
+                writing.whole();
             }
         }
-        match &broken {
-            Some(b) => writing.broken(b),
-            None => {
-                values.forget_after(journal.last())?;
-            }
+        if broken.is_none() {
+            values.forget_after(journal.last())?;
+        }
+        if also.is_none() {
+            rejections.forget()?;
+        }
+        if let Some(b) = broken.as_ref().or(also.as_ref()) {
+            writing.broken(b);
         }
         let files = Files::open(&folder.join(ATTACHMENTS), &folder.join(FILES))?;
         let mut kernel = Kernel {
@@ -244,6 +262,7 @@ impl Kernel {
             values,
             index,
             files,
+            rejections,
             kind,
             zone,
             zone_seconds,
@@ -283,7 +302,7 @@ impl Kernel {
             let mut withheld: HashSet<String> = self.values.destroyed()?.into_iter().collect();
             let reach = self.journal.readable(|r| {
                 if r.position > self.indexed {
-                    withheld.extend(redacted(&r.action));
+                    withheld.extend(redacted(&r.content));
                 }
             });
             self.withheld = withheld;
@@ -367,7 +386,7 @@ impl Kernel {
         let built = index.build_again(searchable, |new| {
             let read = journal.read_from(1, |r| {
                 let position = r.position;
-                redactions.extend(redacted_by(position, &r.action));
+                redactions.extend(redacted_by(position, &r.content));
                 let taken = with_values_found(values, r)
                     .and_then(|a| new.take(position, &a).map_err(Error::Index));
                 failed = taken.err();
@@ -523,28 +542,10 @@ impl Kernel {
                 known.insert(&f.property);
             }
         }
-        let mut entries = Vec::new();
-        for (i, a) in actions.iter().enumerate() {
-            let position = first + i as u64;
-            let mut keep = |key: String, json: Json| {
-                let value = String::from_utf8(canonical(&json)).unwrap_or_default();
-                entries.push(Entry {
-                    key,
-                    position,
-                    value,
-                });
-            };
-            for (word, held) in WORDS.iter().zip(a.words()) {
-                if let Some(text) = held {
-                    keep(word_key(&a.id, word), Json::Text(text.clone()));
-                }
-            }
-            for f in &a.facts {
-                if let Some(v) = &f.value {
-                    keep(kernel_journal::value_key(&f.id), value::write(v));
-                }
-            }
-        }
+        let entries: Vec<Entry> = (first..)
+            .zip(actions)
+            .flat_map(|(position, a)| values_of(position, a))
+            .collect();
         if let Err(e) = self.values.put(follows, &entries) {
             return Err(self.not_stored(follows, e.to_string()));
         }
@@ -603,6 +604,17 @@ impl Kernel {
             self.writable()?;
         }
         Ok(found)
+    }
+
+    /// The fingerprint of what the writer of an action sent (F-38); `None`
+    /// where none was kept, or it was destroyed with a value.
+    pub fn sent(&self, action: &Id) -> Result<Option<String>, Error> {
+        let kept = self.values.get(&word_key(action, "sent"))?;
+        let Some(Kept::Value(text)) = kept else {
+            return Ok(None);
+        };
+        let json = shared::json::read(&text).ok();
+        Ok(json.and_then(|j| j.as_text().map(str::to_owned)))
     }
 
     /// **Door 6 — the stream of changes**: up to `most` actions from
@@ -735,8 +747,8 @@ impl Kernel {
     /// redacted has none (FACT-25).
     fn whole(&self, r: Record) -> Result<(u64, Action), Error> {
         let position = r.position;
-        let mut a = kernel_journal::marked(r.action, r.has);
-        self.put_words_back(position, &mut a, r.has)?;
+        let mut a = r.content;
+        self.put_words_back(position, &mut a)?;
         for f in &mut a.facts {
             if f.kind.has_value() && !self.withheld(&f.id) {
                 f.value = match self.values.get(&kernel_journal::value_key(&f.id))? {
@@ -749,21 +761,8 @@ impl Kernel {
     }
 
     /// The action's own words, from the value store.
-    fn put_words_back(&self, position: u64, a: &mut Action, has: Has) -> Result<(), Error> {
-        let id = a.id.clone();
-        for ((word, place), has) in WORDS.iter().zip(a.words_mut()).zip(has) {
-            if has {
-                *place = Some(self.text(position, word_key(&id, word))?);
-            }
-        }
-        Ok(())
-    }
-
-    fn text(&self, position: u64, key: String) -> Result<String, Error> {
-        let json = self.json(position, key.clone())?;
-        json.as_text()
-            .map(str::to_owned)
-            .ok_or(Error::ValueMissing { position, key })
+    fn put_words_back(&self, position: u64, a: &mut Action) -> Result<(), Error> {
+        words_back(&self.values, position, a)
     }
 
     fn value(&self, position: u64, fact: &Id) -> Result<kernel_form::Value, Error> {
@@ -775,17 +774,60 @@ impl Kernel {
         let kept = self.values.get(&kernel_journal::value_key(fact))?;
         Ok(matches!(kept, Some(Kept::Redacted)))
     }
+}
 
-    fn json(&self, position: u64, key: String) -> Result<Json, Error> {
-        let missing = || Error::ValueMissing {
-            position,
-            key: key.clone(),
-        };
-        match self.values.get(&key)? {
-            Some(Kept::Value(text)) => shared::json::read(&text).map_err(|_| missing()),
-            _ => Err(missing()),
+/// What the value store is given of an action: its own words, and the values
+/// of its facts.
+fn values_of(position: u64, a: &Action) -> Vec<Entry> {
+    let words = WORDS.iter().zip(a.words());
+    let words = words.filter_map(|(word, held)| {
+        let text = Json::Text(held.clone()?);
+        Some(entry(position, word_key(&a.id, word), &text))
+    });
+    let values = a.facts.iter().filter_map(|f| {
+        let key = kernel_journal::value_key(&f.id);
+        Some(entry(position, key, &value::write(f.value.as_ref()?)))
+    });
+    words.chain(values).collect()
+}
+
+fn entry(position: u64, key: String, json: &Json) -> Entry {
+    Entry {
+        key,
+        position,
+        value: String::from_utf8(canonical(json)).unwrap_or_default(),
+    }
+}
+
+/// What is kept under a key; `None` once destroyed. One missing or damaged is
+/// refused, never passed over (F-21).
+fn kept(values: &Values, position: u64, key: String) -> Result<Option<Json>, Error> {
+    let read = match values.get(&key)? {
+        Some(Kept::Redacted) => return Ok(None),
+        Some(Kept::Value(text)) => shared::json::read(&text).ok(),
+        None => None,
+    };
+    read.map(Some).ok_or(Error::ValueMissing { position, key })
+}
+
+/// Its own words, for each it is marked to have.
+fn words_back(values: &Values, position: u64, a: &mut Action) -> Result<(), Error> {
+    let id = a.id.clone();
+    for (word, place) in WORDS.iter().zip(a.words_mut()) {
+        if place.is_some() {
+            let key = word_key(&id, word);
+            let missing = Error::ValueMissing {
+                position,
+                key: key.clone(),
+            };
+            *place = match kept(values, position, key)? {
+                None => None,
+                Some(Json::Text(text)) => Some(text),
+                Some(_) => return Err(missing),
+            };
         }
     }
+    Ok(())
 }
 
 /// The value of a fact is missing or damaged.
@@ -809,7 +851,7 @@ fn value_of(values: &Values, fact: &Id) -> Result<Option<kernel_form::Value>, Er
 /// the indexes need: one redacted is gone, one missing the indexes note. Of
 /// its own words they keep only which it has.
 fn with_values_found(values: &Values, r: Record) -> Result<Action, Error> {
-    let mut a = kernel_journal::marked(r.action, r.has);
+    let mut a = r.content;
     for f in &mut a.facts {
         if f.kind.has_value() {
             f.value = value_of(values, &f.id)?;
@@ -832,10 +874,15 @@ fn redacted_by(position: u64, a: &Action) -> Option<(u64, Vec<String>)> {
     (!keys.is_empty()).then_some((position, keys))
 }
 
-/// Destroys the values redacted (D-55).
+/// Destroys the values redacted (D-55), and with each the fingerprint of what
+/// its writer sent (F-38).
 fn destroy(values: &Values, redactions: &[(u64, Vec<String>)]) -> Result<(), Error> {
     for (position, keys) in redactions {
-        let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+        let mut all = keys.clone();
+        for key in keys {
+            all.extend(values.beside(key, "/sent")?);
+        }
+        let keys: Vec<&str> = all.iter().map(String::as_str).collect();
         values.destroy(&keys, *position)?;
     }
     Ok(())
@@ -867,6 +914,8 @@ fn flush(
 mod attachment_tests;
 #[cfg(test)]
 mod reading_tests;
+#[cfg(test)]
+mod rejections_tests;
 #[cfg(test)]
 mod safety_tests;
 #[cfg(test)]

@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 
-use evaluator::Place;
 use kernel::{Id, Time};
 
 /// Whether it may be tried again (D-224), the heaviest last.
@@ -47,6 +46,24 @@ pub enum Code {
 }
 
 impl Code {
+    const ALL: [Code; 11] = [
+        Code::UnknownActionKind,
+        Code::ActionNotFittingKind,
+        Code::FileNotUploaded,
+        Code::NoRightAddFacts,
+        Code::NoRightRepair,
+        Code::NotConfirmed,
+        Code::BeforeItsConcept,
+        Code::ReferenceBroken,
+        Code::TypeStillUsed,
+        Code::ApprovalMissing,
+        Code::RedactionNotPresent,
+    ];
+
+    pub(crate) fn of(word: &str) -> Option<Code> {
+        Code::ALL.into_iter().find(|c| c.word() == word)
+    }
+
     pub fn word(self) -> &'static str {
         match self {
             Code::UnknownActionKind => "unknown_action_kind",
@@ -84,7 +101,7 @@ pub enum Source {
         module: String,
     },
     /// A rule of the standard, by its identifier.
-    Rule(&'static str),
+    Rule(String),
     Code(Code),
 }
 
@@ -113,15 +130,38 @@ pub(crate) fn time(t: &evaluator::Time) -> Checked<Time> {
 /// Why a constraint gave no answer, and where that arose (CALC-28).
 #[derive(Clone, Debug, PartialEq)]
 pub struct NotComputable {
-    pub reason: &'static str,
+    pub reason: String,
     /// May hold values: what a reader sees of it, the read gate says.
     pub detail: String,
     pub at: Option<Place>,
 }
 
+/// Where that arose: the rule being worked out, for whom, and at which time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    pub rule: String,
+    pub entity: Option<Id>,
+    pub t: Time,
+}
+
 impl Reason {
     /// A rule of a module that is not met, as the evaluator tells it.
     pub(crate) fn unmet(n: evaluator::door_3::NotMet, stage: u8) -> Checked<Reason> {
+        let not_computable = match n.reason {
+            None => None,
+            Some((r, detail, at)) => Some(NotComputable {
+                reason: r.written().to_owned(),
+                detail,
+                at: match at {
+                    None => None,
+                    Some(p) => Some(Place {
+                        t: time(&p.t)?,
+                        rule: p.rule,
+                        entity: p.entity,
+                    }),
+                },
+            }),
+        };
         Ok(Reason {
             at: Some(time(&n.at)?),
             by: Source::Constraint {
@@ -132,11 +172,7 @@ impl Reason {
             entity: Some(n.entity),
             part: None,
             message: n.message,
-            not_computable: n.reason.map(|(r, detail, at)| NotComputable {
-                reason: r.written(),
-                detail,
-                at,
-            }),
+            not_computable,
         })
     }
 
@@ -171,9 +207,13 @@ impl Reason {
     }
 }
 
-/// An action rejected, with every reason of the stage it reached.
+/// An action rejected, with every reason of the stage it reached; kept
+/// (CALC-42), but for its warnings.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rejection {
+    /// Told again, as it was the first time, for a request key sent again:
+    /// nothing was tried anew (D-97, rule b).
+    pub first: bool,
     /// The order number of the state it was checked against (D-97).
     pub checked_at: u64,
     /// The entities it would have made, by their names in the call, in the
@@ -267,8 +307,8 @@ impl Fault {
 pub enum Answer {
     Recorded(Recorded),
     Rejected(Rejection),
-    /// The first result for this request key (D-97). *Not yet:* a key whose
-    /// first result was a rejection, kept with the records of rejections.
+    /// The first result for this request key (D-97), where it was recorded;
+    /// a rejection says so itself.
     First {
         action: Id,
         position: u64,
@@ -278,6 +318,9 @@ pub enum Answer {
     NotTried,
     /// Not an attempt at all (D-92): what is wrong with the request.
     Door(String),
+    /// Not one either: this actor sent other content under this request key
+    /// before (D-97, rule c). What became of that is not touched.
+    KeyReused,
     Fault(Fault),
 }
 
@@ -289,6 +332,7 @@ impl Answer {
             Answer::Recorded(_) | Answer::Rejected(_) | Answer::First { .. } => None,
             Answer::NotTried => Some("not_tried"),
             Answer::Door(_) => Some("not_readable"),
+            Answer::KeyReused => Some("key_reused"),
             Answer::Fault(f) => Some(f.word()),
         }
     }
@@ -299,7 +343,7 @@ impl Answer {
             Answer::Recorded(_) | Answer::First { .. } => return None,
             Answer::Rejected(r) => r.again(),
             Answer::NotTried => Again::AsIs,
-            Answer::Door(_) => Again::AfterChange,
+            Answer::Door(_) | Answer::KeyReused => Again::AfterChange,
             Answer::Fault(f) => f.again(),
         })
     }

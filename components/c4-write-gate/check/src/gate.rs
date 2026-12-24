@@ -2,7 +2,7 @@
 //! form, fences, structure, constraints, proof of approval, outcome.
 
 use evaluator::door_3;
-use kernel::{Action, Closed, FactKind, Id, Kernel, door_1, door_13};
+use kernel::{Action, Closed, FactKind, Id, Kernel, door_1, door_8 as rejections, door_13};
 use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::{ModelStore, door_8};
 use reactions_and_clock::{Clock, door_1 as the_clock};
@@ -14,7 +14,7 @@ use crate::call::{Who, expand, misfit};
 use crate::ids::Ids;
 use crate::sent::{By, Content, Given, Sent};
 use crate::state::Frame;
-use crate::{fences, form, structure};
+use crate::{fences, form, record, structure};
 
 /// What the correction of the time zone does beside recording it is not
 /// built yet (D-54; slice 5 of stage 1).
@@ -70,19 +70,42 @@ pub fn identifier() -> Result<Id, Fault> {
 
 /// The result of an action sent before, by its request key (door 2).
 pub fn by_key(kernel: &Kernel, actor: &Id, key: &str) -> Result<Option<Answer>, Fault> {
-    match door_1::by_request_key(kernel, actor, key) {
-        Ok(None) => Ok(None),
-        Ok(Some((position, action, at))) => {
-            let offset = shared::written::offset_seconds(&door_13::state(kernel).zone);
-            let recorded = offset.and_then(|o| shared::written::write_instant(at, o));
-            Ok(Some(Answer::First {
-                action,
-                position,
-                recorded: recorded.ok_or_else(|| Fault::System("a time not of a date".into()))?,
-            }))
-        }
-        Err(e) => Err(closed(kernel).unwrap_or_else(|| Fault::System(e.to_string()))),
+    Ok(first(kernel, actor, key)?.map(|(answer, _)| answer))
+}
+
+/// The first result of a request key, and the fingerprint of what was sent
+/// under it, where one is kept: gone with a value erased, there is nothing
+/// left to compare with (F-38).
+fn first(
+    kernel: &Kernel,
+    actor: &Id,
+    key: &str,
+) -> Result<Option<(Answer, Option<String>)>, Fault> {
+    let failed = |e: kernel::Error| closed(kernel).unwrap_or_else(|| Fault::System(e.to_string()));
+    // One found here is the first result, whatever closes writing; that a key
+    // was never used, door 1 says only where that is known.
+    let rejected = rejections::by_request_key(kernel, actor, key).map_err(failed)?;
+    if let Some((_, mut of)) = rejected {
+        let sent = of.tried.sent.take();
+        return match record::first(of) {
+            Ok(rejection) => Ok(Some((Answer::Rejected(rejection), sent))),
+            Err(Stop::Fault(f)) => Err(f),
+            Err(_) => Err(Fault::System("a rejection that cannot be read".into())),
+        };
     }
+    let recorded = door_1::by_request_key(kernel, actor, key).map_err(failed)?;
+    let Some((position, action, at)) = recorded else {
+        return Ok(None);
+    };
+    let sent = door_1::sent(kernel, &action).map_err(failed)?;
+    let offset = shared::written::offset_seconds(&door_13::state(kernel).zone);
+    let recorded = offset.and_then(|o| shared::written::write_instant(at, o));
+    let answer = Answer::First {
+        action,
+        position,
+        recorded: recorded.ok_or_else(|| Fault::System("a time not of a date".into()))?,
+    };
+    Ok(Some((answer, sent)))
 }
 
 fn take<R: SetResolver<Kernel>>(
@@ -94,30 +117,30 @@ fn take<R: SetResolver<Kernel>>(
     sent: &Sent,
 ) -> Result<Answer, Fault> {
     if let Some(key) = &sent.request_key
-        && let Some(first) = by_key(kernel, &sent.actor, key)?
+        && let Some((answer, before)) = first(kernel, &sent.actor, key)?
     {
-        return Ok(first);
+        return Ok(match before {
+            Some(of) if sent.is_other(&of) => Answer::KeyReused,
+            _ => answer,
+        });
     }
     if let Some(closed) = closed(kernel) {
         return Err(closed);
     }
     let now = the_clock::instant(clock);
-    let (mut warnings, mut made) = (Vec::new(), Vec::new());
-    let checked = set(kernel, sets, by)
-        .and_then(|set| Frame::new(kernel, graph, set, now))
-        .and_then(|frame| check(&frame, by, sent, (&mut warnings, &mut made)));
     let checked_at = door_13::state(kernel).last;
-    let (action, new) = match checked {
-        Ok(passed) => passed,
+    let (action, new, warnings) = match judged(kernel, graph, sets, by, sent, now) {
+        Ok(Judged::Passed(action, new, warnings)) => (action, new, warnings),
+        Ok(Judged::Rejected(tried, rejection)) => {
+            // Kept before it is told: one that cannot be is no result yet.
+            let kept = record::record(tried, &rejection);
+            rejections::keep(kernel, &kept).map_err(not_added)?;
+            return Ok(Answer::Rejected(rejection));
+        }
         Err(Stop::Fault(f)) => return Err(f),
         Err(Stop::Door(why)) => return Ok(Answer::Door(why)),
-        Err(Stop::Rejected(reasons)) => {
-            return Ok(Answer::Rejected(Rejection {
-                checked_at,
-                new: made,
-                reasons,
-                warnings,
-            }));
+        Err(Stop::Rejected(_)) => {
+            return Err(Fault::System("rejected, and nothing was tried".into()));
         }
     };
     let (id, recorded) = (action.id.clone(), action.recorded.clone());
@@ -129,6 +152,45 @@ fn take<R: SetResolver<Kernel>>(
         new,
         warnings,
     }))
+}
+
+enum Judged {
+    Passed(Action, Vec<(String, Id)>, Vec<Warning>),
+    Rejected(record::Tried, Rejection),
+}
+
+fn judged<R: SetResolver<Kernel>>(
+    kernel: &Kernel,
+    graph: &ModelStore,
+    sets: &R,
+    by: &By,
+    sent: &Sent,
+    now: i64,
+) -> Checked<Judged> {
+    let frame = Frame::new(kernel, graph, set(kernel, sets, by)?, now)?;
+    let birth = matches!(by, By::Birth { .. });
+    may_enter(&frame, birth, sent)?;
+    let mut ids = Ids::open().map_err(fault)?;
+    let mut tried = head(&frame, &mut ids, sent)?;
+    let (mut warnings, mut new) = (Vec::new(), Vec::new());
+    let beside = (&mut warnings, &mut new);
+    match check(&frame, &mut ids, by, sent, &mut tried, beside) {
+        Ok(()) => Ok(Judged::Passed(tried, new, warnings)),
+        Err(Stop::Rejected(reasons)) => {
+            let rejection = Rejection {
+                first: false,
+                checked_at: frame.last,
+                new,
+                reasons,
+                warnings,
+            };
+            Ok(Judged::Rejected(
+                record::named(&frame, tried, sent)?,
+                rejection,
+            ))
+        }
+        Err(stop) => Err(stop),
+    }
 }
 
 fn why_closed(c: &Closed) -> Fault {
@@ -171,40 +233,42 @@ fn label(s: &str) -> bool {
     !s.is_empty() && !s.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
-type Passed = (Action, Vec<(String, Id)>);
-
 /// What is told beside a refusal: warnings, and the entities it would have
 /// made.
 type Beside<'a> = (&'a mut Vec<Warning>, &'a mut Vec<(String, Id)>);
 
-/// Every stage; gives the action, ready to be recorded.
-fn check(frame: &Frame<'_>, by: &By, sent: &Sent, (warnings, made): Beside<'_>) -> Checked<Passed> {
+/// Every stage. `action`, the frame at first, holds at any end what was tried
+/// as far as it became facts; passed, it is ready to be recorded.
+fn check(
+    frame: &Frame<'_>,
+    ids: &mut Ids,
+    by: &By,
+    sent: &Sent,
+    action: &mut Action,
+    (warnings, made): Beside<'_>,
+) -> Checked<()> {
     let birth = matches!(by, By::Birth { .. });
-    may_enter(frame, birth, sent)?;
     if !birth && !frame.example {
         fences::may_try(frame, by, sent)?;
     }
-    let mut ids = Ids::open().map_err(fault)?;
-    let action = head(frame, &mut ids, sent)?;
     if !birth {
         // Of an example kernel too: they are content, which its examples
         // prove.
-        fences::may_change(frame, &action, &fences::stated(frame, &sent.content)?)?;
+        fences::may_change(frame, action, &fences::stated(frame, &sent.content)?)?;
     }
-    let (mut action, new) = as_facts(frame, &mut ids, action, by, sent)?;
-    made.clone_from(&new);
+    as_facts(frame, ids, action, by, sent, made)?;
 
     // 2. The form of facts; 3. fences: each stops.
-    let targets = form::check(frame, &mut action, &new, birth)?;
+    let targets = form::check(frame, action, made, birth)?;
     if !birth {
         // Asked again of the facts themselves, for whatever the declaration
         // of the kind did not say.
         let touches = |f: &kernel::Fact| (f.entity.clone(), f.property.clone());
         let stated: Vec<_> = action.facts.iter().map(touches).collect();
-        fences::may_change(frame, &action, &stated)?;
+        fences::may_change(frame, action, &stated)?;
     }
     if !frame.example {
-        fences::check(frame, &action, by, &targets)?;
+        fences::check(frame, action, by, &targets)?;
     }
 
     // 4. Structure; 5. constraints: gathered. *Not yet:* 6. the proof of
@@ -219,8 +283,8 @@ fn check(frame: &Frame<'_>, by: &By, sent: &Sent, (warnings, made): Beside<'_>) 
             });
         }
     }
-    let mut reasons = structure::check(frame, &action, &targets, warnings)?;
-    constraints(frame, &action, &mut reasons, warnings)?;
+    let mut reasons = structure::check(frame, action, &targets, warnings)?;
+    constraints(frame, action, &mut reasons, warnings)?;
     if !reasons.is_empty() {
         return Err(Stop::Rejected(reasons));
     }
@@ -228,7 +292,7 @@ fn check(frame: &Frame<'_>, by: &By, sent: &Sent, (warnings, made): Beside<'_>) 
     // ordinary (CONCEPT-7).
     let mut zone = false;
     for f in action.facts.iter().filter(|f| f.property == TIME_ZONE) {
-        let periods = frame.types_over_time(&f.entity, Some(&action))?;
+        let periods = frame.types_over_time(&f.entity, Some(action))?;
         for (_, types) in periods {
             zone |= frame.is_a(&types, ORGANISATION)?;
         }
@@ -237,7 +301,7 @@ fn check(frame: &Frame<'_>, by: &By, sent: &Sent, (warnings, made): Beside<'_>) 
         let why = "the time zone cannot be corrected yet";
         return Err(Stop::Rejected(vec![misfit(TIME_ZONE, why)]));
     }
-    Ok((action, new))
+    Ok(())
 }
 
 /// What is no attempt at all (D-92).
@@ -261,8 +325,20 @@ fn may_enter(frame: &Frame<'_>, birth: bool, sent: &Sent) -> Checked<()> {
     Err(Stop::Door(why.to_owned()))
 }
 
-/// Frame (stage 1): who acts, and when it is recorded; no fact yet.
+/// Frame (stage 1): who acts, and when it is recorded; and facts sent as
+/// written, for they are facts already.
 fn head(frame: &Frame<'_>, ids: &mut Ids, sent: &Sent) -> Checked<Action> {
+    let mut facts = Vec::new();
+    let kind = match &sent.content {
+        Content::Facts(given) => {
+            written(frame, ids, given, &mut facts)?;
+            None
+        }
+        // One that is not installed is told apart from the frame.
+        Content::Call(call) => door_8::kind(frame.graph, &frame.set, &call.kind)?
+            .is_some()
+            .then(|| call.kind.clone()),
+    };
     Ok(Action {
         id: ids.fresh().map_err(fault)?,
         recorded: frame.recorded.as_str().to_owned(),
@@ -277,26 +353,38 @@ fn head(frame: &Frame<'_>, ids: &mut Ids, sent: &Sent) -> Checked<Action> {
         authority: sent.authority.clone(),
         task: None,
         request_key: sent.request_key.clone(),
-        kind: match &sent.content {
-            Content::Facts(_) => None,
-            Content::Call(call) => Some(call.kind.clone()),
-        },
+        // Compared only under a key (D-97, rule c).
+        sent: sent.request_key.is_some().then(|| sent.fingerprint()),
+        kind,
         attachments: sent.attachments.clone(),
-        facts: Vec::new(),
+        facts,
     })
 }
 
-/// What was sent, a call turned into facts.
+fn written(
+    frame: &Frame<'_>,
+    ids: &mut Ids,
+    given: &[Given],
+    facts: &mut Vec<kernel::Fact>,
+) -> Checked<()> {
+    for g in given {
+        facts.push(g.fact(ids.fresh().map_err(fault)?, &frame.recorded));
+    }
+    Ok(())
+}
+
+/// A call turned into facts, and what a birth records beside it.
 fn as_facts(
     frame: &Frame<'_>,
     ids: &mut Ids,
-    head: Action,
+    action: &mut Action,
     by: &By,
     sent: &Sent,
-) -> Checked<Passed> {
+    made: &mut Vec<(String, Id)>,
+) -> Checked<()> {
     let reason = sent.reason.as_deref().unwrap_or("").trim();
-    let (mut facts, new, given): (_, _, &[Given]) = match &sent.content {
-        Content::Facts(given) => (Vec::new(), Vec::new(), given),
+    match &sent.content {
+        Content::Facts(_) => {}
         Content::Call(call) => {
             let Some(kind) = door_8::kind(frame.graph, &frame.set, &call.kind)? else {
                 let by = Source::Code(Code::UnknownActionKind);
@@ -309,17 +397,14 @@ fn as_facts(
                 reason: !reason.is_empty(),
             };
             let x = expand(frame, ids, &kind, call, &who)?;
-            (x.facts, x.new, &[])
+            action.facts = x.facts;
+            *made = x.new;
         }
-    };
-    let beside: &[Given] = match by {
-        By::Birth { beside, .. } => beside,
-        _ => &[],
-    };
-    for g in given.iter().chain(beside) {
-        facts.push(g.fact(ids.fresh().map_err(fault)?, &frame.recorded));
     }
-    Ok((Action { facts, ..head }, new))
+    if let By::Birth { beside, .. } = by {
+        written(frame, ids, beside, &mut action.facts)?;
+    }
+    Ok(())
 }
 
 /// 5. Constraints: the evaluator reads every one, before and after (D-109).

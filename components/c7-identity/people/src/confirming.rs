@@ -463,7 +463,9 @@ impl People {
                 return Ok(done(answer, None, false));
             }
             // Whether it is recorded is not known: they stay closed.
-            Answer::Fault(Fault::RecordingUnknown) => return Ok(done(answer, None, false)),
+            Answer::Fault(Fault::RecordingUnknown) | Answer::KeyReused => {
+                return Ok(done(answer, None, false));
+            }
             // Not recorded: it never was, and an earlier link opens again.
             _ => {
                 self.stay(&ends)?;

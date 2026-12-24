@@ -10,6 +10,7 @@ mod device;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use device::Device;
 use doors_in::{Error, Opened, Shell, start};
@@ -266,7 +267,21 @@ fn a_person_is_recorded_and_read_through_the_doors() {
     assert_eq!(at(&answer, &part), "uniti-base/system/email");
     assert_eq!(at(&answer, &["reasons", "0", "entity", "new"]), "person");
     assert_eq!(at(&answer, &["reasons", "0", "entity", "place"]), "1");
-    let unknown = budi(other, email).replace("email", "e_mail");
+    assert!(answer.get("first").is_none());
+    // The same key again: the same rejection, said to be the first result;
+    // with other content, no result at all (D-97; F-38).
+    let (status, again) = post(to, RECORD, &budi(other, r#"{"number": "5"}"#));
+    let first = again.get("first") == Some(&Json::YesNo(true));
+    assert!(status == 200 && first, "{again:?}");
+    assert_eq!(again.get("reasons"), answer.get("reasons"));
+    for used in [key, other] {
+        let (status, answer) = post(to, RECORD, &budi(used, r#"{"number": "6"}"#));
+        assert_eq!((status, at(&answer, &["outcome"])), (409, "refused"));
+        assert_eq!(at(&answer, &["code"]), "key_reused");
+        assert_eq!(at(&answer, &["again"]), "after_change");
+    }
+    let next = "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c14";
+    let unknown = budi(next, email).replace("email", "e_mail");
     let (_, answer) = post(to, RECORD, &unknown);
     assert_eq!(at(&answer, &["reasons", "0", "part", "name"]), "e_mail");
 
@@ -980,12 +995,23 @@ fn hung_up(to: SocketAddr, path: &str, body: &str, cookie: &str) {
     std::thread::sleep(std::time::Duration::from_millis(120));
 }
 
+/// What is sent, under a request key of its own: the same one again would
+/// only tell its first result.
+fn anew(of: &str) -> String {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let (before, key) = of.split_once(r#""request_key": ""#).expect("a key");
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let key = &key["8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11".len()..];
+    format!(r#"{before}"request_key": "00000000-0000-4000-9000-{n:012x}{key}"#)
+}
+
 /// Sends what is rejected until recording is held back: how often it was
 /// rejected, whether a wait was asked in between, and what is told then.
 fn until_held(of: &Desk, wrong: &str) -> (usize, bool, Json) {
     let (mut rejected, mut slower) = (0, false);
     loop {
-        let (status, told) = of.say(RECORD, wrong);
+        assert!(rejected < 200, "never held back");
+        let (status, told) = of.say(RECORD, &anew(wrong));
         match (status, told.get("code").and_then(Json::as_text)) {
             (200, None) => rejected += 1,
             (429, Some("rate_limit")) => slower = true,
@@ -1082,9 +1108,15 @@ fn too_much_is_refused_and_told_how_long_to_wait() {
     // does not wait for the answer is counted too.
     let wrong = budi("8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11", r#"{"number": "5"}"#);
     let cookie = format!("uniti_{}={}", to.port(), sari.session);
-    (0..30).for_each(|_| hung_up(to, RECORD, &wrong, &format!("cookie: {cookie}\r\n")));
+    (0..30).for_each(|_| hung_up(to, RECORD, &anew(&wrong), &format!("cookie: {cookie}\r\n")));
+    // Told the first result again, nobody learns or records anything: only
+    // the first of these counts.
+    for n in 0..5 {
+        let (_, told) = sari.say(RECORD, &wrong);
+        assert_eq!(told.get("first").is_some(), n > 0, "{told:?}");
+    }
     let (rejected, slower, held) = until_held(&sari, &wrong);
-    assert_eq!((rejected, slower), (70, true));
+    assert_eq!((rejected, slower), (69, true));
     assert_eq!(at(&held, &["again"]), "after_wait");
     let wait: u64 = at(&held, &["wait"]).parse().expect("seconds");
     assert!((590..=601).contains(&wait), "{wait}");

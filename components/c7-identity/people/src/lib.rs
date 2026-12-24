@@ -464,6 +464,10 @@ impl People {
             Answer::Fault(Fault::RecordingUnknown) => Err(Refused::Unknown(
                 "identity: not known if registering was recorded",
             )),
+            // Never so by itself: what became of the key is not touched.
+            Answer::KeyReused => Err(Refused::Unknown(
+                "identity: the key of a registering was used for something else",
+            )),
             // Not recorded this time: the person may begin again.
             Answer::Fault(_) | Answer::NotTried | Answer::Door(_) => {
                 if !again {
