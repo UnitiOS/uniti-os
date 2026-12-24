@@ -7,6 +7,7 @@ use std::fs;
 use std::path::Path;
 
 use kernel_form::{Action, Fact, FactKind, Ground, Id, KernelError, Rejected, Time, Value, Why};
+use kernel_journal::Journal;
 use kernel_values::Values;
 use shared::json::Json;
 
@@ -263,6 +264,56 @@ fn a_value_store_lost_or_older_frees_no_key() {
     }
     let mut k = Kernel::open(&dir).unwrap();
     assert_eq!(k.reject(&rejected(6)), Ok(6));
+}
+
+/// A break where opening does not look, met while the keys are taken: it
+/// closes writing, is noted, and stops no reading.
+#[test]
+fn a_break_met_while_the_keys_are_taken_closes_writing_alone() {
+    let dir = folder("rejected-lost-broken");
+    let mut k = born(&dir);
+    k.add(0, &[action(1)]).unwrap();
+    drop(k);
+    let at = dir.join("rejections");
+    // Each record in a segment of its own, so that the first is closed.
+    let mut j = Journal::<Rejected>::open_with_limit(&at, 0, 1).unwrap();
+    for n in 2..6 {
+        j.append(&[rejected(n)]).unwrap();
+    }
+    drop(j);
+    let first = at.join("000000000001.journal");
+    let text = fs::read_to_string(&first).unwrap();
+    fs::write(&first, text.replacen("\"41\"", "\"40\"", 1)).unwrap();
+    for _ in 0..2 {
+        let k = Kernel::open(&dir).unwrap();
+        assert!(closed_by_the_rejections(&k), "{:?}", k.closed());
+        assert_eq!(k.changes(1, 9).unwrap().len(), 1);
+        drop(k);
+        assert!(dir.join("chain-broken").exists());
+    }
+    fs::write(&first, text).unwrap();
+    let mut k = Kernel::open(&dir).unwrap();
+    assert!(k.closed().is_none(), "{:?}", k.closed());
+    let mut again = rejected(3);
+    again.tried.id = id(7400);
+    assert!(matches!(k.reject(&again), Err(AddError::Refused(_))));
+}
+
+#[test]
+fn of_two_records_of_one_key_the_first_is_its_result() {
+    let dir = folder("rejected-twice");
+    drop(born(&dir));
+    let mut second = rejected(1);
+    second.tried.id = id(7500);
+    let mut j = Journal::<Rejected>::open(&dir.join("rejections"), 0).unwrap();
+    for of in [rejected(1), second] {
+        j.append(&[of]).unwrap();
+    }
+    drop(j);
+    assert!(Kernel::open(&dir).unwrap().closed().is_none());
+    let v = Values::open(&dir.join("rejected.sqlite")).unwrap();
+    let key = format!("key/{}/k1", id(1));
+    assert_eq!(v.position_of(&key).unwrap(), Some(1));
 }
 
 #[test]
