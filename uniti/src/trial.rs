@@ -156,6 +156,12 @@ pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let address = format!("http://localhost:{port}");
 
+    // Where the program broke off, and never the words of it, which may hold a
+    // value (D-230).
+    std::panic::set_hook(Box::new(|broken| match broken.location() {
+        Some(at) => eprintln!("uniti: broken off at {}, line {}", at.file(), at.line()),
+        None => eprintln!("uniti: broken off"),
+    }));
     // Never into a folder that holds something else.
     let at = folder.join(KERNEL);
     let again = at.is_dir();
@@ -200,12 +206,6 @@ pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         );
     }
     eprintln!("uniti: open {link}");
-    // Where the program broke off, and never the words of it, which may hold a
-    // value (D-230).
-    std::panic::set_hook(Box::new(|broken| match broken.location() {
-        Some(at) => eprintln!("uniti: broken off at {}, line {}", at.file(), at.line()),
-        None => eprintln!("uniti: broken off"),
-    }));
     let again = Trial {
         folder,
         address: &address,

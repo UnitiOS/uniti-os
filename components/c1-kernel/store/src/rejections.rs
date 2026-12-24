@@ -48,6 +48,11 @@ fn of_these(b: Broken) -> Broken {
     }
 }
 
+/// Whether a break told lies there.
+pub(crate) fn of_the_rejections(b: &Broken) -> bool {
+    b.segment.starts_with(&format!("{REJECTIONS}/"))
+}
+
 fn of_reading(f: Fault) -> Error {
     match f {
         Fault::Broken(b) => Error::Broken(of_these(b)),
@@ -74,6 +79,13 @@ impl Rejections {
             kernel_files::sync_dir(folder)?;
         }
         Ok(Rejections { journal, values })
+    }
+
+    /// As told before by [`Rejections::broken`], or by a reading.
+    pub fn distrust(&mut self, told: Broken) {
+        let segment = told.segment.trim_start_matches(&format!("{REJECTIONS}/"));
+        let segment = segment.to_owned();
+        self.journal.distrust(Broken { segment, ..told });
     }
 
     pub fn broken(&self) -> Option<Broken> {
