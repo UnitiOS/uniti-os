@@ -1413,7 +1413,8 @@ fn what_a_fault_leaves_is_opened_again_by_itself() {
     // there is room.
     faults.full.store(true, SeqCst);
     faults.stuck.store(true, SeqCst);
-    for _ in 0..30 {
+    // Past the pause it has come to, of four seconds.
+    for _ in 0..50 {
         assert_eq!(page().0, 200);
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
