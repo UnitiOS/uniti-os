@@ -20,13 +20,17 @@
 //! its name, its reason, its confidence level, and its basis of authority
 //! (F-31) — are kept there too, under `<action>/name`, `<action>/reason`,
 //! and so on, the record saying only that it has them: `"name": true`. So a fingerprint is never computed over a plain personal value
-//! (D-42), and a value can be destroyed with the chain left whole (D-55).
+//! (D-42), and a value can be destroyed with the chain left whole (D-55). So
+//! is **the fingerprint of what the writer sent**, `"sent": true` (F-38).
+//!
+//! The journal of rejections has records of the same form, with `rejection`
+//! in the place of `action` (`rejected.rs`; F-58).
 //!
 //! The parts of an action and of a fact are written by their names in the
 //! form (D-43); a part that is not there is left out; nothing else is
 //! allowed, so a record is read back exactly or refused.
 
-use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, WORDS};
+use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, Value, WORDS};
 use shared::canonical::canonical;
 use shared::json::Json;
 
@@ -46,29 +50,69 @@ pub fn word_key(action: &Id, word: &str) -> String {
 
 /// Which of its own words an action has in the value store, each in its
 /// place in [`WORDS`].
-pub type Has = [bool; WORDS.len()];
+pub(crate) type Has = [bool; WORDS.len()];
 
-/// A record, as read back from the journal: the action without its values
+/// What the records of a journal hold: actions, in the kernel's journal; in
+/// that of the rejections, actions rejected (F-58).
+pub trait Content: Sized {
+    /// Its key in the record.
+    const KEY: &'static str;
+    /// Without its values and words: which it has is said, never what.
+    fn write(&self) -> Json;
+    /// Each word it has is read back as an empty text.
+    fn read(json: &Json) -> Result<Self, Refusal>;
+}
+
+impl Content for Action {
+    const KEY: &'static str = "action";
+
+    fn write(&self) -> Json {
+        write_action(self, Facts::Recorded)
+    }
+
+    fn read(json: &Json) -> Result<Action, Refusal> {
+        let (action, has) = read_action(json, Facts::Recorded)?;
+        Ok(marked(action, has))
+    }
+}
+
+/// How the facts of an action are written.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Facts {
+    /// Their kind tells whether each has a value (FACT-2).
+    Recorded,
+    /// Tried, they may break that rule too: each says whether it has one.
+    Tried,
+    /// Left out: a frame.
+    None,
+}
+
+/// A record, as read back from the journal: its content without the values
 /// and words, which the value store holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Record {
+pub struct Record<C = Action> {
     pub position: u64,
     pub previous: Option<String>,
-    /// The positions of the first and the last action of its group.
+    /// The positions of the first and the last record of its group.
     pub group: (u64, u64),
-    /// The action; its own words and every fact's `value` are `None`.
-    pub action: Action,
-    pub has: Has,
+    /// An action's own words are each `Some` empty text where it has them;
+    /// every fact's `value` is `None`.
+    pub content: C,
 }
 
 /// The line of a record, without its line feed.
-pub fn write(position: u64, previous: Option<&str>, group: (u64, u64), action: &Action) -> Vec<u8> {
+pub fn write<C: Content>(
+    position: u64,
+    previous: Option<&str>,
+    group: (u64, u64),
+    content: &C,
+) -> Vec<u8> {
     let span = vec![
         ("first".to_owned(), text(&group.0.to_string())),
         ("last".to_owned(), text(&group.1.to_string())),
     ];
     let mut o = vec![
-        ("action".to_owned(), write_action(action, true)),
+        (C::KEY.to_owned(), content.write()),
         ("format".to_owned(), text(FORMAT)),
         ("group".to_owned(), Json::Object(span)),
         ("position".to_owned(), text(&position.to_string())),
@@ -79,11 +123,11 @@ pub fn write(position: u64, previous: Option<&str>, group: (u64, u64), action: &
     canonical(&Json::Object(o))
 }
 
-fn text(s: &str) -> Json {
+pub(crate) fn text(s: &str) -> Json {
     Json::Text(s.to_owned())
 }
 
-fn put(o: &mut Vec<(String, Json)>, key: &str, value: Option<&str>) {
+pub(crate) fn put(o: &mut Vec<(String, Json)>, key: &str, value: Option<&str>) {
     if let Some(v) = value {
         o.push((key.to_owned(), text(v)));
     }
@@ -93,22 +137,22 @@ fn put(o: &mut Vec<(String, Json)>, key: &str, value: Option<&str>) {
 /// it, its provenance: the canonical writing of `action` in a record, with
 /// an empty list of facts.
 pub fn write_frame(a: &Action) -> Vec<u8> {
-    canonical(&write_action(a, false))
+    canonical(&write_action(a, Facts::None))
 }
 
 /// An action alone read back: the action, with no fact, and which of its
 /// own words are in the value store.
-pub fn read_frame(bytes: &[u8]) -> Result<(Action, Has), Refusal> {
+pub fn read_frame(bytes: &[u8]) -> Result<Action, Refusal> {
     let text = std::str::from_utf8(bytes).map_err(|_| "a frame is UTF-8")?;
     let json = shared::json::read(text).map_err(|_| "a frame is strict JSON")?;
-    read_action(&json)
+    let (action, has) = read_action(&json, Facts::None)?;
+    Ok(marked(action, has))
 }
 
-fn write_action(a: &Action, facts: bool) -> Json {
-    let facts = if facts {
-        a.facts.iter().map(write_fact).collect()
-    } else {
-        Vec::new()
+pub(crate) fn write_action(a: &Action, facts: Facts) -> Json {
+    let facts = match facts {
+        Facts::None => Vec::new(),
+        how => a.facts.iter().map(|f| write_fact(f, how)).collect(),
     };
     let mut o = vec![
         ("id".to_owned(), text(a.id.as_str())),
@@ -139,7 +183,7 @@ fn write_action(a: &Action, facts: bool) -> Json {
     Json::Object(o)
 }
 
-fn write_fact(f: &Fact) -> Json {
+fn write_fact(f: &Fact, how: Facts) -> Json {
     let kind = f.kind.name();
     let mut o = vec![
         ("id".to_owned(), text(f.id.as_str())),
@@ -150,6 +194,9 @@ fn write_fact(f: &Fact) -> Json {
         ("version".to_owned(), text(&f.version)),
     ];
     put(&mut o, "target", f.target.as_ref().map(Id::as_str));
+    if how == Facts::Tried && f.value.is_some() {
+        o.push(("value".to_owned(), Json::YesNo(true)));
+    }
     Json::Object(o)
 }
 
@@ -157,24 +204,24 @@ fn write_fact(f: &Fact) -> Json {
 pub type Refusal = &'static str;
 
 /// The keys of one object, each taken once; any key left over refuses it.
-struct Obj<'a> {
+pub(crate) struct Obj<'a> {
     parts: &'a [(String, Json)],
     taken: usize,
 }
 
 impl<'a> Obj<'a> {
-    fn new(json: &'a Json) -> Result<Obj<'a>, Refusal> {
+    pub fn new(json: &'a Json) -> Result<Obj<'a>, Refusal> {
         let parts = json.as_object().ok_or("an object is expected")?;
         Ok(Obj { parts, taken: 0 })
     }
 
-    fn get(&mut self, key: &str) -> Option<&'a Json> {
+    pub fn get(&mut self, key: &str) -> Option<&'a Json> {
         let v = self.parts.iter().find(|(k, _)| k == key).map(|(_, v)| v);
         self.taken += usize::from(v.is_some());
         v
     }
 
-    fn text(&mut self, key: &str) -> Result<Option<String>, Refusal> {
+    pub fn text(&mut self, key: &str) -> Result<Option<String>, Refusal> {
         match self.get(key) {
             None => Ok(None),
             Some(Json::Text(t)) => Ok(Some(t.clone())),
@@ -182,11 +229,11 @@ impl<'a> Obj<'a> {
         }
     }
 
-    fn need(&mut self, key: &str) -> Result<String, Refusal> {
+    pub fn need(&mut self, key: &str) -> Result<String, Refusal> {
         self.text(key)?.ok_or("a required part is missing")
     }
 
-    fn id(&mut self, key: &str) -> Result<Option<Id>, Refusal> {
+    pub fn id(&mut self, key: &str) -> Result<Option<Id>, Refusal> {
         self.text(key)?
             .map(|t| Id::parse(&t).ok_or("an identifier is a UUID"))
             .transpose()
@@ -196,7 +243,7 @@ impl<'a> Obj<'a> {
         self.id(key)?.ok_or("a required identifier is missing")
     }
 
-    fn flag(&mut self, key: &str) -> Result<bool, Refusal> {
+    pub fn flag(&mut self, key: &str) -> Result<bool, Refusal> {
         match self.get(key) {
             None => Ok(false),
             Some(Json::YesNo(true)) => Ok(true),
@@ -204,7 +251,7 @@ impl<'a> Obj<'a> {
         }
     }
 
-    fn done(self) -> Result<(), Refusal> {
+    pub fn done(self) -> Result<(), Refusal> {
         if self.taken == self.parts.len() {
             Ok(())
         } else {
@@ -214,7 +261,7 @@ impl<'a> Obj<'a> {
 }
 
 /// A number written as text: digits, no sign, no leading zero.
-fn count(t: &str) -> Result<u64, Refusal> {
+pub(crate) fn count(t: &str) -> Result<u64, Refusal> {
     let ok = !t.is_empty()
         && t.bytes().all(|b| b.is_ascii_digit())
         && !(t.len() > 1 && t.starts_with('0'));
@@ -224,7 +271,7 @@ fn count(t: &str) -> Result<u64, Refusal> {
 }
 
 /// Reads a line, without its line feed, back into a record.
-pub fn read(line: &[u8]) -> Result<Record, Refusal> {
+pub fn read<C: Content>(line: &[u8]) -> Result<Record<C>, Refusal> {
     let text = std::str::from_utf8(line).map_err(|_| "a record is UTF-8")?;
     let json = shared::json::read(text).map_err(|_| "a record is strict JSON")?;
     let mut o = Obj::new(&json)?;
@@ -242,7 +289,7 @@ pub fn read(line: &[u8]) -> Result<Record, Refusal> {
         None => return Err("the group is missing"),
     };
     let previous = o.text("previous")?;
-    let (action, has) = read_action(o.get("action").ok_or("the action is missing")?)?;
+    let content = C::read(o.get(C::KEY).ok_or("what it records is missing")?)?;
     o.done()?;
     if position == 0 || !(group.0 <= position && position <= group.1) {
         return Err("positions start at 1, inside their group");
@@ -251,37 +298,33 @@ pub fn read(line: &[u8]) -> Result<Record, Refusal> {
         position,
         previous,
         group,
-        action,
-        has,
+        content,
     };
     // Only the canonical writing is a record: read back, it is written the same.
-    let again = write_record(&record);
+    let link = record.previous.as_deref();
+    let again = write(position, link, group, &record.content);
     if again != line {
         return Err("a record is written in its one writing");
     }
     Ok(record)
 }
 
-fn write_record(r: &Record) -> Vec<u8> {
-    let a = marked(r.action.clone(), r.has);
-    write(r.position, r.previous.as_deref(), r.group, &a)
-}
-
 /// An action whose own words are in the value store, each it has held as an
 /// empty text: written as a record or a frame, it says which it has.
-pub fn marked(mut action: Action, has: Has) -> Action {
+pub(crate) fn marked(mut action: Action, has: Has) -> Action {
     for (word, has) in action.words_mut().into_iter().zip(has) {
         *word = has.then(String::new);
     }
     action
 }
 
-fn read_action(json: &Json) -> Result<(Action, Has), Refusal> {
+pub(crate) fn read_action(json: &Json, facts: Facts) -> Result<(Action, Has), Refusal> {
     let mut o = Obj::new(json)?;
-    let facts = match o.get("facts") {
-        Some(Json::List(fs)) => fs.iter().map(read_fact).collect::<Result<Vec<_>, _>>()?,
-        _ => return Err("the facts are a list"),
+    let Some(Json::List(all)) = o.get("facts") else {
+        return Err("the facts are a list");
     };
+    let read = all.iter().map(|f| read_fact(f, facts));
+    let facts = read.collect::<Result<Vec<_>, _>>()?;
     let attachments = match o.get("attachments") {
         None => Vec::new(),
         Some(Json::List(fs)) => fs
@@ -308,6 +351,7 @@ fn read_action(json: &Json) -> Result<(Action, Has), Refusal> {
         authority: None,
         task: o.id("task")?,
         request_key: o.text("request_key")?,
+        sent: None,
         kind: o.text("kind")?,
         attachments,
         facts,
@@ -320,14 +364,21 @@ fn read_action(json: &Json) -> Result<(Action, Has), Refusal> {
     Ok((action, has))
 }
 
-fn read_fact(json: &Json) -> Result<Fact, Refusal> {
+/// The value a fact tried has, where it is written that it has one: which, the
+/// value store says.
+pub(crate) const A_VALUE: Value = Value::YesNo(true);
+
+fn read_fact(json: &Json, how: Facts) -> Result<Fact, Refusal> {
     let mut o = Obj::new(json)?;
     let kind = FactKind::named(&o.need("kind")?).ok_or("a fact kind is one of six")?;
     let fact = Fact {
         id: o.need_id("id")?,
         entity: o.need_id("entity")?,
         property: o.need("property")?,
-        value: None,
+        value: match how {
+            Facts::Tried if o.flag("value")? => Some(A_VALUE),
+            _ => None,
+        },
         valid: Time::parse(&o.need("valid")?).ok_or("a valid time is a date or an instant")?,
         kind,
         target: o.id("target")?,

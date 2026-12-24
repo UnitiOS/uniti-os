@@ -185,6 +185,30 @@ impl Values {
         Ok(kept.flatten())
     }
 
+    /// The position of the action that wrote a key, destroyed or not.
+    pub fn position_of(&self, key: &str) -> Result<Option<u64>, Error> {
+        let find = "SELECT position FROM held_key WHERE key = ?1";
+        let found: Option<i64> = self
+            .db
+            .prepare(find)?
+            .query_row(params![key], |row| row.get(0))
+            .optional()?;
+        Ok(found.and_then(|p| u64::try_from(p).ok()))
+    }
+
+    /// The key that ends in `ending`, if any, that the action wrote which
+    /// wrote the value under `key`.
+    pub fn beside(&self, key: &str, ending: &str) -> Result<Option<String>, Error> {
+        self.db
+            .prepare(
+                "SELECT b.key FROM held_key a JOIN held_key b ON b.position = a.position
+                 WHERE a.key = ?1 AND a.row IS NOT NULL
+                 AND substr(b.key, -length(?2)) = ?2",
+            )?
+            .query_row(params![key, ending], |row| row.get(0))
+            .optional()
+    }
+
     /// Destroys the values under `keys`, redacted by the action at `by`, for
     /// good (D-55). Asked again, it does nothing more; stopped half way, it
     /// is asked again. *Stated openly:* how long a value was can still be

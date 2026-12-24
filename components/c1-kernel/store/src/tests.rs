@@ -60,6 +60,7 @@ pub(crate) fn action(n: u64) -> Action {
         authority: None,
         task: None,
         request_key: None,
+        sent: None,
         kind: Some("alex/rental/record_rental".into()),
         attachments: Vec::new(),
         facts: vec![

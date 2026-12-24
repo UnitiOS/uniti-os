@@ -201,13 +201,12 @@ impl Kernel {
             position,
             key: "the action's frame".to_owned(),
         };
-        let frame = self
+        let mut a = self
             .index
             .frame(position)
             .map_err(Error::Index)?
             .ok_or_else(missing)?;
-        let mut a = frame.action;
-        self.put_words_back(position, &mut a, frame.has)?;
+        self.put_words_back(position, &mut a)?;
         Ok(a)
     }
 

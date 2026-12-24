@@ -234,15 +234,11 @@ fn one_recorded_before_the_crash_is_not_recorded_again() {
     };
     let mut phone = Device::new(1, HERE);
     let of = t.waiting(&mut phone, KEY);
-    // As a crash leaves it: recorded, and not yet kept as recorded.
-    let mut laptop = Device::new(2, HERE);
-    let second = t.waiting(&mut laptop, KEY);
-    t.people.logins.wait(&of).expect("kept");
     let (people, mut with) = t.with();
-    people
-        .carry_out(&mut with, &second, false)
-        .expect("recorded");
+    people.carry_out(&mut with, &of, false).expect("recorded");
     assert_eq!(t.last(), 2);
+    // As a crash leaves it: recorded, and not yet kept as recorded.
+    t.people.logins.wait(&of).expect("kept");
     let (people, mut with) = t.with();
     people.catch_up(&mut with).expect("caught up");
     assert_eq!(t.last(), 2, "under the same key: the first result");

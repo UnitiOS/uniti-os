@@ -104,6 +104,7 @@ impl Book {
             authority: None,
             task: None,
             request_key: None,
+            sent: None,
             kind: None,
             attachments: vec![],
             facts,

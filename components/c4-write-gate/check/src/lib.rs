@@ -5,7 +5,8 @@
 //! Specification (v1.0.6): `specification/spec/3-components/c4-write-gate.md`,
 //! "Checking one action" (D-93), "Rejections, answers, and doors" (D-98);
 //! `c2-model-store/12-module-text-format.md`, "From a call to facts" (D-159);
-//! the approved findings F-13, F-18, F-22, F-26, F-27, F-28, F-32, and F-56
+//! the approved findings F-13, F-18, F-22, F-26, F-27, F-28, F-32, F-38,
+//! F-56, and F-58
 //! (`docs/findings.md`).
 //!
 //! | Stage | Here | If it fails |
@@ -17,10 +18,12 @@
 //! | 5. Constraints | The evaluator's door 3 | Gathered |
 //! | 6. Proof of approval | `gate` | Gathered |
 //!
-//! **Not yet, in slice 1 of stage 1:** a record of what was rejected, and so
-//! the first result of a key that was; what the writer sent compared with
-//! what its key first sent (`key_reused`, F-38); agents, approvals,
-//! proposals; redaction; the correction of the time zone; merging.
+//! **Every action rejected is kept** (`record`; CALC-42, F-58): the first
+//! result of its request key as much as one recorded is. The same key with
+//! other content is refused at the door (F-38).
+//!
+//! **Not yet:** agents, approvals, proposals; redaction; the correction of the
+//! time zone; merging.
 
 mod answer;
 mod call;
@@ -28,12 +31,13 @@ mod fences;
 mod form;
 mod gate;
 mod ids;
+mod record;
 mod sent;
 mod state;
 mod structure;
 
 pub use answer::{
-    Again, Answer, Code, Fault, NotComputable, Reason, Recorded, Rejection, Source, Warning,
+    Again, Answer, Code, Fault, NotComputable, Place, Reason, Recorded, Rejection, Source, Warning,
 };
 pub use fences::{CONFIRMED, FOUND};
 pub use gate::{After, by_key, identifier, submit};

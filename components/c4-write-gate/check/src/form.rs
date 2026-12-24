@@ -12,7 +12,7 @@ use crate::answer::{Checked, Reason, Source, Stop};
 use crate::state::{Frame, TYPE, concept, written};
 
 fn broken(rule: &'static str, why: impl Into<String>) -> Reason {
-    Reason::new(Source::Rule(rule), 2, why)
+    Reason::new(Source::Rule(rule.to_owned()), 2, why)
 }
 
 /// Checks the facts, and fills in the version each uses. Gives the facts the

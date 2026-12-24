@@ -8,7 +8,7 @@
 //! and listed in `component.toml` (D-324, D-394).
 
 pub use write_gate_check::{
-    Again, Answer, Code, Fault, NotComputable, Reason, Recorded, Rejection, Source, Warning,
+    Again, Answer, Code, Fault, NotComputable, Place, Reason, Recorded, Rejection, Source, Warning,
 };
 
 /// **Door 1 — submit**: one or several actions, each with its request key →
@@ -51,9 +51,8 @@ pub mod door_1 {
     }
 }
 
-/// **Door 2 — the result by request key** (D-28, D-97): `None` for a key
-/// never used, or — *until rejections are kept* — one whose action was
-/// rejected.
+/// **Door 2 — the result by request key** (D-28, D-97), recorded or rejected;
+/// `None` for a key never used.
 pub mod door_2 {
     use kernel::{Id, Kernel};
 

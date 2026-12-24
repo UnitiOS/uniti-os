@@ -39,12 +39,13 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
 use kernel_form::Action;
 use shared::canonical::sha256;
 
-use crate::record::{self, Record};
+use crate::record::{self, Content, Record};
 
 /// A segment is closed once it holds this many bytes (F-2): reading a full
 /// open segment on start takes about a second (F-15).
@@ -109,9 +110,10 @@ impl Last {
     }
 }
 
-/// One organisation's journal.
+/// One organisation's journal: of its actions, or of those rejected.
 #[derive(Debug)]
-pub struct Journal {
+pub struct Journal<C = Action> {
+    content: PhantomData<C>,
     dir: PathBuf,
     limit: u64,
     /// The first position of every segment, in order.
@@ -195,8 +197,8 @@ fn lines(bytes: &[u8]) -> Vec<(&[u8], usize)> {
 
 /// A record read on its own, not followed from the one before it: the place
 /// a reading starts from.
-fn alone(line: &[u8]) -> Result<Last, String> {
-    let r = record::read(line).map_err(str::to_owned)?;
+fn alone<C: Content>(line: &[u8]) -> Result<Last, String> {
+    let r = record::read::<C>(line).map_err(str::to_owned)?;
     Ok(Last {
         position: r.position,
         fingerprint: sha256(line),
@@ -205,7 +207,7 @@ fn alone(line: &[u8]) -> Result<Last, String> {
 }
 
 /// The chain as it is followed: each record checked against the last.
-fn follow(last: Option<&Last>, line: &[u8]) -> Result<(Record, Last), String> {
+fn follow<C: Content>(last: Option<&Last>, line: &[u8]) -> Result<(Record<C>, Last), String> {
     let r = record::read(line).map_err(str::to_owned)?;
     let (want, link) = match last {
         None => (1, None),
@@ -232,16 +234,16 @@ fn follow(last: Option<&Last>, line: &[u8]) -> Result<(Record, Last), String> {
     Ok((r, next))
 }
 
-impl Journal {
+impl<C: Content> Journal<C> {
     /// Opens the journal in `dir`, made if it is not there. `known` is the
     /// last position the caller knows was confirmed, 0 if none: a journal
     /// that ends before it is broken.
-    pub fn open(dir: &Path, known: u64) -> io::Result<Journal> {
+    pub fn open(dir: &Path, known: u64) -> io::Result<Journal<C>> {
         Journal::open_with_limit(dir, known, SEGMENT_LIMIT)
     }
 
     /// As [`Journal::open`], with another limit of a segment (for tests).
-    pub fn open_with_limit(dir: &Path, known: u64, limit: u64) -> io::Result<Journal> {
+    pub fn open_with_limit(dir: &Path, known: u64, limit: u64) -> io::Result<Journal<C>> {
         fs::create_dir_all(dir)?;
         let mut segments = Vec::new();
         for entry in fs::read_dir(dir)? {
@@ -255,6 +257,7 @@ impl Journal {
         }
         segments.sort_unstable();
         let mut j = Journal {
+            content: PhantomData,
             dir: dir.to_owned(),
             limit,
             segments,
@@ -321,7 +324,7 @@ impl Journal {
         let mut confirmed = (0, last.clone());
         let mut group_at = 0;
         for (n, (line, end)) in lines(&bytes).into_iter().enumerate() {
-            match follow(last.as_ref(), line) {
+            match follow::<C>(last.as_ref(), line) {
                 Ok((_, l)) => {
                     if l.closes() {
                         group_at = confirmed.0;
@@ -369,8 +372,8 @@ impl Journal {
         let (Some(head), Some(tail)) = ends().map_err(|e| reading(first, e))? else {
             return Err(fault(1, "a closed segment ends with a whole record"));
         };
-        follow(before, &head).map_err(|why| fault(1, &why))?;
-        let last = alone(&tail).map_err(|why| fault(0, &why))?;
+        follow::<C>(before, &head).map_err(|why| fault(1, &why))?;
+        let last = alone::<C>(&tail).map_err(|why| fault(0, &why))?;
         if !last.closes() || last.position < first {
             return Err(fault(0, "a closed segment ends with a group closed"));
         }
@@ -388,10 +391,10 @@ impl Journal {
         self.broken.as_ref()
     }
 
-    /// Stores a group of actions after the last record, durably: they take
+    /// Stores a group of actions, or of those rejected, after the last record, durably: they take
     /// the positions `last + 1`, `last + 2`, …; all or nothing. Refused when
     /// the chain is broken, or after a write whose outcome is not known.
-    pub fn append(&mut self, actions: &[Action]) -> Result<(), Failed> {
+    pub fn append(&mut self, actions: &[C]) -> Result<(), Failed> {
         if self.broken.is_some() || self.failed {
             let why = io::Error::other("the journal refuses writing");
             return Err(Failed::NotStored(why));
@@ -488,7 +491,7 @@ impl Journal {
 
     /// Reads every record from the first, checking the whole chain, and
     /// gives each to `each` in order of position.
-    pub fn scan(&self, mut each: impl FnMut(Record)) -> Result<(), Fault> {
+    pub fn scan(&self, mut each: impl FnMut(Record<C>)) -> Result<(), Fault> {
         self.read_from(1, |r| {
             each(r);
             true
@@ -502,7 +505,11 @@ impl Journal {
     /// proves it; what lies earlier is checked on opening and by
     /// [`Journal::scan`]. A chain broken is reported once the records before
     /// the break are given.
-    pub fn read_from(&self, from: u64, mut each: impl FnMut(Record) -> bool) -> Result<(), Fault> {
+    pub fn read_from(
+        &self,
+        from: u64,
+        mut each: impl FnMut(Record<C>) -> bool,
+    ) -> Result<(), Fault> {
         let end = self.last();
         let from = from.max(1);
         let start = self.segments.partition_point(|&first| first <= from);
@@ -512,7 +519,7 @@ impl Journal {
             None => None,
         };
         // Read, and not yet proved by what follows it.
-        let mut waiting: Option<Record> = None;
+        let mut waiting: Option<Record<C>> = None;
         for (i, &first) in self.segments.iter().enumerate().skip(start) {
             if first > end {
                 break;
@@ -525,7 +532,7 @@ impl Journal {
             let mut file = File::open(self.path(first)).map_err(unread)?;
             // Within the first segment, straight to the record before `from`.
             let at = if i == start && from > first {
-                place_before(&mut file, from - 1).map_err(unread)?
+                place_before::<C>(&mut file, from - 1).map_err(unread)?
             } else {
                 0
             };
@@ -547,7 +554,7 @@ impl Journal {
                 };
                 if jumped {
                     jumped = false;
-                    last = Some(alone(&line).map_err(|why| fault(&why))?);
+                    last = Some(alone::<C>(&line).map_err(|why| fault(&why))?);
                     continue;
                 }
                 let (r, l) = follow(last.as_ref(), &line).map_err(|why| fault(&why))?;
@@ -593,7 +600,7 @@ impl Journal {
     /// what cannot be read is passed over. Never the truth — it tells, past
     /// a break, what is better withheld. Gives how far the segments seem to
     /// reach, the lines that cannot be read counted.
-    pub fn readable(&self, mut each: impl FnMut(Record)) -> u64 {
+    pub fn readable(&self, mut each: impl FnMut(Record<C>)) -> u64 {
         let mut reach = 0;
         for &first in &self.segments {
             let bytes = fs::read(self.path(first)).unwrap_or_default();
@@ -622,7 +629,7 @@ impl Journal {
         let tail = File::open(self.path(first)).and_then(|mut file| last_line(&mut file));
         tail.map_err(|e| reading(first, e))?
             .ok_or_else(|| "a closed segment ends with a whole record".to_owned())
-            .and_then(|line| alone(&line))
+            .and_then(|line| alone::<C>(&line))
             .map_err(|why| Fault::Broken(broken(first, 0, &why)))
     }
 }
@@ -630,7 +637,7 @@ impl Journal {
 /// Where the line of position `position`, or one before it, starts in a
 /// segment: halved until little is left to read. A line that cannot be read
 /// gives 0, the segment's start, so that reading meets the damage itself.
-fn place_before(file: &mut File, position: u64) -> io::Result<u64> {
+fn place_before<C: Content>(file: &mut File, position: u64) -> io::Result<u64> {
     const LEFT: u64 = 64 * 1024;
     let mut low = 0;
     let mut high = file.metadata()?.len();
@@ -651,7 +658,7 @@ fn place_before(file: &mut File, position: u64) -> io::Result<u64> {
             high = middle;
             continue;
         }
-        match record::read(&line) {
+        match record::read::<C>(&line) {
             Ok(r) if r.position <= position => low = start,
             Ok(_) => high = middle,
             Err(_) => return Ok(0),

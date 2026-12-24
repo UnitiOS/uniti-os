@@ -67,6 +67,12 @@ pub mod door_1 {
         kernel.0.add(follows, actions)
     }
 
+    /// The fingerprint of what the writer of an action sent (F-38); `None`
+    /// where none is kept, or it was destroyed with a value.
+    pub fn sent(kernel: &Kernel, action: &Id) -> Result<Option<String>, Error> {
+        kernel.0.sent(action)
+    }
+
     /// The action of `actor` that holds the request key `key`: its position,
     /// its identifier, and when it was recorded, in seconds.
     pub fn by_request_key(
@@ -239,6 +245,33 @@ pub mod door_7 {
     /// The files no action names, past their waiting time at `now`.
     pub fn remove_orphans(kernel: &mut Kernel, now: i64) -> Result<Vec<Fingerprint>, Error> {
         kernel.0.remove_orphans(now)
+    }
+}
+
+/// **Door 8 — rejections** (D-98, D-153; F-58): an action rejected, kept
+/// with every reason, apart from the facts and never read with them
+/// (CALC-42, CALC-43); found again by its actor and request key (D-97).
+/// Called by the write gate (C4). *Not yet:* reading them for a person, by
+/// the read gate (C12; stage 3).
+pub mod door_8 {
+    pub use crate::door_1::AddError;
+    pub use kernel_form::{Ground, Rejected, Why};
+
+    use crate::{Error, Id, Kernel};
+
+    /// Keeps one; its position in their own sequence. The first result of a
+    /// request key stands: one used already is refused.
+    pub fn keep(kernel: &mut Kernel, rejected: &Rejected) -> Result<u64, AddError> {
+        kernel.0.reject(rejected)
+    }
+
+    /// What `actor` sent under the request key `key`, if it was rejected.
+    pub fn by_request_key(
+        kernel: &Kernel,
+        actor: &Id,
+        key: &str,
+    ) -> Result<Option<(u64, Rejected)>, Error> {
+        kernel.0.rejected_by_key(actor, key)
     }
 }
 

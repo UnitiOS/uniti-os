@@ -40,6 +40,10 @@ door = 7
 name = "Attachments"
 
 [[offers]]
+door = 8
+name = "Rejections"
+
+[[offers]]
 door = 9
 name = "Managing kernels"
 
@@ -64,11 +68,13 @@ name = "The kernel's state"
 [reach]
 files = [
     "the organisation's folder: the journal's segments (journal/)",
+    "the organisation's folder: the journal of the rejections (rejections/)",
     "the organisation's folder: the attachment store (attachments/)",
     "the organisation's folder: the lock held while the kernel is open (kernel.lock)",
 ]
 tables = [
     "the value store and the register, SQLite (values.sqlite)",
+    "the value store of the rejections, SQLite (rejected.sqlite)",
     "the derived indexes, SQLite (index.sqlite)",
     "the waiting room of uploads, SQLite (files.sqlite)",
 ]

@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, Value};
 
 use crate::record;
-use crate::{Failed, Fault, Journal, Record};
+use crate::{Failed, Fault, Record};
+
+type Journal = crate::Journal;
 
 /// A folder of its own for one test, emptied first.
 fn folder(name: &str) -> PathBuf {
@@ -40,6 +42,7 @@ fn action(n: u64) -> Action {
         authority: None,
         task: None,
         request_key: Some(format!("k{n}")),
+        sent: None,
         kind: Some("uniti/base/record".into()),
         attachments: Vec::new(),
         facts: vec![Fact {
@@ -89,6 +92,7 @@ fn a_record_there_and_back_with_every_part() {
     a.approval = Some("passkey:abc".into());
     a.confidence = Some("sure, says Siti".into());
     a.authority = Some("asked by Wayan".into());
+    a.sent = Some("sha256:5e17".into());
     a.task = Some(id(9));
     a.attachments = vec![Fingerprint::parse(&format!("sha256:{}", "0a".repeat(32))).unwrap()];
     a.facts.push(Fact {
@@ -102,17 +106,18 @@ fn a_record_there_and_back_with_every_part() {
         version: "alex/rental@1.0.0".into(),
     });
     let line = record::write(5, Some("sha256:00"), (4, 6), &a);
-    let r = record::read(&line).unwrap();
+    let r = record::read::<Action>(&line).unwrap();
     assert_eq!((r.position, r.group), (5, (4, 6)));
     assert_eq!(r.previous.as_deref(), Some("sha256:00"));
-    assert_eq!(r.has, [true; 4]);
-    assert_eq!(r.action, stripped(a));
+    let words = r.content.words();
+    assert!(words.iter().all(|w| w.as_deref() == Some("")));
+    assert_eq!(stripped(r.content), stripped(a));
     // No value and no word of the action is in the journal.
     let text = String::from_utf8(line).unwrap();
     assert!(
         !text.contains("2026-10-06\"}") && !text.contains("Budi") && !text.contains("record 1")
     );
-    assert!(!text.contains("Siti") && !text.contains("Wayan"));
+    assert!(!text.contains("Siti") && !text.contains("Wayan") && !text.contains("5e17"));
 }
 
 #[test]
@@ -120,12 +125,12 @@ fn only_the_one_writing_is_read() {
     let line = record::write(1, None, (1, 1), &action(1));
     let text = String::from_utf8(line.clone()).unwrap();
     let spaced = text.replacen(':', ": ", 1);
-    assert!(record::read(spaced.as_bytes()).is_err());
+    assert!(record::read::<Action>(spaced.as_bytes()).is_err());
     let other = text.replace("\"format\":\"1\"", "\"format\":\"2\"");
-    assert!(record::read(other.as_bytes()).is_err());
+    assert!(record::read::<Action>(other.as_bytes()).is_err());
     let extra = text.replacen('{', "{\"colour\":\"red\",", 1);
-    assert!(record::read(extra.as_bytes()).is_err());
-    assert!(record::read(&line).is_ok());
+    assert!(record::read::<Action>(extra.as_bytes()).is_err());
+    assert!(record::read::<Action>(&line).is_ok());
 }
 
 #[test]
@@ -143,7 +148,7 @@ fn groups_take_their_positions_and_come_back_in_order() {
     let shape: Vec<_> = rs.iter().map(|r| (r.position, r.group)).collect();
     assert_eq!(shape, [(1, (1, 1)), (2, (2, 4)), (3, (2, 4)), (4, (2, 4))]);
     assert_eq!(rs[0].previous, None);
-    assert_eq!(rs[2].action, stripped(action(3)));
+    assert_eq!(stripped(rs[2].content.clone()), stripped(action(3)));
 }
 
 #[test]
