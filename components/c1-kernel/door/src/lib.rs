@@ -50,8 +50,8 @@ pub mod start {
     }
 
     /// The same, by the program itself after a fault: where it met a break of
-    /// the chain since it began, writing stays closed until a person starts
-    /// it again (D-240, F-59).
+    /// the chain since it began, writing stays closed until the program is
+    /// started again (D-240, F-59).
     pub fn open_again(folder: &std::path::Path) -> Result<Kernel, Error> {
         kernel_store::Kernel::open_again(folder).map(Kernel)
     }

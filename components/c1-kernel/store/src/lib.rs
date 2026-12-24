@@ -253,7 +253,7 @@ impl Kernel {
             facts.into_iter().for_each(|b| journal.distrust(b));
             rejected.into_iter().for_each(|b| rejections.distrust(b));
         } else {
-            writing.by_a_person();
+            writing.at_a_start();
         }
         let mut broken = journal.broken().cloned();
         let mut also = rejections.broken();

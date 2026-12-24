@@ -85,14 +85,14 @@ impl Writing {
     }
 
     /// The first break met here since the program began, or since it was
-    /// opened by a person: of the facts, and of the rejections.
+    /// opened at a start: of the facts, and of the rejections.
     pub fn met(&self) -> [Option<Broken>; 2] {
         let met = met();
         [false, true].map(|which| met.get(&(self.named.clone(), which)).cloned())
     }
 
-    /// A person opens it: what the check finds now counts.
-    pub fn by_a_person(&self) {
+    /// Opened at a start: what the check finds now counts.
+    pub fn at_a_start(&self) {
         met().retain(|(folder, _), _| *folder != self.named);
     }
 

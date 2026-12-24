@@ -12,8 +12,8 @@
 //! that a fault that comes back does not keep the machine opening. What is
 //! asked in a pause with nothing open is a fault, told at once; what is asked
 //! while it is being opened waits for that. **A broken chain is not mended
-//! so**: once a break was met, writing stays closed until a person starts the
-//! program again (D-240).
+//! so**: once a break was met, writing stays closed until the program is
+//! started again (D-240).
 //!
 //! *Stated openly:* what ends the whole program — no memory, no stack, a
 //! second break while the first is cleared away — is for whoever keeps it
