@@ -4,10 +4,10 @@
 //! chain. A file of its own, so that neither a value store that cannot be
 //! written then, nor one put back from a backup later, loses the note.
 //!
-//! **Only a person's opening mends a break** (D-240, F-59): of a record
+//! **Only the opening at a start mends a break** (D-240, F-59): of a record
 //! changed at the very end, nothing but the memory of who wrote it knows, so
 //! that an opening finds the chain whole. What the program opens again by
-//! itself stays closed for every break it met since it began.
+//! itself after a fault stays closed for every break it met since it began.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -19,21 +19,32 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use kernel_journal::Broken;
 
 use crate::Closed;
+use crate::rejections::of_the_rejections;
 
 const NOTE: &str = "chain-broken";
 
-/// The breaks met since the program began, by the kernel's folder: kept here
-/// too, for the disk may refuse the note.
-static MET: Mutex<BTreeMap<PathBuf, Broken>> = Mutex::new(BTreeMap::new());
+/// The breaks met since the program began, by the kernel's folder and in
+/// which of its two journals: kept here too, for the disk may refuse the note.
+static MET: Mutex<BTreeMap<(PathBuf, bool), Broken>> = Mutex::new(BTreeMap::new());
 
-fn met() -> MutexGuard<'static, BTreeMap<PathBuf, Broken>> {
+fn met() -> MutexGuard<'static, BTreeMap<(PathBuf, bool), Broken>> {
     MET.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One name for a folder, however it is reached.
+fn one_name(folder: &Path) -> PathBuf {
+    folder.canonicalize().unwrap_or_else(|_| folder.to_owned())
 }
 
 #[derive(Debug)]
 pub(crate) struct Writing {
     folder: PathBuf,
-    closed: OnceLock<Closed>,
+    /// As the breaks met know it.
+    named: PathBuf,
+    /// Two reasons: a break counts before what is not known, for it is not
+    /// mended by opening again.
+    broken: OnceLock<Closed>,
+    storing: OnceLock<Closed>,
     /// A break met, and not yet noted on the disk.
     unnoted: RefCell<Option<Broken>>,
     noted: Cell<bool>,
@@ -43,7 +54,9 @@ impl Writing {
     pub fn open(folder: &Path) -> Writing {
         Writing {
             folder: folder.to_owned(),
-            closed: OnceLock::new(),
+            named: one_name(folder),
+            broken: OnceLock::new(),
+            storing: OnceLock::new(),
             unnoted: RefCell::new(None),
             noted: Cell::new(false),
         }
@@ -52,15 +65,14 @@ impl Writing {
     /// Why writing is closed, if it is.
     pub fn closed(&self) -> Option<&Closed> {
         self.note();
-        self.closed.get()
+        self.broken.get().or(self.storing.get())
     }
 
     /// Closes writing at a break of the chain.
     pub fn broken(&self, b: &Broken) {
-        let _ = self.closed.set(Closed::Chain(b.clone()));
-        let mut met = met();
-        met.entry(self.folder.clone()).or_insert_with(|| b.clone());
-        drop(met);
+        let _ = self.broken.set(Closed::Chain(b.clone()));
+        let at = (self.named.clone(), of_the_rejections(b));
+        met().entry(at).or_insert_with(|| b.clone());
         if !self.noted.get() {
             self.unnoted.replace(Some(b.clone()));
             self.note();
@@ -69,18 +81,19 @@ impl Writing {
 
     /// Closes writing: what is stored is not known.
     pub fn not_known(&self, why: String) {
-        let _ = self.closed.set(Closed::Storing(why));
+        let _ = self.storing.set(Closed::Storing(why));
     }
 
-    /// The first break met here since the program began, or since a person
-    /// opened it.
-    pub fn met(&self) -> Option<Broken> {
-        met().get(&self.folder).cloned()
+    /// The first break met here since the program began, or since it was
+    /// opened by a person: of the facts, and of the rejections.
+    pub fn met(&self) -> [Option<Broken>; 2] {
+        let met = met();
+        [false, true].map(|which| met.get(&(self.named.clone(), which)).cloned())
     }
 
     /// A person opens it: what the check finds now counts.
     pub fn by_a_person(&self) {
-        met().remove(&self.folder);
+        met().retain(|(folder, _), _| *folder != self.named);
     }
 
     /// Whether a break was met before and the chain has not held since. A

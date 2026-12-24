@@ -391,6 +391,13 @@ impl<C: Content> Journal<C> {
         self.broken.as_ref()
     }
 
+    /// Opened again where its chain was found broken before (F-59): as if
+    /// opening had found it, whatever it finds, so that the last record,
+    /// proved by nothing, is not given.
+    pub fn distrust(&mut self, b: Broken) {
+        self.broken.get_or_insert(b);
+    }
+
     /// Stores a group of actions, or of those rejected, after the last record, durably: they take
     /// the positions `last + 1`, `last + 2`, …; all or nothing. Refused when
     /// the chain is broken, or after a write whose outcome is not known.

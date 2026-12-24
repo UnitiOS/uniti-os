@@ -382,3 +382,31 @@ fn with_a_value_goes_the_fingerprint_of_what_was_sent() {
     drop(k);
     assert_eq!(kept(&dir, &id(1001)), "Some(Redacted)");
 }
+
+/// F-59: as with the facts, opened again by the program itself.
+#[test]
+fn a_rejection_found_changed_is_not_given_after_opening_again() {
+    let dir = folder("rejected-met");
+    let mut k = born(&dir);
+    k.add(0, &[action(1)]).unwrap();
+    for n in 2..4 {
+        k.reject(&rejected(n)).unwrap();
+    }
+    let segment = dir.join("rejections/000000000001.journal");
+    let text = fs::read_to_string(&segment).unwrap();
+    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_owned).collect();
+    let changed = lines[1].replacen("\"direct\"", "\"import\"", 1);
+    assert_ne!(changed, lines[1]);
+    lines[1] = changed;
+    fs::write(&segment, lines.concat()).unwrap();
+    let last = rejected(3).tried;
+    let key = last.request_key.as_deref().unwrap();
+    let refused = |k: &Kernel| k.rejected_by_key(&last.actor, key).is_err();
+    assert!(refused(&k) && closed_by_the_rejections(&k));
+    drop(k);
+    for _ in 0..2 {
+        let k = Kernel::open_again(&dir).unwrap();
+        assert!(refused(&k) && closed_by_the_rejections(&k));
+        assert_eq!(k.changes(1, 9).unwrap().len(), 1, "the facts are read");
+    }
+}

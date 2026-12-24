@@ -245,16 +245,19 @@ impl Kernel {
         let index = Index::open(&folder.join(INDEX)).map_err(Error::Index)?;
         let indexed = index.last().map_err(Error::Index)?.map_or(0, |l| l.0);
         let known = values.confirmed()?.max(indexed);
-        let journal = Journal::open(&folder.join(JOURNAL), known)?;
+        let mut journal = Journal::open(&folder.join(JOURNAL), known)?;
         let mut rejections = Rejections::open(folder)?;
-        let mut broken = journal.broken().cloned();
-        let mut also = rejections.broken();
         let writing = Writing::open(folder);
-        if !again {
+        if again {
+            let [facts, rejected] = writing.met();
+            facts.into_iter().for_each(|b| journal.distrust(b));
+            rejected.into_iter().for_each(|b| rejections.distrust(b));
+        } else {
             writing.by_a_person();
         }
-        let met = writing.met();
-        if broken.is_none() && also.is_none() && met.is_none() && writing.was_broken() {
+        let mut broken = journal.broken().cloned();
+        let mut also = rejections.broken();
+        if broken.is_none() && also.is_none() && writing.was_broken() {
             // Met once, perhaps where opening does not look, in either.
             let met = |read: Result<(), Fault>| match read {
                 Ok(()) => Ok(None),
@@ -267,17 +270,17 @@ impl Kernel {
                 writing.whole();
             }
         }
-        if broken.is_none() && met.is_none() {
+        if broken.is_none() {
             values.forget_after(journal.last())?;
         }
-        if also.is_none() && met.is_none() {
+        if also.is_none() {
             // It may read further than opening looked, and meet a break there.
             match rejections.settle() {
                 Err(Error::Broken(b)) => also = Some(b),
                 settled => settled?,
             }
         }
-        if let Some(b) = broken.as_ref().or(also.as_ref()).or(met.as_ref()) {
+        if let Some(b) = broken.as_ref().or(also.as_ref()) {
             writing.broken(b);
         }
         let files = Files::open(&folder.join(ATTACHMENTS), &folder.join(FILES))?;
@@ -299,13 +302,7 @@ impl Kernel {
         };
         kernel.take_values_put_back()?;
         kernel.follow_marks()?;
-        // Past a break met before, the last record is not taken as it is found,
-        // but where the indexes hold nothing at all.
-        if met.is_none() || kernel.indexed == 0 {
-            kernel.catch_up()?;
-        } else {
-            kernel.index.finish().map_err(Error::Index)?;
-        }
+        kernel.catch_up()?;
         kernel.withhold()?;
         Ok(kernel)
     }
@@ -356,11 +353,10 @@ impl Kernel {
 
     /// Whether it goes on only once it is opened again (F-32, F-59): what
     /// is stored is not known; or the indexes lack what was confirmed, so
-    /// that every reading waits. Never once a break was met: that is a
+    /// that every reading waits. Never where a break was met: that is a
     /// person's to mend (D-240).
     pub fn stuck(&self) -> bool {
         match self.closed() {
-            _ if self.writing.met().is_some() => false,
             Some(Closed::Storing(_)) => true,
             Some(Closed::Chain(_)) => false,
             None => self.indexed < self.journal.last(),

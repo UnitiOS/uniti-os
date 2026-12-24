@@ -876,7 +876,8 @@ fn a_kernel_says_when_it_waits_to_be_opened_again() {
 fn opened_again_by_itself_a_break_met_stays_closed() {
     let dir = folder("met");
     let mut k = born(&dir);
-    k.add(0, &[action(1), action(2)]).unwrap();
+    k.add(0, &[action(1)]).unwrap();
+    k.add(1, &[action(2)]).unwrap();
     let segment = dir.join("journal/000000000001.journal");
     let good = write_into(&segment, 1, "\"direct\"", "\"import\"");
     assert!(matches!(k.changes(2, 1), Err(Error::Broken(_))));
@@ -893,12 +894,26 @@ fn opened_again_by_itself_a_break_met_stays_closed() {
             Err(AddError::WritingClosed(Closed::Chain(_)))
         ));
         assert_eq!(k.last(), 2);
+        // The record changed is given no more than before.
+        assert_eq!(k.changes(1, 9).unwrap().len(), 1);
+        assert!(matches!(k.changes(2, 1), Err(Error::Broken(_))));
         drop(k);
         assert!(dir.join("chain-broken").exists());
+    }
+    // Nor do indexes built meanwhile take it.
+    lose_the_indexes(&dir);
+    assert_eq!(Kernel::open_again(&dir).unwrap().last(), 1);
+    #[cfg(unix)]
+    {
+        let other = dir.with_file_name("met-by-another-name");
+        let _ = fs::remove_file(&other);
+        std::os::unix::fs::symlink(&dir, &other).unwrap();
+        assert!(chain_broken(&Kernel::open_again(&other).unwrap()));
     }
     fs::write(&segment, good).unwrap();
     assert!(chain_broken(&Kernel::open_again(&dir).unwrap()));
     let mut k = Kernel::open(&dir).unwrap();
+    assert_eq!(k.changes(2, 1).unwrap()[0].1, action(2));
     k.add(2, &[action(3)]).unwrap();
 
     // Not known first, and the break met after.
@@ -906,7 +921,7 @@ fn opened_again_by_itself_a_break_met_stays_closed() {
     assert!(k.stuck());
     write_into(&segment, 2, "\"direct\"", "\"import\"");
     assert!(matches!(k.changes(3, 1), Err(Error::Broken(_))));
-    assert!(!k.stuck());
+    assert!(chain_broken(&k) && !k.stuck());
     drop(k);
     assert!(chain_broken(&Kernel::open_again(&dir).unwrap()));
 }
