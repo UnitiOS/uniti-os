@@ -30,6 +30,8 @@ const VAULT: usize = 4;
 const NOTICE: usize = 5;
 const CANNOT_TELL: usize = 6;
 const LATER: usize = 7;
+/// Employees with the alias "Sa", and one of them called "Adewina".
+const OTHERS: [usize; 4] = [8, 9, 10, 11];
 
 fn id(n: usize) -> Id {
     Id::parse(&format!("00000000-0000-4000-8000-{n:012x}")).expect("an identifier")
@@ -246,6 +248,7 @@ fn kernel(at: &std::path::Path) -> Kernel {
         (NOTICE, "about", number("2")),
         (NOTICE, "whose", Value::Reference(id(BOTH))),
         (NOTICE, "told_by", Value::Reference(id(BOTH))),
+        (NOTICE, "witness", Value::Reference(id(BOTH))),
         (CANNOT_TELL, "type", is("Notice")),
         (CANNOT_TELL, "about", number("1")),
         (CANNOT_TELL, "whose", Value::Reference(id(BOTH))),
@@ -253,13 +256,19 @@ fn kernel(at: &std::path::Path) -> Kernel {
         (LATER, "about", number("4")),
         (LATER, "whose", Value::Reference(id(BOTH))),
     ];
+    let mut rows = rows.to_vec();
+    for other in OTHERS {
+        rows.push((other, "type", is("Employee")));
+        rows.push((other, "alias", text("Sa")));
+    }
+    rows.push((OTHERS[0], "called", text("Adewina")));
     let named = |p: &str| match p {
         "type" => "standard/type".to_owned(),
         p => address(p),
     };
     let known = [
         "type", "doctor", "desk", "phone", "badge", "ward", "illness", "notes", "about", "blood",
-        "locker", "whose", "called", "alias", "told_by",
+        "locker", "whose", "called", "alias", "told_by", "witness",
     ];
     let known = known.map(|p| door_9::Property {
         address: named(p),
@@ -357,9 +366,13 @@ fn a_search_says_nothing_of_what_is_closed() {
     // The doctor's alias is the word itself: it puts them first for them
     // alone, for the other the start of a word stands before a part of one.
     let found = w.found(DOCTOR, "Employee", "dew", 5);
-    assert_eq!(found, (vec![id(DOCTOR), id(BOTH)], false));
+    assert_eq!(found, (vec![id(DOCTOR), id(BOTH), id(OTHERS[0])], false));
     let found = w.found(BOTH, "Employee", "dew", 5);
-    assert_eq!(found, (vec![id(BOTH), id(DOCTOR)], false));
+    assert_eq!(found, (vec![id(BOTH), id(OTHERS[0]), id(DOCTOR)], false));
+    // Better matches closed to them, more than are asked for at once, hide
+    // none that is open: their own alias is the one more there is.
+    assert_eq!(w.found(BOTH, "Employee", "sa", 1), (vec![id(DOCTOR)], true));
+    assert_eq!(w.found(OTHERS[3], "Employee", "sar", 1), (vec![], false));
     assert_eq!(w.found(BOTH, "Employee", "dew", 1), (vec![id(BOTH)], true));
     // One who may see no employee finds none, nor does a search of another
     // concept say that somebody is of it, but to a doctor.
@@ -382,6 +395,14 @@ fn what_refers_to_an_entity_is_told_as_far_as_the_reader_may_see() {
     // Nor by a property that no rule opens, of a notice they see.
     let told = w.referring(DOCTOR, BOTH, "told_by", None);
     assert_eq!(told, (vec![], false));
+    // That it names them is personal, and written down (D-179).
+    let before = w.record().lines().count();
+    let told = w.referring(DOCTOR, BOTH, "witness", None);
+    assert_eq!(told, (vec![id(NOTICE)], false));
+    let record = w.record();
+    let new: Vec<&str> = record.lines().skip(before).collect();
+    let [line] = new[..] else { panic!("{new:?}") };
+    assert!(line.contains(id(NOTICE).as_str()) && line.contains(&address("witness")));
 }
 
 /// Rule 6: one that cannot tell does not open, and closes — and an error

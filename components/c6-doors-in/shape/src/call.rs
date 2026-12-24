@@ -141,6 +141,10 @@ pub fn page(body: &[u8]) -> Result<Asked, Refusal> {
     if search.as_deref() == Some("") {
         return Err(unread("`search` holds no words"));
     }
+    // No text of a person holds one, and the index of search ends at it.
+    if search.as_deref().is_some_and(|s| s.contains('\0')) {
+        return Err(unread("`search` holds a character that is no writing"));
+    }
     let Some(link) = j.get("page") else {
         if after.is_some() || search.is_some() {
             return Err(unread("`after` and `search` are of a `page` named"));
@@ -250,6 +254,7 @@ mod tests {
         assert_eq!(link.property.as_deref(), Some("a/b/d"));
         for wrong in [
             r#"{"page": {"model": "a/b/C"}, "search": "  "}"#,
+            r#"{"page": {"model": "a/b/C"}, "search": "bu\u0000di"}"#,
             r#"{"search": "budi"}"#,
             r#"{"page": {"model": "a/b/C"}, "search": {"text": "budi"}}"#,
         ] {
