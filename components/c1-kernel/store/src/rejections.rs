@@ -22,6 +22,7 @@
 //! (D-229) or with a redaction (D-245), for which the record keeps each fact's
 //! entity and property.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use kernel_form::{Id, KernelError, Rejected};
@@ -96,16 +97,19 @@ impl Rejections {
         if known >= last {
             return Ok(());
         }
-        let mut keys = Vec::new();
+        // Of two records of one key, the first is its result.
+        let mut keys = BTreeMap::new();
         let read = self.journal.read_from(known + 1, |r| {
             let of = &r.content.tried;
             let key = of.request_key.as_ref();
-            keys.extend(key.map(|k| (r.position, request(&of.actor, k))));
+            if let Some(key) = key.map(|k| request(&of.actor, k)) {
+                keys.entry(key).or_insert(r.position);
+            }
             true
         });
         read.map_err(of_reading)?;
         let mut entries = Vec::new();
-        for (position, key) in keys {
+        for (key, position) in keys {
             if self.values.position_of(&key)?.is_none() {
                 entries.push(entry(position, key, &Json::YesNo(true)));
             }

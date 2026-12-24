@@ -252,7 +252,11 @@ impl Kernel {
             values.forget_after(journal.last())?;
         }
         if also.is_none() {
-            rejections.settle()?;
+            // It may read further than opening looked, and meet a break there.
+            match rejections.settle() {
+                Err(Error::Broken(b)) => also = Some(b),
+                settled => settled?,
+            }
         }
         if let Some(b) = broken.as_ref().or(also.as_ref()) {
             writing.broken(b);
