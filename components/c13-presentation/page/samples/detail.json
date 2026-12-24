@@ -2,7 +2,12 @@
   "form": "1",
   "frame": {
     "page": {"model": "uniti/party/Person", "on": "5f0c1f0e-3a52-4d0b-9a53-0b6f7c1d2e3f"},
-    "reader": {"concept": {"text": "Person"}, "entity": "2c7e4b19-0d3a-4e58-b6f1-7a8c9d0e1f2a", "link": {"model": "uniti/party/Person", "on": "2c7e4b19-0d3a-4e58-b6f1-7a8c9d0e1f2a"}, "title": "Sari Wulandari"},
+    "reader": {
+      "concept": {"text": "Person"},
+      "entity": "2c7e4b19-0d3a-4e58-b6f1-7a8c9d0e1f2a",
+      "link": {"model": "uniti/party/Person", "on": "2c7e4b19-0d3a-4e58-b6f1-7a8c9d0e1f2a"},
+      "title": "Sari Wulandari"
+    },
     "title": {"text": "Budi"},
     "language": "en",
     "times": {"valid": "2026-12-20T09:00:00+07:00", "known": "2026-12-20T09:00:00+07:00", "now": true},
@@ -62,7 +67,35 @@
           "label": {"text": "Invited"},
           "definition": {"text": "The person an invitation is for."}
         },
-        "signal": {"code": "closed", "text": {"text": "Closed to you."}}
+        "signal": {"code": "closed", "text": {"text": "Closed to you."}},
+        "of": {"text": "Invitation"}
+      },
+      {
+        "card": {
+          "address": "uniti-base/permissions/members",
+          "definition": {"text": "The persons who are members."},
+          "label": {"text": "Members"}
+        },
+        "label": {"text": "Members"},
+        "list": {
+          "actions": [],
+          "columns": [],
+          "more": "7e1d3c5b-2a4f-4b6c-8d9e-0f1a2b3c4d5e",
+          "rows": [
+            {
+              "cells": [],
+              "concept": {"text": "Organisation"},
+              "entity": "7e1d3c5b-2a4f-4b6c-8d9e-0f1a2b3c4d5e",
+              "link": {
+                "model": "uniti-base/system/Organisation",
+                "on": "7e1d3c5b-2a4f-4b6c-8d9e-0f1a2b3c4d5e"
+              },
+              "title": "PT Nusantara Sejahtera"
+            }
+          ]
+        },
+        "name": "uniti-base/permissions/members",
+        "of": {"text": "Organisation"}
       }
     ],
     "actions": []

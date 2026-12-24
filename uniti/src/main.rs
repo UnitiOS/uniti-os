@@ -34,7 +34,7 @@ fn main() {
         None => {}
         #[cfg(feature = "trial")]
         Some((command, given)) if command == "trial" => {
-            if let Err(why) = trial::run(BUILD, given) {
+            if let Err(why) = trial::with_room(BUILD, given) {
                 eprintln!("uniti: {why}");
                 std::process::exit(1);
             }

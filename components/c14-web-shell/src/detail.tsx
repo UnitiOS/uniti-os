@@ -1,11 +1,13 @@
 /** The pattern *detail*: one entity. */
 
 import { useId } from "react";
-import type { Detail, Field, Group, Related } from "./page";
+import { written } from "./link";
+import type { Detail, Field, Group, Link, Related } from "./page";
 import { Actions, Locked, Shown, Term, Words } from "./parts";
 import { Table } from "./list";
 
-export function DetailPage({ of }: { of: Detail }) {
+export function DetailPage({ of, page }: { of: Detail; page: Link }) {
+  const id = useId();
   return (
     <>
       <Actions of={of.actions} />
@@ -13,9 +15,13 @@ export function DetailPage({ of }: { of: Detail }) {
       {of.sections.map((s) => (
         <Section key={s.name} of={s} />
       ))}
-      {of.related.map((r) => (
-        <About key={r.name} of={r} />
-      ))}
+      <section aria-labelledby={id}>
+        <h2 id={id}>What refers to it</h2>
+        {of.related.map((r) => (
+          <About key={r.name} of={r} page={page} />
+        ))}
+        <p className="none">Nothing {of.related.length > 0 && "else "}that you may see refers to it.</p>
+      </section>
     </>
   );
 }
@@ -30,6 +36,7 @@ function Fields({ of }: { of: Field[] }) {
           </dt>
           <dd>
             <Shown cell={f.cell} />
+            <Actions of={f.actions ?? []} on={f.label} />
           </dd>
         </div>
       ))}
@@ -49,19 +56,24 @@ function Section({ of }: { of: Group<Field> }) {
   );
 }
 
-function About({ of }: { of: Related }) {
+function About({ of, page }: { of: Related; page: Link }) {
   const id = useId();
   return (
     <section aria-labelledby={id}>
-      <h2 id={id}>
+      <h3 id={id}>
+        {of.of && (
+          <>
+            <Words of={of.of} /> —{" "}
+          </>
+        )}
         <Term label={of.label} card={of.card} />
-      </h2>
+      </h3>
       {of.signal && <Locked signal={of.signal} />}
       {of.list && (
         <>
           <Actions of={of.list.actions} />
-          <Table of={of.list} title={of.label} />
-          {of.list.more !== undefined && <p className="none">There are more than these.</p>}
+          <Table of={of.list} title={of.of ?? of.label} />
+          {of.list.more !== undefined && <a href={written({ link: { ...page, property: of.name }, after: of.list.more })}>More of these</a>}
         </>
       )}
     </section>

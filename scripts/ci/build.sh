@@ -16,6 +16,7 @@ UNITI_BUILD="$build" cargo build --release --locked --package uniti
 stage="$(mktemp -d)"
 install -m 0755 "${CARGO_TARGET_DIR:-target}/release/uniti" "$stage/uniti"
 echo "$build" > "$stage/BUILD"
+# With --pages, once the package holds the shell.
 scripts/ci/notices.sh > "$stage/NOTICES"
 
 mkdir -p "$out"

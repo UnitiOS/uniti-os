@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kernel::{Id, Kernel, Value, door_9};
 use model_store::ModelStore;
@@ -62,7 +63,10 @@ struct Trial {
 impl Trial {
     fn new() -> Option<Trial> {
         let documents = documents()?;
-        let at = std::env::temp_dir().join(format!("uniti-trial-{}", std::process::id()));
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("uniti-pages-{}-{n}", std::process::id());
+        let at = std::env::temp_dir().join(name);
         let _ = std::fs::remove_dir_all(&at);
         let graph = model_store::start::open(&at.join("models")).expect("a store");
         let graph: &'static ModelStore = Box::leak(Box::new(graph));
@@ -147,14 +151,27 @@ impl Trial {
     }
 
     fn asked(&mut self, reader: &Id, to: Address, on: Option<&Id>) -> Result<Page, Error> {
+        self.by(reader, to, (on, None), (None, None))
+    }
+
+    /// A page by a property it is about, or a part of a list.
+    fn by(
+        &mut self,
+        reader: &Id,
+        to: Address,
+        (on, property): (Option<&Id>, Option<&str>),
+        (after, search): (Option<&Id>, Option<&str>),
+    ) -> Result<Page, Error> {
         let link = Link {
             to,
             on: on.map(|id| id.as_str().to_owned()),
+            property: property.map(str::to_owned),
         };
         let asked = Asked {
             reader,
             page: Some(&link),
-            after: None,
+            after,
+            search,
             language: "en",
             no_door: &["uniti-base/system/revoke_passkey"],
             confirmed: &["uniti-base/system/invite"],
@@ -359,4 +376,144 @@ fn a_page_is_composed_from_what_the_modules_say() {
         panic!("{page:?}")
     };
     assert!(list.rows.is_empty(), "{:?}", list.rows);
+}
+
+/// D-198: found by a part of the name, and only of what is a list.
+#[test]
+fn a_list_is_searched_by_words() {
+    let Some(mut t) = Trial::new() else { return };
+    let budi = t.person("Budi", "budi@nusantara.example");
+    let sari = t.born.founder.clone();
+    let to = || Address::Model(PERSON.into());
+    let page = t.by(&sari, to(), (None, None), (None, Some("ud")));
+    let Body::List(list) = page.expect("a page").body else {
+        panic!("a list")
+    };
+    let [row] = &list.rows[..] else {
+        panic!("{list:?}")
+    };
+    assert_eq!(row.entity, budi.as_str());
+    assert!(matches!(&row.title, Title::Text(t) if t == "Budi"));
+    let search = list.search.expect("it can be searched");
+    assert_eq!((search.text.as_deref(), search.more), (Some("ud"), false));
+    // Nor is a word of another concept's texts found here.
+    let page = t.by(
+        &sari,
+        to(),
+        (None, None),
+        (None, Some("nusantara sejahtera")),
+    );
+    assert!(matches!(page.expect("a page").body, Body::List(l) if l.rows.is_empty()));
+
+    for (on, after) in [(Some(&budi), None), (None, Some(&budi))] {
+        let page = t.by(&sari, to(), (on, None), (after, Some("ud")));
+        assert!(matches!(page, Err(Error::NotAsked(_))), "{page:?}");
+    }
+}
+
+/// A setting is changed from where it stands, and named by the page (D-85).
+#[test]
+fn a_setting_is_changed_from_its_own_field() {
+    const LANGUAGE: &str = "uniti-base/system/language";
+    const CHANGE: &str = "uniti-base/system/change_setting";
+    let Some(mut t) = Trial::new() else { return };
+    let (sari, organisation) = (t.born.founder.clone(), t.born.organisation.clone());
+    let its = Address::Model("uniti-base/system/Organisation".into());
+    let page = t.page(&sari, its, Some(&organisation));
+    let Body::Detail(detail) = &page.body else {
+        panic!("{page:?}")
+    };
+    let fields = || detail.sections.iter().flat_map(|s| &s.items);
+    let changed: Vec<&str> = fields()
+        .filter(|f| !f.actions.is_empty())
+        .map(|f| f.part.name.as_str())
+        .collect();
+    assert_eq!(changed, [LANGUAGE]);
+    assert!(detail.actions.iter().all(|a| a.part.name != CHANGE));
+
+    let to = |kind: &str| Address::Model(kind.into());
+    let named = (Some(&organisation), Some(LANGUAGE));
+    let page = t.by(&sari, to(CHANGE), named, (None, None));
+    let Body::Form(form) = page.expect("a form").body else {
+        panic!("a form")
+    };
+    assert!(form.reason_required);
+    assert!(
+        matches!(&form.entities[..], [e] if matches!(&e.is, Stands::On(r)
+        if r.entity == organisation.as_str()))
+    );
+    let [group] = &form.groups[..] else {
+        panic!("{form:?}")
+    };
+    let [input] = &group.items[..] else {
+        panic!("{form:?}")
+    };
+    assert_eq!((input.part.name.as_str(), input.names), (LANGUAGE, true));
+    assert!(input.required && matches!(input.kind, Kind::Text));
+
+    // One that is no setting, or not this entity's, has no such form.
+    let name = "uniti-base/system/name";
+    for (on, property) in [(&organisation, name), (&sari, LANGUAGE)] {
+        let page = t.by(&sari, to(CHANGE), (Some(on), Some(property)), (None, None));
+        assert!(matches!(page, Err(Error::NotThere)), "{page:?}");
+    }
+    let page = t.asked(&sari, to(CHANGE), Some(&organisation));
+    assert!(matches!(page, Err(Error::NoForm)), "{page:?}");
+    let change = to("uniti-base/system/change_person");
+    let page = t.by(&sari, change, (Some(&sari), Some(LANGUAGE)), (None, None));
+    assert!(matches!(page, Err(Error::NotAsked(_))), "{page:?}");
+}
+
+/// The generated base, point 3: a list for each property by which something
+/// refers to it, and a page of all of them.
+#[test]
+fn what_refers_to_an_entity_stands_on_its_page() {
+    let Some(mut t) = Trial::new() else { return };
+    let budi = t.person("Budi", "budi@nusantara.example");
+    let (sari, organisation) = (t.born.founder.clone(), t.born.organisation.clone());
+    let to = || Address::Model(PERSON.into());
+    let page = t.page(&sari, to(), Some(&sari));
+    let Body::Detail(detail) = &page.body else {
+        panic!("{page:?}")
+    };
+    let by = "uniti-base/permissions/administrators";
+    let one = detail.related.iter().find(|r| r.part.name == by);
+    let one = one.unwrap_or_else(|| panic!("{:?}", detail.related));
+    let Ok(list) = &one.list else {
+        panic!("{one:?}")
+    };
+    let rows: Vec<&str> = list.rows.iter().map(|r| r.entity.as_str()).collect();
+    assert_eq!(rows, [organisation.as_str()]);
+    assert_eq!(
+        one.of.as_ref().map(|l| l.text.as_str()),
+        Some("This organisation")
+    );
+    assert!(matches!(&list.rows[0].title, Title::Text(t) if t == "PT Nusantara Sejahtera"));
+
+    let page = t.by(&sari, to(), (Some(&sari), Some(by)), (None, None));
+    let page = page.expect("a page");
+    let Body::List(all) = &page.body else {
+        panic!("{page:?}")
+    };
+    assert_eq!(all.rows, list.rows);
+    assert!(
+        page.frame.title.text.ends_with(": Sari Wulandari"),
+        "{:?}",
+        page.frame.title
+    );
+
+    // Nothing refers to one just recorded; by what is no reference to them,
+    // there is no page.
+    let page = t.page(&sari, to(), Some(&budi));
+    assert!(
+        matches!(&page.body, Body::Detail(d) if d.related.is_empty()),
+        "{page:?}"
+    );
+    let page = t.by(
+        &sari,
+        to(),
+        (Some(&sari), Some("uniti-base/system/email")),
+        (None, None),
+    );
+    assert!(matches!(page, Err(Error::NotThere)), "{page:?}");
 }

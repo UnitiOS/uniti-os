@@ -68,6 +68,10 @@ pub struct Link {
     pub to: Address,
     /// The entity of a detail, or the one a form acts on.
     pub on: Option<String>,
+    /// Of a form: the property it changes, where its kind of action leaves it
+    /// to the caller — a setting. Of a concept `on` an entity: the property by
+    /// which the entities of a list refer to it.
+    pub property: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,8 +140,20 @@ pub struct List {
     pub rows: Vec<Row>,
     /// Where the next rows begin; none at the end.
     pub more: Option<String>,
+    /// Where the list can be searched by words (D-198); none where nothing
+    /// of its concept is.
+    pub search: Option<Search>,
     /// What may be begun from the list, as recording a person.
     pub actions: Vec<Action>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Search {
+    /// The words the rows were found by, the best match first; none: the
+    /// whole list.
+    pub text: Option<String>,
+    /// More are found than these: longer words find fewer.
+    pub more: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,6 +162,8 @@ pub struct Row {
     /// Its own concept's label, which stands for it where it has no name to
     /// show (D-289): a view's title does not.
     pub concept: Label,
+    /// Its title, in a list of the generated base (D-289).
+    pub title: Title,
     /// The page that shows it whole.
     pub link: Option<Link>,
     /// One for each column, in their order.
@@ -165,12 +183,18 @@ pub struct Detail {
 pub struct Field {
     pub part: Part,
     pub cell: Cell,
+    /// What changes this one alone: a setting.
+    pub actions: Vec<Action>,
 }
 
 /// A small list of what refers to the entity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Related {
+    /// The property that refers to it; the page of all that do is this
+    /// page's own link, with the property.
     pub part: Part,
+    /// The concept of those that do; none where they may be of several.
+    pub of: Option<Label>,
     /// Or the signal in its place, when the whole of it may not be shown.
     pub list: Result<List, Signal>,
 }
@@ -218,11 +242,13 @@ pub enum Stands {
 }
 
 /// The entities one may be chosen from, as far as the reader may see: the
-/// first of them. *Not yet:* the search, where there are more.
+/// first of them. Where there are more, the list of the concept is searched.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Among {
     pub of: Vec<Reference>,
     pub more: bool,
+    /// Whether that list can be searched by words.
+    pub search: bool,
 }
 
 /// What a person fills: one part `given` of the kind of action. A refusal
@@ -233,6 +259,8 @@ pub struct Input {
     /// The entity of the action it is about, by its name there.
     pub entity: String,
     pub given: String,
+    /// The call names the property too, by the part's name (D-397).
+    pub names: bool,
     pub kind: Kind,
     pub required: bool,
     /// More than one value may be given.

@@ -7,7 +7,9 @@ export type Card = { address: string; label: Label; definition: Label };
 
 export type Part = { name: string; label: Label; card?: Card };
 
-export type Link = { model?: string; view?: string; on?: string };
+/** `property`: of a form, the one it changes; of an entity's concept, the one
+ *  by which the entities of a list refer to it. */
+export type Link = { model?: string; view?: string; on?: string; property?: string };
 
 export type Signal = { code: string; text: Label };
 
@@ -41,14 +43,24 @@ export type Entry = { label: Label; link: Link };
 
 export type Action = Part & { link: Link };
 
-export type Field = Part & { cell: Cell };
+/** `actions`: what changes this one alone. */
+export type Field = Part & { cell: Cell; actions?: Action[] };
 
 /** `concept`: the entity's own, which stands for it where it has no name. */
-export type Row = { entity: string; concept: Label; link?: Link; cells: Cell[] };
+export type Row = Reference & { cells: Cell[] };
 
-export type List = { columns: Part[]; rows: Row[]; more?: string; actions: Action[] };
+/** `search`: it can be searched; `text`, by what these were found; `more`:
+ *  more are found than these. */
+export type List = {
+  columns: Part[];
+  rows: Row[];
+  more?: string;
+  search?: { text?: string; more: boolean };
+  actions: Action[];
+};
 
-export type Related = Part & { list?: List; signal?: Signal };
+/** `of`: the concept of those that refer. */
+export type Related = Part & { of?: Label; list?: List; signal?: Signal };
 
 export type Detail = {
   entity: string;
@@ -58,13 +70,16 @@ export type Detail = {
   actions: Action[];
 };
 
-/** The entities one is chosen from; `more`: there are more than these. */
-export type Among = { of: Reference[]; more: boolean };
+/** The entities one is chosen from; `more`: there are more than these;
+ *  `search`: the list of their concept can be searched. */
+export type Among = { of: Reference[]; more: boolean; search?: true };
 
 export type Input = Part & {
   /** The entity of the action it is about, and its own name, in the call. */
   entity: string;
   given: string;
+  /** The call names the property too: a setting (D-397). */
+  names?: true;
   type: "text" | "number" | "yes_no" | "date" | "instant" | "choice" | "reference";
   units?: Choice[];
   choices?: Choice[];

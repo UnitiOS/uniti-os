@@ -28,7 +28,7 @@ function Shell() {
     let left = false;
     const place = read(hash);
     asking.current = true;
-    void ask(place?.link, place?.after).then((answer) => {
+    void ask(place).then((answer) => {
       if (left) return;
       asking.current = false;
       // Nobody is logged in here: the login page, and back. Not while a form

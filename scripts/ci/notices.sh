@@ -2,9 +2,15 @@
 # The notices of every library built into the program, as their licences ask
 # (LIBRARIES.md, "Notices"): gathered from the sources in vendor/. A library
 # with no notice of its own stops the build, to be looked at.
-#   scripts/ci/notices.sh [features] > NOTICES
+#   scripts/ci/notices.sh [--pages] [features] > NOTICES
+# --pages: with those built into the shell, for a build that carries the pages.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+pages=
+if [ "${1:-}" = --pages ]; then
+    pages=yes
+    shift
+fi
 
 echo "Uniti OS is licensed under the Apache License 2.0. It has these libraries"
 echo "built in, each under its own licence:"
@@ -43,3 +49,31 @@ for library in $libraries; do
         cat "vendor/$library/$notice"
     done
 done
+[ -n "$pages" ] || exit 0
+# What the shell is built with, and what that needs in its turn, from the
+# copies in the repository.
+python3 -I - components/c14-web-shell <<'PYTHON'
+import glob, json, sys, zipfile
+shell = sys.argv[1]
+wanted = list(json.load(open(f"{shell}/package.json", encoding="utf-8"))["dependencies"])
+seen = {}
+while wanted:
+    name = wanted.pop()
+    if name in seen:
+        continue
+    copies = glob.glob(f"{shell}/.yarn/cache/{name.replace('/', '-')}-npm-*.zip")
+    if len(copies) != 1:
+        sys.exit(f"not one copy of {name}: {copies}")
+    with zipfile.ZipFile(copies[0]) as z:
+        at = f"node_modules/{name}/"
+        of = json.loads(z.read(at + "package.json"))
+        names = [n[len(at):] for n in z.namelist() if n.startswith(at) and "/" not in n[len(at):]]
+        notices = sorted(n for n in names if n.lower().startswith(("licen", "copying", "copyright", "notice")))
+        if not notices:
+            sys.exit(f"no notice in {copies[0]}")
+        seen[name] = [(f"{name}-{of['version']}", n, z.read(at + n).decode()) for n in notices]
+    wanted += of.get("dependencies", {})
+for _, notices in sorted(seen.items()):
+    for library, name, text in notices:
+        print(f"\n\n======== {library}: {name}\n\n{text}", end="")
+PYTHON

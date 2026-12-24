@@ -11,7 +11,7 @@ export function Pattern({ of, after, done }: { of: Page; after?: string | undefi
     case "list":
       return <ListPage of={of.regions} title={of.frame.title} page={of.frame.page} after={after} />;
     case "detail":
-      return <DetailPage of={of.regions} />;
+      return <DetailPage of={of.regions} page={of.frame.page} />;
     case "form":
       return (
         <FormPage

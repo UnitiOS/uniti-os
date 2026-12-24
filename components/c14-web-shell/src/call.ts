@@ -53,7 +53,8 @@ export function call(form: Form, filled: Filled, reason: string, zone: string, r
     const given = entities[i.entity]?.[0]?.given;
     if (texts.length === 0 || !given) continue;
     const values = texts.map((t) => value(i, t, zone));
-    given[i.given] = i.many ? values : values[0];
+    const said = i.many ? values : values[0];
+    given[i.given] = i.names ? { property: i.name, value: said } : said;
   }
   return reason.trim() === "" ? { request_key, entities } : { request_key, reason, entities };
 }

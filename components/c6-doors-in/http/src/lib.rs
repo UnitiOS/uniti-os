@@ -110,7 +110,9 @@ const PROPOSE: &str = "uniti-base/approvals/propose";
 const LANGUAGE: &str = "en";
 
 /// Serves a trial organisation until the program ends; `again`: how it is
-/// opened again after a fault.
+/// opened again after a fault. **What stands behind the doors runs on the
+/// caller's own thread**, which the program gives the room the deepest
+/// answer takes (F-39).
 pub fn trial(
     listener: TcpListener,
     build: &'static str,
@@ -125,8 +127,12 @@ pub fn trial(
     let login = door_8::pages(&opened.people).clone();
     let (line, jobs) = std::sync::mpsc::channel();
     std::thread::scope(|on| {
-        on.spawn(move || line::run(opened, again, &jobs));
-        edge::serve(listener, build, line, (shell, &login)).map_err(Error::Network)
+        let edge = on.spawn(|| edge::serve(listener, build, line, (shell, &login)));
+        line::run(opened, again, &jobs);
+        match edge.join() {
+            Ok(served) => served.map_err(Error::Network),
+            Err(fault) => std::panic::resume_unwind(fault),
+        }
     })
 }
 
@@ -436,7 +442,11 @@ impl Behind<'_> {
 
     /// Path 7 of §2: a page, composed for its reader.
     pub fn page(&mut self, who: &Id, body: &[u8], request: u64) -> Answered {
-        let Asked { page, after } = match doors_in_shape::page(body) {
+        let Asked {
+            page,
+            after,
+            search,
+        } = match doors_in_shape::page(body) {
             Ok(asked) => asked,
             Err(r) => return (doors_in_shape::refused(&r, request), None),
         };
@@ -448,6 +458,7 @@ impl Behind<'_> {
             reader: who,
             page: page.as_ref(),
             after: after.as_ref(),
+            search: search.as_deref(),
             language: LANGUAGE,
             no_door: &no_door,
             confirmed: &confirmed,

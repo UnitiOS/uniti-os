@@ -177,7 +177,8 @@ export function Shown({ cell, link }: { cell: Cell; link?: Link | undefined }) {
   );
 }
 
-export function Actions({ of }: { of: Action[] }) {
+/** `on`: the one part they act on, for whoever does not see it beside them. */
+export function Actions({ of, on }: { of: Action[]; on?: Label }) {
   if (of.length === 0) return null;
   return (
     <ul className="actions" aria-label="What can be done">
@@ -185,6 +186,11 @@ export function Actions({ of }: { of: Action[] }) {
         <li key={a.name}>
           <To link={a.link} className="button">
             <Words of={a.label} />
+            {on && (
+              <span className="hide">
+                : <Words of={on} />
+              </span>
+            )}
           </To>
           {a.card && tells(a.label, a.card) && (
             <Opens

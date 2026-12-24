@@ -18,9 +18,9 @@
 //! detail offer to do, which concepts the navigation lists. A part is named
 //! by the address it points to, which is promised; its place is not.
 //!
-//! *Not yet:* a page at another time, "what refers to it" in a detail, the sort and search asked
-//! for, conditions for showing, named readings, things to handle, the
-//! language of a person (slice 3), and "would be rejected now" (stage 3).
+//! *Not yet:* a page at another time, the sort asked for, conditions for
+//! showing, named readings, things to handle, the language of a person, and
+//! "would be rejected now" (stage 3).
 
 mod detail;
 mod form;
@@ -49,6 +49,8 @@ pub struct Asked<'a> {
     pub page: Option<&'a page::Link>,
     /// The page of a list: the last entity of the page before.
     pub after: Option<&'a Id>,
+    /// The words a list is searched by.
+    pub search: Option<&'a str>,
     /// The language the reader reads in (D-225).
     pub language: &'a str,
     /// The kinds of action the doors in have no door for: neither offered
@@ -104,6 +106,9 @@ impl From<model_store::Error> for Error {
 
 /// How many rows a page of a list holds.
 const ROWS: usize = 25;
+/// How many of those that refer to an entity its own page shows, of each
+/// property.
+const RELATED: usize = 10;
 
 /// Composes the page asked for, for its reader, at one instant.
 pub fn compose<S>(
@@ -157,25 +162,46 @@ where
         return Err(Error::NotThere);
     }
     // Before anything is read: what is refused releases nothing.
-    let list = match &page.to {
-        page::Address::Model(a) => c.base.concepts.contains_key(a) && page.on.is_none(),
-        page::Address::View(_) => true,
+    let (on, property) = (page.on.is_some(), page.property.is_some());
+    let (list, whole) = match &page.to {
+        page::Address::Model(a) if c.base.concepts.contains_key(a) => (on == property, !on),
+        page::Address::Model(_) => (false, false),
+        page::Address::View(_) => (true, true),
     };
+    if property && !(on && matches!(page.to, page::Address::Model(_))) {
+        return Err(Error::NotAsked(
+            "`property` is of an entity the page is `on`",
+        ));
+    }
     if asked.after.is_some() && !list {
         return Err(Error::NotAsked("`after` is of a list"));
     }
+    if asked.search.is_some() && !whole {
+        return Err(Error::NotAsked("`search` is of the list of a concept"));
+    }
+    // What is found is in the order of its match, and has no next page.
+    if asked.after.is_some() && asked.search.is_some() {
+        return Err(Error::NotAsked("`after` or `search`, not both"));
+    }
+    let part = (asked.after, asked.search);
     let (title, body) = match &page.to {
         page::Address::Model(address) => {
             if c.base.concepts.contains_key(address) {
-                match &page.on {
-                    Some(entity) => {
-                        let entity = Id::parse(entity).ok_or(Error::NotThere)?;
-                        detail::detail(&mut c, address, &entity)?
+                let entity = page.on.as_deref().map(Id::parse);
+                match (entity, &page.property) {
+                    (Some(None), _) => return Err(Error::NotThere),
+                    (Some(Some(entity)), None) => detail::detail(&mut c, address, &entity)?,
+                    (Some(Some(entity)), Some(by)) => {
+                        detail::referring(&mut c, address, (&entity, by), asked.after)?
                     }
-                    None => list::of_concept(&mut c, address, asked.after)?,
+                    (None, _) => list::of_concept(&mut c, address, part)?,
                 }
             } else if c.base.kinds.contains_key(address) {
-                form::form(&mut c, address, page.on.as_deref())?
+                form::form(
+                    &mut c,
+                    address,
+                    (page.on.as_deref(), page.property.as_deref()),
+                )?
             } else {
                 return Err(Error::NotThere);
             }
@@ -185,7 +211,7 @@ where
                 return Err(Error::NotAsked("a view of a list is `on` nothing"));
             }
             let view = c.views.get(address).cloned().ok_or(Error::NotThere)?;
-            list::of_view(&mut c, address, &view, asked.after)?
+            list::of_view(&mut c, address, &view, part)?
         }
     };
     let reader = c.reference(asked.reader)?;
@@ -339,6 +365,7 @@ where
                 link: page::Link {
                     to: page::Address::Model(address.clone()),
                     on: None,
+                    property: None,
                 },
             });
         }
@@ -352,6 +379,7 @@ where
                 link: page::Link {
                     to: page::Address::View(address.clone()),
                     on: None,
+                    property: None,
                 },
             });
         }
@@ -525,6 +553,7 @@ where
         let link = address.map(|address| page::Link {
             to: page::Address::Model(address),
             on: Some(id.as_str().to_owned()),
+            property: None,
         });
         Ok(page::Reference {
             entity: id.as_str().to_owned(),

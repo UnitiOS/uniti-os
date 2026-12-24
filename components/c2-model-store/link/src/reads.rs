@@ -33,6 +33,8 @@ pub struct Readable {
     pub of: BTreeMap<Address, BTreeSet<Address>>,
     /// Personal (CONCEPT-20): recorded ones, and computed ones that say so.
     pub personal: BTreeSet<Address>,
+    /// Those whose text is searched (D-198).
+    pub searchable: BTreeSet<Address>,
     /// What names an entity of each concept that has a title (D-289).
     pub titles: BTreeMap<Address, Address>,
 }
@@ -48,6 +50,9 @@ pub fn readable(set: &Set, store: &[&Module]) -> Readable {
     for (address, p) in &set.properties {
         if personal(p) {
             out.personal.insert(address.clone());
+        }
+        if p.searchable {
+            out.searchable.insert(address.clone());
         }
     }
     for concept in set.concepts.keys() {

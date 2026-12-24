@@ -303,7 +303,39 @@ td:first-child a {
   overflow-wrap: anywhere;
 }
 
+/* Its search */
+search {
+  display: grid;
+  gap: 0.5rem;
+}
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: end;
+}
+.search label {
+  flex: 0 1 24rem;
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 600;
+}
+.search input {
+  font-weight: 400;
+}
+.search > a {
+  line-height: 2.5rem;
+}
+
 /* One entity */
+h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 500;
+}
+dd .actions {
+  margin-top: 0.4rem;
+}
 section {
   display: grid;
   gap: 0.5rem;
@@ -423,6 +455,22 @@ legend {
 .asked .fault {
   color: var(--stop);
   font-weight: 600;
+}
+/* Another to choose, found by its words */
+.choose {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+.find {
+  display: grid;
+  gap: 0.25rem;
+  border-left: 3px solid var(--line);
+  padding: 0 0 0.25rem 0.75rem;
+}
+.find [role="status"]:empty {
+  display: none;
 }
 .one {
   display: flex;

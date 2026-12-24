@@ -14,7 +14,10 @@ export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 export async function until(ask, what) {
   const end = Date.now() + 10_000;
   for (;;) {
-    const found = await ask();
+    // Asked while one page gives way to the next: asked again.
+    const found = await Promise.resolve().then(ask).catch((why) => {
+      if (!/navigated or closed|context was destroyed|Cannot find context/.test(why.message)) throw why;
+    });
     if (found) return found;
     if (Date.now() > end) throw new Error(typeof what === "function" ? await what() : what);
     await sleep(50);
@@ -77,6 +80,10 @@ export async function open(program, site) {
       },
       async () => `not seen: "${words}", at ${await js("location.href.split('#')[0]")}, which says: ${await text()}`,
     );
+  const click = async (selector) => {
+    await there(selector);
+    await js(`void setTimeout(() => document.querySelector(${JSON.stringify(selector)}).click())`);
+  };
   /** The one shown and not held back, whose words begin so. */
   const press = (words) =>
     until(
@@ -84,7 +91,8 @@ export async function open(program, site) {
         js(`(() => {
           const of = [...document.querySelectorAll("a, button, summary")];
           const it = of.find((e) => e.innerText.trim().startsWith(${JSON.stringify(words)}) && e.checkVisibility() && !e.disabled);
-          it?.click();
+          // Once this has answered, for it may lead to another page.
+          if (it) setTimeout(() => it.click());
           return it !== undefined;
         })()`),
       async () => `nothing to press: "${words}", in: ${await text()}`,
@@ -104,6 +112,7 @@ export async function open(program, site) {
     text,
     see,
     press,
+    click,
     key,
     there,
     /** Always a page loaded anew, also where only what follows the `#` is
@@ -112,10 +121,10 @@ export async function open(program, site) {
       await tell("Page.navigate", { url: "about:blank" });
       await tell("Page.navigate", { url: new URL(path, site()).href });
     },
-    /** Types into a field, as a person does. */
+    /** Types into a field, as a person does, in place of what stood there. */
     type: async (selector, words) => {
       await there(selector);
-      await js(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+      await js(`((field) => (field.focus(), field.select()))(document.querySelector(${JSON.stringify(selector)}))`);
       await tell("Input.insertText", { text: words });
     },
     /** What has the focus, by its words. */

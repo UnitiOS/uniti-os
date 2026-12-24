@@ -17,6 +17,8 @@ pub struct Asked {
     pub page: Option<Link>,
     /// The page of a list: the last entity of the page before.
     pub after: Option<Id>,
+    /// The words a list is searched by.
+    pub search: Option<String>,
 }
 
 fn json(body: &[u8]) -> Result<Json, Refusal> {
@@ -133,15 +135,23 @@ fn part(j: &Json) -> Result<Part, Refusal> {
 /// begins at.
 pub fn page(body: &[u8]) -> Result<Asked, Refusal> {
     let j = json(body)?;
-    object(&j, "a request for a page", &["page", "after"])?;
+    object(&j, "a request for a page", &["page", "after", "search"])?;
     let after = text(&j, "after")?.map(entity).transpose()?;
+    let search = text(&j, "search")?.map(|s| s.trim().to_owned());
+    if search.as_deref() == Some("") {
+        return Err(unread("`search` holds no words"));
+    }
     let Some(link) = j.get("page") else {
-        return match after {
-            None => Ok(Asked { page: None, after }),
-            Some(_) => Err(unread("`after` is of a `page` named")),
-        };
+        if after.is_some() || search.is_some() {
+            return Err(unread("`after` and `search` are of a `page` named"));
+        }
+        return Ok(Asked {
+            page: None,
+            after,
+            search,
+        });
     };
-    object(link, "`page`", &["model", "view", "on"])?;
+    object(link, "`page`", &["model", "view", "on", "property"])?;
     let to = match (text(link, "model")?, text(link, "view")?) {
         (Some(a), None) => Address::Model(a.to_owned()),
         (None, Some(a)) => Address::View(a.to_owned()),
@@ -152,8 +162,10 @@ pub fn page(body: &[u8]) -> Result<Asked, Refusal> {
         page: Some(Link {
             to,
             on: on.map(entity).transpose()?.map(|id| id.as_str().to_owned()),
+            property: text(link, "property")?.map(str::to_owned),
         }),
         after,
+        search,
     })
 }
 
@@ -223,6 +235,25 @@ mod tests {
             r#"{"page": {"model": "a"}, "reader": "x"}"#,
         ] {
             assert!(page(body.as_bytes()).is_err(), "{body}");
+        }
+    }
+
+    #[test]
+    fn a_page_is_asked_for_by_its_link_and_the_part_of_its_list() {
+        let read = |body: &str| page(body.as_bytes());
+        let asked = read(r#"{"page": {"model": "a/b/C"}, "search": " budi "}"#).expect("read");
+        assert_eq!(asked.search.as_deref(), Some("budi"));
+        let asked = read(&format!(
+            r#"{{"page": {{"model": "a/b/c", "on": "{KEY}", "property": "a/b/d"}}}}"#
+        ));
+        let link = asked.expect("read").page.expect("a page");
+        assert_eq!(link.property.as_deref(), Some("a/b/d"));
+        for wrong in [
+            r#"{"page": {"model": "a/b/C"}, "search": "  "}"#,
+            r#"{"search": "budi"}"#,
+            r#"{"page": {"model": "a/b/C"}, "search": {"text": "budi"}}"#,
+        ] {
+            assert!(read(wrong).is_err(), "{wrong}");
         }
     }
 }

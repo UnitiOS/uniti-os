@@ -34,9 +34,11 @@ function labels(of, into = []) {
   }
   return into;
 }
-const signals = (of) => count(JSON.stringify(of), '"signal":');
+/** The signals of a page; that of a row's title stands in its cell. */
+const signals = (of) =>
+  count(JSON.stringify(of, (key, x) => (key === "rows" ? x.map(({ signal: _, ...row }) => row) : x)), '"signal":');
 
-for (const name of ["list", "list-of-a-view-module", "detail", "form", "form-to-confirm", "form-of-two"]) {
+for (const name of ["list", "list-of-a-view-module", "detail", "form", "form-to-confirm", "form-of-two", "form-of-a-setting", "detail-with-a-setting", "list-found"]) {
   test(`the sample ${name} is drawn, whole`, () => {
     const page = sample(name);
     const html = drawn(page);
@@ -132,7 +134,7 @@ test("what may be recorded is never told as not recorded, nor the other way", ()
 });
 
 test("words of another language say which, wherever they stand", () => {
-  for (const name of ["list", "list-of-a-view-module", "detail", "form", "form-to-confirm", "form-of-two"]) {
+  for (const name of ["list", "list-of-a-view-module", "detail", "form", "form-to-confirm", "form-of-two", "form-of-a-setting", "detail-with-a-setting", "list-found"]) {
     const page = sample(name);
     let n = 0;
     const foreign = (of) => {
@@ -158,6 +160,8 @@ test("a page's link goes into the address and back", () => {
   for (const place of [
     { link: { model: "uniti/party/Person", on: KEY } },
     { link: { view: "demo/people-views/people" }, after: KEY },
+    { link: { model: "uniti/party/Person" }, search: "budi & sari/#1" },
+    { link: { model: "a/b/change", on: KEY, property: "a/b/language" } },
   ]) {
     assert.deepEqual(read(written(place)), place);
   }
@@ -236,6 +240,7 @@ test("an entity is chosen by its name, and only the page proposes one", () => {
   hidden.signal = { code: "closed", text: { text: "Closed to you." } };
   organisation.among = { of: [one, two, hidden], more: true };
   assert.deepEqual(sent({ organisation: [KEY] }), [{ id: KEY, given: {} }]);
+  assert.doesNotMatch(drawn(page), /type="search"/);
   assert.match(drawn(page), /Sejahtera \(7e1d3c5b\).*Sejahtera \(8c21f0d4\).*Organisation — Closed to you\..*There are more/);
 
   const invite = sample("form-to-confirm").regions;
@@ -243,6 +248,34 @@ test("an entity is chosen by its name, and only the page proposes one", () => {
   input.first = [{ reference: input.among.of[0] }];
   const [invitation] = call(invite, {}, "", "+07:00", KEY).entities.invitation;
   assert.deepEqual(invitation.given.person, { entity: input.among.of[0].entity });
+});
+
+test("where there are more to choose from, they are searched by name", () => {
+  const page = sample("form-to-confirm");
+  assert.match(drawn(page), /Find another: Person.*type="search".*Search for another by its name/s);
+});
+
+test("a setting is sent with its property named", () => {
+  const { regions } = sample("form-of-a-setting");
+  const [subject] = call(regions, { "subject.setting": ["en"] }, "All read it.", "+07:00", KEY).entities.subject;
+  const setting = { property: "uniti-base/system/language", value: { text: "en" } };
+  assert.deepEqual(subject, { id: regions.entities[0].on, given: { setting } });
+});
+
+test("a list is searched by an address of its own, and says by what it was found", () => {
+  const found = drawn(sample("list-found"));
+  assert.match(found, /value="bud"/);
+  assert.match(found, /“bud” in it, the best match first\. There are more than these/);
+  assert.match(found, /The whole list/);
+  assert.doesNotMatch(drawn(sample("list")), /best match/);
+});
+
+test("what refers to an entity is told by property, and so is that nothing does", () => {
+  const some = drawn(sample("detail"));
+  assert.match(some, /Organisation —.*Members.*PT Nusantara Sejahtera.*property=uniti-base\/permissions\/members&amp;after=/s);
+  assert.match(some, /Nothing else that you may see refers to it/);
+  const none = drawn(sample("detail-with-a-setting"));
+  assert.match(none, /Change a setting.*What refers to it.*Nothing that you may see refers to it/s);
 });
 
 test("an act to confirm goes on to the system's own page, and to no other", async () => {
