@@ -980,6 +980,95 @@ fn hung_up(to: SocketAddr, path: &str, body: &str, cookie: &str) {
     std::thread::sleep(std::time::Duration::from_millis(120));
 }
 
+/// Sends what is rejected until recording is held back: how often it was
+/// rejected, whether a wait was asked in between, and what is told then.
+fn until_held(of: &Desk, wrong: &str) -> (usize, bool, Json) {
+    let (mut rejected, mut slower) = (0, false);
+    loop {
+        let (status, told) = of.say(RECORD, wrong);
+        match (status, told.get("code").and_then(Json::as_text)) {
+            (200, None) => rejected += 1,
+            (429, Some("rate_limit")) => slower = true,
+            (429, Some("held_back")) => return (rejected, slower, told),
+            _ => panic!("{told:?}"),
+        }
+        // Ten a second.
+        std::thread::sleep(std::time::Duration::from_millis(60));
+    }
+}
+
+#[test]
+fn who_is_held_back_still_revokes_their_own_passkey_and_nothing_else() {
+    let Some((to, invitation)) = served("held") else {
+        return;
+    };
+    let (phone, session) = joined(to, &invitation);
+    let mut sari = Desk { to, phone, session };
+    let budi = sari.records(71, "Budi");
+    let all = r#"{"page": {"model": "uniti-base/system/Organisation"}}"#;
+    let (_, page) = sari.say("/api/page", all);
+    let organisation = at(&page, &["regions", "rows", "0", "entity"]).to_owned();
+    let member = format!(
+        r#"{{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c72", "entities": {{
+            "organisation": [{{"id": "{organisation}"}}], "person": [{{"id": "{budi}"}}]}}}}"#
+    );
+    sari.say("/api/action/uniti-base/permissions/add_member", &member);
+    let (_, told) = sari.confirms(&sari.to_invite(73, &budi));
+    let his = Device::new(3, &sari.phone.origin);
+    let budis = comes_in(to, his, at(&told, &["invitation"]), "Budi");
+    let mut laptop = Device::new(4, &sari.phone.origin);
+    let asked = sari.may_add();
+    let made = answered(&asked, &laptop.make(at(&asked, &["ask"])));
+    assert_eq!(
+        at(&sari.say("/passkeys/add", &made).1, &["outcome"]),
+        "added"
+    );
+    let two = sari.passkeys();
+    // The laptop is stolen, with a session open on it.
+    let stolen = sari.logs_in(&laptop).expect("the laptop logs in");
+    let thief = Desk {
+        to,
+        phone: laptop,
+        session: stolen,
+    };
+    let wrong = self::budi("8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c74", r#"{"number": "5"}"#);
+    until_held(&thief, &wrong);
+    // So that no answer below is about how many a second.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+
+    let held = (429, "held_back".to_owned());
+    let refused = |of: &Desk, act: &str| {
+        let (status, told) = of.confirms(act);
+        assert!(told.get("wait").is_some(), "{told:?}");
+        (status, at(&told, &["code"]).to_owned())
+    };
+    assert_eq!(sari.code(RECORD, &wrong), held);
+    assert_eq!(refused(&sari, &sari.to_invite(75, &budi)), held);
+    let his = sari.to_revoke(76, &budis.passkeys()[0]);
+    assert_eq!(refused(&sari, &his), held, "of another");
+    assert_eq!(budis.passkeys().len(), 1);
+    // Nor by saying so: an answer to no question of hers.
+    let none = r#"{"question": "none", "answer": "none"}"#;
+    assert_eq!(sari.code("/confirm/answer", none), held);
+
+    // Her own, and with her passkey: another's proves nothing.
+    let act = sari.to_revoke(77, &two[1]);
+    let asked = sari.asked(&act);
+    let answer = answered(&asked, &budis.phone.show(at(&asked, &["ask"])));
+    let nobody = (401, "not_recognised".to_owned());
+    assert_eq!(sari.code("/confirm/answer", &answer), nobody);
+    let (status, told) = sari.confirms(&act);
+    let done = (status, at(&told, &["outcome"]));
+    assert_eq!(done, (200, "recorded"), "{told:?}");
+    assert_eq!(thief.code("/passkeys/list", "{}"), nobody);
+    assert_eq!(sari.logs_in(&thief.phone), None);
+
+    // It frees her of nothing else.
+    sari.session = sari.logs_in(&sari.phone).expect("the phone stays");
+    assert_eq!(sari.passkeys(), two[..1]);
+    assert_eq!(sari.code(RECORD, &wrong), held);
+}
+
 #[test]
 fn too_much_is_refused_and_told_how_long_to_wait() {
     let Some((to, invitation)) = served("flood") else {
@@ -994,19 +1083,8 @@ fn too_much_is_refused_and_told_how_long_to_wait() {
     let wrong = budi("8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11", r#"{"number": "5"}"#);
     let cookie = format!("uniti_{}={}", to.port(), sari.session);
     (0..30).for_each(|_| hung_up(to, RECORD, &wrong, &format!("cookie: {cookie}\r\n")));
-    let (mut rejected, mut slower) = (30, false);
-    let held = loop {
-        let (status, told) = sari.say(RECORD, &wrong);
-        match (status, told.get("code").and_then(Json::as_text)) {
-            (200, None) => rejected += 1,
-            (429, Some("rate_limit")) => slower = true,
-            (429, Some("held_back")) => break told,
-            _ => panic!("{told:?}"),
-        }
-        // Ten a second.
-        std::thread::sleep(std::time::Duration::from_millis(60));
-    };
-    assert_eq!((rejected, slower), (100, true));
+    let (rejected, slower, held) = until_held(&sari, &wrong);
+    assert_eq!((rejected, slower), (70, true));
     assert_eq!(at(&held, &["again"]), "after_wait");
     let wait: u64 = at(&held, &["wait"]).parse().expect("seconds");
     assert!((590..=601).contains(&wait), "{wait}");

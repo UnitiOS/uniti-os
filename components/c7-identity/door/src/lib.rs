@@ -219,6 +219,12 @@ pub mod door_12 {
         people.0.ask_to_confirm(with, person, of, now)
     }
 
+    /// Whether the act this question confirms revokes a passkey of the person
+    /// it was put to. The question stays open.
+    pub fn revokes_own(people: &People, person: &Id, question: &str, now: i64) -> bool {
+        people.0.revokes_own(person, question, now)
+    }
+
     /// `answered`: the question's number, and what the browser gave.
     pub fn confirm(
         people: &mut People,
