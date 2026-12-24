@@ -871,7 +871,7 @@ fn a_kernel_says_when_it_waits_to_be_opened_again() {
 
 /// D-240, F-59: what the program opens again by itself never writes on a
 /// chain it found broken, though the check finds nothing: of the last record
-/// only the memory knew. A person's opening does, as it always did.
+/// only the memory knew. The opening at a start does, as it always did.
 #[test]
 fn opened_again_by_itself_a_break_met_stays_closed() {
     let dir = folder("met");
