@@ -1,0 +1,264 @@
+// **The walk through the browser**: a trial organisation as people meet it,
+// from the founder's invitation on (B-24). It tries what no other test does:
+// the shell, identity's pages, the doors, and a browser, together.
+//   node walk.mjs <the browser> <the program> <its arguments, the folder of the trial first>
+
+import { spawn } from "node:child_process";
+import { open, until } from "./browser.mjs";
+
+const [browser, program, ...given] = process.argv.slice(2);
+
+/** The program, serving the trial; stopped, and started again from its folder. */
+const system = { address: "http://localhost/", port: 0 };
+async function start() {
+  const env = { ...process.env, UNITI_LISTEN: `127.0.0.1:${system.port}` };
+  const child = spawn(program, given, { env, stdio: ["ignore", "ignore", "pipe"] });
+  let told = "";
+  child.stderr.setEncoding("utf8").on("data", (d) => (told += d));
+  system.child = child;
+  system.told = () => told.replace(/=\w+/g, "=…");
+  const link = await until(() => /uniti: open (http\S+)\n/.exec(told)?.[1], () => `the program did not start: ${told}`);
+  system.address = new URL("/", link).href;
+  system.port = new URL(link).port;
+  return link;
+}
+async function stop() {
+  const ended = new Promise((done) => system.child.once("exit", done));
+  system.child.kill();
+  await ended;
+}
+
+let steps = 0;
+let at = "";
+/** One thing a person meets: what follows it is tried until the next. */
+function step(words) {
+  at = words;
+  steps += 1;
+}
+function so(holds, what) {
+  if (!holds) throw new Error(what);
+}
+
+const invitation = await start();
+const page = await open(browser, () => system.address);
+const { go, see, press, js, type, key, there, focused } = page;
+
+const RECORD = "/#model=uniti-base/system/record_person";
+const PEOPLE = "/#view=demo/people-views/people";
+const submit = () => js(`document.querySelector("button[type=submit]").click()`);
+const logOut = () => js(`fetch("/login/out", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) => r.status)`);
+const fits = async () => so(await js("document.documentElement.scrollWidth <= 360"), "wider than a phone");
+const passkeys = (n) => until(async () => (await js(`document.querySelectorAll("#list li").length`)) === n, `not ${n} passkeys in the list`);
+const value = (selector) => js(`document.querySelector(${JSON.stringify(selector)}).value`);
+
+/** Records a person, and stays on their page; its address. */
+async function record(name) {
+  await go(RECORD);
+  await type(`[name="person.name"]`, name);
+  await submit();
+  await see("Recorded.");
+  return `/${await js("location.hash")}`;
+}
+
+async function walk() {
+  // Logging in ------------------------------------------------------------
+  const laptop = await page.device("internal");
+
+  step("nobody is logged in: the login page, and no passkey on this device is said");
+  await go(PEOPLE);
+  await press("Log in with a passkey");
+  await see("No passkey was used");
+
+  step("the founder makes a passkey with the invitation, by the keyboard alone");
+  await go(invitation);
+  await see("Make your passkey");
+  await key("Tab");
+  so((await focused()).includes("Make a passkey"), "the button is not reached first");
+  await key("Enter");
+  await see("Logged in as Sari Wulandari");
+
+  step("no script can read the session, and the device keeps one passkey");
+  so(await js("document.cookie === '' && localStorage.length === 0 && sessionStorage.length === 0"), "a script reads something");
+  so((await laptop.keeps()).length === 1, "not one passkey");
+
+  step("the invitation is used once");
+  await go(invitation);
+  await press("Make a passkey");
+  await see("used already");
+  await see("Log in with a passkey");
+
+  step("logged out, and in again where one was going");
+  await go(PEOPLE);
+  await see("Colleagues");
+  await press("Log out");
+  await see("Log in with a passkey");
+  await go(PEOPLE);
+  await press("Log in with a passkey");
+  await see("Colleagues");
+
+  // Recording and reading ---------------------------------------------------
+  step("a person is recorded, and read on their page and in the list");
+  const budi = await record("Budi Santoso");
+  await see("Budi Santoso");
+  await go(PEOPLE);
+  await see("Budi Santoso");
+
+  step("a form sent when the session has ended keeps what was typed");
+  await go(RECORD);
+  await type(`[name="person.name"]`, "Rina");
+  await logOut();
+  await submit();
+  await see("no longer logged in here");
+  so((await value(`[name="person.name"]`)) === "Rina", "what was typed is gone");
+  await go("/login");
+  await press("Log in with a passkey");
+  await see("Logged in as Sari");
+
+  // One's own passkeys ------------------------------------------------------
+  step("a second passkey: one proves who one is first, and the same place is refused in words");
+  await press("Your passkeys");
+  await see("You log in with one passkey");
+  await press("Add a passkey");
+  await see("Now make the new passkey");
+  so((await focused()).includes("Now make"), "the heading has not the focus");
+  await press("Make the new passkey");
+  await see("There is a passkey of yours in that place already");
+
+  step("made on another device");
+  const stick = await page.device("usb");
+  await laptop.answers(false);
+  await press("Make the new passkey");
+  await see("The passkey is added");
+  await passkeys(2);
+
+  step("the first is revoked, on the confirmation page, which says what ends");
+  await js(`document.querySelector("#list button").click()`);
+  const revoking = await see("Confirm with your passkey");
+  so(revoking.includes("Revoke a passkey") && revoking.includes("logged out everywhere, here too"), revoking);
+  await press("Confirm with your passkey");
+  await see("Done: Revoke a passkey");
+  await press("Back to the system");
+  await press("Log in with a passkey");
+  await see("Logged in as Sari");
+
+  step("the last passkey of the last administrator stays, and the rule is told");
+  await go("/passkeys");
+  await passkeys(1);
+  await js(`document.querySelector("#list button").click()`);
+  await see("It is your only passkey");
+  await press("Confirm with your passkey");
+  await see("Not done: Revoke a passkey");
+  await see("There must always be at least one administrator");
+  so((await focused()).includes("Not done"), "the heading has not the focus");
+
+  // A second person -----------------------------------------------------------
+  const invite = async () => {
+    await go(budi);
+    await press("Invite a person");
+    await see("Go on, to confirm");
+    await submit();
+    return see("Confirm with your passkey");
+  };
+  step("a person is made a member, invited, and logs in on their own phone");
+  await go(budi);
+  await press("Make a person a member");
+  await see("Reason");
+  await submit();
+  await see("Recorded.");
+  await invite();
+  await press("Confirm with your passkey");
+  await see("Done: Invite a person");
+  const his = await value("#link");
+  await logOut();
+  const phone = await page.device("nfc");
+  await stick.answers(false);
+  await go(his);
+  await press("Make a passkey");
+  await see("Logged in as Budi Santoso");
+
+  step("a member is told in words what only an administrator may do");
+  await go(budi);
+  await press("Appoint an administrator");
+  await see("Reason");
+  await submit();
+  await see("Nothing was recorded");
+  await see("Only an administrator");
+  await logOut();
+  await phone.answers(false);
+  await stick.answers(true);
+
+  step("invited again, the page says which passkey stops working");
+  await go("/login");
+  await press("Log in with a passkey");
+  await see("Logged in as Sari");
+  so((await invite()).includes("Budi Santoso has a passkey, which stops working"), "it is not said");
+  await press("Confirm with your passkey");
+  await see("Done: Invite a person");
+
+  // Another device, and a phone -------------------------------------------------
+  step("a link for another device: its secret behind the #, and gone once seen");
+  await go("/passkeys");
+  await press("Add a passkey");
+  await press("Make a link for another device");
+  await see("Open this link on the other device");
+  const link = await value("#link");
+  so(/#passkey=\w{20,}$/.test(link), "the secret is not behind the #");
+  await press("I made the passkey there");
+  await until(async () => (await value("#link")) === "", "the link is still in the page");
+  await passkeys(1);
+  await logOut();
+
+  step("opened on a phone, a passkey is made there, and logs in there");
+  await stick.answers(false);
+  await page.device("ble");
+  await page.phone(true);
+  await go(link);
+  await see("Make a passkey on this device");
+  await fits();
+  await press("Make a passkey here");
+  await press("Menu");
+  await see("Logged in as Sari");
+  await fits();
+  await go("/passkeys");
+  await passkeys(2);
+  await fits();
+
+  step("and is used once");
+  await go(link);
+  await press("Make a passkey here");
+  await see("This link was used already");
+  await see("Log in with a passkey");
+
+  step("the pages of the system fit a phone");
+  for (const path of [PEOPLE, RECORD, budi]) {
+    await go(path);
+    await there("main h1");
+    await fits();
+  }
+  await page.phone(false);
+
+  // The program started again -------------------------------------------------------
+  step("the program stopped and started again: the session lasts, and what was recorded is there");
+  await stop();
+  await start();
+  await go(PEOPLE);
+  await see("Budi Santoso");
+  await see("Logged in as Sari");
+
+  step("no page broke, or was refused anything by its own policy");
+  so(page.faults.length === 0, page.faults.join("\n"));
+}
+
+let failed;
+try {
+  await walk();
+} catch (why) {
+  failed = why;
+}
+await page.close();
+await stop();
+if (failed) {
+  console.error(`browser: step ${steps}, ${at}:\n${failed.message}\n\nThe program said:\n${system.told()}`);
+  process.exit(1);
+}
+console.log(`browser: ${steps} steps, each as it should be`);
