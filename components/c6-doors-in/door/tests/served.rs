@@ -150,7 +150,8 @@ impl Again for Faults {
         }
         let graph = model_store::start::open(&self.at.join("models")).expect("the store");
         let people = identity::start::open(&self.at, &self.address, pages());
-        let kernel = kernel::start::open(&self.at.join("kernel")).expect("the kernel, let go");
+        let kernel =
+            kernel::start::open_again(&self.at.join("kernel")).expect("the kernel, let go");
         let releases = read_gate::start::releases(&kernel).expect("the releases, let go");
         self.stuck.store(false, SeqCst);
         self.opened.fetch_add(1, SeqCst);
@@ -1379,7 +1380,22 @@ fn what_a_fault_leaves_is_opened_again_by_itself() {
     let Some((to, invitation, faults)) = faulty("fault") else {
         return;
     };
-    let (_, session) = joined(to, &invitation);
+    // A passkey made, and broken off then: kept, and never told as not.
+    let mut phone = Device::new(1, &format!("http://localhost:{}", to.port()));
+    let shown = format!(r#"{{"invitation": "{invitation}"}}"#);
+    let (_, asked, _) = browser(to, ("/login/invited", &shown), None, "");
+    let made = answered(&asked, &phone.make(at(&asked, &["ask"])));
+    faults.breaks.store(true, SeqCst);
+    let (status, told, _) = browser(to, ("/login/register", &made), None, "");
+    assert_eq!((status, at(&told, &["code"])), (503, "recording_unknown"));
+    let asked = until_open(|| {
+        let (status, told, _) = browser(to, ("/login/ask", "{}"), None, "");
+        (status, told)
+    });
+    let shown = answered(&asked, &phone.show(at(&asked, &["ask"])));
+    let (status, _, session) = browser(to, ("/login/answer", &shown), None, "");
+    let session = session.filter(|_| status == 200).expect("a session");
+
     let post = |path: &str, body: &str| {
         let (status, body, _) = browser(to, (path, body), Some(&session), "");
         (status, body)
@@ -1401,7 +1417,7 @@ fn what_a_fault_leaves_is_opened_again_by_itself() {
     unknown(post(RECORD, &budi));
     assert_eq!(page().0, 503);
     until_open(page);
-    assert_eq!(faults.opened.load(SeqCst), 1);
+    assert_eq!(faults.opened.load(SeqCst), 2);
     let (status, told) = post(RECORD, &budi);
     assert_eq!((status, at(&told, &["outcome"])), (200, "first_result"));
     let people = r#"{"page": {"model": "uniti/party/Person"}}"#;
@@ -1418,14 +1434,14 @@ fn what_a_fault_leaves_is_opened_again_by_itself() {
         assert_eq!(page().0, 200);
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    assert_eq!(faults.opened.load(SeqCst), 1);
+    assert_eq!(faults.opened.load(SeqCst), 2);
     faults.full.store(false, SeqCst);
     for _ in 0..150 {
-        if faults.opened.load(SeqCst) == 2 {
+        if faults.opened.load(SeqCst) == 3 {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    assert_eq!(faults.opened.load(SeqCst), 2, "with nobody asking");
+    assert_eq!(faults.opened.load(SeqCst), 3, "with nobody asking");
     until_open(page);
 }

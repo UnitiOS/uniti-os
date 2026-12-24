@@ -10,8 +10,10 @@
 //!
 //! Tried again for as long as it fails, each time after a longer pause, so
 //! that a fault that comes back does not keep the machine opening. What is
-//! asked while nothing is open is a fault, told at once. A broken chain is
-//! not mended so: opened again, it is as closed for writing as before.
+//! asked in a pause with nothing open is a fault, told at once; what is asked
+//! while it is being opened waits for that. **A broken chain is not mended
+//! so**: once a break was met, writing stays closed until a person starts the
+//! program again (D-240).
 //!
 //! *Stated openly:* what ends the whole program — no memory, no stack, a
 //! second break while the first is cleared away — is for whoever keeps it

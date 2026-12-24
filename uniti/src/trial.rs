@@ -11,6 +11,7 @@
 
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use doors_in::start::Again;
 use doors_in::{Opened, Shell};
@@ -48,6 +49,9 @@ struct Trial<'a> {
     folder: &'a Path,
     address: &'a str,
     pages: Pages,
+    /// Carrying out what waited broke the program off: left, for else every
+    /// opening would break off so. Each login's own is tried when it is used.
+    left: AtomicBool,
 }
 
 impl Again for Trial<'_> {
@@ -67,7 +71,7 @@ impl Again for Trial<'_> {
         let graph = graph.map_err(part("the graph"))?;
         let people = identity::start::open(self.folder, self.address, self.pages.clone());
         let people = people.map_err(part("identity"))?;
-        let kernel = kernel::start::open(&self.folder.join(KERNEL));
+        let kernel = kernel::start::open_again(&self.folder.join(KERNEL));
         let kernel = kernel.map_err(part("the kernel"))?;
         let releases = read_gate::start::releases(&kernel);
         let mut opened = Opened {
@@ -78,7 +82,12 @@ impl Again for Trial<'_> {
             kernel,
             people,
         };
-        catch_up(&mut opened);
+        if self.left.swap(true, Ordering::Relaxed) {
+            eprintln!("uniti: what waits to be registered or revoked is left as it is");
+        } else {
+            catch_up(&mut opened);
+            self.left.store(false, Ordering::Relaxed);
+        }
         serve(opened);
         Ok(())
     }
@@ -201,6 +210,7 @@ pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         folder,
         address: &address,
         pages,
+        left: AtomicBool::new(false),
     };
     let served = doors_in::start::trial(listener, build, opened, &again, &shell);
     served.map_err(|e| e.to_string())
