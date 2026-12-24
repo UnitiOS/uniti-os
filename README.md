@@ -123,6 +123,7 @@ On purpose, each refused until it is built, never passed over — but those mark
 | A trial is a test kernel on the local machine, never the preview's server | Slice 3, after its safeguards |
 | An invitation made while the clock ran far ahead is dead once the clock is right, and a founder has no other; for a trial, a new one is begun | Before an organisation other than a trial is founded |
 | **Of the limits, not built** ([F-57](docs/findings.md)): where a flood comes from, in the log; the operator changing a limit; the load of questions; the summary told to administrators | The first, before a door opens to the outside; then stages 2 and 3 |
+| **Not closed:** a server starts the program again by itself, and a start opens writing once the chain passes its check, though a change of the very last record was met before; only the operator should ([F-59](docs/findings.md)) | Before an organisation is served from a server |
 | No alarm tells the operator of a fault ([F-59](docs/findings.md)): it is in the log alone | With the operator's tools |
 | Which of several new entities of one name a missing or misplaced part belongs to: a refusal of the call's form names the part alone. No kind takes several yet | The first kind that does |
 | The description of the doors generated from the modules; a kind that does not exist is refused by the write gate, not at the door | Slice 4 |
