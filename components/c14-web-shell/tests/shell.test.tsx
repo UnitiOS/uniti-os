@@ -195,6 +195,28 @@ test("what one person sent never comes back to the next", async () => {
   assert.equal(all().size, 0);
 });
 
+test("what is refused is sent anew, and only what may be recorded is sent again as it was", async () => {
+  const form = sample("form").regions;
+  const here = "#model=uniti-base/system/record_person";
+  globalThis.location = { hash: here };
+  comesIn("dewi");
+  // A key has one result: a form refused keeps none of it, or its correction
+  // would be refused as other content under the same key.
+  const kept = async (said) => {
+    globalThis.fetch = async () => {
+      if (said === undefined) throw new Error("lost");
+      return { json: async () => said };
+    };
+    await send(here, "Record a person", form, { request_key: KEY, entities: {} }, () => {});
+    return all().get(here)?.sent?.call.request_key;
+  };
+  const reasons = [{ by: "code", name: "action_not_fitting_kind", stage: "3", again: "after_change" }];
+  assert.equal(await kept({ outcome: "rejected", again: "after_change", reasons }), undefined);
+  assert.equal(await kept({ outcome: "rejected", first: true, again: "after_change", reasons }), undefined);
+  assert.equal(await kept({ outcome: "refused", code: "key_reused", again: "after_change" }), undefined);
+  assert.equal(await kept(undefined), KEY);
+});
+
 test("an entity is chosen by its name, and only the page proposes one", () => {
   const page = sample("form-of-two");
   const form = page.regions;

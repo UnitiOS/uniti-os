@@ -9,11 +9,15 @@
 //! chain closes writing too** — while facts are read as before.
 //!
 //! **An action is found by its actor and request key** through the value
-//! store, in which the key is kept with the position of its record: so what
-//! is confirmed is found, and nothing else.
+//! store, in which the key is kept with the position of its record. The
+//! records hold the keys too: **where the value store is lost, or an older
+//! one is put back, opening takes the keys from the records**, so that no key
+//! is ever free again. What it alone held is lost: such a rejection is found,
+//! and refused as damaged, never passed over (F-21).
 //!
 //! *Stated openly:* the journal and the value store of the rejections lost
-//! together look like none ever kept. *Not yet:* reading them for a person,
+//! together look like none ever kept; a value store that is there and is no
+//! database keeps the kernel from opening, until it is taken away. *Not yet:* reading them for a person,
 //! filtered (door 8, C12), and destroying their personal values after a time
 //! (D-229) or with a redaction (D-245), for which the record keeps each fact's
 //! entity and property.
@@ -40,6 +44,13 @@ fn of_these(b: Broken) -> Broken {
     Broken {
         segment: format!("{REJECTIONS}/{}", b.segment),
         ..b
+    }
+}
+
+fn of_reading(f: Fault) -> Error {
+    match f {
+        Fault::Broken(b) => Error::Broken(of_these(b)),
+        Fault::Io(e) => Error::Io(e),
     }
 }
 
@@ -76,10 +87,36 @@ impl Rejections {
         })
     }
 
-    /// Forgets the values of one never confirmed.
-    pub fn forget(&mut self) -> Result<(), Error> {
-        self.values.forget_after(self.journal.last())?;
+    /// Forgets the values of one never confirmed, and takes from the records
+    /// the keys that the value store does not know.
+    pub fn settle(&mut self) -> Result<(), Error> {
+        let last = self.journal.last();
+        self.values.forget_after(last)?;
+        let known = self.values.confirmed()?;
+        if known >= last {
+            return Ok(());
+        }
+        let mut keys = Vec::new();
+        let read = self.journal.read_from(known + 1, |r| {
+            let of = &r.content.tried;
+            let key = of.request_key.as_ref();
+            keys.extend(key.map(|k| (r.position, request(&of.actor, k))));
+            true
+        });
+        read.map_err(of_reading)?;
+        let mut entries = Vec::new();
+        for (position, key) in keys {
+            if self.values.position_of(&key)?.is_none() {
+                entries.push(entry(position, key, &Json::YesNo(true)));
+            }
+        }
+        self.values.put(last, &entries)?;
         Ok(())
+    }
+
+    /// Whether an action of `actor` with this request key was rejected.
+    pub fn holds(&self, actor: &Id, key: &str) -> Result<bool, Error> {
+        Ok(self.values.position_of(&request(actor, key))?.is_some())
     }
 
     /// The record at a position, its values and words put back; one destroyed
@@ -90,10 +127,7 @@ impl Rejections {
             found = Some(r.content);
             false
         });
-        read.map_err(|f| match f {
-            Fault::Broken(b) => Error::Broken(of_these(b)),
-            Fault::Io(e) => Error::Io(e),
-        })?;
+        read.map_err(of_reading)?;
         let missing = |key: String| Error::ValueMissing { position, key };
         let mut of = found.ok_or_else(|| missing("the record".to_owned()))?;
         words_back(&self.values, position, &mut of.tried)?;
@@ -123,8 +157,8 @@ impl Kernel {
         let a = &of.tried;
         if let Some(key) = &a.request_key {
             let recorded = self.by_request_key(&a.actor, key).map_err(disk)?;
-            let rejected = self.rejections.values.position_of(&request(&a.actor, key));
-            if recorded.is_some() || rejected.map_err(|e| disk(e.into()))?.is_some() {
+            let rejected = self.rejections.holds(&a.actor, key).map_err(disk)?;
+            if recorded.is_some() || rejected {
                 return Err(AddError::Refused(KernelError::Form {
                     action: a.id.clone(),
                     fact: None,

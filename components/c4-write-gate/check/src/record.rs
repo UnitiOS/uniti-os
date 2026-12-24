@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 
 use kernel::door_8::{Ground, Rejected, Why};
-use kernel::{Action, Id, Time};
+use kernel::{Action, Id};
 use shared::json::Json;
 
 use crate::answer::{Checked, Code, NotComputable, Place, Reason, Rejection, Source, fault};
@@ -85,7 +85,7 @@ pub(crate) fn record(tried: Tried, of: &Rejection) -> Rejected {
             object(vec![
                 ("rule", Some(text(&p.rule))),
                 ("entity", p.entity.as_ref().map(|e| text(e.as_str()))),
-                ("at", Some(text(p.t.as_str()))),
+                ("at", Some(text(&p.t))),
             ])
         });
         object(vec![
@@ -157,7 +157,7 @@ fn place(of: &Json) -> Option<Place> {
     Some(Place {
         rule: string(of, "rule")?,
         entity: string(of, "entity").and_then(|e| Id::parse(&e)),
-        t: Time::parse(&string(of, "at")?)?,
+        t: string(of, "at")?,
     })
 }
 

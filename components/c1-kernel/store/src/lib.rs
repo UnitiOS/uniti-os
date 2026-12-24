@@ -60,8 +60,10 @@
 //! journal, only a record the chain proves destroys anything; past a break,
 //! what any record that can be read redacts is withheld. With a value goes the
 //! fingerprint of what its writer sent, from which it could be guessed
-//! (F-38). *Not yet:* the content of a file, the same value in rejection
-//! records, backups.
+//! (F-38). *Not yet, and before anything can be redacted* (stage 3): the
+//! fingerprint of another action that was sent with the same value, one that
+//! ends or retracts it by naming it; the content of a file; the same value in
+//! rejection records; backups.
 //!
 //! **Writing closes** when the chain does not hold (D-238), wherever a
 //! reading meets the break: the kernel stays readable — as far as the
@@ -250,7 +252,7 @@ impl Kernel {
             values.forget_after(journal.last())?;
         }
         if also.is_none() {
-            rejections.forget()?;
+            rejections.settle()?;
         }
         if let Some(b) = broken.as_ref().or(also.as_ref()) {
             writing.broken(b);
@@ -528,6 +530,12 @@ impl Kernel {
                     why: why.to_owned(),
                 })
             };
+            // Its first result stands (D-97, rule b).
+            if let Some(key) = &a.request_key
+                && self.rejections.holds(&a.actor, key).map_err(disk)?
+            {
+                return Err(refused(None, "this actor used the request key before"));
+            }
             if a.attachments.iter().any(|f| !self.files.has(f)) {
                 return Err(refused(None, "an attachment is not in the store"));
             }
