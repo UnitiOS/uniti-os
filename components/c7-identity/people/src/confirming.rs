@@ -20,7 +20,7 @@
 //! has a passkey, and adds another with it.
 //!
 //! A link waits a day (F-52), in memory alone: after the program starts
-//! again it is asked for again. *Not yet:* any act but inviting and revoking
+//! again, or opens this again after a fault (F-59), it is asked for again. *Not yet:* any act but inviting and revoking
 //! a passkey; proposals.
 
 use kernel::{Id, Value};
@@ -366,7 +366,7 @@ impl People {
 
     /// The person's own passkey answered: the act is recorded, and carried
     /// out. Used once, but where a fault stopped it: then it may be
-    /// confirmed again, and is recorded once.
+    /// confirmed again while it waits here, and is recorded once.
     pub fn confirm(
         &mut self,
         with: &mut With<'_>,

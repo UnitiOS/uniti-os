@@ -421,7 +421,11 @@ async fn confirm_door(State(edge): Asked, door: Confirm, request: Request) -> Re
         proves: answers,
         logs_in: false,
     };
-    behind(edge, asks, request, ask, crate::unknown).await
+    let broken = match door {
+        Confirm::Answer => crate::unknown_act,
+        _ => |n| crate::fault("confirming: broken off, or not open, behind the doors", n),
+    };
+    behind(edge, asks, request, ask, broken).await
 }
 
 async fn own_door(State(edge): Asked, door: Own, request: Request) -> Response {
@@ -433,11 +437,19 @@ async fn own_door(State(edge): Asked, door: Own, request: Request) -> Response {
         proves: matches!(door, Own::Shown | Own::Add),
         ..Asks::default()
     };
-    behind(edge, asks, request, ask, crate::unknown).await
+    let broken = match door {
+        Own::Add => crate::unknown_act,
+        _ => |n| crate::fault("passkeys: broken off, or not open, behind the doors", n),
+    };
+    behind(edge, asks, request, ask, broken).await
 }
 
 async fn login_door(State(edge): Asked, door: Login, request: Request) -> Response {
-    let broken = |n| crate::fault("login: broken off, or not open, behind the doors", n);
+    // A passkey may be kept already.
+    let broken = match door {
+        Login::Register | Login::Added => crate::unknown_act,
+        _ => |n| crate::fault("login: broken off, or not open, behind the doors", n),
+    };
     let ask =
         move |b: &mut Behind<'_>, shown: &Shown, body: &[u8], n| b.login(door, shown, body, n);
     let asks = Asks {
@@ -503,18 +515,22 @@ async fn in_line<T: Send + 'static>(
 
 /// Who shows sessions that are not known here yet: asked of identity first,
 /// so that nobody is counted as a stranger, or as another. The session they
-/// go on with, if it is somebody's, is then the only one shown.
+/// go on with, if it is somebody's, is then the only one shown. `false`:
+/// it was broken off, or nothing is open behind the doors.
 async fn known(
     edge: &Arc<Edge>,
     (caller, from): (&mut Caller, IpAddr),
     shown: &mut Shown,
     renewed: &mut Option<Session>,
-) -> Result<(), Refusal> {
+) -> Result<bool, Refusal> {
     let inside = Inside::new(edge, (caller, from), Asks::default())?;
     let sessions = shown.clone();
     let found = in_line(edge, inside, move |_, b| b.whose(&sessions)).await?;
-    let Some((person, session, new)) = found.flatten() else {
-        return Ok(());
+    let Some(found) = found else {
+        return Ok(false);
+    };
+    let Some((person, session, new)) = found else {
+        return Ok(true);
     };
     let mut limits = edge.limits();
     let both = [Some(&session), new.as_ref()];
@@ -526,7 +542,7 @@ async fn known(
     let session = new.unwrap_or(session);
     *caller = limits.person(&person, &session);
     shown.sessions = vec![session];
-    limits.asked(caller, edge.now())
+    limits.asked(caller, edge.now()).map(|()| true)
 }
 
 /// One request, to those behind the doors. `broken`: what is told where it
@@ -588,7 +604,10 @@ where
     };
     let mut shown = session::shown(&edge.cookie, request.headers());
     if matches!(caller, Caller::Origin(_)) && !shown.sessions.is_empty() {
-        known(edge, (&mut caller, from), &mut shown, renewed).await?;
+        // Not asked, nobody is told that they are not known.
+        if !known(edge, (&mut caller, from), &mut shown, renewed).await? {
+            return Ok(None);
+        }
     }
     // One who is known holds a place while they send, which may be much; of
     // strangers at one address, none keeps the others waiting by sending

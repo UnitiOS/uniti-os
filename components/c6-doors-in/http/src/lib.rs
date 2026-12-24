@@ -157,6 +157,13 @@ fn unknown(request: u64) -> Answered {
     )
 }
 
+/// An act of identity, broken off: its page is looked at again, for the act
+/// itself may be gone (F-59).
+fn unknown_act(request: u64) -> Answered {
+    let failed = "identity: broken off, or not open, behind the doors";
+    stranger(Refused::Unknown(failed), request)
+}
+
 fn refused(code: Code, why: impl Into<String>, request: u64) -> Answered {
     let refusal = Refusal {
         code,
