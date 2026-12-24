@@ -141,27 +141,23 @@ pub struct NotComputable {
 pub struct Place {
     pub rule: String,
     pub entity: Option<Id>,
-    pub t: Time,
+    /// In words: it may lie between two seconds, which no fact does (F-37).
+    pub t: String,
 }
 
 impl Reason {
     /// A rule of a module that is not met, as the evaluator tells it.
     pub(crate) fn unmet(n: evaluator::door_3::NotMet, stage: u8) -> Checked<Reason> {
-        let not_computable = match n.reason {
-            None => None,
-            Some((r, detail, at)) => Some(NotComputable {
-                reason: r.written().to_owned(),
-                detail,
-                at: match at {
-                    None => None,
-                    Some(p) => Some(Place {
-                        t: time(&p.t)?,
-                        rule: p.rule,
-                        entity: p.entity,
-                    }),
-                },
-            }),
+        let place = |p: evaluator::Place| Place {
+            t: p.t.to_string(),
+            rule: p.rule,
+            entity: p.entity,
         };
+        let not_computable = n.reason.map(|(r, detail, at)| NotComputable {
+            reason: r.written().to_owned(),
+            detail,
+            at: at.map(place),
+        });
         Ok(Reason {
             at: Some(time(&n.at)?),
             by: Source::Constraint {

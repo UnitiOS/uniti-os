@@ -24,7 +24,8 @@ export type Warning = {
 export type Answer =
   | { outcome: "recorded"; new: { entity: string; id: string }[]; warnings?: Warning[] }
   | { outcome: "first_result" }
-  | { outcome: "rejected"; reasons: Reason[]; warnings?: Warning[] }
+  /** `first`: told again, for the same request sent again. */
+  | { outcome: "rejected"; first?: true; reasons: Reason[]; warnings?: Warning[] }
   | { outcome: "refused" | "closed" | "not_tried"; code: string; message?: Label }
   | { outcome: "fault"; code: string; again?: string; request?: string }
   /** Where the person confirms it. */

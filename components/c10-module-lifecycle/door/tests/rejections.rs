@@ -19,6 +19,24 @@ use package::text;
 
 const RECORD: &str = "uniti-base/system/record_person";
 
+const BROKEN: &str = r#"{"form":"computed","concept":"Person","label":{"en":"Broken"},
+    "definition":{"en":"Never computable."},"open":true,"personal":false,"result":{"type":"number","direction":"no_direction"},
+    "formula":{"op":"divide","a":{"op":"value","value":{"number":"1"}},
+        "b":{"op":"value","value":{"number":"0"}}}}"#;
+const LATER: &str = r#"{"op":"equal","b":{"op":"value","value":{"number":"1"}},
+    "a":{"op":"call","name":"at","args":[
+        {"op":"add","a":{"op":"get","name":"recorded","from":{"op":"this_action"}},
+            "b":{"op":"value","value":{"number":"0.0001","unit":{"hour":"1"}}}},
+        {"op":"get","name":"broken","from":{"op":"this"}}]}}"#;
+
+fn part<'j>(x: &'j mut Json, name: &str) -> &'j mut Json {
+    let Json::Object(parts) = x else {
+        panic!("not an object")
+    };
+    let found = parts.iter_mut().find(|(k, _)| k == name);
+    &mut found.unwrap_or_else(|| panic!("no {name}")).1
+}
+
 fn person(kind: &str, name: &str) -> Content {
     let one = One {
         given: BTreeMap::from([("name".into(), Part::Value(text(name)))]),
@@ -360,6 +378,38 @@ fn a_name_that_is_not_installed_is_told_apart() {
         .and_then(|p| p.get(fact.id.as_str()));
     assert_eq!(property.and_then(Json::as_text), Some("zaki/owes/money"));
     assert!(!for_ever(&n).contains("zaki"));
+    let _ = std::fs::remove_dir_all(&n.at);
+}
+
+/// Recording a person rests on what cannot be computed a third of a second
+/// later: a time of no fact, and a rejection like any other (F-37).
+#[test]
+fn a_reason_between_two_seconds_is_kept() {
+    let change = |package: &mut Vec<String>| {
+        let it = |d: &&mut String| d.contains("\"module\": \"uniti-base/permissions\"");
+        let document = package.iter_mut().find(it).expect("Permissions");
+        let mut module = shared::json::read(document).expect("a document");
+        let content = part(&mut module, "content");
+        let rule = part(part(content, "who_records_people"), "formula");
+        *part(rule, "then") = shared::json::read(LATER).expect("a formula");
+        let Json::Object(cards) = content else {
+            panic!("no cards")
+        };
+        cards.push(("broken".into(), shared::json::read(BROKEN).expect("a card")));
+        *document = String::from_utf8(shared::canonical::canonical(&module)).expect("text");
+    };
+    let Some(mut n) = Nusantara::born_with("between-seconds", change) else {
+        return;
+    };
+    let sari = n.born.founder.clone();
+    n.key = Some("k".into());
+    let first = rejected(n.send(&sari, None, person(RECORD, "Joko")));
+    let why = first.reasons[0].not_computable.clone().expect("a reason");
+    let at = why.at.expect("a place");
+    assert_eq!(at.rule, "uniti-base/permissions/broken");
+    assert!(at.t.contains(".36+"), "{at:?}");
+    let again = rejected(n.send(&sari, None, person(RECORD, "Joko")));
+    assert_eq!(again.reasons, first.reasons);
     let _ = std::fs::remove_dir_all(&n.at);
 }
 

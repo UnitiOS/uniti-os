@@ -11,7 +11,7 @@ use kernel_values::Values;
 use shared::json::Json;
 
 use crate::tests::{action, born, folder, id};
-use crate::{AddError, Closed, Kernel};
+use crate::{AddError, Closed, Error, Kernel};
 
 /// Action `n`, tried and refused for each kind of reason.
 fn rejected(n: u64) -> Rejected {
@@ -114,6 +114,10 @@ fn a_request_key_has_one_result() {
             "{refused:?}"
         );
     }
+    // Nor is one rejected recorded later.
+    let mut late = action(5);
+    late.request_key = Some("k2".into());
+    assert!(matches!(k.add(1, &[late]), Err(AddError::Refused(_))));
     // Another's key of the same name is another key; and none needs one.
     let mut other = rejected(2);
     let mut fresh = |n: u64| {
@@ -213,6 +217,52 @@ fn one_never_confirmed_leaves_nothing_and_its_key_is_free() {
     let mut k = Kernel::open(&dir).unwrap();
     assert_eq!(found(&k, 2), None);
     assert_eq!(k.reject(&rejected(2)), Ok(2));
+}
+
+/// The keys are in the records too: none is free again, and what is lost is
+/// told as damaged.
+#[test]
+fn a_value_store_lost_or_older_frees_no_key() {
+    let dir = folder("rejected-lost");
+    let mut k = born(&dir);
+    k.reject(&rejected(1)).unwrap();
+    k.reject(&rejected(2)).unwrap();
+    drop(k);
+    let store = dir.join("rejected.sqlite");
+    let older = fs::read(&store).unwrap();
+    let mut k = Kernel::open(&dir).unwrap();
+    for n in 3..6 {
+        k.reject(&rejected(n)).unwrap();
+    }
+    drop(k);
+    for (put_back, whole) in [(Some(older), 2), (None, 0)] {
+        for of in [
+            "rejected.sqlite",
+            "rejected.sqlite-wal",
+            "rejected.sqlite-shm",
+        ] {
+            let _ = fs::remove_file(dir.join(of));
+        }
+        if let Some(bytes) = put_back {
+            fs::write(&store, bytes).unwrap();
+        }
+        for _ in 0..2 {
+            let mut k = Kernel::open(&dir).unwrap();
+            assert!(k.closed().is_none());
+            for n in 1..6 {
+                let read = k.rejected_by_key(&id(1), &format!("k{n}"));
+                match n <= whole {
+                    true => assert_eq!(read.unwrap().unwrap().1, rejected(n)),
+                    false => assert!(matches!(read, Err(Error::ValueMissing { .. })), "{read:?}"),
+                }
+                let mut again = rejected(n);
+                again.tried.id = id(7300 + n);
+                assert!(matches!(k.reject(&again), Err(AddError::Refused(_))));
+            }
+        }
+    }
+    let mut k = Kernel::open(&dir).unwrap();
+    assert_eq!(k.reject(&rejected(6)), Ok(6));
 }
 
 #[test]
