@@ -12,8 +12,10 @@
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 
+use doors_in::start::Again;
 use doors_in::{Opened, Shell};
 use identity::{Pages, With, door_13};
+use kernel::Kernel;
 
 /// Where a trial listens unless `UNITI_LISTEN` says otherwise.
 const DEFAULT_LISTEN: &str = "127.0.0.1:8081";
@@ -33,6 +35,68 @@ fn nusantara(address: &str) -> door_13::Founding {
 
 fn founder(address: &str, invitation: &str) -> String {
     format!("{address}/login#invitation={invitation}")
+}
+
+/// The folders of the kernel and of the graph, in the trial's.
+const KERNEL: &str = "kernel";
+const MODELS: &str = "models";
+
+/// Where a trial is kept, to open it again after a fault, as if the program
+/// were started again (F-59) — but for the founder's link: the one shown
+/// stays good.
+struct Trial<'a> {
+    folder: &'a Path,
+    address: &'a str,
+    pages: Pages,
+}
+
+impl Again for Trial<'_> {
+    fn stuck(&self, kernel: &Kernel) -> bool {
+        kernel::start::stuck(kernel)
+    }
+
+    fn has_room(&self, kernel: &Kernel) -> bool {
+        kernel::start::has_room(kernel)
+    }
+
+    fn open(&self, serve: &mut dyn FnMut(Opened<'_>)) -> Result<(), &'static str> {
+        fn part<E>(name: &'static str) -> impl FnOnce(E) -> &'static str {
+            move |_| name
+        }
+        let graph = model_store::start::open(&self.folder.join(MODELS));
+        let graph = graph.map_err(part("the graph"))?;
+        let people = identity::start::open(self.folder, self.address, self.pages.clone());
+        let people = people.map_err(part("identity"))?;
+        let kernel = kernel::start::open(&self.folder.join(KERNEL));
+        let kernel = kernel.map_err(part("the kernel"))?;
+        let releases = read_gate::start::releases(&kernel);
+        let mut opened = Opened {
+            graph: &graph,
+            sets: module_lifecycle::start::sets(&graph),
+            clock: reactions_and_clock::start::clock(),
+            releases: releases.map_err(part("the record of releases"))?,
+            kernel,
+            people,
+        };
+        catch_up(&mut opened);
+        serve(opened);
+        Ok(())
+    }
+}
+
+/// What was broken off is carried out. What cannot be recorded now waits on;
+/// who can log in still reads.
+fn catch_up(opened: &mut Opened<'_>) {
+    let mut with = With {
+        kernel: &mut opened.kernel,
+        graph: opened.graph,
+        sets: &opened.sets,
+        clock: &opened.clock,
+        releases: &mut opened.releases,
+    };
+    if let Err(why) = identity::start::catch_up(&mut opened.people, &mut with) {
+        eprintln!("uniti: a passkey waits to be registered or revoked: {why:?}");
+    }
 }
 
 /// Serves until the program is stopped; or says why it does not.
@@ -84,17 +148,16 @@ pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
     let address = format!("http://localhost:{port}");
 
     // Never into a folder that holds something else.
-    let at = folder.join("kernel");
+    let at = folder.join(KERNEL);
     let again = at.is_dir();
     if !again {
         std::fs::create_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     }
-    let graph = model_store::start::open(&folder.join("models"));
-    // Lent to every component for as long as the program runs.
-    let graph: &'static _ = Box::leak(Box::new(graph.map_err(|e| e.to_string())?));
+    let graph = model_store::start::open(&folder.join(MODELS));
+    let graph = &graph.map_err(|e| e.to_string())?;
     let sets = module_lifecycle::start::sets(graph);
     let clock = reactions_and_clock::start::clock();
-    let mut people = identity::start::open(folder, &address, pages)?;
+    let mut people = identity::start::open(folder, &address, pages.clone())?;
     let (kernel, link) = if again {
         let kernel = kernel::start::open(&at).map_err(|e| e.to_string())?;
         let again = door_13::invite_again(&mut people).map_err(|e| format!("{e:?}"))?;
@@ -119,17 +182,7 @@ pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         releases,
         people,
     };
-    let mut with = With {
-        kernel: &mut opened.kernel,
-        graph,
-        sets: &opened.sets,
-        clock: &opened.clock,
-        releases: &mut opened.releases,
-    };
-    // What cannot be recorded now waits on; who can log in still reads.
-    if let Err(why) = identity::start::catch_up(&mut opened.people, &mut with) {
-        eprintln!("uniti: a passkey waits to be registered or revoked: {why:?}");
-    }
+    catch_up(&mut opened);
 
     eprintln!("uniti: build {build}, a trial in {}", folder.display());
     if link.contains('#') {
@@ -138,7 +191,19 @@ pub fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         );
     }
     eprintln!("uniti: open {link}");
-    doors_in::start::trial(listener, build, opened, &shell).map_err(|e| e.to_string())
+    // Where the program broke off, and never the words of it, which may hold a
+    // value (D-230).
+    std::panic::set_hook(Box::new(|broken| match broken.location() {
+        Some(at) => eprintln!("uniti: broken off at {}, line {}", at.file(), at.line()),
+        None => eprintln!("uniti: broken off"),
+    }));
+    let again = Trial {
+        folder,
+        address: &address,
+        pages,
+    };
+    let served = doors_in::start::trial(listener, build, opened, &again, &shell);
+    served.map_err(|e| e.to_string())
 }
 
 fn json_files(folder: &Path) -> Result<Vec<PathBuf>, String> {

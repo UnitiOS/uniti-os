@@ -15,16 +15,20 @@ pub use doors_in_http::{Error, Opened, Shell};
 pub mod start {
     use std::net::TcpListener;
 
+    pub use doors_in_http::Again;
+
     use crate::{Error, Opened, Shell};
 
     /// Serves a trial organisation (B-13) to this machine alone until the
-    /// program ends: a listener on any other address is refused.
+    /// program ends: a listener on any other address is refused. `again`:
+    /// how it is opened again after a fault (F-59).
     pub fn trial(
         listener: TcpListener,
         build: &'static str,
-        opened: Opened,
+        opened: Opened<'_>,
+        again: &dyn Again,
         shell: &Shell,
     ) -> Result<(), Error> {
-        doors_in_http::trial(listener, build, opened, shell)
+        doors_in_http::trial(listener, build, opened, again, shell)
     }
 }

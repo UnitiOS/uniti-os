@@ -4,6 +4,7 @@
 use std::net::IpAddr;
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -16,13 +17,15 @@ use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{MethodRouter, get, post};
 use doors_in_shape::{Code, Refusal, refused};
-use identity::door_8;
+use identity::Pages;
 use shared::canonical::canonical;
 use shared::json::Json;
+use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 use crate::connection::{self, Origin};
 use crate::limits::{Asks, Caller, Limits};
+use crate::line::Job;
 use crate::session::{self, Reply, Session, Shown, Who};
 use crate::{Answered, Behind, Confirm, Login, Own, Shell};
 
@@ -34,7 +37,8 @@ const MOST_UNKNOWN: usize = 64 * 1024;
 
 pub struct Edge {
     build: &'static str,
-    behind: Mutex<Behind>,
+    /// Those behind the doors, one after another.
+    line: mpsc::Sender<Job>,
     /// Of the cookie that keeps a session.
     cookie: String,
     /// The number of each request, told with a fault (D-240).
@@ -105,17 +109,16 @@ impl Drop for Queued {
 pub fn serve(
     listener: TcpListener,
     build: &'static str,
-    behind: Behind,
-    shell: &Shell,
+    line: mpsc::Sender<Job>,
+    (shell, login): (&Shell, &Pages),
 ) -> std::io::Result<()> {
     let port = listener.local_addr()?.port();
-    let login = door_8::pages(&behind.0.people).clone();
     let ask = |door| post(move |s, r| login_door(s, door, r));
     let confirm = |door| post(move |s, r| confirm_door(s, door, r));
     let own = |door| post(move |s, r| own_door(s, door, r));
     let edge = Arc::new(Edge {
         build,
-        behind: Mutex::new(behind),
+        line,
         cookie: session::name(port),
         requests: AtomicU64::new(0),
         limits: Mutex::new(Limits::default()),
@@ -355,8 +358,8 @@ type Asked = State<Arc<Edge>>;
 type Kind = Result<Path<(String, String, String)>, PathRejection>;
 
 async fn page(State(edge): Asked, request: Request) -> Response {
-    let broken = |n| crate::fault("page: broken off behind the doors", n);
-    let ask = |b: &mut Behind, shown: &Shown, body: &[u8], n| {
+    let broken = |n| crate::fault("page: broken off, or not open, behind the doors", n);
+    let ask = |b: &mut Behind<'_>, shown: &Shown, body: &[u8], n| {
         b.person(shown, n, |b, who| b.page(who, body, n))
     };
     behind(edge, Asks::default(), request, ask, broken).await
@@ -367,7 +370,7 @@ async fn action(State(edge): Asked, kind: Kind, request: Request) -> Response {
         return no_door().await;
     };
     let kind = format!("{owner}/{module}/{kind}");
-    let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
+    let ask = move |b: &mut Behind<'_>, shown: &Shown, body: &[u8], n| {
         b.person(shown, n, |b, who| b.action(who, &kind, body, n))
     };
     let asks = Asks {
@@ -382,8 +385,13 @@ async fn to_confirm(State(edge): Asked, kind: Kind, request: Request) -> Respons
         return no_door().await;
     };
     let kind = format!("{owner}/{module}/{kind}");
-    let broken = |n| crate::fault("a link to confirm: broken off behind the doors", n);
-    let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
+    let broken = |n| {
+        crate::fault(
+            "a link to confirm: broken off, or not open, behind the doors",
+            n,
+        )
+    };
+    let ask = move |b: &mut Behind<'_>, shown: &Shown, body: &[u8], n| {
         b.person(shown, n, |b, who| b.confirm_at(who, &kind, body, n))
     };
     behind(edge, Asks::default(), request, ask, broken).await
@@ -392,7 +400,7 @@ async fn to_confirm(State(edge): Asked, kind: Kind, request: Request) -> Respons
 async fn confirm_door(State(edge): Asked, door: Confirm, request: Request) -> Response {
     let answers = matches!(door, Confirm::Answer);
     let at = edge.clone();
-    let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
+    let ask = move |b: &mut Behind<'_>, shown: &Shown, body: &[u8], n| {
         b.person(shown, n, |b, who| {
             // Read before it is judged: the counts are not kept from others,
             // nor from the log, meanwhile.
@@ -417,7 +425,7 @@ async fn confirm_door(State(edge): Asked, door: Confirm, request: Request) -> Re
 }
 
 async fn own_door(State(edge): Asked, door: Own, request: Request) -> Response {
-    let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
+    let ask = move |b: &mut Behind<'_>, shown: &Shown, body: &[u8], n| {
         b.person(shown, n, |b, who| b.passkeys(who, door, body, n))
     };
     let asks = Asks {
@@ -429,8 +437,9 @@ async fn own_door(State(edge): Asked, door: Own, request: Request) -> Response {
 }
 
 async fn login_door(State(edge): Asked, door: Login, request: Request) -> Response {
-    let broken = |n| crate::fault("login: broken off behind the doors", n);
-    let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| b.login(door, shown, body, n);
+    let broken = |n| crate::fault("login: broken off, or not open, behind the doors", n);
+    let ask =
+        move |b: &mut Behind<'_>, shown: &Shown, body: &[u8], n| b.login(door, shown, body, n);
     let asks = Asks {
         writes: matches!(door, Login::Register | Login::Added),
         proves: !matches!(door, Login::Ask),
@@ -441,8 +450,8 @@ async fn login_door(State(edge): Asked, door: Login, request: Request) -> Respon
 }
 
 async fn out(State(edge): Asked, request: Request) -> Response {
-    let broken = |n| crate::fault("logging out: broken off behind the doors", n);
-    let ask = |b: &mut Behind, shown: &Shown, _: &[u8], n| b.out(shown, n);
+    let broken = |n| crate::fault("logging out: broken off, or not open, behind the doors", n);
+    let ask = |b: &mut Behind<'_>, shown: &Shown, _: &[u8], n| b.out(shown, n);
     behind(edge, Asks::default(), request, ask, broken).await
 }
 
@@ -465,27 +474,31 @@ async fn whole(request: Request, within: Duration) -> Result<Bytes, Refusal> {
     }
 }
 
-/// One request at a time goes behind the doors, off the network's thread:
-/// the kernel has one writer, and its disk is waited for. `None` after a
-/// panic there: nothing behind the doors is trusted any more, and every
-/// request is a fault until the program is started again.
+/// One request, in the line of those behind the doors ([`crate::line`]), off
+/// the network's thread. `None`: it was broken off, or nothing is open there.
 ///
 /// **What is done there is done whether the caller waits or not**, so what is
 /// counted and logged of it is done there too.
 async fn in_line<T: Send + 'static>(
     edge: &Arc<Edge>,
     inside: Inside,
-    ask: impl FnOnce(&Edge, &mut Behind) -> T + Send + 'static,
+    ask: impl FnOnce(&Edge, &mut Behind<'_>) -> T + Send + 'static,
 ) -> Result<Option<T>, Refusal> {
     edge.limits().queues(&inside.1)?;
     let queued = Queued(edge.clone(), inside.1.clone());
-    let edge = edge.clone();
-    let asked = tokio::task::spawn_blocking(move || {
-        let _counted = (inside, queued);
-        let mut behind = edge.behind.lock().ok()?;
-        Some(ask(&edge, &mut behind))
+    let counted = (inside, queued);
+    let (tell, told) = oneshot::channel();
+    let at = edge.clone();
+    let job: Job = Box::new(move |behind| {
+        let answer = ask(&at, behind);
+        behind.look();
+        drop(counted);
+        // A caller who left is told nothing.
+        let _ = tell.send(answer);
     });
-    Ok(asked.await.ok().flatten())
+    // The line ends with the doors: not taken there, it is broken off.
+    let _ = edge.line.send(job);
+    Ok(told.await.ok())
 }
 
 /// Who shows sessions that are not known here yet: asked of identity first,
@@ -526,7 +539,7 @@ async fn behind<F>(
     broken: fn(u64) -> Answered,
 ) -> Response
 where
-    F: FnOnce(&mut Behind, &Shown, &[u8], u64) -> Reply + Send + 'static,
+    F: FnOnce(&mut Behind<'_>, &Shown, &[u8], u64) -> Reply + Send + 'static,
 {
     let n = edge.requests.fetch_add(1, Ordering::Relaxed) + 1;
     let mut renewed = None;
@@ -567,7 +580,7 @@ async fn passed<F>(
     renewed: &mut Option<Session>,
 ) -> Result<Option<Reply>, Refusal>
 where
-    F: FnOnce(&mut Behind, &Shown, &[u8], u64) -> Reply + Send + 'static,
+    F: FnOnce(&mut Behind<'_>, &Shown, &[u8], u64) -> Reply + Send + 'static,
 {
     // Every request passes [`counted`] first.
     let Some(Sender(mut caller, from)) = request.extensions().get().cloned() else {
