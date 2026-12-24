@@ -1,10 +1,10 @@
 //! **Door 11 — search by written values** (D-122, D-198, D-364; F-6): a
-//! text, the kind of match, the searchable properties the read gate lets
-//! the asker read, optionally concepts, a limit → the entities with the
+//! text, the kind of match, the searchable properties the read gate asks
+//! about, optionally concepts, a limit → the entities with the
 //! property and value matched, **at the latest *R* only**. The search index
 //! (`kernel-index`) gives the values that match; reading at *T* keeps those
-//! that hold; the read gate filtered the properties before, so the limit
-//! counts only what the asker may see (D-119).
+//! that hold. The read gate judges each match and counts for itself (D-119,
+//! F-60): the limit here counts what matched, whoever may see it.
 //!
 //! **The time *T* is the caller's**, like every time the kernel is given:
 //! the kernel keeps no clock. A search at a past *R* is not this door's: it
@@ -26,8 +26,7 @@ pub struct Search {
     /// The weakest match wanted: `Part` finds the exact and the word starts
     /// too.
     pub matching: Match,
-    /// Properties marked `searchable`, narrowed by the read gate to those
-    /// the asker may read.
+    /// Properties marked `searchable`.
     pub properties: Vec<String>,
     /// Only entities whose type fact names one of these concepts.
     pub concepts: Option<Vec<String>>,

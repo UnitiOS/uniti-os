@@ -20,7 +20,7 @@ export function DetailPage({ of, page }: { of: Detail; page: Link }) {
         {of.related.map((r) => (
           <About key={r.name} of={r} page={page} />
         ))}
-        <p className="none">Nothing {of.related.length > 0 && "else "}that you may see refers to it.</p>
+        <p className="none">As far as you may see, nothing {of.related.length > 0 && "else "}recorded refers to it.</p>
       </section>
     </>
   );

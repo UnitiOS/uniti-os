@@ -341,8 +341,9 @@ pub mod door_10 {
 /// **Door 11 — search by written values**: the entities whose searchable
 /// text matches — exactly, by the start of a word, or by a part of a word —
 /// and holds at *T*, at the latest *R* only (D-122, D-198, D-364; F-6).
-/// Called by the read gate (C12), which names only the properties the asker
-/// may read.
+/// Called by the read gate (C12), which judges whether the asker may read what
+/// matched: it depends on the entity, so it asks property by property and
+/// counts only what it lets through (F-60).
 pub mod door_11 {
     pub use kernel_store::{Found, Match, Search};
 

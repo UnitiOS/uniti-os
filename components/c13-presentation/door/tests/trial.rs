@@ -502,6 +502,11 @@ fn what_refers_to_an_entity_stands_on_its_page() {
         page.frame.title
     );
 
+    // What refers to persons refers to no organisation.
+    let its = Address::Model("uniti-base/system/Organisation".into());
+    let page = t.by(&sari, its, (Some(&organisation), Some(by)), (None, None));
+    assert!(matches!(page, Err(Error::NotThere)), "{page:?}");
+
     // Nothing refers to one just recorded; by what is no reference to them,
     // there is no page.
     let page = t.page(&sari, to(), Some(&budi));

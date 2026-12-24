@@ -12,7 +12,8 @@
   "Notice": {
    "about": {},
    "told_by": {},
-   "whose": {}
+   "whose": {},
+   "witness": {}
   },
   "Patient": {
    "blood": {},
@@ -326,6 +327,21 @@
     "concept": "Notice",
     "properties": [
      "third_to_know"
+    ]
+   },
+   "condition": {
+    "op": "value",
+    "value": {
+     "yes_no": true
+    }
+   },
+   "form": "read_rule"
+  },
+  "everyone_sees_the_witness": {
+   "applies_to": {
+    "concept": "Notice",
+    "properties": [
+     "witness"
     ]
    },
    "condition": {
@@ -722,6 +738,14 @@
   "whose": {
    "form": "property",
    "personal": false,
+   "type": {
+    "to": "Employee",
+    "type": "reference"
+   }
+  },
+  "witness": {
+   "form": "property",
+   "personal": true,
    "type": {
     "to": "Employee",
     "type": "reference"

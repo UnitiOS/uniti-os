@@ -273,9 +273,9 @@ test("a list is searched by an address of its own, and says by what it was found
 test("what refers to an entity is told by property, and so is that nothing does", () => {
   const some = drawn(sample("detail"));
   assert.match(some, /Organisation —.*Members.*PT Nusantara Sejahtera.*property=uniti-base\/permissions\/members&amp;after=/s);
-  assert.match(some, /Nothing else that you may see refers to it/);
+  assert.match(some, /nothing else recorded refers to it/);
   const none = drawn(sample("detail-with-a-setting"));
-  assert.match(none, /Change a setting.*What refers to it.*Nothing that you may see refers to it/s);
+  assert.match(none, /Change a setting.*What refers to it.*nothing recorded refers to it/s);
 });
 
 test("an act to confirm goes on to the system's own page, and to no other", async () => {
