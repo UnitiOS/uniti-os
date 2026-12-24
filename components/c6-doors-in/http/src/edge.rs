@@ -372,8 +372,7 @@ async fn action(State(edge): Asked, kind: Kind, request: Request) -> Response {
     };
     let asks = Asks {
         writes: true,
-        proves: false,
-        logs_in: false,
+        ..Asks::default()
     };
     behind(edge, asks, request, ask, crate::unknown).await
 }
@@ -391,12 +390,26 @@ async fn to_confirm(State(edge): Asked, kind: Kind, request: Request) -> Respons
 }
 
 async fn confirm_door(State(edge): Asked, door: Confirm, request: Request) -> Response {
-    let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
-        b.person(shown, n, |b, who| b.confirm(who, door, body, n))
-    };
     let answers = matches!(door, Confirm::Answer);
+    let at = edge.clone();
+    let ask = move |b: &mut Behind, shown: &Shown, body: &[u8], n| {
+        b.person(shown, n, |b, who| {
+            // Read before it is judged: the counts are not kept from others,
+            // nor from the log, meanwhile.
+            let held = at.limits().held(who.as_str(), at.now());
+            if answers
+                && let Err(held) = held
+                && !b.revokes_own(who, body)
+            {
+                at.met(held.code.word());
+                return (refused(&held, n), None);
+            }
+            b.confirm(who, door, body, n)
+        })
+    };
     let asks = Asks {
         writes: answers,
+        may_revoke: answers,
         proves: answers,
         logs_in: false,
     };
@@ -410,7 +423,7 @@ async fn own_door(State(edge): Asked, door: Own, request: Request) -> Response {
     let asks = Asks {
         writes: matches!(door, Own::Add),
         proves: matches!(door, Own::Shown | Own::Add),
-        logs_in: false,
+        ..Asks::default()
     };
     behind(edge, asks, request, ask, crate::unknown).await
 }
@@ -422,6 +435,7 @@ async fn login_door(State(edge): Asked, door: Login, request: Request) -> Respon
         writes: matches!(door, Login::Register | Login::Added),
         proves: !matches!(door, Login::Ask),
         logs_in: true,
+        may_revoke: false,
     };
     behind(edge, asks, request, ask, broken).await
 }

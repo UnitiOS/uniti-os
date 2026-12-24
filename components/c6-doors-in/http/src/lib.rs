@@ -526,6 +526,14 @@ impl Behind {
         }
     }
 
+    /// Whether what is confirmed is revoking a passkey of who confirms it:
+    /// nobody is held back from that (F-57).
+    pub fn revokes_own(&mut self, who: &Id, body: &[u8]) -> bool {
+        let now = self.now();
+        let answered = doors_in_shape::answered(body);
+        answered.is_ok_and(|a| door_12::revokes_own(self.identity().0, who, &a.question, now))
+    }
+
     /// Identity's confirmation page, for the person logged in.
     pub fn confirm(&mut self, who: &Id, door: Confirm, body: &[u8], request: u64) -> Answered {
         let now = self.now();

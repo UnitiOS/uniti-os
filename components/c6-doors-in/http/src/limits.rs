@@ -155,6 +155,16 @@ struct Count {
 }
 
 impl Count {
+    fn not_held(&self, now: Duration) -> Result<(), Refusal> {
+        match self.held.checked_sub(now) {
+            Some(wait) if !wait.is_zero() => {
+                let why = "too many actions were rejected, so recording is held back";
+                Err(over(Code::HeldBack, wait, why))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Whether anything of it is still counted.
     fn counts(&self, now: Duration) -> bool {
         let forgotten = |t: Duration, after: Duration| t + after <= now;
@@ -173,6 +183,9 @@ impl Count {
 pub struct Asks {
     /// An action is submitted.
     pub writes: bool,
+    /// It may be what nobody is held back from, revoking one's own passkey.
+    /// Only those behind the doors can tell, and ask [`Limits::held`] then.
+    pub may_revoke: bool,
     /// A passkey, an invitation, or a link is shown.
     pub proves: bool,
     /// It is shown to log in: nobody needs to who is logged in, so they too
@@ -348,9 +361,8 @@ impl Limits {
             return Err(over(Code::RateLimit, Duration::ZERO, why));
         }
         if asks.writes {
-            if of.held > now {
-                let why = "too many actions were rejected, so recording is held back";
-                return Err(over(Code::HeldBack, of.held - now, why));
+            if !asks.may_revoke {
+                of.not_held(now)?;
             }
             let why = "too many actions in a short time";
             let taken = of.writing.take(WRITING, now);
@@ -358,6 +370,11 @@ impl Limits {
         }
         of.waiting += 1;
         Ok(())
+    }
+
+    /// Whether this person's recording is held back.
+    pub fn held(&self, person: &str, now: Duration) -> Result<(), Refusal> {
+        self.persons.get(person).map_or(Ok(()), |c| c.not_held(now))
     }
 
     pub fn leaves(&mut self, caller: &Caller) {
@@ -444,11 +461,13 @@ mod tests {
     const THERE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 2));
     const WRITES: Asks = Asks {
         writes: true,
+        may_revoke: false,
         proves: false,
         logs_in: false,
     };
     const PROVES: Asks = Asks {
         writes: false,
+        may_revoke: false,
         proves: true,
         logs_in: false,
     };
@@ -516,6 +535,15 @@ mod tests {
         (0..99).for_each(|_| l.rejected(&sari(), s(701)));
         let told = writes(&mut l, &sari(), s(711)).expect_err("held back");
         assert_eq!(told.code, Code::HeldBack(591));
+        // What may be revoking their own passkey is judged behind the doors.
+        let revokes = Asks {
+            may_revoke: true,
+            ..WRITES
+        };
+        assert_eq!(l.enters((&sari(), HERE), revokes, s(711)), Ok(()));
+        assert_eq!(l.held("sari", s(711)), Err(told));
+        assert_eq!(l.held("sari", s(1301)), Ok(()));
+        assert_eq!(l.held("budi", s(711)), Ok(()));
         assert_eq!(l.enters((&sari(), HERE), Asks::default(), s(711)), Ok(()));
         assert_eq!(writes(&mut l, &sari(), s(1301)), Ok(()));
     }

@@ -350,6 +350,20 @@ impl People {
         self.keep(ask, asked, now)
     }
 
+    /// Whether the act this question confirms revokes a passkey of the person
+    /// it was put to; no, where it cannot be known.
+    pub fn revokes_own(&self, person: &Id, question: &str, now: i64) -> bool {
+        let Some((_, Asked::Confirms { act, .. })) = self.asked.get(question) else {
+            return false;
+        };
+        let Ok(Act::Revoke(passkey)) = self.awaits(person, act, now).map(|a| &a.act) else {
+            return false;
+        };
+        let holder = self.logins.holder(passkey.as_str());
+        let own = self.logins.login_of(KERNEL, person.as_str());
+        matches!((holder, own), (Ok(Some(holder)), Ok(Some(own))) if holder == own)
+    }
+
     /// The person's own passkey answered: the act is recorded, and carried
     /// out. Used once, but where a fault stopped it: then it may be
     /// confirmed again, and is recorded once.
