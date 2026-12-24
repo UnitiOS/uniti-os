@@ -198,7 +198,7 @@ impl Kernel {
             return Err(Error::Register(Refused::Born));
         }
         Values::open(&folder.join(VALUES))?.birth(kind, zone)?;
-        let kernel = Kernel::open_held(folder, held)?;
+        let kernel = Kernel::open_held(folder, held, false)?;
         // The names of what was made reach the disk too, the folder's own
         // among them.
         kernel_files::sync_dir(folder)?;
@@ -216,10 +216,21 @@ impl Kernel {
             return Err(Error::NotBorn);
         }
         let held = lock(folder)?;
-        Kernel::open_held(folder, held)
+        Kernel::open_held(folder, held, false)
     }
 
-    fn open_held(folder: &Path, held: File) -> Result<Kernel, Error> {
+    /// As [`Kernel::open`], by the program itself after a fault (F-59): where
+    /// it met a break since it began, writing stays closed, whatever the
+    /// check finds now.
+    pub fn open_again(folder: &Path) -> Result<Kernel, Error> {
+        if !folder.join(VALUES).is_file() {
+            return Err(Error::NotBorn);
+        }
+        let held = lock(folder)?;
+        Kernel::open_held(folder, held, true)
+    }
+
+    fn open_held(folder: &Path, held: File, again: bool) -> Result<Kernel, Error> {
         let mut values = Values::open(&folder.join(VALUES))?;
         let (Some(kind), Some(zone)) = (values.kind()?, values.zone()?) else {
             return Err(Error::NotBorn);
@@ -239,7 +250,11 @@ impl Kernel {
         let mut broken = journal.broken().cloned();
         let mut also = rejections.broken();
         let writing = Writing::open(folder);
-        if broken.is_none() && also.is_none() && writing.was_broken() {
+        if !again {
+            writing.by_a_person();
+        }
+        let met = writing.met();
+        if broken.is_none() && also.is_none() && met.is_none() && writing.was_broken() {
             // Met once, perhaps where opening does not look, in either.
             let met = |read: Result<(), Fault>| match read {
                 Ok(()) => Ok(None),
@@ -252,17 +267,17 @@ impl Kernel {
                 writing.whole();
             }
         }
-        if broken.is_none() {
+        if broken.is_none() && met.is_none() {
             values.forget_after(journal.last())?;
         }
-        if also.is_none() {
+        if also.is_none() && met.is_none() {
             // It may read further than opening looked, and meet a break there.
             match rejections.settle() {
                 Err(Error::Broken(b)) => also = Some(b),
                 settled => settled?,
             }
         }
-        if let Some(b) = broken.as_ref().or(also.as_ref()) {
+        if let Some(b) = broken.as_ref().or(also.as_ref()).or(met.as_ref()) {
             writing.broken(b);
         }
         let files = Files::open(&folder.join(ATTACHMENTS), &folder.join(FILES))?;
@@ -284,7 +299,13 @@ impl Kernel {
         };
         kernel.take_values_put_back()?;
         kernel.follow_marks()?;
-        kernel.catch_up()?;
+        // Past a break met before, the last record is not taken as it is found,
+        // but where the indexes hold nothing at all.
+        if met.is_none() || kernel.indexed == 0 {
+            kernel.catch_up()?;
+        } else {
+            kernel.index.finish().map_err(Error::Index)?;
+        }
         kernel.withhold()?;
         Ok(kernel)
     }
@@ -335,10 +356,11 @@ impl Kernel {
 
     /// Whether it goes on only once it is opened again (F-32, F-59): what
     /// is stored is not known; or the indexes lack what was confirmed, so
-    /// that every reading waits. Never for a broken chain: that is a
+    /// that every reading waits. Never once a break was met: that is a
     /// person's to mend (D-240).
     pub fn stuck(&self) -> bool {
         match self.closed() {
+            _ if self.writing.met().is_some() => false,
             Some(Closed::Storing(_)) => true,
             Some(Closed::Chain(_)) => false,
             None => self.indexed < self.journal.last(),

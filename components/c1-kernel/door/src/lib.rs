@@ -49,8 +49,15 @@ pub mod start {
         kernel_store::Kernel::open(folder).map(Kernel)
     }
 
+    /// The same, by the program itself after a fault: where it met a break of
+    /// the chain since it began, writing stays closed until a person starts
+    /// it again (D-240, F-59).
+    pub fn open_again(folder: &std::path::Path) -> Result<Kernel, Error> {
+        kernel_store::Kernel::open_again(folder).map(Kernel)
+    }
+
     /// Whether it goes on only once it is opened again (F-32, F-59); never
-    /// for a broken chain, which a person mends.
+    /// once a break of the chain was met, which a person mends.
     pub fn stuck(kernel: &Kernel) -> bool {
         kernel.0.stuck()
     }

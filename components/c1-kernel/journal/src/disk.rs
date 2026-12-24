@@ -425,8 +425,13 @@ impl<C: Content> Journal<C> {
                 .map_err(Failed::NotStored)?;
             if let Err(e) = force_names(&self.dir) {
                 // Empty, it holds nothing; left, it would stop the next group.
-                let _ = fs::remove_file(&path);
-                return Err(Failed::NotStored(e));
+                return Err(match fs::remove_file(&path) {
+                    Ok(()) => Failed::NotStored(e),
+                    Err(_) => {
+                        self.failed = true;
+                        Failed::Unknown(e)
+                    }
+                });
             }
             self.segments.push(first);
             self.open = Some((file, 0));

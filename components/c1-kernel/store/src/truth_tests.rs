@@ -868,3 +868,45 @@ fn a_kernel_says_when_it_waits_to_be_opened_again() {
     fs::create_dir(dir.join(crate::ROOM_TRIED)).unwrap();
     assert!(!k.has_room());
 }
+
+/// D-240, F-59: what the program opens again by itself never writes on a
+/// chain it found broken, though the check finds nothing: of the last record
+/// only the memory knew. A person's opening does, as it always did.
+#[test]
+fn opened_again_by_itself_a_break_met_stays_closed() {
+    let dir = folder("met");
+    let mut k = born(&dir);
+    k.add(0, &[action(1), action(2)]).unwrap();
+    let segment = dir.join("journal/000000000001.journal");
+    let good = write_into(&segment, 1, "\"direct\"", "\"import\"");
+    assert!(matches!(k.changes(2, 1), Err(Error::Broken(_))));
+    drop(k);
+    // Noted or not: the disk may refuse the note.
+    for noted in [true, false] {
+        if !noted {
+            fs::remove_file(dir.join("chain-broken")).unwrap();
+        }
+        let mut k = Kernel::open_again(&dir).unwrap();
+        assert!(chain_broken(&k) && !k.stuck());
+        assert!(matches!(
+            k.add(2, &[action(3)]),
+            Err(AddError::WritingClosed(Closed::Chain(_)))
+        ));
+        assert_eq!(k.last(), 2);
+        drop(k);
+        assert!(dir.join("chain-broken").exists());
+    }
+    fs::write(&segment, good).unwrap();
+    assert!(chain_broken(&Kernel::open_again(&dir).unwrap()));
+    let mut k = Kernel::open(&dir).unwrap();
+    k.add(2, &[action(3)]).unwrap();
+
+    // Not known first, and the break met after.
+    k.writing.not_known("the disk does not answer".into());
+    assert!(k.stuck());
+    write_into(&segment, 2, "\"direct\"", "\"import\"");
+    assert!(matches!(k.changes(3, 1), Err(Error::Broken(_))));
+    assert!(!k.stuck());
+    drop(k);
+    assert!(chain_broken(&Kernel::open_again(&dir).unwrap()));
+}
