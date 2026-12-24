@@ -35,3 +35,22 @@ if [ "$("$BIN/node" --version 2>/dev/null)" != "v$NODE_VERSION" ]; then
     rm -rf "$work"
 fi
 "$BIN/node" --version
+
+# A browser with no window, for the walk through it (B-24); no part of the
+# system. Google's build of Chromium for tests, its version locked.
+BROWSER_VERSION=159.0.8154.112
+BROWSER_SHA256=698e182d4e1144476a76e1453057a7cd8b4a5532270ff8813942df620b02a802
+if [ "$(cat "$BIN/chrome-headless-shell/version" 2>/dev/null)" != "$BROWSER_VERSION" ]; then
+    work="$(mktemp -d)"
+    name=chrome-headless-shell-linux64
+    curl -fsSL -o "$work/$name.zip" \
+        "https://storage.googleapis.com/chrome-for-testing-public/$BROWSER_VERSION/linux64/$name.zip"
+    echo "$BROWSER_SHA256  $work/$name.zip" | sha256sum --check --quiet
+    python3 -m zipfile -e "$work/$name.zip" "$work"
+    chmod 0755 "$work/$name/chrome-headless-shell"
+    echo "$BROWSER_VERSION" > "$work/$name/version"
+    rm -rf "$BIN/chrome-headless-shell"
+    mv "$work/$name" "$BIN/chrome-headless-shell"
+    rm -rf "$work"
+fi
+echo "chrome-headless-shell $(cat "$BIN/chrome-headless-shell/version")"
