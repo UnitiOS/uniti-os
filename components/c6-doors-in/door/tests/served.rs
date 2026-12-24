@@ -9,11 +9,13 @@ mod device;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 
 use device::Device;
-use doors_in::{Error, Opened, Shell, start};
+use doors_in::start::{self, Again};
+use doors_in::{Error, Opened, Shell};
 use identity::{Pages, door_13};
 use shared::json::Json;
 
@@ -39,10 +41,26 @@ fn documents() -> Option<Vec<String>> {
     Some(out)
 }
 
+fn kept_in(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("uniti-{name}-{}", std::process::id()))
+}
+
+fn pages() -> Pages {
+    Pages {
+        page: b"<!doctype html>login".into(),
+        script: b"1".into(),
+        style: b"b{}".into(),
+        confirm_page: b"<!doctype html>confirm".into(),
+        confirm_script: b"2".into(),
+        passkeys_page: b"<!doctype html>passkeys".into(),
+        passkeys_script: b"3".into(),
+    }
+}
+
 /// The organisation founded, and its founder's invitation.
-fn opened(name: &str, port: u16) -> Option<(Opened, String)> {
+fn opened(name: &str, port: u16) -> Option<(Opened<'static>, String)> {
     let documents = documents()?;
-    let at = std::env::temp_dir().join(format!("uniti-{name}-{}", std::process::id()));
+    let at = kept_in(name);
     let _ = std::fs::remove_dir_all(&at);
     let graph = model_store::start::open(&at.join("models")).expect("a store");
     let graph: &'static _ = Box::leak(Box::new(graph));
@@ -51,16 +69,7 @@ fn opened(name: &str, port: u16) -> Option<(Opened, String)> {
     let sets = module_lifecycle::start::sets(graph);
     let clock = reactions_and_clock::start::clock();
     let address = format!("http://localhost:{port}");
-    let pages = Pages {
-        page: b"<!doctype html>login".into(),
-        script: b"1".into(),
-        style: b"b{}".into(),
-        confirm_page: b"<!doctype html>confirm".into(),
-        confirm_script: b"2".into(),
-        passkeys_page: b"<!doctype html>passkeys".into(),
-        passkeys_script: b"3".into(),
-    };
-    let mut people = identity::start::open(&at, &address, pages).expect("the logins");
+    let mut people = identity::start::open(&at, &address, pages()).expect("the logins");
     let founding = door_13::Founding {
         name: "PT Nusantara Sejahtera".into(),
         time_zone: "+07:00".into(),
@@ -93,13 +102,84 @@ fn shell() -> Shell {
     }
 }
 
-/// Served until the tests end; where, and the founder's invitation.
-fn served(name: &str) -> Option<(SocketAddr, String)> {
+/// The faults a test makes behind the doors, and how what is there is opened
+/// again.
+struct Faults {
+    at: PathBuf,
+    address: String,
+    /// The next request is broken off, once it is done.
+    breaks: AtomicBool,
+    /// The kernel waits to be opened again.
+    stuck: AtomicBool,
+    /// The disk takes no writing.
+    full: AtomicBool,
+    /// How many times opening fails first.
+    fails: AtomicU32,
+    /// How many times it was opened again.
+    opened: AtomicU32,
+}
+
+impl Faults {
+    fn none(name: &str, port: u16) -> Faults {
+        Faults {
+            at: kept_in(name),
+            address: format!("http://localhost:{port}"),
+            breaks: AtomicBool::new(false),
+            stuck: AtomicBool::new(false),
+            full: AtomicBool::new(false),
+            fails: AtomicU32::new(0),
+            opened: AtomicU32::new(0),
+        }
+    }
+}
+
+impl Again for Faults {
+    fn stuck(&self, kernel: &kernel::Kernel) -> bool {
+        assert!(!self.breaks.swap(false, SeqCst), "broken off by the test");
+        self.stuck.load(SeqCst) || kernel::start::stuck(kernel)
+    }
+
+    fn has_room(&self, kernel: &kernel::Kernel) -> bool {
+        !self.full.load(SeqCst) && kernel::start::has_room(kernel)
+    }
+
+    fn open(&self, serve: &mut dyn FnMut(Opened<'_>)) -> Result<(), &'static str> {
+        let less = |n: u32| n.checked_sub(1);
+        if self.fails.try_update(SeqCst, SeqCst, less).is_ok() {
+            return Err("the test");
+        }
+        let graph = model_store::start::open(&self.at.join("models")).expect("the store");
+        let people = identity::start::open(&self.at, &self.address, pages());
+        let kernel = kernel::start::open(&self.at.join("kernel")).expect("the kernel, let go");
+        let releases = read_gate::start::releases(&kernel).expect("the releases, let go");
+        self.stuck.store(false, SeqCst);
+        self.opened.fetch_add(1, SeqCst);
+        serve(Opened {
+            graph: &graph,
+            sets: module_lifecycle::start::sets(&graph),
+            clock: reactions_and_clock::start::clock(),
+            people: people.expect("the logins"),
+            kernel,
+            releases,
+        });
+        Ok(())
+    }
+}
+
+/// Served until the tests end; where, the founder's invitation, and the
+/// faults to be made there.
+fn faulty(name: &str) -> Option<(SocketAddr, String, &'static Faults)> {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let to = listener.local_addr().expect("an address");
     let (opened, invitation) = opened(name, to.port())?;
-    std::thread::spawn(move || start::trial(listener, "7", opened, &shell()).expect("served"));
-    Some((to, invitation))
+    let faults: &'static Faults = Box::leak(Box::new(Faults::none(name, to.port())));
+    let serve = move || start::trial(listener, "7", opened, faults, &shell());
+    std::thread::spawn(move || serve().expect("served"));
+    Some((to, invitation, faults))
+}
+
+fn served(name: &str) -> Option<(SocketAddr, String)> {
+    faulty(name).map(|(to, invitation, _)| (to, invitation))
 }
 
 /// The status, the head, and the body of the answer to one request.
@@ -926,7 +1006,8 @@ fn a_trial_is_served_to_this_machine_alone() {
     let Some((of, _)) = opened("network", port) else {
         return;
     };
-    let served = start::trial(everyone, "7", of, &shell());
+    let again = Faults::none("network", port);
+    let served = start::trial(everyone, "7", of, &again, &shell());
     assert!(matches!(served, Err(Error::NotThisMachine)), "{served:?}");
 }
 
@@ -1276,4 +1357,74 @@ fn who_is_slow_or_sends_too_much_gives_the_place_back() {
     );
     assert_eq!((status, body.as_str()), (200, "ok 7\n"));
     assert!(ended(&mut silent[0], 5), "a head never whole");
+}
+
+/// Asked again until it is answered with 200, for ten seconds at most.
+fn until_open(ask: impl Fn() -> (u16, Json)) -> Json {
+    for _ in 0..100 {
+        let (status, told) = ask();
+        if status == 200 {
+            return told;
+        }
+        assert_eq!((status, at(&told, &["code"])), (503, "system_error"));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("not opened again");
+}
+
+/// F-32, F-59: nobody starts the program again. What was broken off is told
+/// as not known, and sent again under its key is recorded once.
+#[test]
+fn what_a_fault_leaves_is_opened_again_by_itself() {
+    let Some((to, invitation, faults)) = faulty("fault") else {
+        return;
+    };
+    let (_, session) = joined(to, &invitation);
+    let post = |path: &str, body: &str| {
+        let (status, body, _) = browser(to, (path, body), Some(&session), "");
+        (status, body)
+    };
+    let page = || post("/api/page", "{}");
+    let budi = budi(
+        "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c12",
+        r#"{"text": "budi@nusantara.example"}"#,
+    );
+    let unknown = |(status, told): (u16, Json)| {
+        assert_eq!((status, at(&told, &["code"])), (503, "recording_unknown"));
+    };
+
+    // Broken off once it was recorded, and not opened at the first try.
+    faults.fails.store(1, SeqCst);
+    faults.breaks.store(true, SeqCst);
+    unknown(post(RECORD, &budi));
+    // Until it is open, a writer is never told "not recorded".
+    unknown(post(RECORD, &budi));
+    assert_eq!(page().0, 503);
+    until_open(page);
+    assert_eq!(faults.opened.load(SeqCst), 1);
+    let (status, told) = post(RECORD, &budi);
+    assert_eq!((status, at(&told, &["outcome"])), (200, "first_result"));
+    let people = r#"{"page": {"model": "uniti/party/Person"}}"#;
+    let listed = shared::canonical::canonical(&post("/api/page", people).1);
+    let listed = String::from_utf8(listed).expect("text");
+    assert_eq!(listed.matches("\"Budi\"").count(), 1, "{listed}");
+
+    // Stuck, and the disk full: read all the while, and let go only once
+    // there is room.
+    faults.full.store(true, SeqCst);
+    faults.stuck.store(true, SeqCst);
+    for _ in 0..30 {
+        assert_eq!(page().0, 200);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(faults.opened.load(SeqCst), 1);
+    faults.full.store(false, SeqCst);
+    for _ in 0..150 {
+        if faults.opened.load(SeqCst) == 2 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(faults.opened.load(SeqCst), 2, "with nobody asking");
+    until_open(page);
 }

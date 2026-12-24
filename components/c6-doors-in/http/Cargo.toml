@@ -22,5 +22,5 @@ presentation = { path = "../../c13-presentation/door" }
 reactions-and-clock = { path = "../../c5-reactions-and-clock/door" }
 read-gate = { path = "../../c12-read-gate/door" }
 shared = { path = "../../../shared" }
-tokio = { version = "=1.54.2", default-features = false, features = ["net", "rt", "time"] }
+tokio = { version = "=1.54.2", default-features = false, features = ["net", "rt", "sync", "time"] }
 write-gate = { path = "../../c4-write-gate/door" }

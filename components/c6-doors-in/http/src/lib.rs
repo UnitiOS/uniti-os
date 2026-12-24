@@ -32,11 +32,13 @@
 //! comes from no other origin.
 //!
 //! **Too much, or too slow, is refused before anything behind the doors is
-//! asked** (D-199): [`limits`], [`connection`].
+//! asked** (D-199): [`limits`], [`connection`]. **After a fault, what is
+//! behind the doors is opened again by itself**: [`line`].
 
 mod connection;
 mod edge;
 mod limits;
+mod line;
 mod session;
 
 use std::fmt::Display;
@@ -54,13 +56,14 @@ use shared::json::Json;
 use write_gate::door_1::{After, By, CONFIRMED, FOUND, submit};
 use write_gate::{Answer, Fault};
 
+pub use line::Again;
 use session::{Reply, Session, Who};
 
 /// What the program opened: the one organisation it serves.
-pub struct Opened {
+pub struct Opened<'a> {
     pub kernel: Kernel,
-    pub graph: &'static ModelStore,
-    pub sets: Sets<'static>,
+    pub graph: &'a ModelStore,
+    pub sets: Sets<'a>,
     pub clock: Clock,
     pub releases: Releases,
     pub people: People,
@@ -93,7 +96,11 @@ pub struct Shell {
 }
 
 /// Everything behind the doors, for the one organisation of a trial.
-pub(crate) struct Behind(Opened);
+pub(crate) struct Behind<'a> {
+    opened: Opened<'a>,
+    again: &'a dyn Again,
+    stuck: bool,
+}
 
 /// Where facts come from (FACT-19): a label of the system's, never a
 /// person's writing (F-31).
@@ -102,18 +109,25 @@ const SOURCE: &str = "trial";
 const PROPOSE: &str = "uniti-base/approvals/propose";
 const LANGUAGE: &str = "en";
 
-/// Serves a trial organisation until the program ends.
+/// Serves a trial organisation until the program ends; `again`: how it is
+/// opened again after a fault.
 pub fn trial(
     listener: TcpListener,
     build: &'static str,
-    opened: Opened,
+    opened: Opened<'_>,
+    again: &dyn Again,
     shell: &Shell,
 ) -> Result<(), Error> {
     let at = listener.local_addr().map_err(Error::Network)?;
     if !at.ip().is_loopback() {
         return Err(Error::NotThisMachine);
     }
-    edge::serve(listener, build, Behind(opened), shell).map_err(Error::Network)
+    let login = door_8::pages(&opened.people).clone();
+    let (line, jobs) = std::sync::mpsc::channel();
+    std::thread::scope(|on| {
+        on.spawn(move || line::run(opened, again, &jobs));
+        edge::serve(listener, build, line, (shell, &login)).map_err(Error::Network)
+    })
 }
 
 /// An answer, and what the operator's log says of it: which part failed,
@@ -137,7 +151,10 @@ fn unknown(request: u64) -> Answered {
         why: why.into(),
     };
     let answer = doors_in_shape::refused(&refusal, request);
-    (answer, Some("action: broken off behind the doors"))
+    (
+        answer,
+        Some("action: broken off, or not open, behind the doors"),
+    )
 }
 
 fn refused(code: Code, why: impl Into<String>, request: u64) -> Answered {
@@ -227,13 +244,18 @@ enum Told {
     Session(String),
 }
 
-impl Behind {
+impl Behind<'_> {
+    /// Before an answer goes: whether the kernel can go on as it is.
+    pub fn look(&mut self) {
+        self.stuck = self.again.stuck(&self.opened.kernel);
+    }
+
     fn now(&self) -> i64 {
-        clock::instant(&self.0.clock)
+        clock::instant(&self.opened.clock)
     }
 
     fn identity(&mut self) -> (&mut People, With<'_>) {
-        let o = &mut self.0;
+        let o = &mut self.opened;
         let with = With {
             kernel: &mut o.kernel,
             graph: o.graph,
@@ -255,7 +277,10 @@ impl Behind {
         let now = self.now();
         let mut found = Err(Refused::NotRecognised);
         for value in &shown.sessions {
-            match (door_1::recognise(&mut self.0.people, value, now), &found) {
+            match (
+                door_1::recognise(&mut self.opened.people, value, now),
+                &found,
+            ) {
                 (Err(Refused::NotRecognised), _) => {}
                 (Ok(_), Ok(_)) => return Err(Refused::NotRecognised),
                 (Ok(who), _) => found = Ok((who, value.clone())),
@@ -276,7 +301,7 @@ impl Behind {
         &mut self,
         shown: &session::Shown,
         request: u64,
-        ask: impl FnOnce(&mut Behind, &Id) -> Answered,
+        ask: impl FnOnce(&mut Behind<'_>, &Id) -> Answered,
     ) -> Reply {
         let counted = |(who, _): &(door_1::Recognised, String)| {
             shown.counted.as_deref() == Some(who.person.as_str())
@@ -390,7 +415,7 @@ impl Behind {
 
     /// At once; and told so also where there was no session.
     pub fn out(&mut self, shown: &session::Shown, request: u64) -> Reply {
-        let people = &mut self.0.people;
+        let people = &mut self.opened.people;
         let mut all = shown.sessions.iter();
         match all.try_for_each(|v| door_8::out(people, v)) {
             Ok(()) => Reply {
@@ -408,7 +433,7 @@ impl Behind {
             Ok(asked) => asked,
             Err(r) => return (doors_in_shape::refused(&r, request), None),
         };
-        let o = &mut self.0;
+        let o = &mut self.opened;
         let (confirmed, mut no_door): (Vec<&str>, Vec<&str>) =
             CONFIRMED.into_iter().partition(|k| door_11::confirms(k));
         no_door.extend([FOUND, PROPOSE]);
@@ -445,7 +470,7 @@ impl Behind {
             Ok(sent) => sent,
             Err(r) => return (doors_in_shape::refused(&r, request), None),
         };
-        let o = &mut self.0;
+        let o = &mut self.opened;
         let mut answers = submit(
             &mut o.kernel,
             o.graph,
@@ -471,7 +496,7 @@ impl Behind {
             Err(r) => return (doors_in_shape::refused(&r, request), None),
         };
         let now = self.now();
-        match door_11::link(&mut self.0.people, sent, now) {
+        match door_11::link(&mut self.opened.people, sent, now) {
             Ok(act) => (doors_in_shape::linked(&act), None),
             Err(Refused::NotReadable) => {
                 unread("the act holds what its page would not show", request)
@@ -581,7 +606,7 @@ impl Behind {
 
     /// An answer of the write gate, through the read gate, to who wrote.
     fn told(&self, who: &Id, answer: &Answer, request: u64) -> Answered {
-        let o = &self.0;
+        let o = &self.opened;
         let failed = match answer {
             Answer::Fault(Fault::System(_)) => Some("action: the write gate"),
             Answer::Fault(Fault::WritingClosed) => Some("action: writing is closed"),
