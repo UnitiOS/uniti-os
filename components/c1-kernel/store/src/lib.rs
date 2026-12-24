@@ -85,6 +85,7 @@ mod writing;
 
 use std::collections::{BTreeSet, HashSet};
 use std::fs::{File, TryLockError};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use kernel_files::Files;
@@ -113,6 +114,9 @@ const FILES: &str = "files.sqlite";
 const REJECTIONS: &str = "rejections";
 const REJECTED: &str = "rejected.sqlite";
 const LOCK: &str = "kernel.lock";
+/// Written and taken away again, to try the disk.
+const ROOM_TRIED: &str = "room.tmp";
+const ROOM: usize = 1 << 20;
 
 /// The indexes take this many actions in one transaction when catching up.
 const BATCH: usize = 1000;
@@ -327,6 +331,31 @@ impl Kernel {
     /// Why writing is closed, if it is.
     pub fn closed(&self) -> Option<&Closed> {
         self.writing.closed()
+    }
+
+    /// Whether it goes on only once it is opened again (F-32, F-59): what
+    /// is stored is not known; or the indexes lack what was confirmed, so
+    /// that every reading waits. Never for a broken chain: that is a
+    /// person's to mend (D-240).
+    pub fn stuck(&self) -> bool {
+        match self.closed() {
+            Some(Closed::Storing(_)) => true,
+            Some(Closed::Chain(_)) => false,
+            None => self.indexed < self.journal.last(),
+        }
+    }
+
+    /// Whether the disk takes and keeps what opening again may write. Asked
+    /// before this kernel is let go, for one that cannot be opened again is
+    /// not read either.
+    pub fn has_room(&self) -> bool {
+        let at = self.folder.join(ROOM_TRIED);
+        let tried = File::create(&at).and_then(|mut file| {
+            file.write_all(&vec![1; ROOM])?;
+            file.sync_all()
+        });
+        let gone = std::fs::remove_file(&at);
+        tried.is_ok() && gone.is_ok()
     }
 
     /// Refuses when writing is closed.

@@ -81,7 +81,7 @@ fn first(
     actor: &Id,
     key: &str,
 ) -> Result<Option<(Answer, Option<String>)>, Fault> {
-    let failed = |e: kernel::Error| closed(kernel).unwrap_or_else(|| Fault::System(e.to_string()));
+    let failed = |e: kernel::Error| closed(kernel).unwrap_or_else(|| not_found(&e));
     // One found here is the first result, whatever closes writing; that a key
     // was never used, door 1 says only where that is known.
     let rejected = rejections::by_request_key(kernel, actor, key).map_err(failed)?;
@@ -190,6 +190,15 @@ fn judged<R: SetResolver<Kernel>>(
             ))
         }
         Err(stop) => Err(stop),
+    }
+}
+
+/// A request key could not be looked for. Where the indexes lack what was
+/// recorded, it may be there: never told as not recorded (F-32, F-59).
+fn not_found(e: &kernel::Error) -> Fault {
+    match e {
+        kernel::Error::Behind => Fault::RecordingUnknown,
+        e => Fault::System(e.to_string()),
     }
 }
 
@@ -426,4 +435,19 @@ fn constraints(
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_the_indexes_may_lack_is_not_called_unused() {
+        let told = not_found(&kernel::Error::Behind);
+        assert!(matches!(told, Fault::RecordingUnknown));
+        assert!(matches!(
+            not_found(&kernel::Error::NotBorn),
+            Fault::System(_)
+        ));
+    }
 }

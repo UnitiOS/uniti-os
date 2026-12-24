@@ -828,3 +828,43 @@ fn an_action_is_not_one_who_acts() {
     assert!(same(by_an_action.clone(), k.add(1, &[by_an_action])));
     assert_eq!(k.add(1, &[action(2)]), Ok(2));
 }
+
+/// What opening again mends is told apart from a broken chain, which a person
+/// mends (F-59).
+#[test]
+fn a_kernel_says_when_it_waits_to_be_opened_again() {
+    let dir = folder("stuck");
+    let mut k = born(&dir);
+    k.add(0, &[action(1)]).unwrap();
+    assert!(!k.stuck());
+
+    // Recorded, and the indexes could not follow: nothing is read, and a
+    // request with a key is not even looked for.
+    let other = rusqlite::Connection::open(dir.join("index.sqlite")).unwrap();
+    let refuses = "CREATE TRIGGER refuses BEFORE INSERT ON indexed_fact
+                   BEGIN SELECT RAISE(ABORT, 'refused'); END;";
+    other.execute_batch(refuses).unwrap();
+    assert_eq!(k.add(1, &[action(2)]), Ok(2));
+    assert!(matches!(k.by_request_key(&id(1), "r"), Err(Error::Behind)));
+    assert!(k.stuck());
+    other.execute_batch("DROP TRIGGER refuses").unwrap();
+    drop((k, other));
+    let mut k = Kernel::open(&dir).unwrap();
+    assert!(!k.stuck() && k.by_request_key(&id(1), "r").unwrap().is_none());
+
+    k.writing.not_known("the disk does not answer".into());
+    assert!(k.stuck());
+    drop(k);
+    k = Kernel::open(&dir).unwrap();
+    assert!(!k.stuck());
+    k.writing.broken(&kernel_journal::Broken {
+        segment: "000000000001.journal".into(),
+        line: 1,
+        why: "a test".into(),
+    });
+    assert!(!k.stuck());
+
+    assert!(k.has_room() && !dir.join(crate::ROOM_TRIED).exists());
+    fs::create_dir(dir.join(crate::ROOM_TRIED)).unwrap();
+    assert!(!k.has_room());
+}

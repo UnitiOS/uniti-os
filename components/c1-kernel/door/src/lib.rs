@@ -48,6 +48,18 @@ pub mod start {
     pub fn open(folder: &std::path::Path) -> Result<Kernel, Error> {
         kernel_store::Kernel::open(folder).map(Kernel)
     }
+
+    /// Whether it goes on only once it is opened again (F-32, F-59); never
+    /// for a broken chain, which a person mends.
+    pub fn stuck(kernel: &Kernel) -> bool {
+        kernel.0.stuck()
+    }
+
+    /// Whether the disk takes what opening again may write: asked before a
+    /// kernel that is still read is let go.
+    pub fn has_room(kernel: &Kernel) -> bool {
+        kernel.0.has_room()
+    }
 }
 
 /// **Door 1 — add an action**, or a group of actions in order, all or
