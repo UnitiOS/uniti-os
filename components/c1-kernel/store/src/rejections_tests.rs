@@ -275,15 +275,20 @@ fn a_break_met_while_the_keys_are_taken_closes_writing_alone() {
     k.add(0, &[action(1)]).unwrap();
     drop(k);
     let at = dir.join("rejections");
-    // Each record in a segment of its own, so that the first is closed.
-    let mut j = Journal::<Rejected>::open_with_limit(&at, 0, 1).unwrap();
-    for n in 2..6 {
+    // Some records to a segment: opening looks at the ends of a closed one.
+    let mut j = Journal::<Rejected>::open_with_limit(&at, 0, 4_000).unwrap();
+    for n in 2..10 {
         j.append(&[rejected(n)]).unwrap();
     }
     drop(j);
     let first = at.join("000000000001.journal");
     let text = fs::read_to_string(&first).unwrap();
-    fs::write(&first, text.replacen("\"41\"", "\"40\"", 1)).unwrap();
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    assert!(lines.len() > 2 && at.join(format!("{:012}.journal", lines.len() + 1)).exists());
+    let middle = lines[1].replacen("\"41\"", "\"40\"", 1);
+    assert_ne!(middle, lines[1]);
+    let changed = [&[lines[0], &middle], &lines[2..]].concat().concat();
+    fs::write(&first, changed).unwrap();
     for _ in 0..2 {
         let k = Kernel::open(&dir).unwrap();
         assert!(closed_by_the_rejections(&k), "{:?}", k.closed());
