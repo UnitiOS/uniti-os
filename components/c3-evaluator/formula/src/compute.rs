@@ -84,9 +84,11 @@ pub struct Evaluator<'a> {
     pub asker: Asker<'a>,
     /// In an example, the entities by their local names.
     pub names: Option<&'a BTreeMap<String, Id>>,
-    /// Where the stack began, and how deep the answer is.
+    /// Where the stack began, how deep the answer is, and the deepest it has
+    /// been in the rule being worked out.
     base: usize,
     deep: Cell<usize>,
+    deepest: Cell<usize>,
     /// The rules being worked out, by entity, and how often each: one that
     /// is not among them cannot have come back to itself.
     working: RefCell<HashMap<Working<'a>, usize>>,
@@ -170,6 +172,7 @@ impl<'a> Evaluator<'a> {
             names: None,
             base: here(),
             deep: Cell::new(0),
+            deepest: Cell::new(0),
             working: RefCell::default(),
         }
     }
@@ -188,7 +191,16 @@ impl<'a> Evaluator<'a> {
     }
 
     fn room(&self) -> Computed<()> {
-        if self.deep.get() > DEEPEST || self.base.abs_diff(here()) > HERE.get() {
+        if self.base.abs_diff(here()) > HERE.get() {
+            return Err(Stop::Fault(Fault::TooDeep));
+        }
+        self.reaches(self.deep.get())
+    }
+
+    /// As deep as this: worked out now, or already.
+    fn reaches(&self, deep: usize) -> Computed<()> {
+        self.deepest.set(self.deepest.get().max(deep));
+        if deep > DEEPEST {
             return Err(Stop::Fault(Fault::TooDeep));
         }
         Ok(())
@@ -345,7 +357,8 @@ impl<'a> Evaluator<'a> {
         };
         if let Some(key) = &keep {
             let known = self.facts(env)?.results.borrow().get(key).cloned();
-            if let Some(v) = known {
+            if let Some((v, further)) = known {
+                self.reaches(self.deep.get() + further)?;
                 return Ok(v);
             }
         }
@@ -379,7 +392,10 @@ impl<'a> Evaluator<'a> {
             .borrow_mut()
             .entry(working.clone())
             .or_default() += 1;
+        let deepest = self.deepest.replace(self.deep.get());
         let found = self.eval(&inside, &rule.formula);
+        let further = self.deepest.get() - self.deep.get();
+        self.deepest.set(self.deepest.get().max(deepest));
         if let Entry::Occupied(mut n) = self.working.borrow_mut().entry(working) {
             *n.get_mut() -= 1;
             if *n.get() == 0 {
@@ -401,7 +417,7 @@ impl<'a> Evaluator<'a> {
         // another rule began.
         if let Some(key) = keep {
             let results = &self.facts(env)?.results;
-            results.borrow_mut().insert(key, result.clone());
+            results.borrow_mut().insert(key, (result.clone(), further));
         }
         Ok(result)
     }

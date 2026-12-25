@@ -28,6 +28,9 @@ type Types = Rc<BTreeMap<Id, Vec<TypeFact>>>;
 /// The properties whose values were read, by the entity they are of.
 pub type Read = BTreeMap<Id, BTreeSet<String>>;
 
+/// Computed properties, each with how deep that went.
+type Results = HashMap<(String, Id, Time), (Value, usize)>;
+
 /// The entities of a concept at a time, by the tie-breaker.
 type Of = HashMap<(String, Time), Rc<Vec<Id>>>;
 
@@ -46,8 +49,9 @@ pub struct Facts<'a> {
     pub of: RefCell<Of>,
     /// What was read as a history, or computed.
     noted: RefCell<Read>,
-    /// Computed properties without parameters, worked out.
-    pub results: RefCell<HashMap<(String, Id, Time), Value>>,
+    /// Computed properties without parameters, worked out, each with how deep
+    /// that went: what is asked first never moves the limit (F-39).
+    pub results: RefCell<Results>,
 }
 
 impl<'a> Facts<'a> {

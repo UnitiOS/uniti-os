@@ -75,6 +75,25 @@ fn total(kernel: &Kernel, graph: &model_store::ModelStore, set: &SetFingerprint)
     }
 }
 
+/// The total asked after that from the middle, in one request: worked out in
+/// part already, it goes no deeper and no less deep.
+fn after_half(
+    kernel: &Kernel,
+    graph: &model_store::ModelStore,
+    set: &SetFingerprint,
+) -> Option<String> {
+    let t = Time::parse("2026-12-01").expect("a date");
+    let r = AsOf::Position(1);
+    let asking = door_4::begin(kernel, graph, set, r, (None, None)).expect("begun");
+    let total = |n| match door_4::ask(&asking, "test/reasons/total", &id(n), &t) {
+        Ok(door_4::Answer::Value(Value::Number(n))) => Some(Number::to_string(&n)),
+        Err(Error::Computing(Fault::TooDeep)) => None,
+        other => panic!("{other:?}"),
+    };
+    assert!(total(8_000).is_some());
+    total(0)
+}
+
 #[test]
 fn a_long_chain_has_a_total() {
     let at = std::env::temp_dir().join(format!("uniti-deep-{}", std::process::id()));
@@ -98,8 +117,10 @@ fn a_long_chain_has_a_total() {
         // From a thread with a small stack: an error, not the end.
         assert_eq!(total(&kernel, &graph, &set.set), None);
         let (graph, set) = (&graph, &set.set);
-        let found = start::with_room(move || total(&kernel, graph, set)).expect("a thread");
+        let both = move || (total(&kernel, graph, set), after_half(&kernel, graph, set));
+        let (found, after) = start::with_room(both).expect("a thread");
         assert_eq!(found.as_deref(), expected);
+        assert_eq!(after.as_deref(), expected);
     }
     let _ = std::fs::remove_dir_all(&at);
 }
