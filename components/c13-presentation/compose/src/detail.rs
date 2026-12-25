@@ -74,11 +74,11 @@ where
                 .iter()
                 .map(|kind| page::Action {
                     part: c.part(kind),
-                    link: page::Link {
+                    at: page::At::Form(page::Link {
                         to: page::Address::Model(kind.clone()),
                         on: Some(entity.as_str().to_owned()),
                         property: Some(p.clone()),
-                    },
+                    }),
                 })
                 .collect(),
         };
@@ -98,11 +98,11 @@ where
         if !c.names(address) && c.place(address, &e.concepts).is_some() {
             actions.push(page::Action {
                 part: c.part(address),
-                link: page::Link {
+                at: page::At::Form(page::Link {
                     to: page::Address::Model(address.clone()),
                     on: Some(entity.as_str().to_owned()),
                     property: None,
-                },
+                }),
             });
         }
     }

@@ -11,7 +11,8 @@ use model_store::ModelStore;
 use module_lifecycle::door_2::{Born, Founding, trial};
 use module_lifecycle::{Sets, start};
 use presentation::door_1::{
-    Address, Asked, Body, Cell, Error, Kind, Link, Page, Stands, Title, Value as Shown, compose,
+    Address, Asked, At, Body, Cell, Error, Kind, Link, Own, Page, Stands, Title, Value as Shown,
+    compose,
 };
 use reactions_and_clock::door_1 as the_clock;
 use read_gate::Releases;
@@ -173,8 +174,12 @@ impl Trial {
             after,
             search,
             language: "en",
-            no_door: &["uniti-base/system/revoke_passkey"],
+            no_door: &[
+                "uniti-base/system/register_passkey",
+                "uniti-base/system/revoke_passkey",
+            ],
             confirmed: &["uniti-base/system/invite"],
+            own: &[("uniti-base/system/register_passkey", Own::AddPasskey)],
         };
         let clock = the_clock::set(NINE + 120);
         compose(
@@ -224,6 +229,24 @@ fn a_page_is_composed_from_what_the_modules_say() {
         .collect();
     assert!(navigation.contains(&"demo/people-views"), "{navigation:?}");
 
+    // A passkey is added on identity's own page, which the list of them
+    // leads to; revoking one has no door, and is not offered (F-55).
+    let page = t.page(
+        &sari,
+        Address::Model("uniti-base/system/Passkey".into()),
+        None,
+    );
+    let Body::List(list) = &page.body else {
+        panic!("{page:?}")
+    };
+    let actions: Vec<(&str, &At)> = list
+        .actions
+        .iter()
+        .map(|a| (a.part.name.as_str(), &a.at))
+        .collect();
+    let add = "uniti-base/system/register_passkey";
+    assert_eq!(actions, [(add, &At::Own(Own::AddPasskey))]);
+
     // The view of the view module: its own columns, its own words.
     let view = Address::View("demo/people-views/people".into());
     let page = t.page(&sari, view, None);
@@ -266,7 +289,14 @@ fn a_page_is_composed_from_what_the_modules_say() {
     );
     // What is offered is a form this build shows whole, and it opens, for
     // him: acted on, or named by what it records.
-    let offered: Vec<Address> = detail.actions.iter().map(|a| a.link.to.clone()).collect();
+    let offered: Vec<Address> = detail
+        .actions
+        .iter()
+        .filter_map(|a| match &a.at {
+            At::Form(link) => Some(link.to.clone()),
+            At::Own(_) => None,
+        })
+        .collect();
     assert!(!offered.is_empty());
     for kind in offered {
         let page = t.page(&sari, kind, Some(&budi));

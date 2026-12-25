@@ -177,6 +177,9 @@ export function Shown({ cell, link }: { cell: Cell; link?: Link | undefined }) {
   );
 }
 
+/** Identity's own pages, by the name a page gives them. */
+const OWN: Record<string, string> = { add_passkey: "/passkeys#add" };
+
 /** `on`: the one part they act on, for whoever does not see it beside them. */
 export function Actions({ of, on }: { of: Action[]; on?: Label }) {
   if (of.length === 0) return null;
@@ -184,14 +187,14 @@ export function Actions({ of, on }: { of: Action[]; on?: Label }) {
     <ul className="actions" aria-label="What can be done">
       {of.map((a) => (
         <li key={a.name}>
-          <To link={a.link} className="button">
+          <a href={a.link ? written({ link: a.link }) : OWN[a.own ?? ""]} className="button">
             <Words of={a.label} />
             {on && (
               <span className="hide">
                 : <Words of={on} />
               </span>
             )}
-          </To>
+          </a>
           {a.card && tells(a.label, a.card) && (
             <Opens
               className="about"

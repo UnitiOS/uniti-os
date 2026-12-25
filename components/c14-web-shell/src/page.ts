@@ -41,7 +41,8 @@ export type Group<T> = Part & { items: T[] };
 
 export type Entry = { label: Label; link: Link };
 
-export type Action = Part & { link: Link };
+/** `link`: to its form; or `own`, the page of identity's own it is made on. */
+export type Action = Part & { link?: Link; own?: string };
 
 /** `actions`: what changes this one alone. */
 export type Field = Part & { cell: Cell; actions?: Action[] };

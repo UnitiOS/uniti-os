@@ -1,0 +1,45 @@
+{
+  "form": "1",
+  "frame": {
+    "page": {"model": "uniti-base/system/Passkey"},
+    "reader": {
+      "concept": {"text": "Person"},
+      "entity": "2c7e4b19-0d3a-4e58-b6f1-7a8c9d0e1f2a",
+      "link": {"model": "uniti/party/Person", "on": "2c7e4b19-0d3a-4e58-b6f1-7a8c9d0e1f2a"},
+      "title": "Sari Wulandari"
+    },
+    "title": {"text": "Passkey"},
+    "language": "en",
+    "times": {"valid": "2026-12-20T09:00:00+07:00", "known": "2026-12-20T09:00:00+07:00", "now": true},
+    "scope": {"text": "As far as you may see."},
+    "navigation": [
+      {
+        "name": "uniti/party",
+        "label": {"text": "Party"},
+        "items": [{"label": {"text": "Person"}, "link": {"model": "uniti/party/Person"}}]
+      },
+      {
+        "name": "demo/people-views",
+        "label": {"text": "People"},
+        "items": [{"label": {"text": "Colleagues"}, "link": {"view": "demo/people-views/people"}}]
+      }
+    ]
+  },
+  "pattern": "list",
+  "regions": {
+    "columns": [],
+    "rows": [],
+    "actions": [
+      {
+        "name": "uniti-base/system/register_passkey",
+        "label": {"text": "Register a passkey"},
+        "card": {
+          "address": "uniti-base/system/register_passkey",
+          "label": {"text": "Register a passkey"},
+          "definition": {"text": "A person registers a passkey of their own."}
+        },
+        "own": "add_passkey"
+      }
+    ]
+  }
+}

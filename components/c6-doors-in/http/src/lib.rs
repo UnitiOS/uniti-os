@@ -108,6 +108,9 @@ pub(crate) struct Behind<'a> {
 const SOURCE: &str = "trial";
 /// An agent proposes, and what it proposes is no part of a form (slice 4).
 const PROPOSE: &str = "uniti-base/approvals/propose";
+
+/// What a person makes on identity's page of their own passkeys (F-55).
+const REGISTER_PASSKEY: &str = "uniti-base/system/register_passkey";
 const LANGUAGE: &str = "en";
 
 /// Serves a trial organisation until the program ends; `again`: how it is
@@ -488,6 +491,7 @@ impl Behind<'_> {
             language: LANGUAGE,
             no_door: &no_door,
             confirmed: &confirmed,
+            own: &[(REGISTER_PASSKEY, pages::Own::AddPasskey)],
         };
         let at = (&o.kernel, o.graph);
         let composed = compose(at, (&o.sets, &o.clock), &mut o.releases, &asked);

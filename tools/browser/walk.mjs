@@ -263,8 +263,11 @@ async function walk() {
 
   // Another device, and a phone -------------------------------------------------
   step("a link for another device: its secret behind the #, and gone once seen");
-  await go("/passkeys");
-  await press("Add a passkey");
+  await go("/#model=uniti-base/system/Passkey");
+  await press("Register a passkey");
+  // From the list of passkeys it begins at once, and only once.
+  await see("Now make the new passkey");
+  so((await js("location.pathname + location.hash")) === "/passkeys", "opened again, the page would ask again");
   await press("Make a link for another device");
   await see("Open this link on the other device");
   const link = await value("#link");

@@ -108,7 +108,11 @@ fn entry(e: &Entry) -> Json {
 }
 
 fn action(a: &Action) -> Json {
-    part(&a.part, [("link", Some(link(&a.link)))])
+    let (form, own) = match &a.at {
+        At::Form(l) => (Some(link(l)), None),
+        At::Own(Own::AddPasskey) => (None, text("add_passkey")),
+    };
+    part(&a.part, [("link", form), ("own", own)])
 }
 
 fn rows(l: &List) -> Json {

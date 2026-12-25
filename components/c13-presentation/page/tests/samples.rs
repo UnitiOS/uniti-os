@@ -1,4 +1,4 @@
-//! The page description on a small example: nine pages, each held
+//! The page description on a small example: ten pages, each held
 //! against its file in `samples/`, which the shell renders in its own tests.
 //! A change of the form shows there, and is F-35's to change.
 
@@ -70,11 +70,11 @@ fn record(words: &str) -> Action {
             label: label(words),
             ..from_card(card)
         },
-        link: Link {
+        at: At::Form(Link {
             to: Address::Model(RECORD.into()),
             on: None,
             property: None,
-        },
+        }),
     }
 }
 
@@ -240,6 +240,30 @@ fn list_found() -> Page {
     }
 }
 
+/// None yet that its reader may see; one is added on identity's own page.
+fn list_of_passkeys() -> Page {
+    let list = List {
+        columns: vec![],
+        rows: vec![],
+        more: None,
+        search: None,
+        actions: vec![Action {
+            part: from_card(card(
+                "uniti-base/system/register_passkey",
+                "Register a passkey",
+                "A person registers a passkey of their own.",
+            )),
+            at: At::Own(Own::AddPasskey),
+        }],
+    };
+    let its = Link {
+        to: Address::Model("uniti-base/system/Passkey".into()),
+        on: None,
+        property: None,
+    };
+    page(its, "Passkey", Body::List(list))
+}
+
 fn language() -> Card {
     card(
         LANGUAGE,
@@ -371,11 +395,11 @@ fn detail_with_a_setting() -> Page {
                 "Change a setting",
                 "Changes one setting of anything.",
             )),
-            link: Link {
+            at: At::Form(Link {
                 to: Address::Model(SETTING.into()),
                 on: Some(NUSANTARA.into()),
                 property: Some(LANGUAGE.into()),
-            },
+            }),
         }],
     };
     let detail = Detail {
@@ -525,7 +549,7 @@ fn form_of_two() -> Page {
     page(link, "Make a person a member", Body::Form(form))
 }
 
-fn samples() -> [(&'static str, Page); 9] {
+fn samples() -> [(&'static str, Page); 10] {
     [
         ("list", generated_list()),
         ("list-of-a-view-module", list_of_a_view_module()),
@@ -536,6 +560,7 @@ fn samples() -> [(&'static str, Page); 9] {
         ("form-of-a-setting", form_of_a_setting()),
         ("detail-with-a-setting", detail_with_a_setting()),
         ("list-found", list_found()),
+        ("list-of-passkeys", list_of_passkeys()),
     ]
 }
 
