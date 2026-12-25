@@ -77,7 +77,7 @@ pub struct Evaluator<'a> {
     pub plans: &'a Plans,
     pub zone: i64,
     /// With the action being checked, if one is.
-    pub now: Facts<'a>,
+    pub now: Rc<Facts<'a>>,
     /// Without it.
     pub before: Option<Facts<'a>>,
     pub action: Option<&'a Action>,
@@ -159,7 +159,7 @@ fn here() -> usize {
 }
 
 impl<'a> Evaluator<'a> {
-    pub fn new(plans: &'a Plans, now: Facts<'a>, zone: i64) -> Evaluator<'a> {
+    pub fn new(plans: &'a Plans, now: Rc<Facts<'a>>, zone: i64) -> Evaluator<'a> {
         Evaluator {
             plans,
             zone,
@@ -220,8 +220,12 @@ impl<'a> Evaluator<'a> {
     }
 
     /// The entities of a concept or one below it at *T*, by the tie-breaker.
-    pub fn entities(&self, env: &Env<'_>, concept: &str) -> Computed<Vec<Id>> {
+    pub fn entities(&self, env: &Env<'_>, concept: &str) -> Computed<Rc<Vec<Id>>> {
         let facts = self.facts(env)?;
+        let key = (concept.to_owned(), env.t.clone());
+        if let Some(found) = facts.of.borrow().get(&key) {
+            return Ok(found.clone());
+        }
         let every = facts.every(&env.t)?;
         let mut out = Vec::new();
         for (entity, types) in every.iter() {
@@ -230,7 +234,9 @@ impl<'a> Evaluator<'a> {
             }
         }
         out.sort();
-        Ok(out.into_iter().map(|(_, _, e)| e).collect())
+        let out: Rc<Vec<Id>> = Rc::new(out.into_iter().map(|(_, _, e)| e).collect());
+        facts.of.borrow_mut().insert(key, out.clone());
+        Ok(out)
     }
 
     fn property(&self, env: &Env<'_>, entity: &Id, address: &str, of: &Type) -> Computed<Value> {
@@ -745,8 +751,8 @@ impl<'a> Evaluator<'a> {
         match n {
             Node::All { concept, condition } => {
                 let mut out = Vec::new();
-                for e in self.entities(env, concept)? {
-                    let e = Value::Entity(e);
+                for e in self.entities(env, concept)?.iter() {
+                    let e = Value::Entity(e.clone());
                     let chosen = match condition {
                         Some(c) => self.body(env, c, &e)?.yes_no("`all`")?,
                         None => true,

@@ -10,9 +10,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
 use evaluator::{Error as Unanswered, Fault, Value, door_4};
-use kernel::{AsOf, Id, Kernel, Time};
+use kernel::{Id, Kernel, Time};
 use model_store::ModelStore;
-use model_store::door_1::SetFingerprint;
 use model_store::door_33::{ReadRule, Readable};
 
 use crate::Error;
@@ -33,15 +32,15 @@ pub enum Why {
 pub struct Judge<'a> {
     pub kernel: &'a Kernel,
     pub graph: &'a ModelStore,
-    pub set: SetFingerprint,
     pub readable: Readable,
     pub reader: &'a Id,
+    /// The conditions of the rules, asked for this reader, at the time asked
+    /// about, by the latest there is to know: for this request only (D-185).
+    pub asking: door_4::Asking<'a>,
     /// The time of reading.
     pub now: Time,
     /// The valid time asked about: a condition may read it (rule 7).
     pub t: Time,
-    /// The latest there is to know.
-    pub latest: AsOf,
     /// Kept within this request only (D-185): by rule and entity.
     pub kept: RefCell<HashMap<(usize, Id), Option<bool>>>,
     /// The rules whose computing failed, each told to the log once.
@@ -67,23 +66,14 @@ impl Judge<'_> {
         if let Some(known) = self.kept.borrow().get(&key) {
             return Ok(*known);
         }
-        let ask = door_4::Ask {
-            rule: &self.readable.rules[n].address,
-            entity,
-            t: &self.now,
-            r: self.latest,
-            reader: Some(self.reader),
-            question_time: Some(&self.t),
-        };
-        let found = match door_4::compute(self.kernel, self.graph, &self.set, &[ask]) {
-            Ok(found) => match found.as_slice() {
-                [door_4::Answer::Value(Value::YesNo(x))] => Some(*x),
-                _ => None,
-            },
+        let rule = &self.readable.rules[n].address;
+        let found = match door_4::ask(&self.asking, rule, entity, &self.now) {
+            Ok(door_4::Answer::Value(Value::YesNo(x))) => Some(x),
+            Ok(_) => None,
             // What is recorded could not be read: nothing can be answered.
             Err(e @ Unanswered::Computing(Fault::Kernel(_))) => return Err(e.into()),
             Err(Unanswered::Computing(_)) => {
-                self.fails(&self.readable.rules[n].address);
+                self.fails(rule);
                 None
             }
             Err(e) => return Err(e.into()),

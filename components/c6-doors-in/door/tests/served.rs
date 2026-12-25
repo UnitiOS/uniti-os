@@ -12,6 +12,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
+use std::time::{Duration, Instant};
 
 use device::Device;
 use doors_in::start::{self, Again};
@@ -327,6 +328,19 @@ fn a_person_is_recorded_and_read_through_the_doors() {
     );
     let written = String::from_utf8(shared::canonical::canonical(&page)).expect("text");
     assert!(written.contains("\"Budi\""), "{written}");
+
+    // Searched for, by words somebody has or nobody: told on a beat, which
+    // says nothing of what was found, nor of what is closed (F-60).
+    for (words, found) in [("bud", true), ("qqq", false)] {
+        let asked =
+            format!(r#"{{"page": {{"model": "uniti/party/Person"}}, "search": "{words}"}}"#);
+        let began = Instant::now();
+        let (status, page) = post(to, "/api/page", &asked);
+        let took = began.elapsed();
+        assert!(took >= Duration::from_millis(250), "{took:?}");
+        let written = String::from_utf8(shared::canonical::canonical(&page)).expect("text");
+        assert_eq!((status, written.contains(&id)), (200, found), "{written}");
+    }
 
     // The generated list tells nobody's e-mail, unasked (D-267).
     let all = r#"{"page": {"model": "uniti/party/Person"}}"#;

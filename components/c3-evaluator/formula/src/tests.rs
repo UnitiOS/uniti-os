@@ -47,7 +47,7 @@ fn eval(name: &str, rules: Vec<(&str, Rule)>, node: &Node) -> Computed<Value> {
         .rules
         .extend(rules.into_iter().map(|(a, r)| (a.to_owned(), r)));
     let facts = Facts::new(&kernel, AsOf::Position(0), None, 7 * 3600);
-    let evaluator = Evaluator::new(&plans, facts, 7 * 3600);
+    let evaluator = Evaluator::new(&plans, std::rc::Rc::new(facts), 7 * 3600);
     let t = Time::read("2026-12-20").expect("a date");
     let found = evaluator.eval(&Env::at(t, false), node);
     let _ = std::fs::remove_dir_all(&at);

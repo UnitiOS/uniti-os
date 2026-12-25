@@ -561,6 +561,9 @@ where
     let mut renewed = None;
     let (mut response, kept) = match passed(&edge, asks, request, ask, n, &mut renewed).await {
         Ok(Some(reply)) => {
+            if let Some(until) = reply.held {
+                tokio::time::sleep_until(until.into()).await;
+            }
             // It ended meanwhile: the browser may have another by now.
             if reply.who == Who::Nobody {
                 renewed = None;

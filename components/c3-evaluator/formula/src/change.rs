@@ -9,6 +9,7 @@
 //! not say yes (CALC-39), nor one whose computing ends at a limit.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use evaluator_value::Time;
 use kernel::{Action, AsOf, Id, Kernel, door_13};
@@ -41,7 +42,7 @@ pub fn may_change(
     let at = Time::read(&action.recorded)
         .ok_or_else(|| Fault::Wrong("the action has no recorded time".into()))?;
     let facts = Facts::new(kernel, AsOf::Position(state.last), None, zone);
-    let mut evaluator = Evaluator::new(plans, facts, zone);
+    let mut evaluator = Evaluator::new(plans, Rc::new(facts), zone);
     evaluator.action = Some(action);
     let mut out = Vec::new();
     for (address, guarded) in &plans.changes {

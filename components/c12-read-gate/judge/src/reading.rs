@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Display;
 
-use evaluator::door_4::Answer;
+use evaluator::door_4::{Answer, begin};
 use evaluator::{Error as Unanswered, Fault, Reason, Value, door_1 as ask};
 use kernel::{AsOf, Id, Kernel, Time, door_10, door_11, door_13};
 use model_store::door_1::{At, SetFingerprint, SetResolver};
@@ -199,6 +199,9 @@ impl<'a> Request<'a> {
             Some(set) => Some((set.clone(), readable(graph, &set)?)),
             None => None,
         };
+        let t = asked.t.cloned().unwrap_or_else(|| now.clone());
+        let asker = (Some(asked.reader), Some(&t));
+        let asking = begin(kernel, graph, &set, latest, asker)?;
         Ok(Some(Request {
             r: asked.r.unwrap_or(latest),
             then,
@@ -207,11 +210,10 @@ impl<'a> Request<'a> {
                 kernel,
                 graph,
                 readable: readable(graph, &set)?,
-                set,
                 reader: asked.reader,
-                t: asked.t.cloned().unwrap_or_else(|| now.clone()),
+                asking,
+                t,
                 now,
-                latest,
                 kept: RefCell::default(),
                 failed: RefCell::default(),
             },
@@ -508,6 +510,10 @@ where
         let mut of = below.iter().filter_map(|c| readable.of.get(c));
         of.any(|of| of.contains(*p))
     });
+    // What the rules ask of the reader is worked out before anything is
+    // found: worked out at the first match, the time taken would tell of one
+    // that is closed (F-60).
+    request.is_there(asked.reader)?;
     // **Each property is searched alone**: searched together, one closed to
     // the reader would move an entity up, and so say that it holds the words.
     let mut matches = Vec::new();

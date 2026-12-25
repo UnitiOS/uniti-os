@@ -43,6 +43,7 @@ mod session;
 
 use std::fmt::Display;
 use std::net::TcpListener;
+use std::time::{Duration, Instant};
 
 use doors_in_shape::{Asked, Code, Refusal};
 use identity::{People, Refused, With, door_1, door_8, door_10, door_11, door_12};
@@ -217,6 +218,19 @@ fn stranger(of: Refused, request: u64) -> Answered {
     }
 }
 
+/// **What was searched for is answered on a beat** (F-60, decided by the
+/// system's owner): how long a search took would tell that something closed
+/// to the one who asks holds the words. The beat is counted from where its
+/// work began, so that what else was waited for does not move it; it is
+/// waited for beside the line, where nobody else waits with it.
+const BEAT: Duration = Duration::from_millis(250);
+
+/// The first beat not before `worked`.
+fn beat(worked: Duration) -> Duration {
+    let beats = worked.as_micros().div_ceil(BEAT.as_micros()).max(1);
+    BEAT * u32::try_from(beats).unwrap_or(u32::MAX)
+}
+
 /// Whether there is no door for a kind: an act of identity is made on the
 /// system's own pages (F-26), and an organisation is founded once.
 fn no_door(kind: &str) -> bool {
@@ -310,11 +324,11 @@ impl Behind<'_> {
     }
 
     /// One door for a person: who comes first, then what they ask.
-    pub fn person(
+    pub fn person<R: Into<Reply>>(
         &mut self,
         shown: &session::Shown,
         request: u64,
-        ask: impl FnOnce(&mut Behind<'_>, &Id) -> Answered,
+        ask: impl FnOnce(&mut Behind<'_>, &Id) -> R,
     ) -> Reply {
         let counted = |(who, _): &(door_1::Recognised, String)| {
             shown.counted.as_deref() == Some(who.person.as_str())
@@ -339,14 +353,14 @@ impl Behind<'_> {
         let meant = shown.person.as_deref();
         let answered = if meant.is_some_and(|p| p != who.person.as_str()) {
             let why = "another person is logged in here now";
-            refused(Code::NotRecognised, why, request)
+            refused(Code::NotRecognised, why, request).into()
         } else {
-            ask(self, &who.person)
+            ask(self, &who.person).into()
         };
         Reply {
-            answered,
             session: who.renewed.map(Session::Is),
             who: Who::Person(who.person.as_str().to_owned(), session),
+            ..answered
         }
     }
 
@@ -406,6 +420,7 @@ impl Behind<'_> {
                         Who::Person(who.person.as_str().to_owned(), value.clone())
                     }),
                     session: Some(Session::Is(value)),
+                    held: None,
                 }
             }
             Err(why) => {
@@ -435,30 +450,36 @@ impl Behind<'_> {
                 answered: (doors_in_shape::logged(false), None),
                 session: Some(Session::Ended),
                 who: Who::Nobody,
+                held: None,
             },
             Err(why) => stranger(why, request).into(),
         }
     }
 
     /// Path 7 of §2: a page, composed for its reader.
-    pub fn page(&mut self, who: &Id, body: &[u8], request: u64) -> Answered {
-        let Asked {
-            page,
-            after,
-            search,
-        } = match doors_in_shape::page(body) {
+    pub fn page(&mut self, who: &Id, body: &[u8], request: u64) -> Reply {
+        let began = Instant::now();
+        let asked = match doors_in_shape::page(body) {
             Ok(asked) => asked,
-            Err(r) => return (doors_in_shape::refused(&r, request), None),
+            Err(r) => return (doors_in_shape::refused(&r, request), None).into(),
         };
+        let mut reply = Reply::from(self.composed(who, &asked, request));
+        if asked.search.is_some() {
+            reply.held = Some(began + beat(began.elapsed()));
+        }
+        reply
+    }
+
+    fn composed(&mut self, who: &Id, asked: &Asked, request: u64) -> Answered {
         let o = &mut self.opened;
         let (confirmed, mut no_door): (Vec<&str>, Vec<&str>) =
             CONFIRMED.into_iter().partition(|k| door_11::confirms(k));
         no_door.extend([FOUND, PROPOSE]);
         let asked = pages::Asked {
             reader: who,
-            page: page.as_ref(),
-            after: after.as_ref(),
-            search: search.as_deref(),
+            page: asked.page.as_ref(),
+            after: asked.after.as_ref(),
+            search: asked.search.as_deref(),
             language: LANGUAGE,
             no_door: &no_door,
             confirmed: &confirmed,
@@ -650,5 +671,17 @@ impl Behind<'_> {
         };
         let answered = doors_in_shape::answer(answer, &open, LANGUAGE, request);
         (answered, failed.or(unjudged))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_search_is_answered_on_a_beat() {
+        let of = |us| beat(Duration::from_micros(us)).as_millis();
+        assert_eq!([0, 1, 14_000, 21_000, 250_000].map(of), [250; 5]);
+        assert_eq!([250_001, 500_000].map(of), [500; 2]);
     }
 }

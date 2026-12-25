@@ -12,7 +12,9 @@ mod operations;
 mod value;
 mod written;
 
-pub use ask::{Answer, Ask, Asked, compute, compute_and_read, concepts, entities, questions};
+pub use ask::{
+    Answer, Ask, Asked, Asking, compute, compute_and_read, concepts, entities, questions,
+};
 pub use change::{Touched, may_change};
 pub use check::{Checked, NotMet, check};
 pub use compute::with_room;
