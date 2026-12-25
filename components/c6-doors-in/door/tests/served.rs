@@ -321,7 +321,10 @@ fn a_person_is_recorded_and_read_through_the_doors() {
     let written = String::from_utf8(shared::canonical::canonical(&page)).expect("text");
     assert_eq!(written.matches("budi@nusantara.example").count(), 1);
     let his = format!(r#"{{"page": {{"model": "uniti/party/Person", "on": "{id}"}}}}"#);
+    let began = Instant::now();
     let (status, page) = post(to, "/api/page", &his);
+    let took = began.elapsed();
+    assert!(took >= Duration::from_millis(50), "{took:?}");
     assert_eq!(
         (status, at(&page, &["regions", "entity"])),
         (200, id.as_str())

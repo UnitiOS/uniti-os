@@ -218,17 +218,19 @@ fn stranger(of: Refused, request: u64) -> Answered {
     }
 }
 
-/// **What was searched for is answered on a beat** (F-60, decided by the
-/// system's owner): how long a search took would tell that something closed
-/// to the one who asks holds the words. The beat is counted from where its
-/// work began, so that what else was waited for does not move it; it is
-/// waited for beside the line, where nobody else waits with it.
-const BEAT: Duration = Duration::from_millis(250);
+/// **A page is answered on a beat** (F-60, decided by the system's owner):
+/// how long it took would tell of what is closed to the one who asks — how
+/// much refers to a person, or, on the longer beat of a search, that
+/// something holds the words. The beat is counted from where its work began,
+/// so that what else was waited for does not move it; it is waited for beside
+/// the line, where nobody else waits with it.
+const BEAT: Duration = Duration::from_millis(50);
+const BEAT_OF_SEARCH: Duration = Duration::from_millis(250);
 
-/// The first beat not before `worked`.
-fn beat(worked: Duration) -> Duration {
-    let beats = worked.as_micros().div_ceil(BEAT.as_micros()).max(1);
-    BEAT * u32::try_from(beats).unwrap_or(u32::MAX)
+/// The first of these beats not before `worked`.
+fn beat(of: Duration, worked: Duration) -> Duration {
+    let beats = worked.as_micros().div_ceil(of.as_micros()).max(1);
+    of * u32::try_from(beats).unwrap_or(u32::MAX)
 }
 
 /// Whether there is no door for a kind: an act of identity is made on the
@@ -465,9 +467,11 @@ impl Behind<'_> {
         // Once it is read: a long request would move the beat.
         let began = Instant::now();
         let mut reply = Reply::from(self.composed(who, &asked, request));
-        if asked.search.is_some() {
-            reply.held = Some(began + beat(began.elapsed()));
-        }
+        let of = match asked.search {
+            Some(_) => BEAT_OF_SEARCH,
+            None => BEAT,
+        };
+        reply.held = Some(began + beat(of, began.elapsed()));
         reply
     }
 
@@ -680,9 +684,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_search_is_answered_on_a_beat() {
-        let of = |us| beat(Duration::from_micros(us)).as_millis();
+    fn a_page_is_answered_on_a_beat() {
+        let of = |us| beat(BEAT_OF_SEARCH, Duration::from_micros(us)).as_millis();
         assert_eq!([0, 1, 14_000, 21_000, 250_000].map(of), [250; 5]);
         assert_eq!([250_001, 500_000].map(of), [500; 2]);
+        let of = |us| beat(BEAT, Duration::from_micros(us)).as_millis();
+        assert_eq!([0, 9_400, 12_100, 50_001].map(of), [50, 50, 50, 100]);
     }
 }
