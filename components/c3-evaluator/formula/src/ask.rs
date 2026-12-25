@@ -4,6 +4,8 @@
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::sync::Arc;
 
 use evaluator_value::{Reason, Time};
 use kernel::{AsOf, Id, Kernel, door_13};
@@ -64,26 +66,61 @@ pub struct Ask<'a> {
     pub question_time: Option<&'a kernel::Time>,
 }
 
-/// Computes the questions, all at the same *R*, each fact read once.
-pub fn compute(kernel: &Kernel, plans: &Plans, asks: &[Ask<'_>]) -> Result<Vec<Answer>, Fault> {
-    let zone = zone(kernel)?;
-    let mut out = Vec::with_capacity(asks.len());
-    let mut asks = asks.iter().peekable();
-    while let Some(first) = asks.peek().copied() {
-        let facts = Facts::new(kernel, first.r, None, zone);
-        let asked = first.question_time.map(|t| time(t.as_str())).transpose()?;
-        let mut evaluator = Evaluator::new(plans, facts, zone);
+/// The questions of one asker at one *R*, one after another: each fact read,
+/// and each rule worked out for an entity, once for all of them. **For one
+/// request only**: it holds the kernel, so that nothing is recorded meanwhile.
+pub struct Asking<'a> {
+    plans: Arc<Plans>,
+    facts: Rc<Facts<'a>>,
+    zone: i64,
+    reader: Option<Id>,
+    question_time: Option<Time>,
+}
+
+impl<'a> Asking<'a> {
+    pub fn new(
+        kernel: &'a Kernel,
+        plans: Arc<Plans>,
+        r: AsOf,
+        (reader, question_time): (Option<&Id>, Option<&kernel::Time>),
+    ) -> Result<Asking<'a>, Fault> {
+        let zone = zone(kernel)?;
+        Ok(Asking {
+            plans,
+            facts: Rc::new(Facts::new(kernel, r, None, zone)),
+            zone,
+            reader: reader.cloned(),
+            question_time: question_time.map(|t| time(t.as_str())).transpose()?,
+        })
+    }
+
+    pub fn ask(&self, rule: &str, entity: &Id, t: &kernel::Time) -> Result<Answer, Fault> {
+        let mut evaluator = Evaluator::new(&self.plans, self.facts.clone(), self.zone);
         evaluator.asker = Asker {
-            reader: first.reader,
-            question_time: asked.as_ref(),
+            reader: self.reader.as_ref(),
+            question_time: self.question_time.as_ref(),
         };
-        // Those that share their asker and *R* share what was read.
-        while let Some(a) = asks.next_if(|a| {
-            (a.r, a.reader, a.question_time) == (first.r, first.reader, first.question_time)
-        }) {
-            let env = Env::at(time(a.t.as_str())?, false);
-            let found = evaluator.of_entity(&env, a.entity, a.rule, &[]);
-            out.push(Answer::of(found)?);
+        let env = Env::at(time(t.as_str())?, false);
+        Answer::of(evaluator.of_entity(&env, entity, rule, &[]))
+    }
+}
+
+/// Computes the questions; those that share their asker and *R* share what
+/// was read.
+pub fn compute(
+    kernel: &Kernel,
+    plans: &Arc<Plans>,
+    asks: &[Ask<'_>],
+) -> Result<Vec<Answer>, Fault> {
+    let mut out = Vec::with_capacity(asks.len());
+    let same = |a: &Ask<'_>, b: &Ask<'_>| {
+        (a.r, a.reader, a.question_time) == (b.r, b.reader, b.question_time)
+    };
+    for asks in asks.chunk_by(same) {
+        let (r, asker) = (asks[0].r, (asks[0].reader, asks[0].question_time));
+        let asking = Asking::new(kernel, plans.clone(), r, asker)?;
+        for a in asks {
+            out.push(asking.ask(a.rule, a.entity, a.t)?);
         }
     }
     Ok(out)
@@ -98,7 +135,7 @@ pub fn compute_and_read(
 ) -> Result<(Result<Answer, Fault>, Read), Fault> {
     let zone = zone(kernel)?;
     let question_time = a.question_time.map(|t| time(t.as_str())).transpose()?;
-    let mut evaluator = Evaluator::new(plans, Facts::new(kernel, a.r, None, zone), zone);
+    let mut evaluator = Evaluator::new(plans, Rc::new(Facts::new(kernel, a.r, None, zone)), zone);
     evaluator.asker = Asker {
         reader: a.reader,
         question_time: question_time.as_ref(),
@@ -171,7 +208,7 @@ pub fn questions(
             Time::Instant(i) => AsOf::Instant(i.second(false)),
             Time::Date(_) => return Err(Fault::Wrong(format!("{r} is not an instant"))),
         };
-        let mut evaluator = Evaluator::new(plans, Facts::new(kernel, r, None, zone), zone);
+        let mut evaluator = Evaluator::new(plans, Rc::new(Facts::new(kernel, r, None, zone)), zone);
         evaluator.names = Some(names);
         let env = Env::at(time(&q.t)?, false);
         let given = Answer::of(evaluator.of_entity(&env, entity, &q.property, &q.args))?;

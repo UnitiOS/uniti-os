@@ -13,6 +13,7 @@
 //! 1 of stage 1 one action at a time is checked and recorded.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use evaluator_value::{Reason, Time};
 use kernel::{Action, AsOf, FactKind, Id, Kernel, door_2, door_4, door_13};
@@ -78,7 +79,7 @@ impl<'a> Check<'a> {
             return wrong(format!("{:?} is not a time zone", state.zone));
         };
         let now = Facts::new(kernel, AsOf::Position(state.last + 1), Some(action), zone);
-        let mut evaluator = Evaluator::new(plans, now, zone);
+        let mut evaluator = Evaluator::new(plans, Rc::new(now), zone);
         evaluator.before = Some(Facts::new(kernel, AsOf::Position(state.last), None, zone));
         evaluator.action = Some(action);
 
@@ -131,15 +132,13 @@ impl<'a> Check<'a> {
             };
             if reads_action {
                 for t in &self.touched {
-                    for entity in self
-                        .evaluator
-                        .entities(&Env::at(t.clone(), false), concept)?
-                    {
-                        if !entities.contains(&entity) {
+                    let of = &Env::at(t.clone(), false);
+                    for entity in self.evaluator.entities(of, concept)?.iter() {
+                        if !entities.contains(entity) {
                             continue;
                         }
                         out.by_recorded_time |= reads_recorded;
-                        if let Some(n) = self.not_met(address, rule, &entity, t, false)? {
+                        if let Some(n) = self.not_met(address, rule, entity, t, false)? {
                             out.refused.push(n);
                         }
                     }
@@ -164,16 +163,14 @@ impl<'a> Check<'a> {
         let there = self
             .evaluator
             .entities(&Env::at(t.clone(), true), concept)?;
-        let there: BTreeSet<Id> = there.into_iter().collect();
-        for entity in self
-            .evaluator
-            .entities(&Env::at(t.clone(), false), concept)?
-        {
-            let Some(after) = self.not_met(address, rule, &entity, t, false)? else {
+        let there: BTreeSet<&Id> = there.iter().collect();
+        let now = &Env::at(t.clone(), false);
+        for entity in self.evaluator.entities(now, concept)?.iter() {
+            let Some(after) = self.not_met(address, rule, entity, t, false)? else {
                 continue;
             };
             let old =
-                there.contains(&entity) && self.not_met(address, rule, &entity, t, true)?.is_some();
+                there.contains(entity) && self.not_met(address, rule, entity, t, true)?.is_some();
             if old {
                 out.old.push(after);
             } else {

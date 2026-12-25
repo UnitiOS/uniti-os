@@ -8,8 +8,8 @@
 //! and listed in `component.toml` (D-324, D-394).
 //!
 //! Every answer is computed with the module set its question names
-//! (D-65), from the facts the kernel holds; nothing is kept between two
-//! questions yet (kept values: stage 2).
+//! (D-65), from the facts the kernel holds; nothing is kept but within one
+//! request ([`door_4::Asking`]; kept values: stage 2).
 
 pub use evaluator_formula::{Fault, Members, Place, Value};
 pub use evaluator_value::{Number, Range, Reason, Time};
@@ -189,7 +189,7 @@ pub mod door_3 {
 pub mod door_4 {
     pub use evaluator_formula::{Answer, Ask};
 
-    use kernel::Kernel;
+    use kernel::{AsOf, Id, Kernel, Time};
     use model_store::ModelStore;
     use model_store::door_1::SetFingerprint;
     use model_store::door_14::plans;
@@ -205,9 +205,35 @@ pub mod door_4 {
     ) -> Result<Vec<Answer>, Error> {
         Ok(evaluator_formula::compute(
             kernel,
-            &*plans(graph, set)?,
+            &plans(graph, set)?,
             asks,
         )?)
+    }
+
+    /// The questions of one asker at one *R*, one after another, as those of
+    /// one request (D-185): what one read or worked out is there for the
+    /// next. **Let go with the request**: nothing can be recorded while it
+    /// lasts, and what was worked out for one reader is never another's
+    /// (D-25).
+    pub struct Asking<'a>(evaluator_formula::Asking<'a>);
+
+    /// `asker`: for the condition of a read rule, who reads, and when they
+    /// ask.
+    pub fn begin<'a>(
+        kernel: &'a Kernel,
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        r: AsOf,
+        asker: (Option<&Id>, Option<&Time>),
+    ) -> Result<Asking<'a>, Error> {
+        let plans = plans(graph, set)?;
+        let asking = evaluator_formula::Asking::new(kernel, plans, r, asker)?;
+        Ok(Asking(asking))
+    }
+
+    /// One more of them.
+    pub fn ask(asking: &Asking<'_>, rule: &str, entity: &Id, t: &Time) -> Result<Answer, Error> {
+        Ok(asking.0.ask(rule, entity, t)?)
     }
 }
 

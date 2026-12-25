@@ -1,5 +1,5 @@
 //! The facts a formula reads, from the kernel, at one point of knowledge —
-//! each question asked once for one answer.
+//! each question asked once for one answer, or for all of one request.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -28,6 +28,9 @@ type Types = Rc<BTreeMap<Id, Vec<TypeFact>>>;
 /// The properties whose values were read, by the entity they are of.
 pub type Read = BTreeMap<Id, BTreeSet<String>>;
 
+/// The entities of a concept at a time, by the tie-breaker.
+type Of = HashMap<(String, Time), Rc<Vec<Id>>>;
+
 type Kept<T> = RefCell<HashMap<(Id, String, Time), T>>;
 
 /// What is known at one point: what is recorded up to *R*, with, for a
@@ -40,6 +43,7 @@ pub struct Facts<'a> {
     holds: Kept<Rc<Vec<Holding>>>,
     /// Every entity with a type, at a time.
     every: RefCell<HashMap<Time, Types>>,
+    pub of: RefCell<Of>,
     /// What was read as a history, or computed.
     noted: RefCell<Read>,
     /// Computed properties without parameters, worked out.
@@ -55,6 +59,7 @@ impl<'a> Facts<'a> {
             zone,
             holds: RefCell::default(),
             every: RefCell::default(),
+            of: RefCell::default(),
             noted: RefCell::default(),
             results: RefCell::default(),
         }

@@ -7,6 +7,8 @@
 //! program listening on another port is sent the cookie too. A trial lives
 //! with it; an organisation has an address of its own (D-174, point 5).
 
+use std::time::Instant;
+
 use axum::http::{HeaderMap, HeaderValue, header};
 
 use crate::Answered;
@@ -51,6 +53,8 @@ pub struct Reply {
     pub answered: Answered,
     pub session: Option<Session>,
     pub who: Who,
+    /// It leaves no sooner than then.
+    pub held: Option<Instant>,
 }
 
 impl From<Answered> for Reply {
@@ -59,6 +63,7 @@ impl From<Answered> for Reply {
             answered,
             session: None,
             who: Who::NotAsked,
+            held: None,
         }
     }
 }
