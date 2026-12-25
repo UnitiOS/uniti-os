@@ -458,11 +458,12 @@ impl Behind<'_> {
 
     /// Path 7 of §2: a page, composed for its reader.
     pub fn page(&mut self, who: &Id, body: &[u8], request: u64) -> Reply {
-        let began = Instant::now();
         let asked = match doors_in_shape::page(body) {
             Ok(asked) => asked,
             Err(r) => return (doors_in_shape::refused(&r, request), None).into(),
         };
+        // Once it is read: a long request would move the beat.
+        let began = Instant::now();
         let mut reply = Reply::from(self.composed(who, &asked, request));
         if asked.search.is_some() {
             reply.held = Some(began + beat(began.elapsed()));
