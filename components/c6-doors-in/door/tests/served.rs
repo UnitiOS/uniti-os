@@ -392,9 +392,12 @@ fn a_person_is_recorded_and_read_through_the_doors() {
     let (status, answer) = post(to, "/api/page", form);
     assert_eq!((status, at(&answer, &["code"])), (400, "not_readable"));
 
-    // No such person, and no such page: one answer.
+    // No such person, and no such page: one answer, on the beat too.
     let nobody = his.replace(&id, "00000000-0000-4000-8000-000000000001");
+    let began = Instant::now();
     let none = post(to, "/api/page", &nobody);
+    let took = began.elapsed();
+    assert!(took >= Duration::from_millis(50), "{took:?}");
     assert_eq!((none.0, at(&none.1, &["code"])), (404, "closed"));
     assert_eq!(
         none,
