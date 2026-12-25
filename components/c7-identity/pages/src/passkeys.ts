@@ -130,4 +130,11 @@ if (old()) {
     part("said").textContent = (await show()) ?? "No passkey was added.";
     part("yours").focus();
   });
+  // From where a page of the shell offers to add one: as if the button here were
+  // pressed, once, so that the page opened again asks nothing by itself.
+  if (location.hash === "#add" && !part("passkeys").hidden) {
+    history.replaceState(null, "", location.pathname);
+    part("add").focus();
+    part("add").click();
+  }
 }

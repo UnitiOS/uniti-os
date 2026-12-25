@@ -99,14 +99,21 @@ where
         .kinds
         .keys()
         .filter(|k| records_alone(&c.base, k, concept))
-        .filter(|k| c.has_form(k))
-        .map(|k| page::Action {
-            part: c.part(k),
-            link: page::Link {
-                to: page::Address::Model(k.clone()),
-                on: None,
-                property: None,
-            },
+        .filter_map(|k| {
+            let own = c.own.iter().find(|(kind, _)| kind == k);
+            let at = match own {
+                Some((_, own)) => page::At::Own(*own),
+                None if c.has_form(k) => page::At::Form(page::Link {
+                    to: page::Address::Model(k.clone()),
+                    on: None,
+                    property: None,
+                }),
+                None => return None,
+            };
+            Some(page::Action {
+                part: c.part(k),
+                at,
+            })
         })
         .collect();
     let mut list = rows(c, (concept, true), &chosen, columns, part)?;

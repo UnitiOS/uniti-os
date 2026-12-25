@@ -38,7 +38,7 @@ function labels(of, into = []) {
 const signals = (of) =>
   count(JSON.stringify(of, (key, x) => (key === "rows" ? x.map(({ signal: _, ...row }) => row) : x)), '"signal":');
 
-for (const name of ["list", "list-of-a-view-module", "detail", "form", "form-to-confirm", "form-of-two", "form-of-a-setting", "detail-with-a-setting", "list-found"]) {
+for (const name of ["list", "list-of-a-view-module", "detail", "form", "form-to-confirm", "form-of-two", "form-of-a-setting", "detail-with-a-setting", "list-found", "list-of-passkeys"]) {
   test(`the sample ${name} is drawn, whole`, () => {
     const page = sample(name);
     const html = drawn(page);
@@ -134,7 +134,7 @@ test("what may be recorded is never told as not recorded, nor the other way", ()
 });
 
 test("words of another language say which, wherever they stand", () => {
-  for (const name of ["list", "list-of-a-view-module", "detail", "form", "form-to-confirm", "form-of-two", "form-of-a-setting", "detail-with-a-setting", "list-found"]) {
+  for (const name of ["list", "list-of-a-view-module", "detail", "form", "form-to-confirm", "form-of-two", "form-of-a-setting", "detail-with-a-setting", "list-found", "list-of-passkeys"]) {
     const page = sample(name);
     let n = 0;
     const foreign = (of) => {
@@ -268,6 +268,10 @@ test("a list is searched by an address of its own, and says by what it was found
   assert.match(found, /“bud” in it, the best match first\. There are more than these/);
   assert.match(found, /The whole list/);
   assert.doesNotMatch(drawn(sample("list")), /best match/);
+});
+
+test("an act made on identity's own page leads there", () => {
+  assert.match(drawn(sample("list-of-passkeys")), /href="\/passkeys#add"[^>]*>Register a passkey/);
 });
 
 test("what refers to an entity is told by property, and so is that nothing does", () => {

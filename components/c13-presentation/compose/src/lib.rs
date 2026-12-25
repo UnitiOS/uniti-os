@@ -58,6 +58,9 @@ pub struct Asked<'a> {
     pub no_door: &'a [&'a str],
     /// Those a person confirms on the system's own page (D-173).
     pub confirmed: &'a [&'a str],
+    /// Those with no door that a person makes on a page of identity's own,
+    /// from its beginning: offered where they record, and led to that page.
+    pub own: &'a [(&'a str, page::Own)],
 }
 
 #[derive(Debug)]
@@ -148,6 +151,7 @@ where
         titles: BTreeMap::new(),
         no_door: asked.no_door,
         confirmed: asked.confirmed,
+        own: asked.own,
     };
     c.words = c.all_words()?;
     let navigation = c.navigation();
@@ -250,6 +254,7 @@ pub(crate) struct Composer<'a, 'r, S> {
     pub titles: BTreeMap<Id, (Option<String>, page::Label, page::Title)>,
     pub no_door: &'a [&'a str],
     pub confirmed: &'a [&'a str],
+    pub own: &'a [(&'a str, page::Own)],
 }
 
 impl<S> Composer<'_, '_, S>

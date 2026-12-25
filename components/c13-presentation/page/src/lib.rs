@@ -199,11 +199,28 @@ pub struct Related {
     pub list: Result<List, Signal>,
 }
 
-/// A kind of action, offered: its form opens by the link.
+/// A kind of action, offered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Action {
     pub part: Part,
-    pub link: Link,
+    pub at: At,
+}
+
+/// Where an action is made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum At {
+    /// In its form, which opens by the link.
+    Form(Link),
+    /// On a page of identity's own, apart from every page described here
+    /// (B-11), whose address the shell knows.
+    Own(Own),
+}
+
+/// The pages of identity's own that make an act from its beginning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Own {
+    /// Where a person adds a passkey of their own (F-55).
+    AddPasskey,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
