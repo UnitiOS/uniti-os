@@ -29,7 +29,7 @@ impl Index {
         for a in actions {
             asked.insert(&a.id);
             asked.extend(a.named());
-            for f in &a.facts {
+            for f in a.facts.iter().chain(a.proposed_facts()) {
                 asked.extend([&f.id, &f.entity]);
                 if let Some(t) = &f.target {
                     asked.insert(t);
@@ -53,6 +53,9 @@ impl Index {
         let mut named = self
             .db
             .prepare("SELECT 1 FROM indexed_named WHERE entity = ?1")?;
+        let mut proposed = self
+            .db
+            .prepare("SELECT 1 FROM indexed_proposed WHERE fact = ?1")?;
         for i in asked {
             let key = i.as_str();
             if action.exists(params![key])? {
@@ -65,6 +68,9 @@ impl Index {
             {
                 s.uses.insert(i.clone(), Use::Fact);
                 s.facts.insert(i.clone(), (id(&e)?, p));
+            } else if proposed.exists(params![key])? {
+                // Held under it, there is no fact: it is no target.
+                s.uses.insert(i.clone(), Use::Fact);
             } else if entity.exists(params![key])? || named.exists(params![key])? {
                 s.uses.insert(i.clone(), Use::Entity);
             }
@@ -74,7 +80,8 @@ impl Index {
 }
 
 impl Index {
-    /// What an identifier is used for, if for anything: an action, a fact,
+    /// What an identifier is used for, if for anything: an action, a fact —
+    /// one proposed too —,
     /// or an entity with a fact or named by an action (FACT-5).
     pub fn used(&self, id: &Id) -> Result<Option<Use>, Error> {
         for (ask, use_of) in [
@@ -87,6 +94,7 @@ impl Index {
                 Use::Entity,
             ),
             ("SELECT 1 FROM indexed_fact WHERE id = ?1", Use::Fact),
+            ("SELECT 1 FROM indexed_proposed WHERE fact = ?1", Use::Fact),
             ("SELECT 1 FROM indexed_action WHERE id = ?1", Use::Action),
         ] {
             if self.db.prepare(ask)?.exists(params![id.as_str()])? {

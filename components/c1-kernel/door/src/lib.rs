@@ -31,7 +31,7 @@
 //! }
 //! ```
 
-pub use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, Value};
+pub use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Proposed, Time, Value};
 pub use kernel_store::{AsOf, Closed, Error, Holding};
 
 /// An organisation's kernel, open: given to the doors, and nothing else.
@@ -78,7 +78,7 @@ pub mod door_1 {
     pub use kernel_form::KernelError;
     pub use kernel_store::AddError;
 
-    use crate::{Action, Error, Id, Kernel};
+    use crate::{Action, Error, Id, Kernel, Proposed};
 
     /// Adds the group; gives the position of its first action — 1 for the
     /// first action of a kernel.
@@ -90,6 +90,13 @@ pub mod door_1 {
     /// where none is kept, or it was destroyed with a value.
     pub fn sent(kernel: &Kernel, action: &Id) -> Result<Option<String>, Error> {
         kernel.0.sent(action)
+    }
+
+    /// What an action proposes, if it proposes (F-11, F-61): **no fact holds
+    /// by it**. Here, where the write gate alone comes, which checks it again
+    /// once it is approved; a door that reads what holds says nothing of it.
+    pub fn proposed(kernel: &Kernel, action: &Id) -> Result<Option<Proposed>, Error> {
+        kernel.0.proposed(action)
     }
 
     /// The action of `actor` that holds the request key `key`: its position,

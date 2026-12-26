@@ -6,7 +6,9 @@
 use std::fs;
 use std::path::Path;
 
-use kernel_form::{Action, Fact, FactKind, Ground, Id, KernelError, Rejected, Time, Value, Why};
+use kernel_form::{
+    Action, Fact, FactKind, Ground, Id, KernelError, Proposed, Rejected, Time, Value, Why,
+};
 use kernel_journal::Journal;
 use kernel_values::Values;
 use shared::json::Json;
@@ -73,6 +75,19 @@ fn an_action_rejected_is_read_back_whole_and_is_no_fact() {
     });
     odd.stopped = None;
     odd.told = None;
+    // What it proposed is kept too (F-61), a kind that is not installed left
+    // empty.
+    odd.tried.proposed = Some(Box::new(Proposed {
+        kind: String::new(),
+        name: None,
+        reason: Some("Budi asked".into()),
+        attachments: Vec::new(),
+        facts: vec![Fact {
+            id: id(9002),
+            value: Some(Value::Date("someday".into())),
+            ..action(2).facts[0].clone()
+        }],
+    }));
     assert_eq!(k.reject(&odd), Ok(1));
     assert_eq!(k.reject(&rejected(3)), Ok(2));
     for _ in 0..2 {

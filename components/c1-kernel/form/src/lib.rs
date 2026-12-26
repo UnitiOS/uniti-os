@@ -19,7 +19,7 @@ mod id;
 mod rejected;
 mod value;
 
-pub use action::{Action, Fact, FactKind, Time, WORDS};
+pub use action::{Action, Fact, FactKind, PROPOSED_WORDS, Proposed, Time, WORDS};
 pub use guard::{Guard, Held, KernelError, Use};
 pub use id::{Fingerprint, Id};
 pub use rejected::{Ground, Rejected, Why};

@@ -23,6 +23,11 @@
 //! (D-42), and a value can be destroyed with the chain left whole (D-55). So
 //! is **the fingerprint of what the writer sent**, `"sent": true` (F-38).
 //!
+//! **What an action proposes** stands in it apart, under `proposed` (F-61): the
+//! address of its `kind`, its `facts` written as facts are, its `attachments`,
+//! and that it has a name or a reason — those under `<action>/proposed/name`
+//! and `<action>/proposed/reason`, each value under its fact's identifier.
+//!
 //! The journal of rejections has records of the same form, with `rejection`
 //! in the place of `action` (`rejected.rs`; F-58).
 //!
@@ -30,7 +35,9 @@
 //! form (D-43); a part that is not there is left out; nothing else is
 //! allowed, so a record is read back exactly or refused.
 
-use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, Value, WORDS};
+use kernel_form::{
+    Action, Fact, FactKind, Fingerprint, Id, PROPOSED_WORDS, Proposed, Time, Value, WORDS,
+};
 use shared::canonical::canonical;
 use shared::json::Json;
 
@@ -46,6 +53,12 @@ pub fn value_key(fact: &Id) -> String {
 /// in [`WORDS`].
 pub fn word_key(action: &Id, word: &str) -> String {
     format!("{action}/{word}")
+}
+
+/// The key of one of the words of what an action proposes, by its name in
+/// [`PROPOSED_WORDS`].
+pub fn proposed_word_key(action: &Id, word: &str) -> String {
+    format!("{action}/proposed/{word}")
 }
 
 /// Which of its own words an action has in the value store, each in its
@@ -83,7 +96,7 @@ pub(crate) enum Facts {
     Recorded,
     /// Tried, they may break that rule too: each says whether it has one.
     Tried,
-    /// Left out: a frame.
+    /// Left out, with what is proposed: a frame.
     None,
 }
 
@@ -149,8 +162,8 @@ pub fn read_frame(bytes: &[u8]) -> Result<Action, Refusal> {
     Ok(marked(action, has))
 }
 
-pub(crate) fn write_action(a: &Action, facts: Facts) -> Json {
-    let facts = match facts {
+pub(crate) fn write_action(a: &Action, how: Facts) -> Json {
+    let facts = match how {
         Facts::None => Vec::new(),
         how => a.facts.iter().map(|f| write_fact(f, how)).collect(),
     };
@@ -176,10 +189,32 @@ pub(crate) fn write_action(a: &Action, facts: Facts) -> Json {
             o.push(((*word).to_owned(), Json::YesNo(true)));
         }
     }
-    if !a.attachments.is_empty() {
-        let files = a.attachments.iter().map(|f| text(f.as_str())).collect();
+    put_files(&mut o, &a.attachments);
+    if let Some(p) = a.proposed.as_ref().filter(|_| how != Facts::None) {
+        o.push(("proposed".to_owned(), write_proposed(p, how)));
+    }
+    Json::Object(o)
+}
+
+fn put_files(o: &mut Vec<(String, Json)>, files: &[Fingerprint]) {
+    if !files.is_empty() {
+        let files = files.iter().map(|f| text(f.as_str())).collect();
         o.push(("attachments".to_owned(), Json::List(files)));
     }
+}
+
+fn write_proposed(p: &Proposed, how: Facts) -> Json {
+    let facts = p.facts.iter().map(|f| write_fact(f, how)).collect();
+    let mut o = vec![
+        ("kind".to_owned(), text(&p.kind)),
+        ("facts".to_owned(), Json::List(facts)),
+    ];
+    for (word, held) in PROPOSED_WORDS.iter().zip(p.words()) {
+        if held.is_some() {
+            o.push(((*word).to_owned(), Json::YesNo(true)));
+        }
+    }
+    put_files(&mut o, &p.attachments);
     Json::Object(o)
 }
 
@@ -318,24 +353,50 @@ pub(crate) fn marked(mut action: Action, has: Has) -> Action {
     action
 }
 
-pub(crate) fn read_action(json: &Json, facts: Facts) -> Result<(Action, Has), Refusal> {
-    let mut o = Obj::new(json)?;
-    let Some(Json::List(all)) = o.get("facts") else {
-        return Err("the facts are a list");
+fn read_facts(o: &mut Obj<'_>, how: Facts) -> Result<Vec<Fact>, Refusal> {
+    match o.get("facts") {
+        Some(Json::List(all)) => all.iter().map(|f| read_fact(f, how)).collect(),
+        _ => Err("the facts are a list"),
+    }
+}
+
+fn read_files(o: &mut Obj<'_>) -> Result<Vec<Fingerprint>, Refusal> {
+    let file = |f: &Json| {
+        let file = f.as_text().and_then(Fingerprint::parse);
+        file.ok_or("an attachment is a fingerprint")
     };
-    let read = all.iter().map(|f| read_fact(f, facts));
-    let facts = read.collect::<Result<Vec<_>, _>>()?;
-    let attachments = match o.get("attachments") {
-        None => Vec::new(),
-        Some(Json::List(fs)) => fs
-            .iter()
-            .map(|f| {
-                f.as_text()
-                    .and_then(Fingerprint::parse)
-                    .ok_or("an attachment is a fingerprint")
-            })
-            .collect::<Result<Vec<_>, _>>()?,
-        Some(_) => return Err("the attachments are a list"),
+    match o.get("attachments") {
+        None => Ok(Vec::new()),
+        Some(Json::List(fs)) => fs.iter().map(file).collect(),
+        Some(_) => Err("the attachments are a list"),
+    }
+}
+
+/// Each word it has is read back as an empty text.
+fn read_proposed(json: &Json, how: Facts) -> Result<Proposed, Refusal> {
+    let mut o = Obj::new(json)?;
+    let mut p = Proposed {
+        kind: o.need("kind")?,
+        name: None,
+        reason: None,
+        attachments: read_files(&mut o)?,
+        facts: read_facts(&mut o, how)?,
+    };
+    for (word, place) in PROPOSED_WORDS.iter().zip(p.words_mut()) {
+        *place = o.flag(word)?.then(String::new);
+    }
+    o.done()?;
+    Ok(p)
+}
+
+pub(crate) fn read_action(json: &Json, how: Facts) -> Result<(Action, Has), Refusal> {
+    let mut o = Obj::new(json)?;
+    let facts = read_facts(&mut o, how)?;
+    let attachments = read_files(&mut o)?;
+    let proposed = match o.get("proposed") {
+        Some(p) if how != Facts::None => Some(Box::new(read_proposed(p, how)?)),
+        Some(_) => return Err("a frame holds nothing proposed"),
+        None => None,
     };
     let action = Action {
         id: o.need_id("id")?,
@@ -355,6 +416,7 @@ pub(crate) fn read_action(json: &Json, facts: Facts) -> Result<(Action, Has), Re
         kind: o.text("kind")?,
         attachments,
         facts,
+        proposed,
     };
     let mut has = Has::default();
     for (word, has) in WORDS.iter().zip(&mut has) {

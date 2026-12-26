@@ -179,6 +179,7 @@ impl Kernel {
                 let a = match added {
                     Some(p) => Action {
                         facts: Vec::new(),
+                        proposed: None,
                         ..p.action.clone()
                     },
                     None => self.provenance(row.position)?,
@@ -195,7 +196,8 @@ impl Kernel {
         })
     }
 
-    /// The action at `position`, with its words, without its facts.
+    /// The action at `position`, with its words, without its facts and what
+    /// it proposes.
     fn provenance(&self, position: u64) -> Result<Action, Error> {
         let missing = || Error::ValueMissing {
             position,

@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, Value};
+use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Proposed, Time, Value};
 
 use crate::record;
 use crate::{Failed, Fault, Record};
@@ -44,6 +44,7 @@ fn action(n: u64) -> Action {
         request_key: Some(format!("k{n}")),
         sent: None,
         kind: Some("uniti/base/record".into()),
+        proposed: None,
         attachments: Vec::new(),
         facts: vec![Fact {
             id: id(2000 + n),
@@ -131,6 +132,38 @@ fn only_the_one_writing_is_read() {
     let extra = text.replacen('{', "{\"colour\":\"red\",", 1);
     assert!(record::read::<Action>(extra.as_bytes()).is_err());
     assert!(record::read::<Action>(&line).is_ok());
+}
+
+/// What is proposed (F-61) is held to the one writing too, and a frame holds
+/// none of it.
+#[test]
+fn only_the_one_writing_of_what_is_proposed_is_read() {
+    let mut a = action(1);
+    let facts = action(2).facts;
+    a.proposed = Some(Box::new(Proposed {
+        kind: "uniti/base/record".into(),
+        name: Some("Budi's rental".into()),
+        reason: None,
+        attachments: Vec::new(),
+        facts,
+    }));
+    let line = record::write(1, None, (1, 1), &a);
+    let read = record::read::<Action>(&line).unwrap().content;
+    let proposed = read.proposed.unwrap();
+    assert_eq!(proposed.name.as_deref(), Some(""));
+    assert_eq!((proposed.reason, proposed.facts.len()), (None, 1));
+    let text = String::from_utf8(line).unwrap();
+    assert!(!text.contains("Budi"));
+    let within = |more: &str| {
+        let changed = text.replacen("\"proposed\":{", &format!("\"proposed\":{{{more},"), 1);
+        assert_ne!(changed, text);
+        record::read::<Action>(changed.as_bytes())
+    };
+    for more in ["\"actor\":\"x\"", "\"attachments\":[]", "\"reason\":false"] {
+        assert!(within(more).is_err(), "{more}");
+    }
+    let frame = record::read_frame(&record::write_frame(&a)).unwrap();
+    assert!(frame.proposed.is_none());
 }
 
 #[test]

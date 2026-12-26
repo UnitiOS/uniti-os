@@ -150,6 +150,38 @@ pub struct Action {
     /// Files named as evidence (D-34).
     pub attachments: Vec<Fingerprint>,
     pub facts: Vec<Fact>,
+    /// What it proposes for a person to approve, where it proposes (F-11).
+    pub proposed: Option<Box<Proposed>>,
+}
+
+/// **An action proposed, waiting in the action that proposes it** (F-11, form
+/// A; F-61): apart from that action's own facts, and **never read as one**.
+/// Who would act, for whom, and under which task are the proposing action's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Proposed {
+    /// The address of its kind of action.
+    pub kind: String,
+    pub name: Option<String>,
+    pub reason: Option<String>,
+    pub attachments: Vec<Fingerprint>,
+    /// In the ordinary form of a fact, each with an identifier of its own.
+    /// The approved action records them anew, under others.
+    pub facts: Vec<Fact>,
+}
+
+/// The parts of a proposed action kept apart from the journal, as [`WORDS`].
+pub const PROPOSED_WORDS: [&str; 2] = ["name", "reason"];
+
+impl Proposed {
+    /// These, each in its place in [`PROPOSED_WORDS`].
+    pub fn words(&self) -> [&Option<String>; PROPOSED_WORDS.len()] {
+        [&self.name, &self.reason]
+    }
+
+    /// The same, to be put back or taken out.
+    pub fn words_mut(&mut self) -> [&mut Option<String>; PROPOSED_WORDS.len()] {
+        [&mut self.name, &mut self.reason]
+    }
 }
 
 /// The parts of an action that are kept apart from the journal, by their
@@ -183,6 +215,17 @@ impl Action {
 }
 
 impl Action {
+    /// The facts it proposes, if it proposes: never its own.
+    pub fn proposed_facts(&self) -> &[Fact] {
+        self.proposed.as_ref().map_or(&[], |p| &p.facts)
+    }
+
+    /// Every file it names, as evidence of its own or of what it proposes.
+    pub fn files(&self) -> impl Iterator<Item = &Fingerprint> {
+        let proposed = self.proposed.iter().flat_map(|p| &p.attachments);
+        self.attachments.iter().chain(proposed)
+    }
+
     /// The entities the action itself names: who acts, for whom, who
     /// approved, and the task.
     pub fn named(&self) -> impl Iterator<Item = &Id> {
