@@ -53,6 +53,7 @@ fn action(n: u64, key: Option<&str>, facts: Vec<Fact>) -> Action {
         request_key: key.map(str::to_owned),
         sent: None,
         kind: Some("alex/rental/record_rental".into()),
+        proposed: None,
         attachments: Vec::new(),
         facts,
     }

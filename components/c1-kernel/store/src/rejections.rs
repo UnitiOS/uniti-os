@@ -147,7 +147,9 @@ impl Rejections {
         let missing = |key: String| Error::ValueMissing { position, key };
         let mut of = found.ok_or_else(|| missing("the record".to_owned()))?;
         words_back(&self.values, position, &mut of.tried)?;
-        for f in of.tried.facts.iter_mut().filter(|f| f.value.is_some()) {
+        let proposed = of.tried.proposed.iter_mut().flat_map(|p| &mut p.facts);
+        let facts = of.tried.facts.iter_mut().chain(proposed);
+        for f in facts.filter(|f| f.value.is_some()) {
             let key = value_key(&f.id);
             f.value = match kept(&self.values, position, key.clone())? {
                 None => None,

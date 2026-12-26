@@ -44,6 +44,7 @@ fn action(n: u64) -> Action {
         request_key: Some(format!("k{n}")),
         sent: None,
         kind: Some("uniti/base/record".into()),
+        proposed: None,
         attachments: Vec::new(),
         facts: vec![Fact {
             id: id(2000 + n),

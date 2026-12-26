@@ -31,7 +31,7 @@
 //! }
 //! ```
 
-pub use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, Value};
+pub use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Proposed, Time, Value};
 pub use kernel_store::{AsOf, Closed, Error, Holding};
 
 /// An organisation's kernel, open: given to the doors, and nothing else.
@@ -115,12 +115,20 @@ pub mod door_2 {
     pub use kernel_form::Use;
     pub use kernel_store::Ask;
 
-    use crate::{Action, AsOf, Error, Holding, Id, Kernel};
+    use crate::{Action, AsOf, Error, Holding, Id, Kernel, Proposed};
 
     /// The facts of these identifiers, in force or not; `None` for one not
     /// recorded (B-8). What an action touches is known by it.
     pub fn facts(kernel: &Kernel, named: &[Id]) -> Result<Vec<Option<Holding>>, Error> {
         kernel.0.facts(named)
+    }
+
+    /// What an action proposes, if it proposes (F-11, F-61): **no fact holds
+    /// by it**, and nothing else at this door, or at another that reads what
+    /// holds, says anything of it. For the write gate, which checks it again
+    /// once it is approved.
+    pub fn proposed(kernel: &Kernel, action: &Id) -> Result<Option<Proposed>, Error> {
+        kernel.0.proposed(action)
     }
 
     /// What an identifier is used for, if for anything — an action, a fact,
