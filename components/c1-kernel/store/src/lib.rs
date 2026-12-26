@@ -10,7 +10,7 @@
 //! (D-45, D-46); `05-physical-form.md`, paths 1, 2, 7 and rows 1 – 3, 10,
 //! 11 (D-117, D-142, D-153, D-238, D-306); door 7, attachments (D-34,
 //! D-196, D-364); search (D-122, D-198); the approved findings F-2, F-4,
-//! F-5, F-6, F-15, F-16, and F-21 (`docs/findings.md`).
+//! F-5, F-6, F-15, F-16, F-21, F-30, F-58, and F-61 (`docs/findings.md`).
 //!
 //! | In the folder | Holds | Kind |
 //! |---|---|---|
@@ -62,8 +62,9 @@
 //! fingerprint of what its writer sent, from which it could be guessed
 //! (F-38). *Not yet, and before anything can be redacted* (stage 3): the
 //! fingerprint of another action that was sent with the same value, one that
-//! ends or retracts it by naming it; the content of a file; the same value in
-//! rejection records; backups.
+//! ends or retracts it by naming it; **the same value in the action that
+//! proposed it, and the fingerprint of what that one sent** (F-61); the
+//! content of a file; the same value in rejection records; backups.
 //!
 //! **Writing closes** when the chain does not hold (D-238), wherever a
 //! reading meets the break: the kernel stays readable — as far as the
@@ -706,7 +707,7 @@ impl Kernel {
         }
     }
 
-    /// **Door 2, what an action proposes** (F-61), with its values and words;
+    /// **Door 1, what an action proposes** (F-61), with its values and words;
     /// `None` where it proposes nothing, or is not recorded.
     pub fn proposed(&self, action: &Id) -> Result<Option<Proposed>, Error> {
         self.ready()?;

@@ -65,6 +65,8 @@ From [its doors](../../../specification/spec/3-components/c1-kernel/04-doors.md#
 
 *F-58, B-22:* **the records of rejections** — `rejections/`, a journal of the same writing whose records hold a `rejection`, and `rejected.sqlite`, a value store of their own, which also holds each request key with the position of its record. **The fingerprint of what was sent** (*F-38*) is kept with an action's own words, under `<action>/sent`, and destroyed with any value of that action.
 
+*F-61:* **what an action proposes** is in the same record, its words and values in the same value store; `index.sqlite` holds only the identifiers of its facts (`indexed_proposed`) and its files. The guard holds its facts to what it asks of facts recorded.
+
 *F-15:* **a journal that ends before what is known to be confirmed is a broken chain** — known from a note the value store keeps with every group, and from the derived indexes. A backup holds the journal and the value store at one position; a restore brings no index back.
 
 *F-21:* **a kernel is open once at a time** — `kernel.lock` in the organisation's folder, locked by the operating system while the kernel is open; another opening, in the same program too, is refused. **A value missing or damaged** is noted by the derived indexes when they are built (`indexed_unread`), and doors 10 and 11 are refused while its fact is in force at the times asked; put back, the next opening builds the indexes again — beside the old, in one transaction, swapped only when whole, which needs the disk for both for a while. Indexes of another format cannot be read, so they are dropped first.

@@ -79,6 +79,9 @@ fn nothing_holds(k: &Kernel) {
         assert!(k.holds(&[ask], None).unwrap()[0].is_empty());
         assert!(k.entity(&id(entity), &t, NOW, None).unwrap().is_empty());
         assert_eq!(k.used(&id(entity)).unwrap(), None);
+        let from = Time::parse("2026-01-01").unwrap();
+        let history = k.history(&id(entity), property, &from, &t, NOW, None);
+        assert!(history.unwrap().iter().all(|p| p.holding.is_empty()));
     }
     assert_eq!(k.facts(&[id(8001)]).unwrap(), [None]);
     let scan = |property: &str| Scan {
@@ -189,6 +192,37 @@ fn an_identifier_proposed_is_one_things_and_no_target() {
     // The entity it speaks of is free until it is recorded.
     let recorded = with(&|f| f.entity = id(7000));
     assert_eq!(k.add(1, &[recorded]), Ok(2));
+}
+
+/// F-11: a proposed fact is never the target of a correction or a retraction;
+/// what is proposed touches what is recorded, as the action approved will.
+#[test]
+fn what_is_proposed_touches_only_what_is_recorded() {
+    let mut k = kernel(&folder("proposed-target"));
+    k.add(0, &[proposing(1, proposed())]).unwrap();
+    let corrects = |n: u64, entity: u64, target: Id| {
+        let mut p = proposed();
+        p.facts.truncate(1);
+        p.facts[0].id = id(8400 + n);
+        let more = Fact {
+            id: id(8500 + n),
+            entity: id(entity),
+            kind: FactKind::Correction,
+            target: Some(target),
+            ..p.facts[0].clone()
+        };
+        p.facts.push(more);
+        proposing(n, p)
+    };
+    // One proposed before, beside it, itself; the action's own identifier,
+    // and a fact it records.
+    for target in [8001, 8402, 8502, 1002, 2021] {
+        let a = corrects(2, 7000, id(target));
+        assert_eq!(refused(&mut k, a), "FACT-9", "{target}");
+    }
+    // The name of 3001, recorded; of another entity it is refused.
+    assert_eq!(refused(&mut k, corrects(2, 7000, id(2011))), "FACT-9");
+    assert_eq!(k.add(1, &[corrects(2, 3001, id(2011))]), Ok(2));
 }
 
 #[test]
