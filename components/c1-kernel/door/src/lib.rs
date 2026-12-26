@@ -78,7 +78,7 @@ pub mod door_1 {
     pub use kernel_form::KernelError;
     pub use kernel_store::AddError;
 
-    use crate::{Action, Error, Id, Kernel};
+    use crate::{Action, Error, Id, Kernel, Proposed};
 
     /// Adds the group; gives the position of its first action — 1 for the
     /// first action of a kernel.
@@ -90,6 +90,13 @@ pub mod door_1 {
     /// where none is kept, or it was destroyed with a value.
     pub fn sent(kernel: &Kernel, action: &Id) -> Result<Option<String>, Error> {
         kernel.0.sent(action)
+    }
+
+    /// What an action proposes, if it proposes (F-11, F-61): **no fact holds
+    /// by it**. Here, where the write gate alone comes, which checks it again
+    /// once it is approved; a door that reads what holds says nothing of it.
+    pub fn proposed(kernel: &Kernel, action: &Id) -> Result<Option<Proposed>, Error> {
+        kernel.0.proposed(action)
     }
 
     /// The action of `actor` that holds the request key `key`: its position,
@@ -115,20 +122,12 @@ pub mod door_2 {
     pub use kernel_form::Use;
     pub use kernel_store::Ask;
 
-    use crate::{Action, AsOf, Error, Holding, Id, Kernel, Proposed};
+    use crate::{Action, AsOf, Error, Holding, Id, Kernel};
 
     /// The facts of these identifiers, in force or not; `None` for one not
     /// recorded (B-8). What an action touches is known by it.
     pub fn facts(kernel: &Kernel, named: &[Id]) -> Result<Vec<Option<Holding>>, Error> {
         kernel.0.facts(named)
-    }
-
-    /// What an action proposes, if it proposes (F-11, F-61): **no fact holds
-    /// by it**, and nothing else at this door, or at another that reads what
-    /// holds, says anything of it. For the write gate, which checks it again
-    /// once it is approved.
-    pub fn proposed(kernel: &Kernel, action: &Id) -> Result<Option<Proposed>, Error> {
-        kernel.0.proposed(action)
     }
 
     /// What an identifier is used for, if for anything — an action, a fact,

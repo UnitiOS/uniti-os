@@ -14,9 +14,9 @@
 //!   and has the same subject and property (FACT-9);
 //! - **the general shape**: identifiers, addresses, times, and values well
 //!   formed;
-//! - **what an action proposes** (F-61): its shape, and that no identifier of
-//!   a proposed fact is, or ever was, used. Whether its targets are there is
-//!   asked when it is approved, of the action that records it.
+//! - **what an action proposes** (F-61): each of its facts as one recorded,
+//!   so that it touches only what is recorded, never another proposed (F-11);
+//!   and no identifier of a proposed fact is, or ever was, used.
 //!
 //! The write gate checks all of this first, with every rule that needs the
 //! model. So a failure here is **an error — the gate has a bug** — never a
@@ -192,7 +192,7 @@ impl<'a, H: Held> Guard<'a, H> {
                 return Err(form(a, None, "form", "a kind proposed is an address"));
             }
             for f in &p.facts {
-                self.new_fact(a, f, &own)?;
+                self.fact(a, f, &own)?;
                 own.insert(&f.id, Use::Fact);
             }
             // An entity it speaks of is not used by that (FACT-5), and is
@@ -226,8 +226,8 @@ impl<'a, H: Held> Guard<'a, H> {
         Ok(recorded)
     }
 
-    /// The shape of a fact, recorded or proposed, and its new identifier.
-    fn new_fact(&self, a: &Action, f: &Fact, own: &HashMap<&Id, Use>) -> Result<(), KernelError> {
+    /// A fact, recorded or proposed.
+    fn fact(&self, a: &Action, f: &Fact, own: &HashMap<&Id, Use>) -> Result<(), KernelError> {
         let err = |rule, why: &str| form(a, Some(f), rule, why);
         if own.contains_key(&f.id) || f.id == a.id || self.use_of(&f.id).is_some() {
             return Err(err("FACT-3", "the fact's identifier is used"));
@@ -255,21 +255,12 @@ impl<'a, H: Held> Guard<'a, H> {
             (None, true) => return Err(err("FACT-2", "this kind states one value")),
         }
         match (&f.target, f.kind) {
+            (None, crate::FactKind::Statement) => Ok(()),
             (Some(_), crate::FactKind::Statement) => {
                 Err(err("FACT-9", "a statement touches no fact"))
             }
-            (None, crate::FactKind::Statement) | (Some(_), _) => Ok(()),
             (None, _) => Err(err("FACT-9", "this kind names one target")),
-        }
-    }
-
-    /// A fact recorded: what it touches is held too.
-    fn fact(&self, a: &Action, f: &Fact, own: &HashMap<&Id, Use>) -> Result<(), KernelError> {
-        let err = |rule, why: &str| form(a, Some(f), rule, why);
-        self.new_fact(a, f, own)?;
-        match &f.target {
-            None => Ok(()),
-            Some(t) => match self.held_fact(t) {
+            (Some(t), _) => match self.held_fact(t) {
                 Some((entity, property)) if entity == f.entity && property == f.property => Ok(()),
                 Some(_) => Err(err("FACT-9", "the target has another subject or property")),
                 None if own.contains_key(t) => {
