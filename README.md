@@ -90,6 +90,7 @@ On purpose, each closed until it is built: refused, or answered as a fault, neve
 | Left out | Until |
 |---|---|
 | Agents, at both gates; outside systems, approvals, and proposals, at the write gate. *An outside system that reads is judged by the read rules, as anyone* | Slice 4 |
+| **To be built with proposals, slice 4:** a proposal that names a file is refused ([F-61](docs/findings.md), 5) | Slice 5a, once who may open it, and how long it is held and kept, are decided |
 | Reading the records of rejections, for a person | Stage 3 |
 | **Not closed:** erasing the personal values of these records after a year ([F-58](docs/findings.md)) | Before a real organisation exists |
 | Correcting the organisation's time zone: refused, and told to try again after a change, which does not help yet | Slice 5 |

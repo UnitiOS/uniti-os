@@ -15,7 +15,7 @@
 //! | — its index by property | The same, keyed by property, then entity | Door 3 |
 //! | `indexed_reference` | Fact whose value refers to an entity, keyed by the entity referred to | Door 10 |
 //! | `indexed_named` | Entity an action names as its actor, its approver, the one acted for, or its task | The guard: one identifier, one thing (F-1, 2) |
-//! | `indexed_proposed` | Fact proposed, by its identifier alone (F-61) | The guard: one identifier, one thing. **Nothing else of what is proposed is here**, so no door that reads finds it |
+//! | `indexed_proposed` | Fact proposed, by its identifier alone (F-61) | The guard: one identifier, one thing. **Of what is proposed, only these and the files it names are here**, so no door that reads what holds finds it |
 //! | `indexed_attachment` | File an action names, or proposes to name, with the action's position | Door 7: a file's holders (D-306); keeping a file named |
 //! | `indexed_searchable`, `indexed_searched`, `indexed_text` | Text value of a property marked `searchable` | Door 11 (`search.rs`) |
 //! | `indexed_unread` | Fact whose value the value store did not give, unless redacted | Doors 10 and 11 refuse rather than leave it out in silence (F-21) |
