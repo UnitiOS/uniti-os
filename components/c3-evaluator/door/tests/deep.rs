@@ -49,6 +49,7 @@ fn chain(kernel: &mut Kernel, long: usize) {
         request_key: None,
         sent: None,
         kind: None,
+        proposed: None,
         attachments: Vec::new(),
         facts: facts.flatten().collect(),
     };

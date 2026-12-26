@@ -10,12 +10,13 @@
 //!
 //! | Table | One row per | Serves |
 //! |---|---|---|
-//! | `indexed_action` | Action: its position, identifier, actor, request key, recorded time, and its frame — the action without its facts, written as in the journal | Provenance; the guard's knowledge of actions; finding an action by actor and request key |
+//! | `indexed_action` | Action: its position, identifier, actor, request key, recorded time, and its frame — the action without its facts and what it proposes, written as in the journal | Provenance; the guard's knowledge of actions; finding an action by actor and request key |
 //! | `indexed_fact` | Fact, keyed by entity, property, position, place — **the per-entity index** | Doors 2, 4, 5; the guard's knowledge of facts and entities |
 //! | — its index by property | The same, keyed by property, then entity | Door 3 |
 //! | `indexed_reference` | Fact whose value refers to an entity, keyed by the entity referred to | Door 10 |
 //! | `indexed_named` | Entity an action names as its actor, its approver, the one acted for, or its task | The guard: one identifier, one thing (F-1, 2) |
-//! | `indexed_attachment` | File an action names, with the action's position | Door 7: a file's holders (D-306); keeping a file named |
+//! | `indexed_proposed` | Fact proposed, by its identifier alone (F-61) | The guard: one identifier, one thing. **Nothing else of what is proposed is here**, so no door that reads finds it |
+//! | `indexed_attachment` | File an action names, or proposes to name, with the action's position | Door 7: a file's holders (D-306); keeping a file named |
 //! | `indexed_searchable`, `indexed_searched`, `indexed_text` | Text value of a property marked `searchable` | Door 11 (`search.rs`) |
 //! | `indexed_unread` | Fact whose value the value store did not give, unless redacted | Doors 10 and 11 refuse rather than leave it out in silence (F-21) |
 //! | `indexed_mark` | The format of these tables, and the last position taken | Catching up, rebuilding |
@@ -54,7 +55,7 @@ pub use rusqlite::Error;
 pub use search::{Candidate, Match, matches};
 
 /// The version of these tables. Another one is dropped and built again.
-pub const FORMAT: &str = "9";
+pub const FORMAT: &str = "10";
 
 /// The mark of what is still to be written anew.
 const ANEW: &str = "anew";
@@ -102,6 +103,9 @@ const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS indexed_named (
         entity TEXT PRIMARY KEY NOT NULL
     ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS indexed_proposed (
+        fact TEXT PRIMARY KEY NOT NULL
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS indexed_attachment (
         fingerprint TEXT NOT NULL,
         position INTEGER NOT NULL,
@@ -120,6 +124,7 @@ const DROP: &str = "
     DROP TABLE IF EXISTS indexed_fact;
     DROP TABLE IF EXISTS indexed_reference;
     DROP TABLE IF EXISTS indexed_named;
+    DROP TABLE IF EXISTS indexed_proposed;
     DROP TABLE IF EXISTS indexed_attachment;
     DROP TABLE IF EXISTS indexed_unread;";
 
@@ -528,6 +533,16 @@ impl Index {
         found.transpose()
     }
 
+    /// The position of an action, by its identifier.
+    pub fn position(&self, action: &Id) -> Result<Option<u64>, Error> {
+        self.db
+            .prepare("SELECT position FROM indexed_action WHERE id = ?1")?
+            .query_row(params![action.as_str()], |row| {
+                row.get::<_, i64>(0).map(uint)
+            })
+            .optional()
+    }
+
     /// The positions of the actions that name a file, in order.
     pub fn holders(&self, file: &Fingerprint) -> Result<Vec<u64>, Error> {
         self.db
@@ -640,8 +655,12 @@ fn add_action(
     let mut file = tx.prepare(
         "INSERT OR IGNORE INTO indexed_attachment (fingerprint, position) VALUES (?1, ?2)",
     )?;
-    for f in &a.attachments {
+    for f in a.files() {
         file.execute(params![f.as_str(), int(position)?])?;
+    }
+    let mut proposed = tx.prepare("INSERT INTO indexed_proposed (fact) VALUES (?1)")?;
+    for f in a.proposed_facts() {
+        proposed.execute(params![f.id.as_str()])?;
     }
     let mut fact = tx.prepare(
         "INSERT INTO indexed_fact

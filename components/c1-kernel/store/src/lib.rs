@@ -89,9 +89,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use kernel_files::Files;
-use kernel_form::{Action, FactKind, Guard, Id, KernelError, Time, WORDS};
+use kernel_form::{
+    Action, Fact, FactKind, Guard, Id, KernelError, PROPOSED_WORDS, Proposed, Time, WORDS,
+};
 use kernel_index::Index;
-use kernel_journal::{Failed, Fault, Journal, Record, value, word_key};
+use kernel_journal::{Failed, Fault, Journal, Record, proposed_word_key, value, word_key};
 use kernel_values::{Entry, Kept, Values};
 use shared::canonical::canonical;
 use shared::json::Json;
@@ -587,10 +589,10 @@ impl Kernel {
             {
                 return Err(refused(None, "this actor used the request key before"));
             }
-            if a.attachments.iter().any(|f| !self.files.has(f)) {
+            if a.files().any(|f| !self.files.has(f)) {
                 return Err(refused(None, "an attachment is not in the store"));
             }
-            for f in &a.facts {
+            for f in a.facts.iter().chain(a.proposed_facts()) {
                 if known.contains(f.property.as_str()) {
                     continue;
                 }
@@ -704,6 +706,16 @@ impl Kernel {
         }
     }
 
+    /// **Door 2, what an action proposes** (F-61), with its values and words;
+    /// `None` where it proposes nothing, or is not recorded.
+    pub fn proposed(&self, action: &Id) -> Result<Option<Proposed>, Error> {
+        self.ready()?;
+        let at = self.index.position(action).map_err(Error::Index)?;
+        let Some(at) = at else { return Ok(None) };
+        let found = self.changes(at, 1)?.pop();
+        Ok(found.and_then(|(_, a)| a.proposed).map(|p| *p))
+    }
+
     /// Reads every action from the first, with its values and words, the
     /// whole chain checked, in order of position.
     pub fn scan(&self, mut each: impl FnMut(u64, Action)) -> Result<(), Error> {
@@ -808,7 +820,8 @@ impl Kernel {
         let position = r.position;
         let mut a = r.content;
         self.put_words_back(position, &mut a)?;
-        for f in &mut a.facts {
+        let proposed = a.proposed.iter_mut().flat_map(|p| &mut p.facts);
+        for f in a.facts.iter_mut().chain(proposed) {
             if f.kind.has_value() && !self.withheld(&f.id) {
                 f.value = match self.values.get(&kernel_journal::value_key(&f.id))? {
                     Some(Kept::Redacted) => None,
@@ -836,18 +849,25 @@ impl Kernel {
 }
 
 /// What the value store is given of an action: its own words, and the values
-/// of its facts.
+/// of its facts; and those of what it proposes (F-61).
 fn values_of(position: u64, a: &Action) -> Vec<Entry> {
     let words = WORDS.iter().zip(a.words());
     let words = words.filter_map(|(word, held)| {
         let text = Json::Text(held.clone()?);
         Some(entry(position, word_key(&a.id, word), &text))
     });
-    let values = a.facts.iter().filter_map(|f| {
+    let proposed = a.proposed.iter();
+    let proposed = proposed.flat_map(|p| PROPOSED_WORDS.iter().zip(p.words()));
+    let proposed = proposed.filter_map(|(word, held)| {
+        let text = Json::Text(held.clone()?);
+        Some(entry(position, proposed_word_key(&a.id, word), &text))
+    });
+    let facts = a.facts.iter().chain(a.proposed_facts());
+    let values = facts.filter_map(|f: &Fact| {
         let key = kernel_journal::value_key(&f.id);
         Some(entry(position, key, &value::write(f.value.as_ref()?)))
     });
-    words.chain(values).collect()
+    words.chain(proposed).chain(values).collect()
 }
 
 fn entry(position: u64, key: String, json: &Json) -> Entry {
@@ -869,12 +889,18 @@ fn kept(values: &Values, position: u64, key: String) -> Result<Option<Json>, Err
     read.map(Some).ok_or(Error::ValueMissing { position, key })
 }
 
-/// Its own words, for each it is marked to have.
+/// Its own words, and those of what it proposes, for each it is marked to
+/// have.
 fn words_back(values: &Values, position: u64, a: &mut Action) -> Result<(), Error> {
     let id = a.id.clone();
-    for (word, place) in WORDS.iter().zip(a.words_mut()) {
+    let mut proposed = a.proposed.take();
+    let own = WORDS.iter().zip(a.words_mut());
+    let own = own.map(|(word, place)| (word_key(&id, word), place));
+    let of = proposed.iter_mut();
+    let of = of.flat_map(|p| PROPOSED_WORDS.iter().zip(p.words_mut()));
+    let of = of.map(|(word, place)| (proposed_word_key(&id, word), place));
+    for (key, place) in own.chain(of) {
         if place.is_some() {
-            let key = word_key(&id, word);
             let missing = Error::ValueMissing {
                 position,
                 key: key.clone(),
@@ -886,6 +912,7 @@ fn words_back(values: &Values, position: u64, a: &mut Action) -> Result<(), Erro
             };
         }
     }
+    a.proposed = proposed;
     Ok(())
 }
 
@@ -971,6 +998,8 @@ fn flush(
 
 #[cfg(test)]
 mod attachment_tests;
+#[cfg(test)]
+mod proposed_tests;
 #[cfg(test)]
 mod reading_tests;
 #[cfg(test)]

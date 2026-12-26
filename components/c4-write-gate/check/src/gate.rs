@@ -365,6 +365,7 @@ fn head(frame: &Frame<'_>, ids: &mut Ids, sent: &Sent) -> Checked<Action> {
         // Compared only under a key (D-97, rule c).
         sent: sent.request_key.is_some().then(|| sent.fingerprint()),
         kind,
+        proposed: None,
         attachments: sent.attachments.clone(),
         facts,
     })

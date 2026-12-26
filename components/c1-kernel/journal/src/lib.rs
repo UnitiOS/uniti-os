@@ -19,7 +19,9 @@ mod rejected;
 pub mod value;
 
 pub use disk::{Broken, Failed, Fault, Journal, SEGMENT_LIMIT};
-pub use record::{Content, FORMAT, Record, read_frame, value_key, word_key, write_frame};
+pub use record::{
+    Content, FORMAT, Record, proposed_word_key, read_frame, value_key, word_key, write_frame,
+};
 
 #[cfg(test)]
 mod tests;

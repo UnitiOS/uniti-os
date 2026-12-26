@@ -106,6 +106,7 @@ impl Book {
             request_key: None,
             sent: None,
             kind: None,
+            proposed: None,
             attachments: vec![],
             facts,
         };

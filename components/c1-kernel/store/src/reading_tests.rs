@@ -67,6 +67,7 @@ fn action(n: u64, name: &str, facts: Vec<Fact>) -> Action {
         request_key: None,
         sent: None,
         kind: None,
+        proposed: None,
         attachments: Vec::new(),
         facts,
     }

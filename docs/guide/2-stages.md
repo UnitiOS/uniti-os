@@ -58,8 +58,11 @@
 | **1. Born and remembered** | Formulas over facts, the write gate, the read gate, the clock, the set resolver, the birth of an organisation | By tests: an organisation is born, Budi is recorded, a member reads him, an outsider does not |
 | **2. Shown** | Presentation, the shell, the generated base, one small view module | The module changes, the page changes, the shell does not. The reader is an example person, on the local machine only |
 | **3. Who you are** | Founding, login, passkeys, invitations, the confirmation page | A real person records and reads through the shell |
-| **4. An agent** | The API and MCP, agents' login, approval at once | An agent proposes, a person approves, it is recorded |
-| **5. Whole** | The rest of every component for stage 1, corrections and files through the doors, *B-11:* the view module of the base modules, its sample pages approved first, the birth package frozen and signed, the outside agent's test | Stage 1 is done, as [the stages](#stages) say |
+| **4. An agent** | The API and MCP, agents' login, approval at once; *B-29:* a small example module with nothing personal, its content approved first | An agent proposes, a person approves, it is recorded |
+| **5. Whole** | *B-28:* in three parts, each with a report of its own; what a text leaves to "slice 5" is in one of them | Stage 1 is done, as [the stages](#stages) say |
+| **5a. Corrections and files** | Corrections, retractions, and files through the doors; a page at another time; how a fact writes a unit; the organisation's time zone corrected; "check only" while a form is typed; what is left of the kernel for stage 1 | A person corrects what was recorded, attaches a file, and reads a page as it was known before |
+| **5b. The base modules' own pages** | *B-11:* the view module of the base modules, its sample pages approved first; the check of accessibility | Their pages are drawn by it, the shell unchanged |
+| **5c. Frozen and tried** | The runner of examples and the meta view; what the review left to decide before freezing; the birth package frozen and signed; the outside agent's test | The rest of stage 1's "done when" holds |
 
 1. **A seam is agreed before what stands behind it is built.**
 2. **A slice ends with something that runs**, not with a component.

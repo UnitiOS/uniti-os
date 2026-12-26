@@ -13,7 +13,10 @@
 //! - **the target** exists, was recorded earlier — not in the same action —
 //!   and has the same subject and property (FACT-9);
 //! - **the general shape**: identifiers, addresses, times, and values well
-//!   formed.
+//!   formed;
+//! - **what an action proposes** (F-61): its shape, and that no identifier of
+//!   a proposed fact is, or ever was, used. Whether its targets are there is
+//!   asked when it is approved, of the action that records it.
 //!
 //! The write gate checks all of this first, with every rule that needs the
 //! model. So a failure here is **an error — the gate has a bug** — never a
@@ -184,6 +187,23 @@ impl<'a, H: Held> Guard<'a, H> {
             own.insert(&f.id, Use::Fact);
             own.insert(&f.entity, Use::Entity);
         }
+        if let Some(p) = &a.proposed {
+            if !address(&p.kind) {
+                return Err(form(a, None, "form", "a kind proposed is an address"));
+            }
+            for f in &p.facts {
+                self.new_fact(a, f, &own)?;
+                own.insert(&f.id, Use::Fact);
+            }
+            // An entity it speaks of is not used by that (FACT-5), and is
+            // none of the identifiers of the facts beside it.
+            if p.facts
+                .iter()
+                .any(|f| own.get(&f.entity) == Some(&Use::Fact))
+            {
+                return Err(form(a, None, "FACT-5", OTHER_THING));
+            }
+        }
         // Only now are its facts held: none of them is a target in the
         // same action (FACT-9).
         self.uses.insert(a.id.clone(), Use::Action);
@@ -199,10 +219,15 @@ impl<'a, H: Held> Guard<'a, H> {
             self.facts
                 .insert(f.id.clone(), (f.entity.clone(), f.property.clone()));
         }
+        // As a fact's, though none is held under it: it is no target.
+        for f in a.proposed_facts() {
+            self.uses.insert(f.id.clone(), Use::Fact);
+        }
         Ok(recorded)
     }
 
-    fn fact(&self, a: &Action, f: &Fact, own: &HashMap<&Id, Use>) -> Result<(), KernelError> {
+    /// The shape of a fact, recorded or proposed, and its new identifier.
+    fn new_fact(&self, a: &Action, f: &Fact, own: &HashMap<&Id, Use>) -> Result<(), KernelError> {
         let err = |rule, why: &str| form(a, Some(f), rule, why);
         if own.contains_key(&f.id) || f.id == a.id || self.use_of(&f.id).is_some() {
             return Err(err("FACT-3", "the fact's identifier is used"));
@@ -212,10 +237,7 @@ impl<'a, H: Held> Guard<'a, H> {
             .copied()
             .or_else(|| self.use_of(&f.entity));
         if f.entity == a.id || matches!(entity_use, Some(Use::Action | Use::Fact)) {
-            return Err(err(
-                "FACT-5",
-                "the entity's identifier is used for another thing",
-            ));
+            return Err(err("FACT-5", OTHER_THING));
         }
         if !address(&f.property) {
             return Err(err("form", "the property is an address"));
@@ -233,12 +255,21 @@ impl<'a, H: Held> Guard<'a, H> {
             (None, true) => return Err(err("FACT-2", "this kind states one value")),
         }
         match (&f.target, f.kind) {
-            (None, crate::FactKind::Statement) => Ok(()),
             (Some(_), crate::FactKind::Statement) => {
                 Err(err("FACT-9", "a statement touches no fact"))
             }
+            (None, crate::FactKind::Statement) | (Some(_), _) => Ok(()),
             (None, _) => Err(err("FACT-9", "this kind names one target")),
-            (Some(t), _) => match self.held_fact(t) {
+        }
+    }
+
+    /// A fact recorded: what it touches is held too.
+    fn fact(&self, a: &Action, f: &Fact, own: &HashMap<&Id, Use>) -> Result<(), KernelError> {
+        let err = |rule, why: &str| form(a, Some(f), rule, why);
+        self.new_fact(a, f, own)?;
+        match &f.target {
+            None => Ok(()),
+            Some(t) => match self.held_fact(t) {
                 Some((entity, property)) if entity == f.entity && property == f.property => Ok(()),
                 Some(_) => Err(err("FACT-9", "the target has another subject or property")),
                 None if own.contains_key(t) => {
@@ -249,6 +280,8 @@ impl<'a, H: Held> Guard<'a, H> {
         }
     }
 }
+
+const OTHER_THING: &str = "the entity's identifier is used for another thing";
 
 fn form(a: &Action, f: Option<&Fact>, rule: &'static str, why: &str) -> KernelError {
     KernelError::Form {

@@ -41,7 +41,8 @@ pub struct Why {
 pub struct Rejected {
     /// The action as it was tried, `recorded` being when; its facts, as far
     /// as what was sent became facts, right in form or not. **A property not
-    /// installed is left empty**, and told apart: its name may say anything.
+    /// installed is left empty**, and told apart: its name may say anything;
+    /// so is the kind of an action proposed.
     pub tried: Action,
     /// The position of the state it was checked against (D-97).
     pub checked_at: u64,
@@ -69,8 +70,10 @@ impl Rejected {
             "the source and the request key are labels"
         } else if !a.kind.as_deref().is_none_or(address)
             || !a
-                .facts
-                .iter()
+                .proposed
+                .as_ref()
+                .is_none_or(|p| p.kind.is_empty() || address(&p.kind))
+            || !(a.facts.iter().chain(a.proposed_facts()))
                 .all(|f| f.property.is_empty() || address(&f.property))
         {
             "a kind of action and a property are addresses"

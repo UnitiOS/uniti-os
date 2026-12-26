@@ -148,6 +148,7 @@ impl<'a> Run<'a> {
             request_key: None,
             sent: None,
             kind: None,
+            proposed: None,
             attachments: Vec::new(),
             facts,
         }
