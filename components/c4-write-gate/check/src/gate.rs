@@ -71,7 +71,9 @@ pub fn identifier() -> Result<Id, Fault> {
     made.map_err(|e| Fault::System(e.to_string()))
 }
 
-/// The result of an action sent before, by its request key (door 2).
+/// The result of an action sent before, by its request key (door 2). *Not
+/// for agents yet:* one works for several people, and this does not say for
+/// whom it was (F-62, 8).
 pub fn by_key(kernel: &Kernel, actor: &Id, key: &str) -> Result<Option<Answer>, Fault> {
     Ok(first(kernel, actor, key)?.map(|(answer, _)| answer))
 }
@@ -122,9 +124,16 @@ fn take<R: SetResolver<Kernel>>(
     if let Some(key) = &sent.request_key
         && let Some((answer, before)) = first(kernel, &sent.actor, key)?
     {
-        return Ok(match before {
-            Some(of) if sent.is_other(&of) => Answer::KeyReused,
-            _ => answer,
+        let Some(before) = before else {
+            return Ok(answer);
+        };
+        let person = agents::works_for(kernel, sent).map_err(|e| match e {
+            Stop::Fault(f) => f,
+            _ => Fault::System("for whom an agent works cannot be read".into()),
+        })?;
+        return Ok(match sent.is_other(&before, person.as_ref()) {
+            true => Answer::KeyReused,
+            false => answer,
         });
     }
     if let Some(closed) = closed(kernel) {
@@ -219,11 +228,11 @@ fn judged_again<R: SetResolver<Kernel>>(
     let now = the_clock::instant(clock);
     let frame = Frame::new(kernel, graph, clock, set(kernel, sets, &By::Doors)?, now)?;
     let mut ids = Ids::open().map_err(fault)?;
-    let mut tried = proposal::approved(&frame, &mut ids, of)?;
+    let (mut tried, since) = proposal::approved(&frame, &mut ids, of)?;
     let kind = tried.kind.clone();
     let new = created(&tried.facts);
     let mut warnings = Vec::new();
-    let checked = proposal::check_again(&frame, &mut tried, &mut warnings);
+    let checked = proposal::check_again(&frame, &mut tried, &since, &mut warnings);
     told(&frame, checked, tried, kind.as_deref(), (new, warnings))
 }
 
@@ -456,12 +465,25 @@ fn head(frame: &Frame<'_>, ids: &mut Ids, sent: &Sent) -> Checked<Action> {
         })),
         _ => None,
     };
+    // Compared only under a key (D-97, rule c).
+    let compared = match &sent.request_key {
+        None => None,
+        Some(_) => {
+            let person = agents::works_for(frame.kernel, sent)?;
+            Some(sent.fingerprint(person.as_ref()))
+        }
+    };
+    // Whom an agent names is kept too, where it may not (CALC-42).
+    let named = match &sent.content {
+        Content::Propose(p) => p.approver.clone(),
+        _ => None,
+    };
     Ok(Action {
         id: ids.fresh().map_err(fault)?,
         recorded: frame.recorded.as_str().to_owned(),
         actor: sent.actor.clone(),
         on_behalf_of: None,
-        approver: sent.approver.clone(),
+        approver: sent.approver.clone().or(named),
         approval: None,
         source: sent.source.clone(),
         name: sent.name.clone(),
@@ -470,8 +492,7 @@ fn head(frame: &Frame<'_>, ids: &mut Ids, sent: &Sent) -> Checked<Action> {
         authority: sent.authority.clone(),
         task: sent.task.clone(),
         request_key: sent.request_key.clone(),
-        // Compared only under a key (D-97, rule c).
-        sent: sent.request_key.is_some().then(|| sent.fingerprint()),
+        sent: compared,
         kind,
         proposed,
         attachments: sent.attachments.clone(),

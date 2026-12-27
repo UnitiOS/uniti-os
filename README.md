@@ -90,7 +90,7 @@ On purpose, each closed until it is built: refused, or answered as a fault, neve
 | Left out | Until |
 |---|---|
 | An agent that reads, at the read gate | Slice 4 |
-| **An agent can test a guessed value, also a personal one closed to it, by a kind its person may call that adds, ends, or retracts one**: today, the repair of a value ([F-62](docs/findings.md)): no door for agents is open yet | Settled before the first is, slice 4 |
+| **An agent can test a guessed value, also a personal one closed to it, by a kind its person may call that adds, ends, or retracts one**: today, the repair of a value; **and the gate's door 2 gives the result of a request key by the agent alone**, whomever it worked for ([F-62](docs/findings.md)): no door for agents is open yet | Settled before the first is, slice 4 |
 | Approval by another than the agent's person, later, or in advance; a person who proposes; workflows | Stage 3 |
 | Outside systems, at the write gate. *An outside system that reads is judged by the read rules, as anyone* | Stages 3 and 4 |
 | **A value just given is changed no sooner than the second after**: two of one second have no order (FACT-10). A person is never so fast; an agent, or a program, may be, and is told only "it is not later than what it replaces" | With the doors for agents, slice 4 |

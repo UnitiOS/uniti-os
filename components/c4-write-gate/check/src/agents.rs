@@ -10,7 +10,7 @@
 
 use std::collections::BTreeSet;
 
-use kernel::{Fact, Id, Kernel, Value};
+use kernel::{AsOf, Fact, Id, Kernel, Time, Value, door_2};
 use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::{door_8, door_13};
 use read_gate::door_9;
@@ -35,6 +35,32 @@ pub struct Standing {
 
 fn refuse(code: Code, why: &str) -> Stop {
     Stop::Rejected(vec![Reason::new(Source::Code(code), 3, why)])
+}
+
+/// For whom the sender works, by the task it names, ended or not; `None`
+/// where that is not its own.
+pub fn works_for(kernel: &Kernel, sent: &Sent) -> Checked<Option<Id>> {
+    let Some(task) = &sent.task else {
+        return Ok(None);
+    };
+    // As of the last action: a task named was made by then.
+    let last = kernel::door_13::last_recorded(kernel)?.unwrap_or_default();
+    let at = shared::written::write_instant(last, 0).and_then(|w| Time::parse(&w));
+    let at = at.ok_or_else(|| fault(format!("no instant {last}")))?;
+    let ask = |property: &str| door_2::Ask {
+        entity: task.clone(),
+        property: property.to_owned(),
+        t: at.clone(),
+        r: AsOf::Position(kernel::door_13::state(kernel).last),
+    };
+    let asked = [ask(AGENT), ask(FOR_PERSON)];
+    let held = door_2::holds(kernel, &asked, None)?;
+    let mut held = held.into_iter().map(|of| {
+        let value = of.into_iter().next().and_then(|h| h.fact.value);
+        value.as_ref().and_then(reference)
+    });
+    let (agent, person) = (held.next().flatten(), held.next().flatten());
+    Ok(person.filter(|_| agent.as_ref() == Some(&sent.actor)))
 }
 
 /// `None` for whoever is no agent. **An agent acts under a task that lives,
@@ -179,7 +205,7 @@ fn there(frame: &Frame<'_>, standing: &Standing, all: BTreeSet<Id>) -> Checked<(
 /// Every entity a call names but those it creates: whom it is about, and
 /// whom its values refer to. **Only one that its kind creates is left out,
 /// and only where the call names it as nothing else**: what a call says of
-/// itself opens nothing.
+/// itself opens nothing, nor that one is new whose identifier is used.
 fn named(frame: &Frame<'_>, call: &Call) -> Checked<BTreeSet<Id>> {
     let (mut all, mut told, mut new) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     let kind = door_8::kind(frame.graph, &frame.set, &call.kind)?;
@@ -205,7 +231,11 @@ fn named(frame: &Frame<'_>, call: &Call) -> Checked<BTreeSet<Id>> {
             told.extend(values.filter_map(reference));
         }
     }
-    all.extend(told.into_iter().filter(|id| !new.contains(id)));
+    for id in told {
+        if !new.contains(&id) || door_2::used(frame.kernel, &id)?.is_some() {
+            all.insert(id);
+        }
+    }
     Ok(all)
 }
 
