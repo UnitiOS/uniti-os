@@ -9,6 +9,7 @@ mod package;
 use kernel::{Action, Id, Time, Value, door_2, door_6 as stream, door_13};
 use reactions_and_clock::door_1 as the_clock;
 use read_gate::door_6::{self, How, Put};
+use shared::json::Json;
 use write_gate::door_1::{After, By, Call, Content, Given, One, Part, Proposes, Sent, submit};
 use write_gate::door_3::{self, Waiting};
 use write_gate::{Answer, Recorded, Source};
@@ -71,7 +72,11 @@ struct Work {
 
 impl Work {
     fn begun(name: &str) -> Option<Work> {
-        let mut n = Nusantara::born(name)?;
+        Work::begun_with(name, |_| ())
+    }
+
+    fn begun_with(name: &str, change: impl Fn(&mut Vec<String>)) -> Option<Work> {
+        let mut n = Nusantara::born_with(name, change)?;
         let sari = n.born.founder.clone();
         let rina = n.person("Rina", "rina@nusantara.example");
         n.role("add_member", &rina);
@@ -214,6 +219,9 @@ impl Work {
             (None, Answer::Recorded(_)) => {}
             (Some(said), Answer::Rejected(is)) => assert_eq!(said.reasons, is.reasons),
             other => panic!("{other:?}"),
+        }
+        if let Answer::Recorded(done) = &answer {
+            assert_eq!(before.warnings, done.warnings, "told beforehand");
         }
         assert_eq!(self.waits(proposal, &sari), None, "approved once");
         answer
@@ -892,5 +900,131 @@ fn it_is_shown_whole_to_the_one_who_approves_or_not_at_all() {
     assert!(w.page(&own, &sari).is_some());
     let refused = w.waits(&change, &sari).and_then(|w| w.refused);
     assert!(refused.is_some(), "nor may she change him");
+    w.end();
+}
+
+/// One value of a person corrected, or taken back where none is given; at
+/// the date asked about, or now.
+fn repair(who: &Id, property: &str, to: Option<&str>, at: Option<&str>) -> Call {
+    let kind = to.map_or("retract_value", |_| "correct_value");
+    let part = Part::Of(property.to_owned(), to.map(text));
+    let one = of(Some(who), vec![("value", part)]);
+    let mut call = call(&format!("uniti-base/system/{kind}"), vec![("subject", one)]);
+    call.valid = at.map(|t| Time::parse(t).expect("a time"));
+    call
+}
+
+fn change_of(who: &Id, name: &str, to: &str) -> Content {
+    let one = of(Some(who), vec![(name, Part::Value(text(to)))]);
+    Content::Call(call(
+        "uniti-base/system/change_person",
+        vec![("person", one)],
+    ))
+}
+
+/// F-65: which value a repair is of is said, the one of the past or the one
+/// there now; and the gate's warning is told before it is approved.
+#[test]
+fn a_repair_says_which_value_it_is_of_and_warns_beforehand() {
+    let Some(mut w) = Work::begun("repairs") else {
+        return;
+    };
+    let sari = w.sari.clone();
+    let joko = w.n.person("Joko", "joko@else.example");
+    let then = shared::written::write_instant(w.n.now, 7 * HOUR).expect("an instant");
+    for name in ["Djoko", "Joko"] {
+        w.n.now += HOUR;
+        w.recorded(&sari, None, &By::Doors, change_of(&joko, "name", name));
+    }
+    let past = w.proposes(repair(&joko, NAME, Some("Yoko"), Some(&then)));
+    let present = w.proposes(repair(&joko, NAME, Some("Yoko"), None));
+    let said = |w: &Work, proposal: &Id| {
+        let page = w.page(proposal, &w.sari).expect("open to her");
+        let change = page.touches[0].changes[0].clone();
+        assert_eq!(change.how, How::Corrected);
+        assert_eq!(change.was, Some(Put::Value(text("Joko"))));
+        (change.from.expect("its date"), change.elsewhere)
+    };
+    let (of_past, of_present) = (said(&w, &past), said(&w, &present));
+    assert_ne!(of_past.0, of_present.0);
+    assert_eq!((of_past.1, of_present.1), (true, false));
+    assert!(matches!(w.approved(&past), Answer::Recorded(_)));
+    assert_eq!(w.holds(&joko, NAME), [text("Joko")], "as the page said");
+
+    // The correction taken back brings back not what it corrected but what
+    // stood before both, and that is told first.
+    assert!(matches!(w.approved(&present), Answer::Recorded(_)));
+    assert_eq!(w.holds(&joko, NAME), [text("Yoko")]);
+    let back = w.proposes(repair(&joko, NAME, None, None));
+    let waits = w.waits(&back, &sari).expect("it waits");
+    let warned: Vec<_> = waits.warnings.iter().map(|w| w.word()).collect();
+    assert_eq!(warned, ["correction_retracted"]);
+    assert_eq!(waits.checked_at, door_13::state(&w.n.kernel).last);
+    assert!(matches!(w.approved(&back), Answer::Recorded(_)));
+    assert_eq!(w.holds(&joko, NAME), [text("Djoko")]);
+    w.end();
+}
+
+/// F-65: a value of the past is judged at its own time, as in a history (the
+/// read rule, rule 7): a proposal does not open what a rule keeps closed.
+#[test]
+fn a_past_value_closed_at_its_time_is_not_shown() {
+    const SINCE: &str = r#"{"op":"at_least","a":{"op":"question_time"},
+        "b":{"op":"value","value":{"instant":"2026-12-01T10:00:00+07:00"}}}"#;
+    fn part<'j>(x: &'j mut Json, name: &str) -> &'j mut Json {
+        let Json::Object(parts) = x else {
+            panic!("not an object")
+        };
+        let found = parts.iter_mut().find(|(k, _)| k == name);
+        &mut found.unwrap_or_else(|| panic!("no {name}")).1
+    }
+    let change = |package: &mut Vec<String>| {
+        let it = |d: &&mut String| d.contains("\"module\": \"uniti-base/permissions\"");
+        let document = package.iter_mut().find(it).expect("Permissions");
+        let mut module = shared::json::read(document).expect("a document");
+        let rule = part(part(&mut module, "content"), "administrators_see_details");
+        let condition = part(rule, "condition");
+        let since = shared::json::read(SINCE).expect("a formula");
+        *condition = Json::Object(vec![
+            ("op".into(), Json::Text("and".into())),
+            ("a".into(), condition.clone()),
+            ("b".into(), since),
+        ]);
+        *document = String::from_utf8(shared::canonical::canonical(&module)).expect("text");
+    };
+    let Some(mut w) = Work::begun_with("question-time", change) else {
+        return;
+    };
+    let sari = w.sari.clone();
+    let joko = w.n.person("Joko", "old@else.example");
+    let then = shared::written::write_instant(w.n.now, 7 * HOUR).expect("an instant");
+    w.n.now += 2 * HOUR;
+    let new = change_of(&joko, "email", "new@else.example");
+    w.recorded(&sari, None, &By::Doors, new);
+    let past = w.proposes(repair(&joko, EMAIL, None, Some(&then)));
+    let present = w.proposes(repair(&joko, EMAIL, None, None));
+    assert_eq!(w.page(&past, &sari), None);
+    assert!(w.page(&present, &sari).is_some());
+    w.end();
+}
+
+/// F-65: what refuses the approval itself is told beforehand too.
+#[test]
+fn one_who_is_no_member_any_more_is_told_before_approving() {
+    let Some(mut w) = Work::begun("left") else {
+        return;
+    };
+    let (claude, rina, task) = (w.claude.clone(), w.rina.clone(), w.for_rina.clone());
+    let Content::Call(own) = change_of(&rina, "name", "Rina A") else {
+        panic!()
+    };
+    let done = w.recorded(&claude, Some(&task), &By::Doors, proposes(own));
+    let proposal = done.new[0].1.clone();
+    assert_eq!(w.waits(&proposal, &rina).expect("it waits").refused, None);
+    w.n.role("end_membership", &rina);
+    let refused = w.waits(&proposal, &rina).expect("it waits").refused;
+    let refused = by(&Answer::Rejected(refused.expect("refused")));
+    assert_eq!(refused, ["approved_by_its_approver"]);
+    assert_eq!(by(&w.approve(&rina, &proposal, &By::Identity)), refused);
     w.end();
 }

@@ -305,19 +305,72 @@ pub(crate) fn before_approval(action: &mut Action) {
     action.approval = action.task.as_ref().map(|t| t.as_str().to_owned());
 }
 
-/// Whether a reason says only that the approval is not there yet.
-pub(crate) fn awaits_approval(reason: &Reason, proposal: &Id) -> bool {
-    let own = matches!(&reason.by, Source::Constraint { address, .. } if address == OWN_ACTS);
-    own && reason.entity.as_ref() == Some(proposal)
+/// The proof of approval, stage 6.
+pub(crate) enum Proof<'a> {
+    /// What is missing of it; nothing where it is there, or none is asked.
+    Held(Vec<Reason>),
+    /// Of this proposal, which nobody has approved yet: asked by "check only".
+    Awaited(&'a Id),
 }
 
-/// An approved action, checked through every stage again. `proof`: what is
-/// missing of the proof of approval.
+impl Proof<'_> {
+    /// Adds what is missing; or leaves out what says only that the approval
+    /// is not there yet. A rule that could not be computed says more.
+    pub(crate) fn judge(self, reasons: &mut Vec<Reason>) {
+        match self {
+            Proof::Held(missing) => reasons.extend(missing),
+            Proof::Awaited(proposal) => reasons.retain(|r| {
+                let own =
+                    matches!(&r.by, Source::Constraint { address, .. } if address == OWN_ACTS);
+                !(own && r.entity.as_ref() == Some(proposal) && r.not_computable.is_none())
+            }),
+        }
+    }
+}
+
+/// The approval itself, as identity would send it.
+pub(crate) fn approval(proposal: &Id, person: &Id) -> Sent {
+    let shown = Value::Text {
+        text: "sha256:0".into(),
+        lang: None,
+    };
+    let given = BTreeMap::from([("confirmation".to_owned(), Part::Value(shown))]);
+    let one = |id: Option<&Id>, given| {
+        vec![One {
+            id: id.cloned(),
+            given,
+            ..One::default()
+        }]
+    };
+    let call = Call {
+        kind: APPROVE.to_owned(),
+        valid: None,
+        entities: BTreeMap::from([
+            ("approval".to_owned(), one(None, given)),
+            ("proposal".to_owned(), one(Some(proposal), BTreeMap::new())),
+        ]),
+    };
+    Sent {
+        actor: person.clone(),
+        task: None,
+        approver: None,
+        source: "identity".to_owned(),
+        request_key: None,
+        name: None,
+        reason: None,
+        confidence: None,
+        authority: None,
+        attachments: Vec::new(),
+        content: Content::Call(call),
+    }
+}
+
+/// An approved action, checked through every stage again.
 pub(crate) fn check_again(
     frame: &Frame<'_>,
     action: &mut Action,
     since: &Since,
-    proof: Option<Reason>,
+    proof: Proof<'_>,
     warnings: &mut Vec<Warning>,
 ) -> Checked<()> {
     let kind = action.kind.clone().unwrap_or_default();

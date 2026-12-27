@@ -133,6 +133,7 @@ fn change(of: &Change) -> Json {
         ("value", of.value.as_ref().map(put)),
         ("was", of.was.as_ref().map(put)),
         ("from", of.from.as_ref().map(|t| text(t.as_str()))),
+        ("elsewhere", of.elsewhere.then_some(Json::YesNo(true))),
     ])
 }
 

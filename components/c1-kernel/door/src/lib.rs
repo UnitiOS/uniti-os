@@ -366,22 +366,32 @@ pub mod door_11 {
 /// which shows it to the one who approves it. *Not yet:* the lists of actions
 /// by their actor and kind.
 pub mod door_12 {
-    use crate::{Action, Error, Holding, Id, Kernel};
+    use kernel_store::Ask;
+
+    use crate::{Action, AsOf, Error, Holding, Id, Kernel, Time};
+
+    /// A recorded fact that a proposed one ends, replaces, or repairs.
+    pub struct Touched {
+        pub fact: Holding,
+        /// Whether it is in force at the time asked about.
+        pub in_force: bool,
+    }
 
     /// An action that proposes, whole, with what it proposes, of which **no
     /// fact holds**.
     pub struct Proposing {
         pub action: Action,
-        /// Of each fact proposed, in their order, the recorded fact it ends,
-        /// replaces, or repairs, if it does.
-        pub touched: Vec<Option<Holding>>,
+        /// Of each fact proposed, in their order.
+        pub touched: Vec<Option<Touched>>,
         /// The entities it speaks of that nothing recorded is a fact of: it
         /// would make them.
         pub made: Vec<Id>,
     }
 
-    /// `None` where there is no such action, or it proposes nothing.
-    pub fn proposing(kernel: &Kernel, action: &Id) -> Result<Option<Proposing>, Error> {
+    /// `t`: the time at which a fact is in force, or not, by the latest there
+    /// is to know. `None` where there is no such action, or it proposes
+    /// nothing.
+    pub fn proposing(kernel: &Kernel, action: &Id, t: &Time) -> Result<Option<Proposing>, Error> {
         let Some(action) = kernel.0.action(action)? else {
             return Ok(None);
         };
@@ -400,7 +410,19 @@ pub mod door_12 {
                 Some(id) => kernel.0.facts(&[id])?.pop().flatten(),
                 None => None,
             };
-            touched.push(found);
+            let Some(fact) = found else {
+                touched.push(None);
+                continue;
+            };
+            let ask = Ask {
+                entity: fact.fact.entity.clone(),
+                property: fact.fact.property.clone(),
+                t: t.clone(),
+                r: AsOf::Position(kernel.0.last()),
+            };
+            let held = kernel.0.holds(&[ask], None)?;
+            let in_force = held.iter().flatten().any(|h| h.fact.id == fact.fact.id);
+            touched.push(Some(Touched { fact, in_force }));
         }
         Ok(Some(Proposing {
             action,

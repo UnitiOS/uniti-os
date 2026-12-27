@@ -35,7 +35,7 @@ use read_gate::door_6::{self, CardWords, Named};
 use shared::canonical::fingerprint;
 use shared::json::Json;
 use write_gate::door_1::{APPROVE, Content, One, Part, Sent, identifier};
-use write_gate::{Answer, Fault, Rejection, door_3};
+use write_gate::{Answer, Fault, Rejection, Warning, door_3};
 
 use identity_logins::Held;
 
@@ -116,6 +116,8 @@ pub struct Shown {
     /// Why it would be refused if it were approved now; not yet filtered for
     /// who reads it.
     pub refused: Option<Rejection>,
+    /// What would be told beside its recording; not yet filtered either.
+    pub warnings: Vec<Warning>,
     /// Of all of it, and of the act itself; but for why it would be refused,
     /// with which it cannot be confirmed.
     pub fingerprint: String,
@@ -353,6 +355,7 @@ impl People {
             own: about == *person,
             proposal: None,
             refused: None,
+            warnings: Vec::new(),
             fingerprint: String::new(),
         };
         shown.fingerprint = printed(act, of, &shown, &ends);
@@ -398,6 +401,7 @@ impl People {
             own: false,
             proposal: Some(approving::written(&read)),
             refused: waits.refused,
+            warnings: waits.warnings,
             fingerprint: String::new(),
         };
         shown.fingerprint = printed(act, of, &shown, &[]);
@@ -602,5 +606,17 @@ fn printed(act: &str, of: &Awaiting, shown: &Shown, ends: &[Held]) -> String {
     all.extend(ends.iter().map(|h| h.handle.as_str()));
     let mut all: Vec<Json> = all.into_iter().map(text).collect();
     all.extend(shown.proposal.clone());
+    for w in &shown.warnings {
+        let (of, entity) = match w {
+            Warning::CorrectionRetracted { entity, property }
+            | Warning::OldGap {
+                entity, property, ..
+            } => (property, entity),
+            Warning::OldViolation {
+                constraint, entity, ..
+            } => (constraint, entity),
+        };
+        all.extend([w.word(), of, entity.as_str()].map(text));
+    }
     fingerprint(&Json::List(all))
 }

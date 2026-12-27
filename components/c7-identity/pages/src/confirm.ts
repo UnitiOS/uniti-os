@@ -25,6 +25,8 @@ type Shown = Told & {
   proposal?: Proposal;
   /** The answer it would have now, where it would be refused. */
   refused?: { reasons?: Reasons };
+  /** What to know before it is recorded, by its code. */
+  warnings?: { code: string }[];
 };
 
 type Done = Told & {
@@ -37,6 +39,12 @@ type Done = Told & {
 
 const act = new URLSearchParams(location.hash.slice(1)).get("act") ?? "";
 let seen: Shown = {};
+
+const WARNED: Record<string, string> = {
+  correction_retracted: "What is taken back was a correction. The value it had corrected does not come back with this.",
+  old_gap: "Something that must be there was missing before this already, and still is after it.",
+  old_violation: "A rule was not kept here before this already, and still is not after it.",
+};
 
 /** Why a rule refused it, a paragraph each. */
 function because(reasons: Reasons | undefined, at: string): void {
@@ -110,7 +118,7 @@ function ending(of: Shown): string {
   if (of.proposal) {
     if (of.refused) return "";
     const who = of.proposal.agent.name ?? "the one who proposes it";
-    return `When you confirm, it is checked once more and recorded at once, exactly as it stands here: done by ${who}, approved by you.`;
+    return `Checked just now, it would be accepted. When you confirm, it is checked once more and recorded at once, exactly as it stands here: done by ${who}, approved by you.`;
   }
   const whom = of.parts?.[0]?.name ?? "this person";
   if (of.passkey) {
@@ -171,6 +179,15 @@ async function show(): Promise<{ open: boolean; words?: string }> {
     return { open: false, words: "You log in here already. To make another passkey, add it with the one you have." };
   }
   part("ends").textContent = ending(told);
+  const warned = [...new Set((told.warnings ?? []).map((w) => WARNED[w.code] ?? w.code))];
+  part("warned").hidden = warned.length === 0;
+  part("warned").replaceChildren(
+    ...warned.map((words) => {
+      const p = document.createElement("p");
+      p.textContent = words;
+      return p;
+    }),
+  );
   const refused = told.refused !== undefined;
   part("now-refused").hidden = !refused;
   part("until").hidden = refused;
