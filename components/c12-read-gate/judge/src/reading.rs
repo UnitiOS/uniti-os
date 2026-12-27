@@ -309,6 +309,31 @@ impl<'a> Request<'a> {
         )?)
     }
 
+    /// Whether a property of it is open, by the rules, and to an agent also by
+    /// what its value then was made of: one that may pass on what the cards
+    /// of then did not call personal is closed with it.
+    fn open(
+        &self,
+        entity: &Id,
+        concepts: &[String],
+        property: &str,
+    ) -> Result<Result<(), Why>, Error> {
+        let judged = self.judge.open(entity, concepts, property)?;
+        let (Ok(()), false, Some((set, then))) = (&judged, self.unheld.is_empty(), &self.then)
+        else {
+            return Ok(judged);
+        };
+        let has = |c: &String| then.of.get(c).is_some_and(|of| of.contains(property));
+        if !concepts.iter().any(has) {
+            return Ok(judged);
+        }
+        let (kernel, graph) = (self.judge.kernel, self.judge.graph);
+        let at = (&self.judge.t, self.r);
+        let (_, read) = ask::value_and_read(kernel, graph, set, entity, property, at)?;
+        let passes = read.values().any(|of| !of.is_disjoint(&self.unheld));
+        Ok(if passes { Err(Why::Floor) } else { judged })
+    }
+
     /// Whether an entity a value refers to is there for the reader.
     fn is_there(&self, entity: &Id) -> Result<bool, Error> {
         if let Some(known) = self.there.borrow().get(entity) {
@@ -368,10 +393,15 @@ impl<'a> Request<'a> {
         for p in asked {
             let has = |c: &String| readable.of.get(c).is_some_and(|of| of.contains(p));
             let may = concepts.iter().any(has);
-            if may && self.judge.open(id, concepts, p)?.is_ok() {
-                open.push(p);
-            } else {
-                cells.insert(p.to_owned(), Cell::Closed);
+            let why = match may {
+                true => self.open(id, concepts, p)?.err(),
+                false => Some(Why::NoOpening),
+            };
+            match why {
+                None => open.push(p),
+                // Not asked for, an agent is not told of what is personal.
+                Some(Why::Floor) if properties.is_none() => {}
+                Some(_) => drop(cells.insert(p.to_owned(), Cell::Closed)),
             }
         }
         let (kernel, graph) = (self.judge.kernel, self.judge.graph);
@@ -395,22 +425,6 @@ impl<'a> Request<'a> {
             }
             cells.insert(p.to_owned(), cell);
         }
-        // What passes on what the cards of then did not call personal is
-        // closed too.
-        let open = if self.unheld.is_empty() {
-            open
-        } else {
-            let mut still = Vec::new();
-            for p in open {
-                let (_, read) = ask::value_and_read(kernel, graph, set, id, p, at)?;
-                if read.values().any(|of| !of.is_disjoint(&self.unheld)) {
-                    cells.insert(p.to_owned(), Cell::Closed);
-                } else {
-                    still.push(p);
-                }
-            }
-            still
-        };
         let values = |of: &[&str]| tried(ask::values(kernel, graph, set, id, of, at));
         let mut found: Vec<Option<Answer>> = Vec::new();
         match values(&open)? {
@@ -644,7 +658,7 @@ where
                 let shown_as = request.judge.shown_as(&f.entity, &concepts)?;
                 if !shown_as.iter().any(|c| is_a(readable, c, concept))
                     || !request.is_there(&f.entity)?
-                    || request.judge.open(&f.entity, &concepts, p)?.is_err()
+                    || request.open(&f.entity, &concepts, p)?.is_err()
                 {
                     continue;
                 }
@@ -732,7 +746,7 @@ where
                 continue;
             }
             let concepts = request.concepts(id)?;
-            if request.judge.open(id, &concepts, property)?.is_err() {
+            if request.open(id, &concepts, property)?.is_err() {
                 continue;
             }
             if out[n].of.len() == page.most {
@@ -776,7 +790,7 @@ where
     let concepts = request.concepts(entity)?;
     let judged = match property {
         None => request.judge.there(entity, &concepts)?,
-        Some(p) => request.judge.open(entity, &concepts, p)?,
+        Some(p) => request.open(entity, &concepts, p)?,
     };
     Ok(judged.err())
 }
@@ -803,7 +817,7 @@ where
         let concepts = request.concepts(entity)?;
         let judged = match property {
             None => request.judge.there(entity, &concepts)?,
-            Some(p) => request.judge.open(entity, &concepts, p)?,
+            Some(p) => request.open(entity, &concepts, p)?,
         };
         out.push(judged.is_ok());
     }

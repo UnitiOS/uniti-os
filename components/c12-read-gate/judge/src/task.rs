@@ -27,7 +27,13 @@ pub fn person(
 ) -> Result<Id, Error> {
     let of = [AGENT, FOR_PERSON, LIVES_UNTIL, WORKFLOW];
     let held = values(kernel, graph, set, task, &of, (now, latest))?;
-    let [of, person, until, workflow] = &held[..] else {
+    whose(&held, agent, now)
+}
+
+/// By what is recorded of the task: whose it is, for whom, until when, and
+/// under which workflow.
+fn whose(held: &[Answer], agent: &Id, now: &Time) -> Result<Id, Error> {
+    let [of, person, until, workflow] = held else {
         return Err(Error::Wrong("four were asked".into()));
     };
     let own = matches!(of, Answer::Value(Value::Entity(id)) if id == agent);
@@ -45,5 +51,44 @@ pub fn person(
     match (person, workflow) {
         (Answer::Value(Value::Entity(person)), Answer::Value(Value::Empty)) => Ok(person.clone()),
         _ => Err(Error::Agent),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No act records them yet: a woken agent's task is for no person, and
+    /// workflows are not kept.
+    #[test]
+    fn a_task_for_no_person_or_with_a_workflow_reads_nothing_yet() {
+        let id = |n: u8| Id::parse(&format!("00000000-0000-4000-8000-0000000000{n:02}"));
+        let (agent, person) = (id(1).expect("one"), id(2).expect("two"));
+        let now = Time::parse("2026-12-28T09:00:00+07:00").expect("a time");
+        let is = |id: &Id| Answer::Value(Value::Entity(id.clone()));
+        let none = || Answer::Value(Value::Empty);
+        let named = || {
+            Answer::Value(Value::Text {
+                text: "demo/narrow".into(),
+                lang: None,
+            })
+        };
+        let until = |t: &str| {
+            let t = Moment::read(t).expect("a time");
+            Answer::Value(Value::Time(t))
+        };
+        let (lives, ended) = ("2026-12-28T10:00:00+07:00", "2026-12-28T09:00:00+07:00");
+        let told = |of: [Answer; 4]| whose(&of, &agent, &now);
+        let found = told([is(&agent), is(&person), until(lives), none()]);
+        assert_eq!(found.expect("hers"), person);
+        for (whom, workflow) in [(none(), none()), (is(&person), named())] {
+            let found = told([is(&agent), whom.clone(), until(lives), workflow.clone()]);
+            assert!(matches!(found, Err(Error::Agent)));
+            // Never told of one that has ended, or is another's.
+            let found = told([is(&agent), whom.clone(), until(ended), workflow.clone()]);
+            assert!(matches!(found, Err(Error::TaskLife)));
+            let found = told([is(&person), whom, until(lives), workflow]);
+            assert!(matches!(found, Err(Error::TaskLife)));
+        }
     }
 }
