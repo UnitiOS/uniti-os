@@ -16,7 +16,19 @@ use model_store::{ModelStore, door_13 as actors};
 use reactions_and_clock::{Clock, door_1 as clock};
 
 use crate::judge::{Judge, Why};
-use crate::{Error, Releases};
+use crate::{Error, Releases, task};
+
+/// For whom a reader reads (D-180).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnBehalf<'a> {
+    /// Themselves: a person, or an outside system.
+    Themselves,
+    /// An agent, for the person its task is for: the task its token holds.
+    Task(&'a Id),
+    /// An agent in an example, for the person it names: an example has no
+    /// task. Of an example kernel only.
+    Example(&'a Id),
+}
 
 /// Who asks, and about when.
 #[derive(Clone, Copy, Debug)]
@@ -24,6 +36,8 @@ pub struct Asked<'a> {
     /// From identity, carried by the doors in (D-172); never from the
     /// request.
     pub reader: &'a Id,
+    /// From identity too, with the reader.
+    pub on_behalf: OnBehalf<'a>,
     /// The time of reading, where the caller read it already for the whole
     /// request, or page (D-355, D-368).
     pub now: Option<i64>,
@@ -101,9 +115,20 @@ pub struct List {
     pub scope: Scope,
 }
 
+/// A person's own page is for them alone (D-173): never for an agent, whose
+/// task would open what its person may see.
+pub(crate) fn of_a_person(asked: &Asked<'_>) -> Result<(), Error> {
+    match asked.on_behalf {
+        OnBehalf::Themselves => Ok(()),
+        _ => Err(Error::Agent),
+    }
+}
+
 /// One request: the judge, and the point it asks about.
 pub(crate) struct Request<'a> {
     pub(crate) judge: Judge<'a>,
+    /// Who is told: an agent, where it reads for a person.
+    by: &'a Id,
     example: bool,
     pub(crate) r: AsOf,
     /// The set as it was at *R*, with what there is to read in it; `None`
@@ -202,9 +227,20 @@ impl<'a> Request<'a> {
 
         let is = ask::concepts(kernel, asked.reader, &now, latest)?;
         let is: Vec<&str> = is.iter().map(String::as_str).collect();
-        if actors::actor(graph, &set, &is)? == Some(actors::Actor::Agent) {
-            return Err(Error::Agent);
-        }
+        let agent = actors::actor(graph, &set, &is)? == Some(actors::Actor::Agent);
+        let person = match asked.on_behalf {
+            OnBehalf::Themselves if agent => return Err(Error::TaskLife),
+            OnBehalf::Themselves => None,
+            OnBehalf::Task(_) if !agent => {
+                return Err(Error::Wrong("a task is an agent's".into()));
+            }
+            OnBehalf::Task(task) => {
+                let at = (&now, latest);
+                Some(task::person((kernel, graph, &set), asked.reader, task, at)?)
+            }
+            OnBehalf::Example(_) if !example => return Err(Error::NotAnExample),
+            OnBehalf::Example(person) => Some(person.clone()),
+        };
         let then = set_at(match asked.r {
             None => At::Current,
             Some(AsOf::Instant(i)) => At::Known(i),
@@ -214,8 +250,15 @@ impl<'a> Request<'a> {
             Some(set) => Some((set.clone(), readable(graph, &set)?)),
             None => None,
         };
+        let readable = readable(graph, &set)?;
+        let mut never = BTreeSet::new();
+        if person.is_some() {
+            never.clone_from(&readable.personal);
+            never.extend(then.iter().flat_map(|(_, r)| r.personal.iter().cloned()));
+        }
+        let reader = person.unwrap_or_else(|| asked.reader.clone());
         let t = asked.t.cloned().unwrap_or_else(|| now.clone());
-        let asker = (Some(asked.reader), Some(&t));
+        let asker = (Some(&reader), Some(&t));
         let asking = match plus {
             None => begin(kernel, graph, &set, latest, asker)?,
             Some(action) => {
@@ -224,14 +267,16 @@ impl<'a> Request<'a> {
             }
         };
         Ok(Some(Request {
+            by: asked.reader,
             r: asked.r.unwrap_or(latest),
             then,
             example,
             judge: Judge {
                 kernel,
                 graph,
-                readable: readable(graph, &set)?,
-                reader: asked.reader,
+                readable,
+                reader,
+                never,
                 asking,
                 t,
                 now,
@@ -416,7 +461,7 @@ impl<'a> Request<'a> {
         if !releases.is_of(self.judge.kernel) {
             return Err(Error::Wrong("the record of another kernel".into()));
         }
-        let written = releases.write(&self.judge.now, self.judge.reader, &told, &used);
+        let written = releases.write(&self.judge.now, self.by, &told, &used);
         written.map_err(Error::Releases)
     }
 }
@@ -539,12 +584,12 @@ where
     let below: Vec<String> = below.cloned().collect();
     let searched = readable.searchable.iter().filter(|p| {
         let mut of = below.iter().filter_map(|c| readable.of.get(c));
-        of.any(|of| of.contains(*p))
+        of.any(|of| of.contains(*p)) && !request.judge.never.contains(*p)
     });
     // What the rules ask of the reader is worked out before anything is
     // found: worked out at the first match, the time taken would tell of one
     // that is closed (F-60).
-    request.is_there(asked.reader)?;
+    request.is_there(&request.judge.reader)?;
     // **Each property is searched alone**: searched together, one closed to
     // the reader would move an entity up, and so say that it holds the words.
     let mut matches = Vec::new();

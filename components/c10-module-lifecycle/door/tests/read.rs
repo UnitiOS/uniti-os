@@ -11,7 +11,7 @@ mod package;
 use evaluator::Value;
 use kernel::{AsOf, Id, Time};
 use reactions_and_clock::door_1 as the_clock;
-use read_gate::door_1::{Asked, Cell, Entity, List, Page, Shown, list, one, why};
+use read_gate::door_1::{Asked, Cell, Entity, List, OnBehalf, Page, Shown, list, one, why};
 use read_gate::{Error, Releases};
 use shared::json::Json;
 
@@ -20,6 +20,7 @@ use nusantara::{EMAIL, NAME, NINE, Nusantara, PERSON};
 fn asked(reader: &Id) -> Asked<'_> {
     Asked {
         reader,
+        on_behalf: OnBehalf::Themselves,
         now: None,
         t: None,
         r: None,

@@ -12,7 +12,7 @@ use model_store::door_1::SetResolver;
 use model_store::door_2::{self as cards, CardWords};
 use reactions_and_clock::Clock;
 
-use crate::reading::{Cell, Request, Shown};
+use crate::reading::{Cell, Request, Shown, of_a_person};
 use crate::{Asked, Error, Releases};
 
 const ORGANISATION: &str = "uniti-base/system/Organisation";
@@ -113,6 +113,7 @@ where
     S: SetResolver<Kernel>,
     S::Error: Display,
 {
+    of_a_person(asked)?;
     let Some(request) = Request::new(at, from, asked)? else {
         return Ok(None);
     };

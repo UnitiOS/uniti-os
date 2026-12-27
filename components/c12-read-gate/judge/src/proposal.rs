@@ -18,7 +18,7 @@ use model_store::door_2::{self as cards, CardWords};
 use reactions_and_clock::Clock;
 
 use crate::confirmation::Named;
-use crate::reading::Request;
+use crate::reading::{Request, of_a_person};
 use crate::{Asked, Error, Releases};
 
 /// The basic property *type*, owned by the form (FACT-7).
@@ -115,6 +115,7 @@ where
     S: SetResolver<Kernel>,
     S::Error: Display,
 {
+    of_a_person(asked)?;
     let Some(now) = Request::new(at, from, asked)? else {
         return Ok(None);
     };

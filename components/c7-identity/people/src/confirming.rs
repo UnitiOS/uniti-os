@@ -289,6 +289,7 @@ impl People {
         let of = self.awaits(person, act, now)?;
         let reading = door_6::Asked {
             reader: person,
+            on_behalf: door_6::OnBehalf::Themselves,
             now: Some(now),
             t: None,
             r: None,
@@ -378,6 +379,7 @@ impl People {
         let waits = waits.ok_or(Refused::NotThere)?;
         let reading = door_6::Asked {
             reader: person,
+            on_behalf: door_6::OnBehalf::Themselves,
             now: Some(now),
             t: None,
             r: None,

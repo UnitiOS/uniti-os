@@ -186,6 +186,7 @@ fn there(frame: &Frame<'_>, standing: &Standing, all: BTreeSet<Id>) -> Checked<(
     let from = (&set, frame.clock);
     let asked = door_9::Asked {
         reader: &standing.person,
+        on_behalf: door_9::OnBehalf::Themselves,
         now: Some(frame.seconds(&frame.recorded)),
         t: None,
         r: None,

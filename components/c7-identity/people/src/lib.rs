@@ -348,6 +348,7 @@ impl People {
         let person = self.person(&login)?;
         let reading = door_8::Asked {
             reader: &person,
+            on_behalf: door_8::OnBehalf::Themselves,
             now: Some(now),
             t: None,
             r: None,

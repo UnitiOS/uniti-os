@@ -34,7 +34,8 @@ pub mod start {
 pub mod door_1 {
     pub use model_store::door_2::CardWords;
     pub use read_gate_judge::{
-        Asked, Cell, Entity, List, Model, Number, One, Page, Reason, Scope, Shown, Time, Value, Why,
+        Asked, Cell, Entity, List, Model, Number, OnBehalf, One, Page, Reason, Scope, Shown, Time,
+        Value, Why,
     };
 
     use std::fmt::Display;
@@ -184,7 +185,7 @@ pub mod door_4 {
 /// closed to them, and identity refuses the confirmation. Called by identity
 /// (C7).
 pub mod door_6 {
-    pub use crate::door_1::Asked;
+    pub use crate::door_1::{Asked, OnBehalf};
     pub use model_store::door_2::CardWords;
     pub use read_gate_judge::{Change, Confirmation, How, Leaves, Named, Proposal, Put, Touches};
 
@@ -238,7 +239,7 @@ pub mod door_6 {
 /// System holds it. `None` where there is none, or it is closed to them.
 /// Called by identity (C7), which never keeps it.
 pub mod door_8 {
-    pub use crate::door_1::Asked;
+    pub use crate::door_1::{Asked, OnBehalf};
 
     use std::fmt::Display;
 
@@ -277,7 +278,7 @@ pub mod door_8 {
 /// for (D-180, point 1) — the reader asked here. One that does not exist is
 /// not there. Called by the write gate (C4), for what an agent proposes.
 pub mod door_9 {
-    pub use crate::door_1::Asked;
+    pub use crate::door_1::{Asked, OnBehalf};
 
     use std::fmt::Display;
 
