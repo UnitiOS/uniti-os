@@ -38,7 +38,9 @@ fn every_reader_sees_what_the_example_says() {
         let (kernel, run) = example::prepare(graph, set, e, at);
         let now = example::seconds(e, &sees.read_at);
         let (sets, clock) = (Of(set), the_clock::set(now));
-        let personal = readable(graph, set).expect("what is read").personal;
+        // A draft's card that does not say is taken as if it said yes.
+        let cards = readable(graph, set).expect("what is read");
+        let personal = |p: &str| cards.personal.contains(p) || cards.unsaid.contains(p);
         // An agent of which the facts say nothing.
         let agent = Id::parse("00000000-0000-4000-8000-00000000a9e7").expect("an identifier");
         let mut problems = Vec::new();
@@ -67,7 +69,7 @@ fn every_reader_sees_what_the_example_says() {
                 ..asked
             };
             let agents = why((&kernel, graph), (&sets, &clock), &through, of, property);
-            let floor = expected.is_none() && property.is_some_and(|p| personal.contains(p));
+            let floor = expected.is_none() && property.is_some_and(personal);
             kept += usize::from(floor);
             let to_an_agent = if floor {
                 Some(Why::Floor)

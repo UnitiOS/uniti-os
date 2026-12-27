@@ -523,6 +523,22 @@
     "type": "number"
    }
   },
+  "place": {
+   "concept": "Patient",
+   "form": "computed",
+   "formula": {
+    "from": {
+     "op": "this"
+    },
+    "name": "ward",
+    "op": "get"
+   },
+   "personal": false,
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
   "risk": {
    "concept": "Employee",
    "form": "computed",
@@ -563,6 +579,25 @@
     "op": "get"
    },
    "personal": true,
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "silent": {
+   "concept": "Notice",
+   "form": "computed",
+   "formula": {
+    "from": {
+     "from": {
+      "op": "this"
+     },
+     "name": "whose",
+     "op": "get"
+    },
+    "name": "phone",
+    "op": "get"
+   },
    "result": {
     "direction": "position",
     "type": "number"

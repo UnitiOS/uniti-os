@@ -39,7 +39,7 @@ pub struct Judge<'a> {
     /// the person it reads for.
     pub reader: Id,
     /// What no rule opens to this reader: to an agent with no workflow, what
-    /// is personal, now or at the time known (D-180, point 1).
+    /// is personal, now or at the time known, or does not say (D-180, point 1).
     pub never: BTreeSet<String>,
     /// The conditions of the rules, asked for this reader, at the time asked
     /// about, by the latest there is to know: for this request only (D-185).
