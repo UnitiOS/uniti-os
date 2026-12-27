@@ -186,7 +186,7 @@ pub mod door_4 {
 pub mod door_6 {
     pub use crate::door_1::Asked;
     pub use model_store::door_2::CardWords;
-    pub use read_gate_judge::{Confirmation, Named};
+    pub use read_gate_judge::{Change, Confirmation, How, Named, Proposal, Put, Touches};
 
     use std::fmt::Display;
 
@@ -196,6 +196,23 @@ pub mod door_6 {
     use reactions_and_clock::Clock;
 
     use crate::{Error, Releases};
+
+    /// One proposal, for the person who approves it (F-65): `of` the action
+    /// that proposes, and the proposal. `None` where a part of it is closed to
+    /// them.
+    pub fn proposal<S>(
+        at: (&Kernel, &ModelStore),
+        from: (&S, &Clock),
+        releases: &mut Releases,
+        asked: &Asked<'_>,
+        of: (&Id, &Id),
+    ) -> Result<Option<Proposal>, Error>
+    where
+        S: SetResolver<Kernel>,
+        S::Error: Display,
+    {
+        read_gate_judge::proposal(at, from, &mut releases.0, asked, of)
+    }
 
     /// `parts`: the properties the act gives, each with the entity there.
     /// `also`: properties the page would tell of an entity, where each is open.

@@ -201,6 +201,7 @@ where
             .iter()
             .filter(|(_, g)| g.entity.as_ref() == Some(entity))
             .filter(|(_, g)| created || !g.when_new)
+            .filter(|(name, _)| !c.stated.contains(&(address, name.as_str())))
             .collect();
         if given.is_empty() {
             continue;

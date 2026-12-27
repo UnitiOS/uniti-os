@@ -20,18 +20,26 @@
 //! has a passkey, and adds another with it.
 //!
 //! A link waits a day (F-52), in memory alone: after the program starts
-//! again, or opens this again after a fault (F-59), it is asked for again. *Not yet:* any act but inviting and revoking
-//! a passkey; proposals.
+//! again, or opens this again after a fault (F-59), it is asked for again.
+//!
+//! **A proposal is approved here** (F-65, [`approving`](crate::approving)):
+//! its page shows what the action would record, and whether it would be
+//! refused now — then there is nothing to confirm, since approving it would
+//! only end it. What was shown is asked again before the touch and after it.
+//!
+//! *Not yet:* any act but inviting, revoking a passkey, and approving; a list
+//! of approvals in one confirmation.
 
 use kernel::{Id, Value};
 use read_gate::door_6::{self, CardWords, Named};
 use shared::canonical::fingerprint;
 use shared::json::Json;
-use write_gate::door_1::{Content, One, Part, Sent, identifier};
-use write_gate::{Answer, Fault};
+use write_gate::door_1::{APPROVE, Content, One, Part, Sent, identifier};
+use write_gate::{Answer, Fault, Rejection, door_3};
 
 use identity_logins::Held;
 
+use crate::approving;
 use crate::{Asked, KERNEL, LOGINS, People, Question, Refused, SOURCE, With, fault, submitted};
 
 pub(crate) const INVITE: &str = "uniti-base/system/invite";
@@ -54,8 +62,12 @@ const LANGUAGE: &str = "en";
 
 /// Whether an act of this kind can be confirmed here.
 pub fn confirms(kind: &str) -> bool {
-    [INVITE, REVOKE].contains(&kind)
+    [INVITE, REVOKE, APPROVE].contains(&kind)
 }
+
+/// The parts of what is confirmed here that its page states itself, each with
+/// its kind of action: nobody is asked for them.
+pub const STATED: [(&str, &str); 1] = [(APPROVE, approving::CONFIRMATION)];
 
 /// An act that awaits its person's confirmation.
 pub(crate) struct Awaiting {
@@ -70,6 +82,8 @@ enum Act {
     Invite { invitation: Id, invited: Id },
     /// Which passkey.
     Revoke(Id),
+    /// Which proposal.
+    Approve(Id),
 }
 
 impl Awaiting {
@@ -80,7 +94,7 @@ impl Awaiting {
 }
 
 /// What the page shows, in the words of the reader.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
     pub organisation: String,
     pub person: String,
@@ -96,7 +110,14 @@ pub struct Shown {
     /// It is of the person who confirms: their own passkey; or an invitation
     /// of themselves, which cannot be confirmed.
     pub own: bool,
-    /// Of all of it, and of the act itself.
+    /// Of a proposal: what is proposed, by whom, as the page is given it. The
+    /// act above is then the one proposed.
+    pub proposal: Option<Json>,
+    /// Why it would be refused if it were approved now; not yet filtered for
+    /// who reads it.
+    pub refused: Option<Rejection>,
+    /// Of all of it, and of the act itself; but for why it would be refused,
+    /// with which it cannot be confirmed.
     pub fingerprint: String,
 }
 
@@ -149,7 +170,10 @@ fn only<'s>(sent: &'s Sent, name: &str) -> Option<(&'s str, &'s One)> {
 /// Only what the page shows may be in the act: an invitation, new, of one
 /// person, from now; or one passkey. Whatever more it says is refused, not
 /// passed over.
-fn understood(sent: &Sent, new: Id) -> Option<Act> {
+fn understood(sent: &mut Sent, new: Id) -> Option<Act> {
+    if matches!(&sent.content, Content::Call(call) if call.kind == APPROVE) {
+        return approving::understood(sent).map(Act::Approve);
+    }
     if let Some((INVITE, one)) = only(sent, "invitation") {
         let plain = one.id.is_none() && one.given.len() == 1;
         return match one.given.get("person") {
@@ -167,7 +191,7 @@ fn understood(sent: &Sent, new: Id) -> Option<Act> {
     id.map(Act::Revoke)
 }
 
-fn words(card: &CardWords) -> (Words, Words) {
+pub(crate) fn words(card: &CardWords) -> (Words, Words) {
     let pick = |by: &std::collections::BTreeMap<String, String>| {
         let of = |(language, text): (&String, &String)| Words {
             text: text.clone(),
@@ -197,7 +221,7 @@ impl People {
     /// who asked.
     pub fn link(&mut self, mut sent: Sent, now: i64) -> Result<String, Refused> {
         let own = || identifier().map_err(fault("identity: an identifier"));
-        let is = understood(&sent, own()?).ok_or(Refused::NotReadable)?;
+        let is = understood(&mut sent, own()?).ok_or(Refused::NotReadable)?;
         if sent.reason.as_ref().is_some_and(|r| r.len() > REASON) {
             return Err(Refused::TooLong(REASON));
         }
@@ -239,6 +263,7 @@ impl People {
         let login = match act {
             Act::Invite { invited, .. } => self.logins.login_of(KERNEL, invited.as_str()),
             Act::Revoke(passkey) => self.logins.holder(passkey.as_str()),
+            Act::Approve(_) => Ok(None),
         };
         login.map_err(fault(LOGINS))
     }
@@ -255,6 +280,9 @@ impl People {
         let about = self.awaits(person, act, now)?.act.clone();
         if let Some(login) = self.about(&about)? {
             let _ = self.settle(with, Some(&login));
+        }
+        if let Act::Approve(proposal) = &about {
+            return self.proposed(with, (person, act), proposal, now);
         }
         let of = self.awaits(person, act, now)?;
         let reading = door_6::Asked {
@@ -295,6 +323,7 @@ impl People {
                 let read = read(REVOKE, &parts, &[(&holder, CAN_LOG_IN)])?;
                 (read, holder, held(&login)?)
             }
+            Act::Approve(_) => return Err(Refused::NotThere),
         };
         let (mut made, mut last, mut revokes) = (None, false, ends.len());
         if let Act::Revoke(passkey) = &of.act {
@@ -322,9 +351,56 @@ impl People {
             made,
             last,
             own: about == *person,
+            proposal: None,
+            refused: None,
             fingerprint: String::new(),
         };
         shown.fingerprint = printed(act, of, &shown, &ends);
+        Ok(shown)
+    }
+
+    /// What the page shows of a proposal. One that is another's to approve,
+    /// approved already, or none, is not there: which, is never said.
+    fn proposed(
+        &self,
+        with: &mut With<'_>,
+        (person, act): (&Id, &str),
+        proposal: &Id,
+        now: i64,
+    ) -> Result<Shown, Refused> {
+        let of = self.awaits(person, act, now)?;
+        let (kernel, graph) = (&*with.kernel, with.graph);
+        let waits = door_3::proposal(kernel, graph, with.sets, with.clock, (proposal, person));
+        let waits = waits.map_err(fault("identity: a proposal, checked"))?;
+        let waits = waits.ok_or(Refused::NotThere)?;
+        let reading = door_6::Asked {
+            reader: person,
+            now: Some(now),
+            t: None,
+            r: None,
+        };
+        let from = (with.sets, with.clock);
+        let which = (&waits.action, proposal);
+        let read = door_6::proposal((kernel, graph), from, with.releases, &reading, which);
+        let read = read.map_err(fault("identity: what is proposed"))?;
+        let read = read.ok_or(Refused::Closed)?;
+        let (label, definition) = words(&read.act);
+        let mut shown = Shown {
+            organisation: name(&read.organisation),
+            person: name(&read.person),
+            act: label,
+            definition,
+            parts: Vec::new(),
+            reason: of.sent.reason.clone(),
+            revokes: 0,
+            made: None,
+            last: false,
+            own: false,
+            proposal: Some(approving::written(&read)),
+            refused: waits.refused,
+            fingerprint: String::new(),
+        };
+        shown.fingerprint = printed(act, of, &shown, &[]);
         Ok(shown)
     }
 
@@ -398,13 +474,21 @@ impl People {
             return Err(Refused::Changed);
         }
         let of = self.awaits(person, &act, now)?;
-        let (sent, what) = (of.sent.clone(), of.act.clone());
+        let (mut sent, what) = (of.sent.clone(), of.act.clone());
         let done = match what {
             Act::Invite {
                 invitation,
                 invited,
             } => self.invite(with, sent, (&invitation, &invited), now)?,
             Act::Revoke(passkey) => self.revoke(with, &sent, &passkey)?,
+            Act::Approve(_) => {
+                approving::confirmed(&mut sent, &shown);
+                Done {
+                    answer: submitted(with, sent),
+                    invitation: None,
+                    partly: false,
+                }
+            }
         };
         if matches!(
             done.answer,
@@ -487,9 +571,10 @@ impl People {
 }
 
 impl Shown {
-    /// Whether it can be confirmed: nobody invites themselves again.
+    /// Whether it can be confirmed: nobody invites themselves again, and
+    /// nothing is approved that would be refused.
     fn open(&self) -> bool {
-        !self.own || self.made.is_some()
+        self.refused.is_none() && (!self.own || self.made.is_some())
     }
 }
 
@@ -498,6 +583,7 @@ fn printed(act: &str, of: &Awaiting, shown: &Shown, ends: &[Held]) -> String {
     let (kind, what) = match &of.act {
         Act::Invite { invitation, .. } => (INVITE, invitation),
         Act::Revoke(passkey) => (REVOKE, passkey),
+        Act::Approve(proposal) => (APPROVE, proposal),
     };
     let mut all = vec![
         act,
@@ -514,5 +600,7 @@ fn printed(act: &str, of: &Awaiting, shown: &Shown, ends: &[Held]) -> String {
         all.extend([&p.label.text, &p.concept.text, &p.name, p.id.as_str()]);
     }
     all.extend(ends.iter().map(|h| h.handle.as_str()));
-    fingerprint(&Json::List(all.into_iter().map(text).collect()))
+    let mut all: Vec<Json> = all.into_iter().map(text).collect();
+    all.extend(shown.proposal.clone());
+    fingerprint(&Json::List(all))
 }

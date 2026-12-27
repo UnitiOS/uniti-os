@@ -99,8 +99,9 @@ fn words(of: &Words) -> Json {
     object(parts)
 }
 
-/// What the confirmation page shows.
-pub fn shown(of: &Shown) -> (u16, Json) {
+/// What the confirmation page shows. `refused`: the answer it would have now,
+/// as the write gate and then the read gate gave it.
+pub fn shown(of: &Shown, refused: Option<Json>) -> (u16, Json) {
     let part = |p: &Stands| {
         object(vec![
             ("label", words(&p.label)),
@@ -128,12 +129,15 @@ pub fn shown(of: &Shown) -> (u16, Json) {
         ));
     }
     parts.extend(of.reason.as_deref().map(|r| ("reason", text(r))));
+    parts.extend(of.proposal.clone().map(|p| ("proposal", p)));
+    parts.extend(refused.map(|r| ("refused", r)));
     (200, object(parts))
 }
 
 /// The answer to an act confirmed, with the secret of the invitation it made,
-/// told this once; or that one is recorded, and opens nothing.
-pub fn done((status, mut body): (u16, Json), of: &Done) -> (u16, Json) {
+/// told this once; or that one is recorded, and opens nothing. `carried`: the
+/// answer to the action an approval approved, which is one of its own.
+pub fn done((status, mut body): (u16, Json), of: &Done, carried: Option<Json>) -> (u16, Json) {
     if let Json::Object(parts) = &mut body {
         let secret = of.invitation.as_deref();
         parts.extend(secret.map(|s| ("invitation".to_owned(), text(s))));
@@ -141,6 +145,7 @@ pub fn done((status, mut body): (u16, Json), of: &Done) -> (u16, Json) {
             .partly
             .then_some(("partly".to_owned(), Json::YesNo(true)));
         parts.extend(partly);
+        parts.extend(carried.map(|c| ("carried_out".to_owned(), c)));
     }
     (status, body)
 }

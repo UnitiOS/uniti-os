@@ -15,10 +15,17 @@
       <section id="act" hidden>
         <h1 id="what" tabindex="-1"></h1>
         <p id="means"></p>
+        <p id="from-whom" hidden></p>
+        <div id="touches" hidden></div>
         <dl id="parts"></dl>
         <p id="ends"></p>
+        <div id="now-refused" hidden>
+          <h2>It would be refused now</h2>
+          <div id="now-reasons"></div>
+          <p>So there is nothing to approve now. It still waits; ask for a new one where this one no longer fits.</p>
+        </div>
         <a href="/passkeys" id="add-one" hidden>Your passkeys</a>
-        <p class="soft">Nothing is done until you confirm. If you did not ask for this, close this page.</p>
+        <p class="soft" id="until">Nothing is done until you confirm. If you did not ask for this, close this page.</p>
         <button type="button" id="confirm">Confirm with your passkey</button>
         <a href="/" id="leave">Do not confirm</a>
       </section>

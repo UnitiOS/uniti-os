@@ -710,11 +710,16 @@ impl Kernel {
     /// **Door 1, what an action proposes** (F-61), with its values and words;
     /// `None` where it proposes nothing, or is not recorded.
     pub fn proposed(&self, action: &Id) -> Result<Option<Proposed>, Error> {
+        Ok(self.action(action)?.and_then(|a| a.proposed).map(|p| *p))
+    }
+
+    /// **Door 12, one action by its identifier**, whole, with what it
+    /// proposes; `None` where it is not recorded.
+    pub fn action(&self, action: &Id) -> Result<Option<Action>, Error> {
         self.ready()?;
         let at = self.index.position(action).map_err(Error::Index)?;
         let Some(at) = at else { return Ok(None) };
-        let found = self.changes(at, 1)?.pop();
-        Ok(found.and_then(|(_, a)| a.proposed).map(|p| *p))
+        Ok(self.changes(at, 1)?.pop().map(|(_, a)| a))
     }
 
     /// Reads every action from the first, with its values and words, the

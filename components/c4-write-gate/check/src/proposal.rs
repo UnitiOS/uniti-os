@@ -17,7 +17,7 @@
 
 use std::collections::BTreeMap;
 
-use kernel::{Action, AsOf, Fact, FactKind, Holding, Id, Time, Value, door_1, door_2};
+use kernel::{Action, AsOf, Fact, FactKind, Holding, Id, Time, Value, door_1, door_2, door_10};
 use model_store::door_8;
 
 use crate::agents::{PROPOSE, Standing, created, reference, still_there};
@@ -31,6 +31,8 @@ use crate::state::{Frame, TYPE};
 
 const APPROVER: &str = "uniti-base/approvals/approver";
 const APPROVES: &str = "uniti-base/approvals/approves";
+/// That a proposal is carried out only once its approval is there.
+const OWN_ACTS: &str = "uniti-base/approvals/own_acts_only_proposal";
 const CARRIED_OUT: &str = "uniti-base/approvals/carried_out";
 
 /// The proposing action, `action`, checked; and the one it proposes, kept in
@@ -207,7 +209,7 @@ pub(crate) fn approved(
 /// Stage 6, the proof of approval (D-94, point 4): the approval is there, of this
 /// proposal, recorded by the approver it names, by the act that only the
 /// system's own page submits.
-fn proved(frame: &Frame<'_>, action: &Action) -> Checked<Option<Reason>> {
+pub(crate) fn proved(frame: &Frame<'_>, action: &Action) -> Checked<Option<Reason>> {
     let carried = |f: &&Fact| f.property == CARRIED_OUT;
     let proposal = action.facts.iter().find(carried).map(|f| &f.entity);
     let approval = action.approval.as_deref().and_then(Id::parse);
@@ -275,11 +277,47 @@ fn still_fits(frame: &Frame<'_>, facts: &[Fact], since: &Since) -> Checked<()> {
     }
 }
 
-/// An approved action, checked through every stage again.
+/// What waits for this person's yes: `None` where the proposal is of no one
+/// or of another, or is approved already.
+pub(crate) fn waits(frame: &Frame<'_>, proposal: &Id, person: &Id) -> Checked<Option<Id>> {
+    let held = frame.holds(proposal, APPROVER, &frame.recorded, None)?;
+    let theirs = held.into_iter().find(|h| {
+        let approver = h.fact.value.as_ref().and_then(reference);
+        approver.as_ref() == Some(person)
+    });
+    let approvals = door_10::referring(
+        frame.kernel,
+        std::slice::from_ref(proposal),
+        &frame.recorded,
+        frame.known(None),
+        Some(&[APPROVES.to_owned()]),
+        None,
+    )?;
+    let approved = approvals.iter().any(|of| !of.is_empty());
+    Ok(theirs.filter(|_| !approved).map(|h| h.action.id))
+}
+
+/// An action as it would be recorded now, before its approval is: the task
+/// stands for the approval there is not yet (F-65). What the gate states of
+/// it, that it is carried out, stays: with it every rule is asked at this
+/// moment too, as it will be when it is recorded.
+pub(crate) fn before_approval(action: &mut Action) {
+    action.approval = action.task.as_ref().map(|t| t.as_str().to_owned());
+}
+
+/// Whether a reason says only that the approval is not there yet.
+pub(crate) fn awaits_approval(reason: &Reason, proposal: &Id) -> bool {
+    let own = matches!(&reason.by, Source::Constraint { address, .. } if address == OWN_ACTS);
+    own && reason.entity.as_ref() == Some(proposal)
+}
+
+/// An approved action, checked through every stage again. `proof`: what is
+/// missing of the proof of approval.
 pub(crate) fn check_again(
     frame: &Frame<'_>,
     action: &mut Action,
     since: &Since,
+    proof: Option<Reason>,
     warnings: &mut Vec<Warning>,
 ) -> Checked<()> {
     let kind = action.kind.clone().unwrap_or_default();
@@ -309,7 +347,6 @@ pub(crate) fn check_again(
     let touches = |f: &Fact| (f.entity.clone(), f.property.clone());
     may_change(frame, action, &own.iter().map(touches).collect::<Vec<_>>())?;
     still_fits(frame, &own, since)?;
-    let proof = proved(frame, action)?;
     let new = created(&action.facts);
     rest(frame, action, &By::Doors, &new, proof, warnings)
 }

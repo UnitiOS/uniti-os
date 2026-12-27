@@ -10,6 +10,7 @@ judges = "none"
 # The content addresses it relies on (D-84).
 addresses = [
     "uniti-base/system/Passkey",
+    "uniti-base/system/allow_client",
     "uniti-base/system/can_log_in",
     "uniti-base/system/holder",
     "uniti-base/system/invite",
@@ -62,7 +63,7 @@ doors = []
 
 [[uses]]
 component = "c4-write-gate"
-doors = [1]
+doors = [1, 3]
 
 [[uses]]
 component = "c5-reactions-and-clock"

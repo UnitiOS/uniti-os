@@ -189,7 +189,7 @@ pub mod door_3 {
 pub mod door_4 {
     pub use evaluator_formula::{Answer, Ask};
 
-    use kernel::{AsOf, Id, Kernel, Time};
+    use kernel::{Action, AsOf, Id, Kernel, Time};
     use model_store::ModelStore;
     use model_store::door_1::SetFingerprint;
     use model_store::door_14::plans;
@@ -227,7 +227,22 @@ pub mod door_4 {
         asker: (Option<&Id>, Option<&Time>),
     ) -> Result<Asking<'a>, Error> {
         let plans = plans(graph, set)?;
-        let asking = evaluator_formula::Asking::new(kernel, plans, r, asker)?;
+        let asking = evaluator_formula::Asking::new(kernel, plans, (r, None), asker)?;
+        Ok(Asking(asking))
+    }
+
+    /// The same, **as if an action were recorded after the last one**: for
+    /// the read gate, which judges what is proposed as what it would be
+    /// (F-11, form A, point 4; F-65). `r`: the place the action would have.
+    pub fn begin_after<'a>(
+        kernel: &'a Kernel,
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        (r, action): (AsOf, &'a Action),
+        asker: (Option<&Id>, Option<&Time>),
+    ) -> Result<Asking<'a>, Error> {
+        let plans = plans(graph, set)?;
+        let asking = evaluator_formula::Asking::new(kernel, plans, (r, Some(action)), asker)?;
         Ok(Asking(asking))
     }
 

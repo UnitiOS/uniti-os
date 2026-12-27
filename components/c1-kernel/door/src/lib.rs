@@ -361,6 +361,55 @@ pub mod door_11 {
     }
 }
 
+/// **Door 12 — actions by actor or kind**, as far as slice 4 of stage 1: one
+/// action that proposes, by its identifier (F-65), for the read gate (C12),
+/// which shows it to the one who approves it. *Not yet:* the lists of actions
+/// by their actor and kind.
+pub mod door_12 {
+    use crate::{Action, Error, Holding, Id, Kernel};
+
+    /// An action that proposes, whole, with what it proposes, of which **no
+    /// fact holds**.
+    pub struct Proposing {
+        pub action: Action,
+        /// Of each fact proposed, in their order, the recorded fact it ends,
+        /// replaces, or repairs, if it does.
+        pub touched: Vec<Option<Holding>>,
+        /// The entities it speaks of that nothing recorded is a fact of: it
+        /// would make them.
+        pub made: Vec<Id>,
+    }
+
+    /// `None` where there is no such action, or it proposes nothing.
+    pub fn proposing(kernel: &Kernel, action: &Id) -> Result<Option<Proposing>, Error> {
+        let Some(action) = kernel.0.action(action)? else {
+            return Ok(None);
+        };
+        let Some(proposed) = &action.proposed else {
+            return Ok(None);
+        };
+        let targets = proposed.facts.iter().map(|f| f.target.clone());
+        let (mut touched, mut made) = (Vec::new(), Vec::new());
+        for f in &proposed.facts {
+            if !kernel.0.is_entity(&f.entity)? && !made.contains(&f.entity) {
+                made.push(f.entity.clone());
+            }
+        }
+        for target in targets {
+            let found = match target {
+                Some(id) => kernel.0.facts(&[id])?.pop().flatten(),
+                None => None,
+            };
+            touched.push(found);
+        }
+        Ok(Some(Proposing {
+            action,
+            touched,
+            made,
+        }))
+    }
+}
+
 /// **Door 13 — the kernel's state**, from memory: its kind, whether
 /// writing is open, its default time zone, its last position (D-364).
 pub mod door_13 {

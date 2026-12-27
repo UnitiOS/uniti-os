@@ -4,8 +4,9 @@
  *  it shows is only ever text. */
 
 import { copy, device, limited, NO_ANSWER, old, part, press, tell, type Told, when } from "./passkey";
+import { type Proposal, say, time, touches, type Words } from "./proposal";
 
-type Words = { text: string; language?: string };
+type Reasons = { name: string; message?: Words }[];
 
 type Shown = Told & {
   organisation?: string;
@@ -20,18 +21,32 @@ type Shown = Told & {
   own?: boolean;
   reason?: string;
   shown?: string;
+  /** What an agent proposes: the act is then the one proposed. */
+  proposal?: Proposal;
+  /** The answer it would have now, where it would be refused. */
+  refused?: { reasons?: Reasons };
 };
 
-type Done = Told & { invitation?: string; partly?: boolean; reasons?: { name: string; message?: Words }[] };
+type Done = Told & {
+  invitation?: string;
+  partly?: boolean;
+  reasons?: Reasons;
+  /** Of an approval: what became of the action approved. */
+  carried_out?: Told & { reasons?: Reasons };
+};
 
 const act = new URLSearchParams(location.hash.slice(1)).get("act") ?? "";
 let seen: Shown = {};
 
-/** Words, marked with their language where it is not the page's. */
-function say(at: HTMLElement, of: Words | undefined): void {
-  at.textContent = of?.text ?? "";
-  if (of?.language) at.lang = of.language;
-  else at.removeAttribute("lang");
+/** Why a rule refused it, a paragraph each. */
+function because(reasons: Reasons | undefined, at: string): void {
+  part(at).replaceChildren(
+    ...(reasons ?? []).map((r) => {
+      const p = document.createElement("p");
+      say(p, r.message ?? { text: `Refused by the rule ${r.name}.` });
+      return p;
+    }),
+  );
 }
 
 /** `id`: which one it is, since two may have one name. */
@@ -58,7 +73,7 @@ function why(told: Told): string {
     case "not_recognised":
       return "This is not a passkey of the person logged in here. Nothing was done.";
     case "closed":
-      return "There is nothing to confirm here: it was confirmed already, is too old, was asked for by someone else, or is about a passkey that is revoked. If you confirmed an invitation and have no link of it, invite the person again.";
+      return "There is nothing to confirm here: it was confirmed already, is too old, was asked for by someone else, waits for someone else to approve, or is about a passkey that is revoked. If you confirmed an invitation and have no link of it, invite the person again.";
     case "confirmation_closed":
       return "A part of this is closed to you, so you cannot confirm it. Nothing was done.";
     case "recording_unknown":
@@ -92,6 +107,11 @@ function nothing(told: Told): void {
 
 /** What ends with the act, said before it is confirmed. */
 function ending(of: Shown): string {
+  if (of.proposal) {
+    if (of.refused) return "";
+    const who = of.proposal.agent.name ?? "the one who proposes it";
+    return `When you confirm, it is checked once more and recorded at once, exactly as it stands here: done by ${who}, approved by you.`;
+  }
   const whom = of.parts?.[0]?.name ?? "this person";
   if (of.passkey) {
     if (of.own) {
@@ -129,7 +149,19 @@ async function show(): Promise<{ open: boolean; words?: string }> {
   part("parts").replaceChildren();
   for (const p of told.parts ?? []) row(p.label, p.name, p.concept, p.id);
   if (told.passkey) row({ text: "Passkey" }, `Made ${when(told.passkey.made)}`);
-  if (told.reason) row({ text: "Reason" }, told.reason);
+  const of = told.proposal;
+  part("touches").hidden = part("from-whom").hidden = of === undefined;
+  if (of) {
+    const who = of.agent.name ?? of.agent.concept.text;
+    say(part("what"), { ...told.act, text: `Approve: ${told.act?.text ?? ""}` });
+    part("from-whom").textContent = `${who} proposes this to you. Nothing of it is recorded yet.`;
+    part("touches").replaceChildren(...touches(of));
+    row({ text: "Proposed by" }, who, of.agent.concept, of.agent.id);
+    row({ text: "Proposed on" }, time(of.proposed));
+    if (of.name) row({ text: `${who} calls it` }, of.name);
+    if (of.reason) row({ text: `The reason ${who} gives` }, of.reason);
+  }
+  if (told.reason) row({ text: of ? "Your reason" : "Reason" }, told.reason);
   row({ text: "Confirmed by" }, `${told.person ?? ""}, who is logged in here`);
   document.title = `Confirm: ${told.act?.text ?? ""} — Uniti OS`;
   // Nobody invites themselves again: who confirms has a passkey.
@@ -139,6 +171,14 @@ async function show(): Promise<{ open: boolean; words?: string }> {
     return { open: false, words: "You log in here already. To make another passkey, add it with the one you have." };
   }
   part("ends").textContent = ending(told);
+  const refused = told.refused !== undefined;
+  part("now-refused").hidden = !refused;
+  part("until").hidden = refused;
+  if (refused) {
+    because(told.refused?.reasons, "now-reasons");
+    cannot();
+    return { open: false };
+  }
   return { open: true };
 }
 
@@ -161,7 +201,8 @@ async function confirm(): Promise<string | undefined> {
     return now.open ? why(told) : now.words;
   }
   if (told.outcome === "recorded" || told.outcome === "first_result") {
-    finish(told);
+    if (seen.proposal) approved(told);
+    else finish(told);
     return undefined;
   }
   if (told.outcome === "rejected") {
@@ -177,13 +218,13 @@ function refused(told: Done): void {
   part("act").hidden = true;
   part("refused").hidden = false;
   part("is-refused").textContent = `Not done: ${seen.act?.text ?? ""}`;
-  for (const r of told.reasons ?? []) {
-    const p = document.createElement("p");
-    say(p, r.message ?? { text: `Refused by the rule ${r.name}.` });
-    part("reasons").append(p);
-  }
+  because(told.reasons, "reasons");
   let still = "Nothing was changed.";
-  if (told.partly) {
+  if (seen.proposal && told.outcome !== "rejected") {
+    // The approval is recorded, and used; the action it approved is not.
+    because(told.carried_out?.reasons, "reasons");
+    still = `Your approval is recorded, but what it approved was refused, and nothing else was changed. ${seen.proposal.agent.name ?? "The one who proposed it"} may propose it anew.`;
+  } else if (told.partly) {
     still = "The invitation is recorded, but it has no link, and nobody can use it: the passkeys this person has could not be revoked.";
   } else if (seen.passkey) {
     still = "The passkey still works, and nobody was logged out.";
@@ -195,11 +236,22 @@ function refused(told: Done): void {
   part("is-refused").focus();
 }
 
-function finish(told: Done): void {
+/** What became of the action approved, which is one of its own. */
+function approved(told: Done): void {
+  if (told.carried_out?.outcome === "rejected") return refused(told);
+  const known = told.carried_out?.outcome === "recorded";
+  const who = seen.proposal?.agent.name ?? "the one who proposed it";
+  part("after").textContent = known
+    ? `It is recorded: done by ${who}, approved by you.`
+    : "Your approval is recorded. Whether what it approved is recorded too is not known here: look at it in the system before it is proposed anew.";
+  finish(told, known ? "Done" : "Approved");
+}
+
+function finish(told: Done, word = "Done"): void {
   part("act").hidden = true;
   part("done").hidden = false;
-  part("is-done").textContent = `Done: ${seen.act?.text ?? ""}`;
-  document.title = `Done: ${seen.act?.text ?? ""} — Uniti OS`;
+  part("is-done").textContent = `${word}: ${seen.act?.text ?? ""}`;
+  document.title = `${word}: ${seen.act?.text ?? ""} — Uniti OS`;
   if (seen.passkey) {
     part("after").textContent = seen.own ? "The passkey is revoked. You are logged out everywhere." : "The passkey is revoked, and its holder is logged out everywhere.";
   }

@@ -26,10 +26,10 @@ From [its doors](../../../specification/spec/3-components/c12-read-gate.md#its-d
 | 1 | **Release a reading** | **1** — the floor, the record of releases (D-350); *D-355:* reading one entity, a list of a concept, what refers to an entity, the schema per reader, and the model through the meta view for the navigation; rules judged over recorded values, layer 1 only; search only for picking a reference, by the searchable text properties (D-198), through the kernel's door 11 (D-364); the time of reading taken from its caller, presentation's one instant per page (D-368); **2** — read rules in full, both layers (D-322); free questions, named readings, layer 2, and `closed_while_computing` (D-355); search in full, **7** (D-355); the readings of actions through the kernel's door 12, **3** (D-364); the reasons of a closed answer on an example kernel — with the runs of `sees` (D-355); for `shows` and the preview of a view's example, **5** (D-365); the other kinds of reading in the stage of their capability ([§6 Stages](../2-stages.md#stages), D-354) |
 | 2 | **The schema of the doors per reader** | **1** — the API and MCP generated, an agent reading through MCP (D-322) |
 | 3 | **Release a file** | **1** (D-354) |
-| 4 | **Filter an answer to a writer, or a rejection record** | **1** — the answer to a writer, with the write gate's stages (D-322); the door "rejections", **3** (D-354); "would be rejected now" for presentation, **3** (D-368), and for identity's confirmation page, **3** (D-375) |
+| 4 | **Filter an answer to a writer, or a rejection record** | **1** — the answer to a writer, with the write gate's stages (D-322); the door "rejections", **3** (D-354); "would be rejected now" for presentation, **3** (D-368), and for identity's confirmation page, **1** (D-375, F-65) |
 |  | ***To the components inside*** |  |
 | 5 | **The impact report** | **5** — installing with its reports (D-322) |
-| 6 | **The confirmation page** | **1** — one act (D-341); **3** — a list (D-280) |
+| 6 | **The confirmation page** | **1** — one act (D-341), and one proposal, whole (F-65); **3** — a list (D-280) |
 | 7 | **The handover list** | **3** — ending a login (D-343); it grows with the stages |
 | 8 | **A passkey's name** | **1** — passkeys (D-343) |
 | 9 | **Is this entity there for this agent** | **3** — agents and workflows at the gate (D-322); *F-62:* **1** for an agent in a chat with no workflow, to whom an entity is there where it is there for its person |

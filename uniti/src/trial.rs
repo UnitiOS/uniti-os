@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use doors_in::start::Again;
 use doors_in::{Opened, Shell};
 use identity::{Pages, With, door_13};
-use kernel::Kernel;
+use kernel::{Id, Kernel, Value};
 
 /// Where a trial listens unless `UNITI_LISTEN` says otherwise.
 const DEFAULT_LISTEN: &str = "127.0.0.1:8081";
@@ -108,6 +108,58 @@ fn catch_up(opened: &mut Opened<'_>) {
     }
 }
 
+/// An agent proposes three things to the founder (B-32), at a later second
+/// than the founding.
+fn example(opened: &mut Opened<'_>, founder: (&Id, i64)) -> Result<(), String> {
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let text = |of: &str| Value::Text {
+        text: of.to_owned(),
+        lang: None,
+    };
+    let seats = Value::Number {
+        number: "8".into(),
+        unit: None,
+    };
+    let all = vec![
+        door_13::Proposed {
+            kind: "demo/boat-hire/record_boat",
+            entity: "boat",
+            founder: false,
+            given: vec![
+                ("name", text("Elang Laut")),
+                ("berth", text("Dermaga 3")),
+                ("seats", seats),
+            ],
+            reason: "You asked me to put the new boat on the list.",
+        },
+        door_13::Proposed {
+            kind: "uniti-base/system/record_person",
+            entity: "person",
+            founder: false,
+            given: vec![
+                ("name", text("Budi Santoso")),
+                ("email", text("budi@nusantara.example")),
+            ],
+            reason: "You told me that Budi begins next week.",
+        },
+        door_13::Proposed {
+            kind: "uniti-base/system/change_person",
+            entity: "person",
+            founder: true,
+            given: vec![("name", text("Sari Wulandari Putri"))],
+            reason: "Your name is written this way on the letter you showed me.",
+        },
+    ];
+    let mut with = With {
+        kernel: &mut opened.kernel,
+        graph: opened.graph,
+        sets: &opened.sets,
+        clock: &opened.clock,
+        releases: &mut opened.releases,
+    };
+    door_13::example(&mut with, founder, all).map(drop)
+}
+
 /// All of it on a thread with the room the deepest answer takes (F-39).
 pub fn with_room(build: &'static str, given: &[String]) -> Result<(), String> {
     let ran = evaluator::start::with_room(|| run(build, given));
@@ -179,11 +231,11 @@ fn run(build: &'static str, given: &[String]) -> Result<(), String> {
     let sets = module_lifecycle::start::sets(graph);
     let clock = reactions_and_clock::start::clock();
     let mut people = identity::start::open(folder, &address, pages.clone())?;
-    let (kernel, link) = if again {
+    let (kernel, founder_is, link) = if again {
         let kernel = kernel::start::open(&at).map_err(|e| e.to_string())?;
         let again = door_13::invite_again(&mut people).map_err(|e| format!("{e:?}"))?;
         let link = again.map_or(format!("{address}/"), |i| founder(&address, &i));
-        (kernel, link)
+        (kernel, None, link)
     } else {
         let all: Vec<&str> = documents.iter().map(String::as_str).collect();
         module_lifecycle::start::bring_in(graph, &all).map_err(|e| e.to_string())?;
@@ -192,7 +244,7 @@ fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         let founded = door_13::trial(&mut people, &at, with, &of, APPLICATION);
         let founded = founded.map_err(|e| e.to_string())?;
         let link = founder(&address, &founded.invitation);
-        (founded.kernel, link)
+        (founded.kernel, Some((founded.founder, founded.at)), link)
     };
     let releases = read_gate::start::releases(&kernel).map_err(|e| e.to_string())?;
     let mut opened = Opened {
@@ -204,6 +256,11 @@ fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         people,
     };
     catch_up(&mut opened);
+    if let Some((founder, at)) = founder_is
+        && let Err(why) = example(&mut opened, (&founder, at))
+    {
+        eprintln!("uniti: no agent proposes anything in this trial: {why}");
+    }
 
     eprintln!("uniti: build {build}, a trial in {}", folder.display());
     if link.contains('#') {

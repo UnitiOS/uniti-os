@@ -33,7 +33,7 @@ From [its doors](../../../specification/spec/3-components/c1-kernel/04-doors.md#
 | 9 | **Managing kernels** | **1** — the birth of a main kernel and of an example kernel, the registers (D-350, D-364); test kernels, **5** (D-364); scenario kernels, **6**; export, relocation, destruction, **8** |
 | 10 | **Who refers to this entity** | **1** |
 | 11 | **Search by written values** | **1** — for picking a reference (D-355, D-364) |
-| 12 | **Actions by actor or kind** | **3** (D-364) |
+| 12 | **Actions by actor or kind** | **1** — one action that proposes, by its identifier (F-65); **3** — the lists (D-364) |
 | 13 | **The kernel's state** | **1** (D-364) |
 
 

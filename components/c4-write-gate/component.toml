@@ -13,6 +13,7 @@ addresses = [
     "uniti-base/approvals/approver",
     "uniti-base/approvals/approves",
     "uniti-base/approvals/carried_out",
+    "uniti-base/approvals/own_acts_only_proposal",
     "uniti-base/approvals/propose",
     "uniti-base/permissions/found",
     "uniti-base/permissions/may_add_facts_directly",
@@ -45,6 +46,10 @@ name = "Submit"
 [[offers]]
 door = 2
 name = "The result by request key"
+
+[[offers]]
+door = 3
+name = "Check only"
 
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]

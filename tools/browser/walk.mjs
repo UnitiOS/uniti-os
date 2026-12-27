@@ -171,6 +171,50 @@ async function walk() {
   await rent("2027-01-20", "2027-01-21");
   await see("This boat is under repair.");
 
+  // An agent proposes (B-32) ----------------------------------------------------
+  const PROPOSALS = "/#model=uniti-base/approvals/Proposal";
+  /** The page on which the proposal that says these words is approved. */
+  const approving = async (words) => {
+    await go(PROPOSALS);
+    await there("tbody a");
+    const all = await js(`[...document.querySelectorAll("tbody a")].map((a) => a.getAttribute("href")).filter((a) => a.includes("approvals/Proposal"))`);
+    for (const link of new Set(all)) {
+      await go(`/${link}`);
+      await press("Approve");
+      const form = await see("Go on, to confirm");
+      so(!form.includes("fingerprint"), "it asks for what the page states itself");
+      await submit();
+      const shown = await until(async () => {
+        const text = await page.text();
+        return /Nothing is done until you confirm|Nothing to confirm|It would be refused now/.test(text) && text;
+      }, async () => `no confirmation page: ${await page.text()}`);
+      if (shown.includes(words)) return shown;
+    }
+    throw new Error(`nothing waits that says ${words}, of ${all.length}`);
+  };
+  step("what an agent proposes is read whole, approved with a passkey, and recorded");
+  const boat = await approving("Elang Laut");
+  for (const words of ["Approve: Record a boat", "Claude proposes this to you", "Dermaga 3", "You asked me to put the new boat"]) so(boat.includes(words), `${words}: ${boat}`);
+  await page.phone(true);
+  await fits();
+  await page.phone(false);
+  await press("Confirm with your passkey");
+  await see("Done: Record a boat");
+  await see("done by Claude, approved by you");
+  await go("/#model=demo/boat-hire/Boat");
+  await see("Elang Laut");
+
+  step("overtaken by a change of one's own, it says that it would be refused, and offers nothing to confirm");
+  so((await approving("Sari Wulandari Putri")).includes("In place of Sari Wulandari"), "what stands there now is not said");
+  const hers = await js(`[...document.querySelectorAll("#touches .which")][0].textContent`);
+  await go(`/#model=uniti-base/system/change_person&on=${hers}`);
+  await type(`[name="person.name"]`, "Sari Wulandari S");
+  await submit();
+  await see("Recorded.");
+  const late = await approving("Sari Wulandari Putri");
+  so(late.includes("It would be refused now") && !late.includes("Confirm with your passkey"), late);
+  await go(PEOPLE);
+
   // One's own passkeys ------------------------------------------------------
   step("a second passkey: one proves who one is first, and the same place is refused in words");
   await press("Your passkeys");
