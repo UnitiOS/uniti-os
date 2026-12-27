@@ -472,6 +472,7 @@ fn inviting(actor: &Id, invited: &Id) -> Sent {
     };
     Sent {
         actor: actor.clone(),
+        task: None,
         approver: None,
         source: "test".to_owned(),
         request_key: None,

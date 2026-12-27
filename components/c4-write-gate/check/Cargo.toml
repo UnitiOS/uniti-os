@@ -13,5 +13,6 @@ workspace = true
 evaluator = { path = "../../c3-evaluator/door" }
 kernel = { path = "../../c1-kernel/door" }
 model-store = { path = "../../c2-model-store/door" }
+read-gate = { path = "../../c12-read-gate/door" }
 reactions-and-clock = { path = "../../c5-reactions-and-clock/door" }
 shared = { path = "../../../shared" }

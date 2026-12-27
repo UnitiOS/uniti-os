@@ -37,6 +37,7 @@ fn person(actor: &Id, name: &str, key: &str) -> Sent {
     };
     Sent {
         actor: actor.clone(),
+        task: None,
         approver: None,
         source: "test".into(),
         request_key: Some(key.into()),

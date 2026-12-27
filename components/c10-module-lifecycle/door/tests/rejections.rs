@@ -134,6 +134,7 @@ fn a_key_with_other_content_is_refused_and_changes_nothing() {
     for actor in [&sari, &budi] {
         let sent = Sent {
             actor: actor.clone(),
+            task: None,
             approver: None,
             source: "test".into(),
             request_key: Some("k".into()),

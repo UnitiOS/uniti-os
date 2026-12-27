@@ -8,6 +8,7 @@ use kernel::{Action, AsOf, FactKind, Holding, Id, Kernel, Time, Value, door_2, d
 use model_store::door_1::SetFingerprint;
 use model_store::door_7::LinkedType;
 use model_store::{ModelStore, door_6, door_7};
+use reactions_and_clock::Clock;
 
 use crate::answer::{Checked, fault};
 
@@ -17,6 +18,7 @@ pub const TYPE: &str = "standard/type";
 pub struct Frame<'a> {
     pub kernel: &'a Kernel,
     pub graph: &'a ModelStore,
+    pub clock: &'a Clock,
     pub set: SetFingerprint,
     /// The last order number: the state before the action.
     pub last: u64,
@@ -31,6 +33,7 @@ impl<'a> Frame<'a> {
     pub fn new(
         kernel: &'a Kernel,
         graph: &'a ModelStore,
+        clock: &'a Clock,
         set: SetFingerprint,
         now: i64,
     ) -> Checked<Frame<'a>> {
@@ -46,6 +49,7 @@ impl<'a> Frame<'a> {
         Ok(Frame {
             kernel,
             graph,
+            clock,
             set,
             last: state.last,
             example: state.kind == kernel::door_9::Kind::Example,

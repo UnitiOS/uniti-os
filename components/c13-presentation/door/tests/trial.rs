@@ -113,6 +113,7 @@ impl Trial {
         };
         let sent = Sent {
             actor: self.born.founder.clone(),
+            task: None,
             approver: None,
             source: "test".into(),
             request_key: None,

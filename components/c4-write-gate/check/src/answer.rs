@@ -36,6 +36,10 @@ pub enum Code {
     NoRightRepair,
     NotConfirmed,
     BeforeItsConcept,
+    ProposalOnly,
+    ApprovalThroughAgentDoor,
+    TaskLife,
+    NotThere,
     // Stage 4.
     ReferenceBroken,
     TypeStillUsed,
@@ -46,7 +50,7 @@ pub enum Code {
 }
 
 impl Code {
-    const ALL: [Code; 11] = [
+    const ALL: [Code; 15] = [
         Code::UnknownActionKind,
         Code::ActionNotFittingKind,
         Code::FileNotUploaded,
@@ -54,6 +58,10 @@ impl Code {
         Code::NoRightRepair,
         Code::NotConfirmed,
         Code::BeforeItsConcept,
+        Code::ProposalOnly,
+        Code::ApprovalThroughAgentDoor,
+        Code::TaskLife,
+        Code::NotThere,
         Code::ReferenceBroken,
         Code::TypeStillUsed,
         Code::ApprovalMissing,
@@ -73,6 +81,10 @@ impl Code {
             Code::NoRightRepair => "no_right_repair",
             Code::NotConfirmed => "not_confirmed",
             Code::BeforeItsConcept => "before_its_concept",
+            Code::ProposalOnly => "proposal_only",
+            Code::ApprovalThroughAgentDoor => "approval_through_agent_door",
+            Code::TaskLife => "task_life",
+            Code::NotThere => "not_there",
             Code::ReferenceBroken => "reference_broken",
             Code::TypeStillUsed => "type_still_used",
             Code::ApprovalMissing => "approval_missing",
@@ -85,6 +97,8 @@ impl Code {
             Code::NoRightAddFacts
             | Code::NoRightRepair
             | Code::NotConfirmed
+            | Code::ApprovalThroughAgentDoor
+            | Code::TaskLife
             | Code::ApprovalMissing
             | Code::RedactionNotPresent => Again::PersonNeeded,
             _ => Again::AfterChange,
@@ -265,6 +279,9 @@ pub struct Recorded {
     /// The entities created, by their name in the call, in its order.
     pub new: Vec<(String, Id)>,
     pub warnings: Vec<Warning>,
+    /// Of an approval: what became of the action it approves (D-94), which
+    /// is an action of its own.
+    pub carried_out: Option<Box<Answer>>,
 }
 
 /// A fault of the system; nothing the writer did.

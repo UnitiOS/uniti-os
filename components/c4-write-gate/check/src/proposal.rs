@@ -1,0 +1,249 @@
+//! **A proposal, and what is done once it is approved** (D-21, D-94; F-11,
+//! F-61, F-62).
+//!
+//! 1. *Made:* the action proposed is turned into facts and **checked through
+//!    every stage, as if its approver had approved it now**; what would be
+//!    refused is refused at once, and nothing waits. Its facts are kept in
+//!    the proposing action, apart, and never read as true.
+//! 2. *Approved:* the approval is recorded; then the action, **exactly as it
+//!    was proposed**, is checked through every stage again, with the state of
+//!    that moment (D-93, point 5), and recorded — or refused, and the
+//!    proposal is ended (D-94, point 7). The life of its task is not asked
+//!    again (D-95, point 7).
+//!
+//! The two of approving are two actions: a program stopped between them
+//! leaves an approval with no action, which reads "failed to record", and is
+//! proposed again.
+
+use std::collections::BTreeMap;
+
+use kernel::{Action, Fact, FactKind, Id, Value, door_1};
+use model_store::door_8;
+
+use crate::agents::{PROPOSE, Standing, created, reference, still_there};
+use crate::answer::{Checked, Code, Reason, Source, Stop, Warning, fault};
+use crate::fences::{APPROVE, may_repair};
+use crate::gate::{Beside, rest, stages};
+use crate::ids::Ids;
+use crate::sent::{By, Call, Content, One, Part, Proposes, Sent};
+use crate::state::Frame;
+
+const APPROVER: &str = "uniti-base/approvals/approver";
+const APPROVES: &str = "uniti-base/approvals/approves";
+const CARRIED_OUT: &str = "uniti-base/approvals/carried_out";
+
+/// The proposing action, `action`, checked; and the one it proposes, kept in
+/// it as far as it became facts.
+pub(crate) fn propose(
+    frame: &Frame<'_>,
+    ids: &mut Ids,
+    sent: &Sent,
+    (proposes, standing): (&Proposes, &Standing),
+    action: &mut Action,
+    (warnings, new): Beside<'_>,
+) -> Checked<()> {
+    let one = |id: Option<&Id>, given| One {
+        id: id.cloned(),
+        given,
+        ..One::default()
+    };
+    let approver = Part::Value(Value::Reference(standing.person.clone()));
+    let approver = BTreeMap::from([("approver".to_owned(), approver)]);
+    let call = Call {
+        kind: PROPOSE.to_owned(),
+        valid: None,
+        entities: BTreeMap::from([
+            ("proposal".to_owned(), vec![one(None, approver)]),
+            (
+                "task".to_owned(),
+                vec![one(Some(&standing.task), BTreeMap::new())],
+            ),
+        ]),
+    };
+    let of = Sent {
+        content: Content::Call(call),
+        ..sent.clone()
+    };
+    let itself = stages(
+        frame,
+        ids,
+        &By::Doors,
+        &of,
+        action,
+        (&mut *warnings, &mut *new),
+    );
+
+    let of = Sent {
+        approver: Some(standing.person.clone()),
+        request_key: None,
+        name: proposes.name.clone(),
+        reason: proposes.reason.clone(),
+        confidence: None,
+        authority: None,
+        attachments: Vec::new(),
+        content: Content::Call(proposes.call.clone()),
+        ..sent.clone()
+    };
+    let mut tried = Action {
+        id: ids.fresh().map_err(fault)?,
+        name: of.name.clone(),
+        reason: of.reason.clone(),
+        confidence: None,
+        authority: None,
+        request_key: None,
+        sent: None,
+        kind: Some(proposes.call.kind.clone()),
+        proposed: None,
+        attachments: Vec::new(),
+        facts: Vec::new(),
+        ..action.clone()
+    };
+    let mut made = Vec::new();
+    let beside = (warnings, &mut made);
+    let proposed = stages(frame, ids, &By::Doors, &of, &mut tried, beside);
+    if let Some(kept) = &mut action.proposed {
+        kept.facts = tried.facts;
+    }
+    if matches!(proposed, Err(Stop::Rejected(_))) {
+        // A reason may name one of these: it is of what the agent sent.
+        new.extend(made);
+    }
+    both(itself, proposed)
+}
+
+/// Every reason of two that are checked together: where one stopped, what
+/// was gathered of the other is left (D-93).
+fn both(a: Checked<()>, b: Checked<()>) -> Checked<()> {
+    match (a, b) {
+        (Ok(()), b) => b,
+        (a, Ok(())) => a,
+        (Err(Stop::Rejected(mut a)), Err(Stop::Rejected(b))) => {
+            a.extend(b);
+            if a.iter().any(|r| r.stage <= 3) {
+                a.retain(|r| r.stage <= 3);
+            }
+            Err(Stop::Rejected(a))
+        }
+        (Err(Stop::Rejected(_)), b) => b,
+        (a, _) => a,
+    }
+}
+
+/// The proposal an action approves, if it approves one.
+pub(crate) fn approves(action: &Action) -> Option<Id> {
+    let approving = action.kind.as_deref() == Some(APPROVE);
+    let of = |f: &&Fact| approving && f.property == APPROVES;
+    let of = action.facts.iter().find(of)?;
+    of.value.as_ref().and_then(reference)
+}
+
+/// The action a proposal holds, as it is recorded once approved: its own
+/// facts, given new identifiers, and that the proposal was carried out.
+/// `approval`: the entity that approves it, recorded just before.
+pub(crate) fn approved(
+    frame: &Frame<'_>,
+    ids: &mut Ids,
+    (proposal, approval): (&Id, &Id),
+) -> Checked<Action> {
+    let one = |entity: &Id, property: &str| -> Checked<_> {
+        let held = frame.holds(entity, property, &frame.recorded, None)?;
+        Ok(held.into_iter().next())
+    };
+    let missing = || fault("an approved proposal with nothing proposed");
+    let names = one(proposal, APPROVER)?.ok_or_else(missing)?;
+    let approver = names.fact.value.as_ref().and_then(reference);
+    let approver = approver.ok_or_else(missing)?;
+    let by = names.action;
+    let proposed = door_1::proposed(frame.kernel, &by.id)?.ok_or_else(missing)?;
+    let mut facts = proposed.facts;
+    facts.push(Fact {
+        id: ids.fresh().map_err(fault)?,
+        entity: proposal.clone(),
+        property: CARRIED_OUT.to_owned(),
+        value: Some(Value::YesNo(true)),
+        valid: frame.recorded.clone(),
+        kind: FactKind::Statement,
+        target: None,
+        version: String::new(),
+    });
+    for f in &mut facts {
+        f.id = ids.fresh().map_err(fault)?;
+        f.version = String::new();
+    }
+    Ok(Action {
+        id: ids.fresh().map_err(fault)?,
+        recorded: frame.recorded.as_str().to_owned(),
+        actor: by.actor,
+        on_behalf_of: by.on_behalf_of,
+        approver: Some(approver),
+        approval: Some(approval.as_str().to_owned()),
+        source: by.source,
+        name: proposed.name,
+        reason: proposed.reason,
+        confidence: None,
+        authority: None,
+        task: by.task,
+        request_key: None,
+        sent: None,
+        kind: Some(proposed.kind),
+        attachments: proposed.attachments,
+        facts,
+        proposed: None,
+    })
+}
+
+/// Stage 6, the proof of approval (D-94, point 4): the approval is there, of this
+/// proposal, recorded by the approver it names, by the act that only the
+/// system's own page submits.
+fn proved(frame: &Frame<'_>, action: &Action) -> Checked<Option<Reason>> {
+    let carried = |f: &&Fact| f.property == CARRIED_OUT;
+    let proposal = action.facts.iter().find(carried).map(|f| &f.entity);
+    let approval = action.approval.as_deref().and_then(Id::parse);
+    if let (Some(proposal), Some(approval)) = (proposal, approval) {
+        let held = frame.holds(&approval, APPROVES, &frame.recorded, None)?;
+        let proves = |h: &kernel::Holding| {
+            h.fact.value.as_ref().and_then(reference).as_ref() == Some(proposal)
+                && Some(&h.action.actor) == action.approver.as_ref()
+                && h.action.kind.as_deref() == Some(APPROVE)
+        };
+        if held.iter().any(proves) {
+            return Ok(None);
+        }
+    }
+    let why = "no approval by the one named is recorded";
+    let missing = Reason::new(Source::Code(Code::ApprovalMissing), 6, why);
+    Ok(Some(missing.part("approver")))
+}
+
+/// An approved action, checked through every stage again.
+pub(crate) fn check_again(
+    frame: &Frame<'_>,
+    action: &mut Action,
+    warnings: &mut Vec<Warning>,
+) -> Checked<()> {
+    let kind = action.kind.clone().unwrap_or_default();
+    if door_8::kind(frame.graph, &frame.set, &kind)?.is_none() {
+        action.kind = None;
+        let by = Source::Code(Code::UnknownActionKind);
+        let reason = Reason::new(by, 3, "no such kind of action is installed");
+        return Err(Stop::Rejected(vec![reason.part(&kind)]));
+    }
+    let (Some(task), Some(person)) = (action.task.clone(), action.approver.clone()) else {
+        return Err(fault("a proposal with no task or approver"));
+    };
+    if let Some(reason) = may_repair(frame, &kind, &person)? {
+        return Err(Stop::Rejected(vec![reason]));
+    }
+    let standing = Standing { task, person };
+    // What the gate adds itself is not the agent's to see, or not.
+    let own: Vec<Fact> = action
+        .facts
+        .iter()
+        .filter(|f| f.property != CARRIED_OUT)
+        .cloned()
+        .collect();
+    still_there(frame, &action.actor, &standing, &own)?;
+    let proof = proved(frame, action)?;
+    let new = created(&action.facts);
+    rest(frame, action, &By::Doors, &new, proof, warnings)
+}

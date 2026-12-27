@@ -255,8 +255,15 @@ fn provenance(
     if actor == Some(door_13::Actor::Person) {
         return Ok(());
     }
-    // Agents, outside systems, and the system itself act from slice 4 of
-    // stage 1 on: an approver named is refused before (the fences).
+    // An agent's is the one it works for: whether they approved is asked
+    // apart, stage 6. Outside systems, and the system itself, act later.
+    if let (Some(door_13::Actor::Agent), Some(approver)) = (actor, &action.approver) {
+        let types = frame.types(approver, &frame.recorded, None)?;
+        let types: Vec<&str> = types.iter().map(String::as_str).collect();
+        if door_13::actor(frame.graph, &frame.set, &types)? == Some(door_13::Actor::Person) {
+            return Ok(());
+        }
+    }
     let why = "the actor is not responsible alone: an approver is named";
     out.push(broken("FACT-20", why).part("approver"));
     Ok(())

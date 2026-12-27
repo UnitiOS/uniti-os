@@ -200,6 +200,7 @@ fn born(
     };
     let birth = Sent {
         actor: founder.clone(),
+        task: None,
         approver: None,
         source: "founding".to_owned(),
         request_key: None,

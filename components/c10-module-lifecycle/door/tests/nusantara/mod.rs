@@ -75,6 +75,7 @@ impl Nusantara {
         self.now += 60;
         let sent = Sent {
             actor: actor.clone(),
+            task: None,
             approver: approver.cloned(),
             source: "test".into(),
             request_key: self.key.clone(),

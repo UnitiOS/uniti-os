@@ -1,0 +1,512 @@
+//! **An agent proposes, its person approves, and it is recorded** (F-11,
+//! F-61, F-62), on the birth package: Claude works for Sari, an
+//! administrator, and for Rina, a member.
+
+#[allow(dead_code)]
+mod nusantara;
+mod package;
+
+use kernel::{Action, Id, Time, Value, door_2, door_6, door_13};
+use reactions_and_clock::door_1 as the_clock;
+use write_gate::door_1::{After, By, Call, Content, Given, One, Part, Proposes, Sent, submit};
+use write_gate::{Answer, Recorded, Source};
+
+use nusantara::{EMAIL, NAME, NINE, Nusantara, PERSON};
+use package::text;
+
+const TYPE: &str = "standard/type";
+const ALLOW: &str = "uniti-base/system/allow_client";
+const APPROVE: &str = "uniti-base/approvals/approve";
+const CARRIED_OUT: &str = "uniti-base/approvals/carried_out";
+const HOUR: i64 = 60 * 60;
+
+fn of(id: Option<&Id>, given: Vec<(&str, Part)>) -> One {
+    One {
+        id: id.cloned(),
+        given: given.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
+        ..One::default()
+    }
+}
+
+fn call(kind: &str, entities: Vec<(&str, One)>) -> Call {
+    let entities = entities
+        .into_iter()
+        .map(|(k, one)| (k.to_owned(), vec![one]));
+    Call {
+        kind: kind.to_owned(),
+        valid: None,
+        entities: entities.collect(),
+    }
+}
+
+fn record(name: &str) -> Call {
+    let given = vec![("name", Part::Value(text(name)))];
+    call(
+        "uniti-base/system/record_person",
+        vec![("person", of(None, given))],
+    )
+}
+
+fn proposes(call: Call) -> Content {
+    Content::Propose(Box::new(Proposes {
+        call,
+        name: Some("As you asked".into()),
+        reason: Some("asked in the chat".into()),
+        ..Proposes::default()
+    }))
+}
+
+/// Claude, allowed by Sari for eight hours, and by Rina.
+struct Work {
+    n: Nusantara,
+    sari: Id,
+    rina: Id,
+    claude: Id,
+    for_sari: Id,
+    for_rina: Id,
+}
+
+impl Work {
+    fn begun(name: &str) -> Option<Work> {
+        let mut n = Nusantara::born(name)?;
+        let sari = n.born.founder.clone();
+        let rina = n.person("Rina", "rina@nusantara.example");
+        n.role("add_member", &rina);
+        let until = shared::written::write_instant(NINE + 8 * HOUR, 7 * HOUR).expect("an instant");
+        let task = || {
+            let until = Part::Value(Value::Instant(until.clone()));
+            of(None, vec![("lives_until", until)])
+        };
+        let mut client = of(
+            None,
+            vec![
+                ("client_name", Part::Value(text("Claude"))),
+                ("identifier", Part::Value(text("https://claude.example"))),
+            ],
+        );
+        let given = vec![("agent_name", Part::Value(text("Claude at Nusantara")))];
+        let mut agent = of(None, given);
+        (client.new, agent.new) = (true, true);
+        let parts = vec![("client", client), ("agent", agent), ("task", task())];
+        let mut w = Work {
+            claude: sari.clone(),
+            for_sari: sari.clone(),
+            for_rina: sari.clone(),
+            n,
+            sari: sari.clone(),
+            rina: rina.clone(),
+        };
+        let done = w.recorded(
+            &sari,
+            None,
+            &By::Identity,
+            Content::Call(call(ALLOW, parts)),
+        );
+        let new = |done: &Recorded, role: &str| {
+            let of = done.new.iter().find(|(name, _)| name == role);
+            of.expect("made").1.clone()
+        };
+        let client = new(&done, "client");
+        (w.claude, w.for_sari) = (new(&done, "agent"), new(&done, "task"));
+        let parts = vec![
+            ("client", of(Some(&client), vec![])),
+            ("agent", of(Some(&w.claude), vec![])),
+            ("task", task()),
+        ];
+        let done = w.recorded(
+            &rina,
+            None,
+            &By::Identity,
+            Content::Call(call(ALLOW, parts)),
+        );
+        w.for_rina = new(&done, "task");
+        Some(w)
+    }
+
+    fn send(&mut self, actor: &Id, task: Option<&Id>, by: &By, content: Content) -> Answer {
+        self.n.now += 60;
+        let sent = Sent {
+            actor: actor.clone(),
+            task: task.cloned(),
+            approver: None,
+            source: "test".into(),
+            request_key: self.n.key.clone(),
+            name: None,
+            reason: None,
+            confidence: None,
+            authority: None,
+            attachments: Vec::new(),
+            content,
+        };
+        let clock = the_clock::set(self.n.now);
+        let n = &mut self.n;
+        let (sent, after) = ([sent], After::Stop);
+        let mut told = submit(&mut n.kernel, n.graph, &n.sets, &clock, by, &sent, after);
+        told.pop().expect("one answer")
+    }
+
+    fn recorded(&mut self, actor: &Id, task: Option<&Id>, by: &By, content: Content) -> Recorded {
+        match self.send(actor, task, by, content) {
+            Answer::Recorded(r) => r,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Claude proposes for Sari.
+    fn proposes(&mut self, call: Call) -> Id {
+        let (claude, task) = (self.claude.clone(), self.for_sari.clone());
+        let done = self.recorded(&claude, Some(&task), &By::Doors, proposes(call));
+        assert_eq!(done.new.len(), 1, "the proposal alone is there");
+        assert!(done.carried_out.is_none());
+        done.new[0].1.clone()
+    }
+
+    fn refused(&mut self, task: &Id, content: Content) -> Vec<String> {
+        let claude = self.claude.clone();
+        let before = door_13::state(&self.n.kernel).last;
+        let answer = self.send(&claude, Some(task), &By::Doors, content);
+        assert_eq!(door_13::state(&self.n.kernel).last, before);
+        by(&answer)
+    }
+
+    fn approve(&mut self, who: &Id, proposal: &Id, by: &By) -> Answer {
+        let given = vec![("confirmation", Part::Value(text("sha256:1")))];
+        let parts = vec![
+            ("approval", of(None, given)),
+            ("proposal", of(Some(proposal), vec![])),
+        ];
+        self.send(who, None, by, Content::Call(call(APPROVE, parts)))
+    }
+
+    /// What became of the action approved.
+    fn approved(&mut self, proposal: &Id) -> Answer {
+        let sari = self.sari.clone();
+        match self.approve(&sari, proposal, &By::Identity) {
+            Answer::Recorded(r) => *r.carried_out.expect("an outcome of its own"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn holds(&self, entity: &Id, property: &str) -> Vec<Value> {
+        let at = shared::written::write_instant(self.n.now, 0).expect("an instant");
+        let ask = door_2::Ask {
+            entity: entity.clone(),
+            property: property.to_owned(),
+            t: Time::parse(&at).expect("a time"),
+            r: kernel::AsOf::Position(door_13::state(&self.n.kernel).last),
+        };
+        let held = door_2::holds(&self.n.kernel, &[ask], None).expect("read");
+        held.into_iter()
+            .flatten()
+            .filter_map(|h| h.fact.value)
+            .collect()
+    }
+
+    fn all(&self) -> Vec<Action> {
+        let all = door_6::changes(&self.n.kernel, 1, 1000).expect("the journal");
+        all.into_iter().map(|(_, a)| a).collect()
+    }
+
+    fn end(self) {
+        let _ = std::fs::remove_dir_all(&self.n.at);
+    }
+}
+
+/// What refused, in order; one that fails at several times, once.
+fn by(answer: &Answer) -> Vec<String> {
+    let Answer::Rejected(r) = answer else {
+        panic!("{answer:?}")
+    };
+    let name = |by: &Source| match by {
+        Source::Constraint { address, .. } => address.rsplit('/').next().unwrap_or("").to_owned(),
+        Source::Rule(rule) => rule.clone(),
+        Source::Code(code) => code.word().to_owned(),
+    };
+    let mut out: Vec<String> = r.reasons.iter().map(|r| name(&r.by)).collect();
+    out.dedup();
+    out
+}
+
+#[test]
+fn it_is_recorded_exactly_as_proposed_once_approved() {
+    let Some(mut w) = Work::begun("proposed") else {
+        return;
+    };
+    let proposal = w.proposes(record("Budi"));
+    let proposing = w.all().pop().expect("it");
+    let kept = proposing.proposed.clone().expect("what it proposes");
+    // It waits, and nothing of it is true.
+    let budi = kept.facts[0].entity.clone();
+    assert!(w.holds(&budi, TYPE).is_empty());
+    assert!(w.holds(&budi, NAME).is_empty());
+    // Who proposes says for whom, and by what they were allowed to.
+    assert_eq!(proposing.actor, w.claude);
+    assert_eq!(proposing.on_behalf_of.as_ref(), Some(&w.sari));
+    assert_eq!(proposing.approver.as_ref(), Some(&w.sari));
+    assert_eq!(proposing.task.as_ref(), Some(&w.for_sari));
+
+    // Approved long after its task has ended (D-95, point 7).
+    w.n.now += 20 * HOUR;
+    let Answer::Recorded(done) = w.approved(&proposal) else {
+        panic!("not recorded")
+    };
+    assert_eq!(done.new, [(PERSON.to_owned(), budi.clone())]);
+    assert_eq!(w.holds(&budi, NAME), [text("Budi")]);
+    assert_eq!(w.holds(&proposal, CARRIED_OUT), [Value::YesNo(true)]);
+    let all = w.all();
+    let [.., approving, action] = &all[..] else {
+        panic!()
+    };
+    assert_eq!(approving.kind.as_deref(), Some(APPROVE));
+    assert_eq!(approving.actor, w.sari);
+    assert_eq!(action.actor, w.claude);
+    assert_eq!(action.on_behalf_of.as_ref(), Some(&w.sari));
+    assert_eq!(action.approver.as_ref(), Some(&w.sari));
+    assert_eq!(action.task.as_ref(), Some(&w.for_sari));
+    assert_eq!(action.kind.as_deref(), Some(kept.kind.as_str()));
+    assert_eq!((&action.name, &action.reason), (&kept.name, &kept.reason));
+    let approval = approving.facts.iter().find(|f| f.property == TYPE);
+    let approval = approval.map(|f| f.entity.as_str().to_owned());
+    assert_eq!(action.approval, approval);
+    // The same facts with the times they were proposed for, under
+    // identifiers of their own.
+    let (last, copied) = action.facts.split_last().expect("facts");
+    assert_eq!(last.property, CARRIED_OUT);
+    assert_eq!(copied.len(), kept.facts.len());
+    for (a, b) in copied.iter().zip(&kept.facts) {
+        assert_ne!(a.id, b.id);
+        let said = |f: &kernel::Fact| {
+            let of = (f.entity.clone(), f.property.clone(), f.value.clone());
+            (of, f.valid.clone(), f.kind, f.target.clone())
+        };
+        assert_eq!(said(a), said(b));
+    }
+
+    // Approved again, nothing is recorded again (F-11, example 2).
+    let (sari, before) = (w.sari.clone(), w.all().len());
+    let again = w.approve(&sari, &proposal, &By::Identity);
+    assert_eq!(by(&again), ["approved_once"]);
+    assert_eq!(w.all().len(), before);
+    w.end();
+}
+
+#[test]
+fn nothing_but_a_proposal_is_an_agents() {
+    let Some(mut w) = Work::begun("agents") else {
+        return;
+    };
+    let (task, claude, sari) = (w.for_sari.clone(), w.claude.clone(), w.sari.clone());
+    let direct = Content::Call(record("Budi"));
+    assert_eq!(w.refused(&task, direct), ["proposal_only"]);
+    let facts = vec![Given::statement(&sari, NAME, text("Another"))];
+    assert_eq!(
+        w.refused(&task, Content::Facts(facts)),
+        ["no_right_add_facts"]
+    );
+
+    // An approval, by its door or proposed (F-11, example 3).
+    let proposal = w.proposes(record("Budi"));
+    let given = vec![("confirmation", Part::Value(text("sha256:1")))];
+    let parts = vec![
+        ("approval", of(None, given)),
+        ("proposal", of(Some(&proposal), vec![])),
+    ];
+    let approve = call(APPROVE, parts);
+    let sent = Content::Call(approve.clone());
+    assert_eq!(w.refused(&task, sent), ["approval_through_agent_door"]);
+    assert_eq!(w.refused(&task, proposes(approve)), ["not_confirmed"]);
+    // By its person, but not on the system's own page.
+    let answer = w.approve(&sari, &proposal, &By::Doors);
+    assert_eq!(by(&answer), ["not_confirmed"]);
+    // By another, on it.
+    let rina = w.rina.clone();
+    let answer = w.approve(&rina, &proposal, &By::Identity);
+    assert_eq!(by(&answer), ["approved_by_its_approver"]);
+
+    // A proposal of a proposal, the founding, a file, another approver.
+    for kind in [
+        "uniti-base/approvals/propose",
+        "uniti-base/permissions/found",
+    ] {
+        let refused = w.refused(&task, proposes(call(kind, vec![])));
+        assert_eq!(refused, ["action_not_fitting_kind"], "{kind}");
+    }
+    let unknown = proposes(call("demo/none/of_it", vec![]));
+    assert_eq!(w.refused(&task, unknown), ["unknown_action_kind"]);
+    let other = Content::Propose(Box::new(Proposes {
+        call: record("Budi"),
+        approver: Some(rina.clone()),
+        ..Proposes::default()
+    }));
+    assert_eq!(w.refused(&task, other), ["action_not_fitting_kind"]);
+    let file = format!("sha256:{}", "0".repeat(64));
+    let with_file = Content::Propose(Box::new(Proposes {
+        call: record("Budi"),
+        attachments: vec![kernel::Fingerprint::parse(&file).expect("a fingerprint")],
+        ..Proposes::default()
+    }));
+    assert_eq!(w.refused(&task, with_file), ["action_not_fitting_kind"]);
+
+    // No task, one of nobody, one of another agent's making, one ended.
+    let nobody = w.sari.clone();
+    assert_eq!(w.refused(&nobody, proposes(record("Budi"))), ["task_life"]);
+    let answer = w.send(&claude, None, &By::Doors, proposes(record("Budi")));
+    assert_eq!(by(&answer), ["task_life"]);
+    w.n.now = NINE + 8 * HOUR - 61;
+    let _ = w.proposes(record("Eko"));
+    w.n.now = NINE + 8 * HOUR - 60;
+    assert_eq!(w.refused(&task, proposes(record("Budi"))), ["task_life"]);
+
+    // A person proposes nothing yet, and has no task.
+    let answer = w.send(&sari, None, &By::Doors, proposes(record("Budi")));
+    assert_eq!(by(&answer), ["action_not_fitting_kind"]);
+    let answer = w.send(&sari, Some(&task), &By::Doors, Content::Call(record("B")));
+    assert!(matches!(answer, Answer::Door(_)), "{answer:?}");
+    w.end();
+}
+
+#[test]
+fn an_agent_may_what_its_person_may_and_no_more() {
+    let Some(mut w) = Work::begun("rights") else {
+        return;
+    };
+    // Rina is no administrator: refused when proposed, and nothing waits
+    // (F-11, example 4).
+    let (for_rina, for_sari) = (w.for_rina.clone(), w.for_sari.clone());
+    let refused = w.refused(&for_rina, proposes(record("Budi")));
+    assert_eq!(refused, ["who_records_people"]);
+    let sari = w.sari.clone();
+    let email = |value: &str| {
+        let part = Part::Of(EMAIL.to_owned(), Some(text(value)));
+        let one = of(Some(&sari), vec![("value", part)]);
+        call("uniti-base/system/retract_value", vec![("entity", one)])
+    };
+    // Whether the guess is right or wrong, the same.
+    for guess in ["sari@nusantara.example", "wrong@nusantara.example"] {
+        let refused = w.refused(&for_rina, proposes(email(guess)));
+        assert_eq!(refused, ["no_right_repair"], "{guess}");
+    }
+
+    // A customer's contact is there for Sari, not for Rina; to Rina's agent
+    // the same as one who does not exist (D-207).
+    let joko = w.n.person("Joko", "joko@else.example");
+    let nobody = Id::parse("11111111-1111-4111-8111-111111111111").expect("an identifier");
+    let renamed = |who: &Id| {
+        let given = vec![("name", Part::Value(text("Another")))];
+        let one = of(Some(who), given);
+        proposes(call(
+            "uniti-base/system/change_person",
+            vec![("person", one)],
+        ))
+    };
+    let claude = w.claude.clone();
+    let told: Vec<_> = [&joko, &nobody]
+        .into_iter()
+        .map(|who| {
+            let answer = w.send(&claude, Some(&for_rina), &By::Doors, renamed(who));
+            let Answer::Rejected(r) = answer else {
+                panic!("{answer:?}")
+            };
+            let [reason] = &r.reasons[..] else { panic!() };
+            assert_eq!(reason.entity.as_ref(), Some(who));
+            (reason.by.clone(), reason.message.clone(), reason.stage)
+        })
+        .collect();
+    assert_eq!(told[0], told[1]);
+    assert_eq!(told[0].0, Source::Code(write_gate::Code::NotThere));
+    // Referred to, as much as spoken of.
+    let organisation = w.n.born.organisation.clone();
+    let parts = vec![
+        ("organisation", of(Some(&organisation), vec![])),
+        ("person", of(Some(&nobody), vec![])),
+    ];
+    let member = proposes(call("uniti-base/permissions/add_member", parts));
+    assert_eq!(w.refused(&for_sari, member), ["not_there"]);
+    let _ = w.proposes(call(
+        "uniti-base/system/change_person",
+        vec![(
+            "person",
+            of(Some(&joko), vec![("name", Part::Value(text("Djoko")))]),
+        )],
+    ));
+    w.end();
+}
+
+#[test]
+fn changed_in_between_it_is_refused_and_ended() {
+    let Some(mut w) = Work::begun("between") else {
+        return;
+    };
+    let (sari, rina) = (w.sari.clone(), w.rina.clone());
+    let organisation = w.n.born.organisation.clone();
+    let role = |kind: &str| {
+        let parts = vec![
+            ("organisation", of(Some(&organisation), vec![])),
+            ("person", of(Some(&rina), vec![])),
+        ];
+        call(&format!("uniti-base/permissions/{kind}"), parts)
+    };
+    // F-11, example 5.
+    let proposal = w.proposes(role("appoint_administrator"));
+    w.recorded(
+        &sari,
+        None,
+        &By::Doors,
+        Content::Call(role("end_membership")),
+    );
+    let answer = w.approved(&proposal);
+    assert_eq!(by(&answer), ["administrators_are_members"]);
+    assert!(w.holds(&proposal, CARRIED_OUT).is_empty());
+    let last = w.all().pop().expect("the approval");
+    assert_eq!(last.kind.as_deref(), Some(APPROVE));
+    // Ended: approved once, and never again.
+    let again = w.approve(&sari, &proposal, &By::Identity);
+    assert_eq!(by(&again), ["approved_once"]);
+
+    // Two proposals of one change: what the second replaces is no more.
+    let renamed = |name: &str| {
+        let one = of(Some(&rina), vec![("name", Part::Value(text(name)))]);
+        call("uniti-base/system/change_person", vec![("person", one)])
+    };
+    let (first, second) = (w.proposes(renamed("Rina A")), w.proposes(renamed("Rina B")));
+    assert!(matches!(w.approved(&first), Answer::Recorded(_)));
+    assert_eq!(by(&w.approved(&second)), ["FACT-14"]);
+    assert_eq!(w.holds(&rina, NAME), [text("Rina A")]);
+    w.end();
+}
+
+#[test]
+fn a_request_key_sent_again_proposes_and_approves_once() {
+    let Some(mut w) = Work::begun("keys") else {
+        return;
+    };
+    let (claude, task) = (w.claude.clone(), w.for_sari.clone());
+    w.n.key = Some("one".into());
+    let done = w.recorded(&claude, Some(&task), &By::Doors, proposes(record("Budi")));
+    let answer = w.send(&claude, Some(&task), &By::Doors, proposes(record("Budi")));
+    assert!(matches!(answer, Answer::First { .. }), "{answer:?}");
+    let answer = w.send(&claude, Some(&task), &By::Doors, proposes(record("Eko")));
+    assert!(matches!(answer, Answer::KeyReused), "{answer:?}");
+    // The approver's own key; sent again, nothing is carried out again.
+    let proposal = done.new[0].1.clone();
+    assert!(matches!(w.approved(&proposal), Answer::Recorded(_)));
+    let (sari, before) = (w.sari.clone(), w.all().len());
+    let answer = w.approve(&sari, &proposal, &By::Identity);
+    assert!(matches!(answer, Answer::First { .. }), "{answer:?}");
+    assert_eq!(w.all().len(), before);
+
+    // Refused, its first result is told again too: what is not installed is
+    // no label that stays.
+    w.n.key = Some("two".into());
+    let unknown = || proposes(call("demo/none/of_it", vec![]));
+    let first = w.send(&claude, Some(&task), &By::Doors, unknown());
+    let again = w.send(&claude, Some(&task), &By::Doors, unknown());
+    assert_eq!(by(&first), by(&again));
+    let kept = kernel::door_8::by_request_key(&w.n.kernel, &claude, "two");
+    let (_, kept) = kept.expect("read").expect("kept");
+    let proposed = kept.tried.proposed.expect("what was proposed");
+    assert_eq!(proposed.kind, "");
+    let told = String::from_utf8(shared::canonical::canonical(&kept.told.expect("words")));
+    assert!(told.expect("text").contains("demo/none/of_it"));
+    w.end();
+}

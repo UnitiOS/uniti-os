@@ -507,6 +507,7 @@ fn own_act(
 ) -> Sent {
     Sent {
         actor,
+        task: None,
         approver: None,
         source: SOURCE.to_owned(),
         request_key: Some(request_key.to_owned()),

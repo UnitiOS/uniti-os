@@ -37,6 +37,10 @@ name = "The confirmation page"
 door = 8
 name = "A passkey's name"
 
+[[offers]]
+door = 9
+name = "Is this entity there for this agent"
+
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]
 #   component = "c1-kernel"

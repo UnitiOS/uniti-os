@@ -253,3 +253,36 @@ pub mod door_8 {
         })
     }
 }
+
+/// **Door 9 — is this entity there for this agent** (D-186, D-201, D-207),
+/// as far as slice 4 of stage 1: an agent in a chat, with no workflow, to
+/// whom an entity is there exactly where it is there for the person it works
+/// for (D-180, point 1) — the reader asked here. One that does not exist is
+/// not there. Called by the write gate (C4), for what an agent proposes.
+pub mod door_9 {
+    pub use crate::door_1::Asked;
+
+    use std::fmt::Display;
+
+    use kernel::{Id, Kernel};
+    use model_store::ModelStore;
+    use model_store::door_1::SetResolver;
+    use reactions_and_clock::Clock;
+
+    use crate::Error;
+
+    /// One answer for each, in their order.
+    pub fn there<S>(
+        at: (&Kernel, &ModelStore),
+        from: (&S, &Clock),
+        asked: &Asked<'_>,
+        entities: &[&Id],
+    ) -> Result<Vec<bool>, Error>
+    where
+        S: SetResolver<Kernel>,
+        S::Error: Display,
+    {
+        let of: Vec<(&Id, Option<&str>)> = entities.iter().map(|e| (*e, None)).collect();
+        read_gate_judge::told(at, from, asked, &of)
+    }
+}
