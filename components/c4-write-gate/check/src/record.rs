@@ -14,10 +14,10 @@ use std::collections::BTreeMap;
 
 use kernel::door_8::{Ground, Rejected, Why};
 use kernel::{Action, Id};
+use model_store::door_8;
 use shared::json::Json;
 
 use crate::answer::{Checked, Code, NotComputable, Place, Reason, Rejection, Source, fault};
-use crate::sent::{Content, Sent};
 use crate::state::{Frame, TYPE};
 
 fn text(s: impl Into<String>) -> Json {
@@ -37,21 +37,29 @@ fn words(of: impl IntoIterator<Item = (String, String)>) -> Option<Json> {
 
 /// The action as it is kept: a name in it that is not installed is taken out,
 /// and given beside it.
-pub(crate) fn named(frame: &Frame<'_>, mut tried: Action, sent: &Sent) -> Checked<Tried> {
+///
+/// `called`: the kind of action it was sent as.
+pub(crate) fn named(frame: &Frame<'_>, mut tried: Action, called: Option<&str>) -> Checked<Tried> {
     let mut properties = BTreeMap::new();
-    for f in &mut tried.facts {
+    let mut proposed = None;
+    let mut its_facts = Default::default();
+    if let Some(p) = &mut tried.proposed {
+        if door_8::kind(frame.graph, &frame.set, &p.kind)?.is_none() {
+            proposed = Some(std::mem::take(&mut p.kind));
+        }
+        its_facts = p.facts.iter_mut();
+    }
+    for f in tried.facts.iter_mut().chain(its_facts) {
         if f.property != TYPE && frame.property(&f.property)?.is_none() {
             let name = std::mem::take(&mut f.property);
             properties.insert(f.id.as_str().to_owned(), name);
         }
     }
-    let kind = match (&sent.content, &tried.kind) {
-        (Content::Call(call), None) => Some(call.kind.clone()),
-        _ => None,
-    };
+    let kind = called.filter(|_| tried.kind.is_none()).map(str::to_owned);
     Ok(Tried {
         action: tried,
         kind,
+        proposed,
         properties,
     })
 }
@@ -60,6 +68,8 @@ pub(crate) struct Tried {
     action: Action,
     /// The kind called, where none of that name is installed.
     kind: Option<String>,
+    /// The same of the one proposed.
+    proposed: Option<String>,
     /// By fact, a property that is not installed.
     properties: BTreeMap<String, String>,
 }
@@ -119,6 +129,7 @@ pub(crate) fn record(tried: Tried, of: &Rejection) -> Rejected {
                 (!of.new.is_empty()).then(|| Json::List(new.collect())),
             ),
             ("kind", tried.kind.map(text)),
+            ("proposed_kind", tried.proposed.map(text)),
             ("properties", words(tried.properties)),
         ])),
     }

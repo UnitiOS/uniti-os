@@ -1,0 +1,227 @@
+//! Stage 3, for an agent — **what one that is not responsible alone may
+//! try** (D-26, D-83, D-95; F-10, F-11, F-62), asked before anything it sent
+//! is held against what is recorded.
+//!
+//! As far as slice 4 of stage 1: an agent in a chat, with no workflow. It
+//! works under a task its person opened, and **every writing of it is a
+//! proposal**, for that person to approve; it touches only what is there for
+//! that person. *Not yet:* workflows, their limits, and approval by another
+//! (stage 3).
+
+use std::collections::BTreeSet;
+
+use kernel::{Fact, Id, Kernel, Value};
+use model_store::door_1::{At, SetFingerprint, SetResolver};
+use model_store::{door_8, door_13};
+use read_gate::door_9;
+
+use crate::answer::{Checked, Code, Reason, Source, Stop, fault};
+use crate::call::misfit;
+use crate::fences::{APPROVE, CONFIRMED, FOUND, may_repair};
+use crate::sent::{Call, Content, Part, Proposes, Sent};
+use crate::state::{Frame, TYPE};
+
+pub const PROPOSE: &str = "uniti-base/approvals/propose";
+const AGENT: &str = "uniti-base/system/agent";
+const FOR_PERSON: &str = "uniti-base/system/for_person";
+const LIVES_UNTIL: &str = "uniti-base/system/lives_until";
+
+/// Under which task an agent acts, and for whom.
+#[derive(Clone, Debug)]
+pub struct Standing {
+    pub task: Id,
+    pub person: Id,
+}
+
+fn refuse(code: Code, why: &str) -> Stop {
+    Stop::Rejected(vec![Reason::new(Source::Code(code), 3, why)])
+}
+
+/// `None` for whoever is no agent. **An agent acts under a task that lives,
+/// and is its own** (D-95, points 1 and 2); that none is, is told in the same
+/// words whatever is missing.
+pub fn standing(frame: &Frame<'_>, sent: &Sent) -> Checked<Option<Standing>> {
+    let types = frame.types(&sent.actor, &frame.recorded, None)?;
+    let types: Vec<&str> = types.iter().map(String::as_str).collect();
+    if door_13::actor(frame.graph, &frame.set, &types)? != Some(door_13::Actor::Agent) {
+        return match &sent.task {
+            None => Ok(None),
+            Some(_) => Err(Stop::Door("a task is an agent's".into())),
+        };
+    }
+    let ended = || refuse(Code::TaskLife, "it has no task that has not ended");
+    let task = sent.task.as_ref().ok_or_else(ended)?;
+    let one = |property| -> Checked<Option<Value>> {
+        let held = frame.holds(task, property, &frame.recorded, None)?;
+        Ok(held.into_iter().next().and_then(|h| h.fact.value))
+    };
+    let own = one(AGENT)? == Some(Value::Reference(sent.actor.clone()));
+    let lives = match one(LIVES_UNTIL)? {
+        Some(Value::Instant(until)) => {
+            shared::written::instant_seconds(&until) > Some(frame.seconds(&frame.recorded))
+        }
+        _ => false,
+    };
+    match one(FOR_PERSON)? {
+        Some(Value::Reference(person)) if own && lives => Ok(Some(Standing {
+            task: task.clone(),
+            person,
+        })),
+        _ => Err(ended()),
+    }
+}
+
+/// Whether it may try this at all. `Some`: what it proposes.
+pub fn may_try<'s>(
+    frame: &Frame<'_>,
+    sent: &'s Sent,
+    standing: &Standing,
+) -> Checked<&'s Proposes> {
+    let proposes = match &sent.content {
+        Content::Propose(proposes) => proposes,
+        Content::Facts(_) => {
+            let why = "facts are added directly only by a person who has the right";
+            return Err(refuse(Code::NoRightAddFacts, why));
+        }
+        Content::Call(c) if c.kind == APPROVE => {
+            let why = "a person approves, on the system's own page";
+            return Err(refuse(Code::ApprovalThroughAgentDoor, why));
+        }
+        Content::Call(_) => {
+            let why = "an agent proposes this, and its person approves it";
+            return Err(refuse(Code::ProposalOnly, why));
+        }
+    };
+    let kind = proposes.call.kind.as_str();
+    let stop = |reason: Reason| Err(Stop::Rejected(vec![reason]));
+    if CONFIRMED.contains(&kind) {
+        let why = "confirmed only on the system's own page";
+        return Err(refuse(Code::NotConfirmed, why));
+    }
+    if kind == FOUND {
+        return stop(misfit(FOUND, "only at the birth of a kernel"));
+    }
+    if kind == PROPOSE {
+        return stop(misfit(PROPOSE, "a proposal is not proposed"));
+    }
+    // Approved at once, by the one it works for (F-62): checked as if
+    // another had approved it, it would tell what only that one may know.
+    if proposes
+        .approver
+        .as_ref()
+        .is_some_and(|a| *a != standing.person)
+    {
+        let why = "the one the agent works for approves, and no other yet";
+        return stop(misfit("approver", why));
+    }
+    // Until it is decided who opens the file of a proposal, and how long it
+    // is held and kept (F-61, 5; slice 5a).
+    if let Some(file) = proposes.attachments.first().or(sent.attachments.first()) {
+        return stop(misfit(file.as_str(), "a proposal names no file yet"));
+    }
+    if let Some(reason) = may_repair(frame, kind, &standing.person)? {
+        return stop(reason);
+    }
+    there(frame, standing, named(frame, &proposes.call)?)?;
+    Ok(proposes)
+}
+
+/// The set in force where the action is checked: no other is asked for.
+struct InForce(SetFingerprint);
+
+impl SetResolver<Kernel> for InForce {
+    type Error = std::convert::Infallible;
+
+    fn set(&self, _: &Kernel, _: At) -> Result<Option<SetFingerprint>, Self::Error> {
+        Ok(Some(self.0.clone()))
+    }
+}
+
+/// **An agent touches only what is there for it** (D-186, D-201), by the read
+/// gate's verdict. One that does not exist is not there either, and told in
+/// the same words (D-207).
+fn there(frame: &Frame<'_>, standing: &Standing, all: BTreeSet<Id>) -> Checked<()> {
+    let all: Vec<&Id> = all.iter().collect();
+    if all.is_empty() {
+        return Ok(());
+    }
+    let set = InForce(frame.set.clone());
+    let from = (&set, frame.clock);
+    let asked = door_9::Asked {
+        reader: &standing.person,
+        now: Some(frame.seconds(&frame.recorded)),
+        t: None,
+        r: None,
+    };
+    let found = door_9::there((frame.kernel, frame.graph), from, &asked, &all).map_err(fault)?;
+    let not = all.iter().zip(found).filter(|(_, there)| !there);
+    let not = not.map(|(id, _)| {
+        let reason = Reason::new(Source::Code(Code::NotThere), 3, "there is no such entity");
+        reason.at(id, &frame.recorded)
+    });
+    match not.collect::<Vec<_>>() {
+        reasons if reasons.is_empty() => Ok(()),
+        reasons => Err(Stop::Rejected(reasons)),
+    }
+}
+
+/// Every entity a call names but those it creates: whom it is about, and
+/// whom its values refer to.
+fn named(frame: &Frame<'_>, call: &Call) -> Checked<BTreeSet<Id>> {
+    let (mut all, mut new) = (BTreeSet::new(), BTreeSet::new());
+    let kind = door_8::kind(frame.graph, &frame.set, &call.kind)?;
+    let created = |role: &str| {
+        let declared = kind.as_ref().and_then(|k| k.entities.get(role));
+        declared.is_some_and(|e| e.is == Some(door_8::EntityIs::New))
+    };
+    for (role, ones) in &call.entities {
+        for one in ones {
+            match one.new || created(role) {
+                true => new.extend(one.id.clone()),
+                false => all.extend(one.id.clone()),
+            }
+            all.extend(one.within.clone());
+            let values = one.given.values().flat_map(|part| match part {
+                Part::Value(v) => std::slice::from_ref(v),
+                Part::List(of) => of,
+                Part::Of(_, v) => v.as_slice(),
+            });
+            all.extend(values.filter_map(reference));
+        }
+    }
+    all.retain(|id| !new.contains(id));
+    Ok(all)
+}
+
+pub fn reference(v: &Value) -> Option<Id> {
+    match v {
+        Value::Reference(id) => Some(id.clone()),
+        _ => None,
+    }
+}
+
+/// The same of facts proposed before, asked again when they are approved;
+/// who acts, and for whom, the kind itself may name.
+pub fn still_there(
+    frame: &Frame<'_>,
+    actor: &Id,
+    standing: &Standing,
+    facts: &[Fact],
+) -> Checked<()> {
+    let new = created(facts);
+    let subjects = facts.iter().map(|f| f.entity.clone());
+    let referred = facts
+        .iter()
+        .filter_map(|f| f.value.as_ref().and_then(reference));
+    let mut all: BTreeSet<Id> = subjects.chain(referred).collect();
+    all.retain(|id| id != actor && *id != standing.person && !new.iter().any(|n| n.1 == *id));
+    there(frame, standing, all)
+}
+
+/// The entities facts create, each by its concept: a type is stated of a new
+/// one alone, by a kind of action.
+pub fn created(facts: &[Fact]) -> Vec<(String, Id)> {
+    let states = |f: &&Fact| f.property == TYPE && f.kind == kernel::FactKind::Statement;
+    let of = |f: &Fact| Some((crate::state::concept(&f.value)?, f.entity.clone()));
+    facts.iter().filter(states).filter_map(of).collect()
+}

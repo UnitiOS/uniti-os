@@ -5,10 +5,13 @@
 //! calculator) — unless a check of the gate's own, before the constraints,
 //! refuses it first: those are listed here, one by one.
 //!
-//! *Not yet:* what an agent does, and every step after one that needs it
-//! (slice 4 of stage 1) — but in the story of who sees what, where only what
-//! is asked of an agent or its task is left out; a value made unreadable
-//! (stage 3).
+//! **What an agent does, it proposes**, and its person approves (F-62): a
+//! step told as approved by the one its task is for goes that way, both acts
+//! on their own; one with no approver, or another's, never comes as far as
+//! the rules. *Not run:* proposals told by hand, with what they propose
+//! written as a later step, and every step after one (`proposals.rs` runs
+//! their like) — but in the story of who sees what, where only what is asked
+//! of them is left out; a value made unreadable (stage 3).
 
 mod package;
 
@@ -22,7 +25,9 @@ use module_lifecycle::start;
 use reactions_and_clock::door_1 as the_clock;
 use read_gate::door_1::{Asked, Cell, one};
 use shared::json::Json;
-use write_gate::door_1::{After, By, Call, Content, Given, One, Part, Sent, submit};
+use write_gate::door_1::{
+    APPROVE, After, By, Call, Content, Given, One, Part, Proposes, Sent, submit,
+};
 use write_gate::{Answer, Source};
 
 use package::{folder, package, store};
@@ -99,6 +104,8 @@ struct Row {
 
 struct Story {
     names: BTreeMap<String, Id>,
+    /// For whom each task is, by their names.
+    tasks: BTreeMap<String, String>,
     rows: Vec<Row>,
 }
 
@@ -195,6 +202,7 @@ impl Story {
         let facts = list(s, "facts");
         Sent {
             actor: self.id(word(s, "actor").expect("an actor")),
+            task: word(s, "task").map(|t| self.id(t)),
             approver: None,
             source: "story".into(),
             request_key: None,
@@ -224,6 +232,14 @@ impl Story {
     }
 }
 
+/// A proposal told by hand, or the step that carries one out.
+fn by_hand(s: &Json) -> bool {
+    let calls = s.get("kind").is_some() && list(s, "facts").is_empty();
+    let proposes =
+        word(s, "kind").is_some_and(|k| k.ends_with("/propose") || k.ends_with("/approve"));
+    of_an_agent(s) && !(calls && !proposes && s.get("task").is_some())
+}
+
 /// Whether a step is done by an agent, or for one: an approver named, a
 /// task, facts of a repair proposed.
 fn of_an_agent(s: &Json) -> bool {
@@ -236,6 +252,39 @@ fn of_an_agent(s: &Json) -> bool {
 fn erases(s: &Json) -> bool {
     let kind = |f: &Json| word(f, "kind") == Some("redaction");
     list(s, "facts").iter().any(kind)
+}
+
+/// The yes of a person to one proposal.
+fn approval(person: Id, proposal: &Id) -> Sent {
+    let confirmation = Part::Value(package::text("sha256:1"));
+    let new = One {
+        given: BTreeMap::from([("confirmation".into(), confirmation)]),
+        ..One::default()
+    };
+    let of = One {
+        id: Some(proposal.clone()),
+        ..One::default()
+    };
+    Sent {
+        actor: person,
+        task: None,
+        approver: None,
+        source: "story".into(),
+        request_key: None,
+        name: None,
+        reason: None,
+        confidence: None,
+        authority: None,
+        attachments: Vec::new(),
+        content: Content::Call(Call {
+            kind: APPROVE.into(),
+            valid: None,
+            entities: BTreeMap::from([
+                ("approval".into(), vec![new]),
+                ("proposal".into(), vec![of]),
+            ]),
+        }),
+    }
 }
 
 /// What refused, each once: a constraint by its own name.
@@ -278,6 +327,7 @@ fn tell(
     let mut kernel = door_9::birth(at, door_9::Kind::Main, "+00:00").expect("a kernel");
     let mut story = Story {
         names: BTreeMap::new(),
+        tasks: BTreeMap::new(),
         rows: Vec::new(),
     };
     let clock = |s: &Json| {
@@ -365,7 +415,7 @@ fn tell(
             }
             continue;
         }
-        if of_an_agent(s) || (erases(s) && expected.is_empty()) {
+        if by_hand(s) || (erases(s) && expected.is_empty()) {
             // Refused, it changed nothing, and the story goes on without it.
             if expected.is_empty() && !reads {
                 return (run, steps.len() - n);
@@ -376,7 +426,30 @@ fn tell(
         if let Some((_, earlier)) = EARLIER.iter().find(|(w, _)| *w == words) {
             expected = earlier.iter().map(|e| (*e).to_owned()).collect();
         }
-        let sent = story.sent(s);
+        let mut sent = story.sent(s);
+        let task = word(s, "task").and_then(|t| story.tasks.get(t).cloned());
+        let proposed = of_an_agent(s) && task.is_some() && word(s, "approver") == task.as_deref();
+        if of_an_agent(s) && !proposed {
+            let alone = s.get("approver").is_none();
+            expected = [if alone {
+                "proposal_only"
+            } else {
+                "action_not_fitting_kind"
+            }
+            .to_owned()]
+            .into();
+        }
+        if of_an_agent(s) && s.get("approver").is_some() {
+            let Content::Call(call) = sent.content else {
+                panic!("{words}")
+            };
+            sent.content = Content::Propose(Box::new(Proposes {
+                call,
+                reason: sent.reason.take(),
+                approver: word(s, "approver").map(|a| story.id(a)),
+                ..Proposes::default()
+            }));
+        }
         // Identity submits what is confirmed on the system's own pages.
         let confirmed = [
             "/invite",
@@ -401,11 +474,28 @@ fn tell(
             After::Stop,
         );
         run += 1;
-        let refused = refused_by(&answers[0]);
+        let mut answer = answers.into_iter().next().expect("an answer");
+        if let (true, Answer::Recorded(r)) = (proposed, &answer) {
+            let yes = approval(story.id(task.as_deref().expect("its person")), &r.new[0].1);
+            let done = submit(
+                &mut kernel,
+                graph,
+                &with,
+                &clock(s),
+                &By::Identity,
+                &[yes],
+                After::Stop,
+            );
+            answer = match done.into_iter().next() {
+                Some(Answer::Recorded(r)) => *r.carried_out.expect("what became of it"),
+                other => panic!("{title} — {words}: {other:?}"),
+            };
+        }
+        let refused = refused_by(&answer);
         if refused.as_ref() != Some(&expected) {
             let got = match &refused {
                 Some(r) => format!("{r:?}"),
-                None => format!("{:?}", answers[0]),
+                None => format!("{answer:?}"),
             };
             problems.push(format!(
                 "{title} — {words}: expected {expected:?}, got {got}"
@@ -413,8 +503,17 @@ fn tell(
             // What follows rests on it.
             return (run, steps.len() - n);
         }
-        if let Answer::Recorded(r) = &answers[0] {
+        if let Answer::Recorded(r) = &answer {
             story.recorded(&kernel, r.position);
+            for (_, ones) in parts(s, "entities")
+                .iter()
+                .filter(|(role, _)| role == "task")
+            {
+                let Json::List(ones) = ones else { panic!() };
+                let (task, person) = (word(&ones[0], "id"), word(s, "actor"));
+                let (task, person) = (task.expect("a task"), person.expect("an actor"));
+                story.tasks.insert(task.to_owned(), person.to_owned());
+            }
         }
     }
     (run, left)

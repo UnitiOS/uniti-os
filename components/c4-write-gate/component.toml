@@ -10,15 +10,22 @@ judges = "facts-in"
 # The content addresses it relies on (D-84).
 addresses = [
     "uniti-base/approvals/approve",
+    "uniti-base/approvals/approver",
+    "uniti-base/approvals/approves",
+    "uniti-base/approvals/carried_out",
+    "uniti-base/approvals/propose",
     "uniti-base/permissions/found",
     "uniti-base/permissions/may_add_facts_directly",
     "uniti-base/permissions/may_repair",
     "uniti-base/system/Organisation",
+    "uniti-base/system/agent",
     "uniti-base/system/allow_client",
     "uniti-base/system/correct_value",
+    "uniti-base/system/for_person",
     "uniti-base/system/installed_application",
     "uniti-base/system/installed_set",
     "uniti-base/system/invite",
+    "uniti-base/system/lives_until",
     "uniti-base/system/mark_client_kind",
     "uniti-base/system/register_passkey",
     "uniti-base/system/retract_value",
@@ -59,6 +66,10 @@ doors = [3, 4]
 [[uses]]
 component = "c5-reactions-and-clock"
 doors = [1]
+
+[[uses]]
+component = "c12-read-gate"
+doors = [9]
 
 # Its reach outside the process; an empty list means none.
 [reach]

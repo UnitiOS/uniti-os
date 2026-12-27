@@ -52,6 +52,7 @@ fn run(
     };
     let sent = Sent {
         actor: actor.unwrap_or_else(|| example::id(0xffff)),
+        task: None,
         approver,
         source: "example".into(),
         request_key: None,

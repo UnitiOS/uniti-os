@@ -76,6 +76,7 @@ pub fn action(kind: &str, body: &[u8], actor: &Id, source: &str) -> Result<Sent,
     }
     Ok(Sent {
         actor: actor.clone(),
+        task: None,
         approver: None,
         source: source.to_owned(),
         request_key: Some(key.to_owned()),

@@ -32,7 +32,7 @@ From [its doors](../../../specification/spec/3-components/c12-read-gate.md#its-d
 | 6 | **The confirmation page** | **1** — one act (D-341); **3** — a list (D-280) |
 | 7 | **The handover list** | **3** — ending a login (D-343); it grows with the stages |
 | 8 | **A passkey's name** | **1** — passkeys (D-343) |
-| 9 | **Is this entity there for this agent** | **3** — agents and workflows at the gate (D-322) |
+| 9 | **Is this entity there for this agent** | **3** — agents and workflows at the gate (D-322); *F-62:* **1** for an agent in a chat with no workflow, to whom an entity is there where it is there for its person |
 |  | ***Messages and documents out*** |  |
 | 10 | **The recipient and address of a decision to send** | **4** — the doors out (D-322); for examples `message_out`, **4** (D-365) |
 | 11 | **The content of a decision to send** | **4** — the doors out (D-322); for examples `message_out`, **4** (D-365) |

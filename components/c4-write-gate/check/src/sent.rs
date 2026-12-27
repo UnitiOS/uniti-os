@@ -17,6 +17,8 @@ use crate::state::held;
 #[derive(Clone, Debug)]
 pub struct Sent {
     pub actor: Id,
+    /// The task of an agent, from its login: never from what it writes.
+    pub task: Option<Id>,
     pub approver: Option<Id>,
     /// Where the facts come from (FACT-19): a label.
     pub source: String,
@@ -38,8 +40,8 @@ const FORM: &str = "1/";
 
 impl Sent {
     /// The fingerprint of **what the writer sent** (D-97, rule c; F-38): every
-    /// part of it, as it was sent, but who and under which key; never what
-    /// the gate fills in. It names the form it is written in, so that one of
+    /// part of it, as it was sent, but who, for which task, and under which
+    /// key; never what the gate fills in. It names the form it is written in, so that one of
     /// another form is never taken for other content.
     pub(crate) fn fingerprint(&self) -> String {
         let id = |i: &Id| text(i.as_str());
@@ -58,6 +60,7 @@ impl Sent {
                     let all = all.iter().map(Given::json).collect();
                     ("facts", Some(Json::List(all)))
                 }
+                Content::Propose(p) => ("propose", Some(p.json())),
             },
         ]));
         format!("{FORM}{of}")
@@ -104,6 +107,32 @@ pub enum Content {
     Call(Call),
     /// Facts as written: the general door (D-196).
     Facts(Vec<Given>),
+    /// An action for a person to approve (F-11).
+    Propose(Box<Proposes>),
+}
+
+/// What an agent proposes: a call, with the words that would go with it.
+#[derive(Clone, Debug, Default)]
+pub struct Proposes {
+    pub call: Call,
+    pub name: Option<String>,
+    pub reason: Option<String>,
+    pub attachments: Vec<Fingerprint>,
+    /// Left out, the person the agent works for.
+    pub approver: Option<Id>,
+}
+
+impl Proposes {
+    fn json(&self) -> Json {
+        let files = self.attachments.iter().map(|f| text(f.as_str())).collect();
+        object([
+            ("call", Some(self.call.json())),
+            ("name", self.name.as_ref().map(text)),
+            ("reason", self.reason.as_ref().map(text)),
+            ("attachments", Some(Json::List(files))),
+            ("approver", self.approver.as_ref().map(|a| text(a.as_str()))),
+        ])
+    }
 }
 
 /// A call of a kind of action: *which* facts it records follows from its

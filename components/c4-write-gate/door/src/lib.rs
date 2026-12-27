@@ -14,13 +14,15 @@ pub use write_gate_check::{
 /// **Door 1 — submit**: one or several actions, each with its request key →
 /// per action one of the six answers (D-93, D-96, D-97, D-98, D-367).
 /// Whoever calls it has the actor from identity, or is a mechanism with its
-/// own ([`By`](door_1::By)). *As far as slice 1 of stage 1:* persons,
-/// identity's acts, and the birth of a kernel.
+/// own ([`By`](door_1::By)). *As far as slice 4 of stage 1:* persons,
+/// identity's acts, the birth of a kernel, and an agent that proposes under
+/// its task; **an approval recorded, what it approves is recorded after it**
+/// ([`Recorded::carried_out`]).
 pub mod door_1 {
-    pub use write_gate_check::{After, By, Call, Content, Given, One, Part, Sent};
     /// The kinds no door to the outside is made for: identity's own acts
     /// (F-26), and the founding, at a birth alone.
-    pub use write_gate_check::{CONFIRMED, FOUND};
+    pub use write_gate_check::{APPROVE, CONFIRMED, FOUND};
+    pub use write_gate_check::{After, By, Call, Content, Given, One, Part, Proposes, Sent};
 
     use kernel::{Id, Kernel};
     use model_store::ModelStore;

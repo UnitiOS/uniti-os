@@ -13,24 +13,29 @@
 //! |---|---|---|
 //! | 0. Admission, 1. frame | `gate`, `call`, `state` | The first result, or an error |
 //! | 2. The form of facts | `form` | Stop |
-//! | 3. Fences | `fences` | Stop |
+//! | 3. Fences | `fences`; of an agent, `agents` | Stop |
 //! | 4. Structure | `structure` | Gathered |
 //! | 5. Constraints | The evaluator's door 3 | Gathered |
-//! | 6. Proof of approval | `gate` | Gathered |
+//! | 6. Proof of approval | `proposal` | Gathered |
 //!
 //! **Every action rejected is kept** (`record`; CALC-42, F-58): the first
 //! result of its request key as much as one recorded is. The same key with
 //! other content is refused at the door (F-38).
 //!
-//! **Not yet:** agents, approvals, proposals; redaction; the correction of the
-//! time zone; merging.
+//! **An agent proposes, and its person approves** (`proposal`; F-11, F-61,
+//! F-62).
+//!
+//! **Not yet:** workflows, approval by another, later, or in advance;
+//! redaction; the correction of the time zone; merging.
 
+mod agents;
 mod answer;
 mod call;
 mod fences;
 mod form;
 mod gate;
 mod ids;
+mod proposal;
 mod record;
 mod sent;
 mod state;
@@ -39,6 +44,6 @@ mod structure;
 pub use answer::{
     Again, Answer, Code, Fault, NotComputable, Place, Reason, Recorded, Rejection, Source, Warning,
 };
-pub use fences::{CONFIRMED, FOUND};
+pub use fences::{APPROVE, CONFIRMED, FOUND};
 pub use gate::{After, by_key, identifier, submit};
-pub use sent::{By, Call, Content, Given, One, Part, Sent};
+pub use sent::{By, Call, Content, Given, One, Part, Proposes, Sent};

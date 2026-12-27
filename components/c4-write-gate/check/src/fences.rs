@@ -6,8 +6,7 @@
 //! and the results are the standard's (D-98), but the change rules: they are
 //! content, which its examples prove.
 //!
-//! *Not yet:* what an agent may do — its task, its limits, its workflow
-//! (slice 4 of stage 1, and stage 3).
+//! What an agent may try is in `agents`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,6 +14,7 @@ use evaluator::door_3;
 use kernel::{Action, Fact, FactKind, Holding, Id, Time, door_7};
 use model_store::{door_8, door_10};
 
+use crate::agents::PROPOSE;
 use crate::answer::{Checked, Code, Reason, Source, Stop};
 use crate::call::misfit;
 use crate::sent::{By, Call, Content, Given, One, Part, Sent};
@@ -32,10 +32,11 @@ const REPAIRS: [&str; 2] = [
     "uniti-base/system/correct_value",
     "uniti-base/system/retract_value",
 ];
+pub const APPROVE: &str = "uniti-base/approvals/approve";
 /// The acts of identity (D-178): made on the system's own pages, confirmed
 /// there, and submitted by identity alone (F-26).
 pub const CONFIRMED: [&str; 6] = [
-    "uniti-base/approvals/approve",
+    APPROVE,
     "uniti-base/system/allow_client",
     "uniti-base/system/invite",
     "uniti-base/system/mark_client_kind",
@@ -53,13 +54,13 @@ fn refuse(code: Code, why: &str) -> Reason {
 /// holds; so one who may not try would learn of it from the refusal — what
 /// somebody's e-mail is, by guessing it (D-93, point 1; F-13, 9; F-43).
 ///
-/// Every kernel but that of an example, and after its birth.
+/// Every kernel but that of an example, and after its birth; of whoever is no
+/// agent.
 pub fn may_try(frame: &Frame<'_>, by: &By, sent: &Sent) -> Checked<()> {
     let responsible = &sent.actor;
     let reason = match &sent.content {
-        // No approval can be given yet: the confirmation page comes with
-        // slice 3 of stage 1, approving with slice 4. Until then, naming one
-        // opens nothing.
+        // A person acts alone, and names no approver until there is one
+        // to be proved (stage 3): naming one opens nothing.
         _ if sent.approver.is_some() => {
             let why = "no approval by the one named is recorded";
             refuse(Code::ApprovalMissing, why).part("approver")
@@ -78,17 +79,26 @@ pub fn may_try(frame: &Frame<'_>, by: &By, sent: &Sent) -> Checked<()> {
                 "confirmed only on the system's own page",
             )
         }
-        Content::Call(c)
-            if REPAIRS.contains(&c.kind.as_str()) && !frame.may(MAY_REPAIR, responsible)? =>
-        {
-            refuse(
-                Code::NoRightRepair,
-                "a value is repaired by an administrator",
-            )
-        }
-        _ => return Ok(()),
+        Content::Call(c) if c.kind == PROPOSE => misfit(PROPOSE, "it proposes an action"),
+        // Handing a person's own act to another comes with "my list".
+        Content::Propose(_) => misfit(PROPOSE, "only an agent proposes yet"),
+        Content::Call(c) => match may_repair(frame, &c.kind, responsible)? {
+            Some(reason) => reason,
+            None => return Ok(()),
+        },
+        Content::Facts(_) => return Ok(()),
     };
     Err(Stop::Rejected(vec![reason]))
+}
+
+/// Why the one responsible may not do this kind, where it repairs a value and
+/// they may not (F-13).
+pub fn may_repair(frame: &Frame<'_>, kind: &str, responsible: &Id) -> Checked<Option<Reason>> {
+    if !REPAIRS.contains(&kind) || frame.may(MAY_REPAIR, responsible)? {
+        return Ok(None);
+    }
+    let why = "a value is repaired by an administrator";
+    Ok(Some(refuse(Code::NoRightRepair, why)))
 }
 
 /// **A setting has one way to change, "change a setting"** (C2, settings,
@@ -150,6 +160,8 @@ pub fn stated(frame: &Frame<'_>, content: &Content) -> Checked<Vec<(Id, String)>
             return Ok(of.collect());
         }
         Content::Call(call) => call,
+        // Checked as the two calls it is made of.
+        Content::Propose(_) => return Ok(Vec::new()),
     };
     let is_new = |of: &door_8::LinkedEntity| of.is == Some(door_8::EntityIs::New);
     let mut out = Vec::new();

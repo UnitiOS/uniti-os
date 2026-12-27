@@ -2,11 +2,14 @@
 //! form, fences, structure, constraints, proof of approval, outcome.
 
 use evaluator::door_3;
-use kernel::{Action, Closed, FactKind, Id, Kernel, door_1, door_8 as rejections, door_13};
+use kernel::{
+    Action, Closed, FactKind, Id, Kernel, Proposed, door_1, door_8 as rejections, door_13,
+};
 use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::{ModelStore, door_8};
 use reactions_and_clock::{Clock, door_1 as the_clock};
 
+use crate::agents::{self, PROPOSE, created};
 use crate::answer::{
     Answer, Checked, Code, Fault, Reason, Recorded, Rejection, Source, Stop, Warning, fault, time,
 };
@@ -14,7 +17,7 @@ use crate::call::{Who, expand, misfit};
 use crate::ids::Ids;
 use crate::sent::{By, Content, Given, Sent};
 use crate::state::Frame;
-use crate::{fences, form, record, structure};
+use crate::{fences, form, proposal, record, structure};
 
 /// What the correction of the time zone does beside recording it is not
 /// built yet (D-54; slice 5 of stage 1).
@@ -127,9 +130,29 @@ fn take<R: SetResolver<Kernel>>(
     if let Some(closed) = closed(kernel) {
         return Err(closed);
     }
-    let now = the_clock::instant(clock);
+    let judged = judged(kernel, graph, sets, clock, by, sent);
+    let approves = match &judged {
+        Ok(Judged::Passed(action, new, _)) => {
+            let approval = new.first().map(|(_, id)| id.clone());
+            proposal::approves(action).zip(approval)
+        }
+        _ => None,
+    };
+    let mut answer = outcome(kernel, judged)?;
+    // Approved, and recorded so; then what was approved, an action of its
+    // own, whatever becomes of it.
+    if let (Answer::Recorded(done), Some((proposal, approval))) = (&mut answer, approves) {
+        let again = judged_again(kernel, graph, sets, clock, (&proposal, &approval));
+        let told = outcome(kernel, again).unwrap_or_else(Answer::Fault);
+        done.carried_out = Some(Box::new(told));
+    }
+    Ok(answer)
+}
+
+/// What was judged, recorded: as an action, or as one rejected.
+fn outcome(kernel: &mut Kernel, judged: Checked<Judged>) -> Result<Answer, Fault> {
     let checked_at = door_13::state(kernel).last;
-    let (action, new, warnings) = match judged(kernel, graph, sets, by, sent, now) {
+    let (action, new, warnings) = match judged {
         Ok(Judged::Passed(action, new, warnings)) => (action, new, warnings),
         Ok(Judged::Rejected(tried, rejection)) => {
             // Kept before it is told: one that cannot be is no result yet.
@@ -151,6 +174,7 @@ fn take<R: SetResolver<Kernel>>(
         recorded,
         new,
         warnings,
+        carried_out: None,
     }))
 }
 
@@ -163,18 +187,54 @@ fn judged<R: SetResolver<Kernel>>(
     kernel: &Kernel,
     graph: &ModelStore,
     sets: &R,
+    clock: &Clock,
     by: &By,
     sent: &Sent,
-    now: i64,
 ) -> Checked<Judged> {
-    let frame = Frame::new(kernel, graph, set(kernel, sets, by)?, now)?;
+    let now = the_clock::instant(clock);
+    let frame = Frame::new(kernel, graph, clock, set(kernel, sets, by)?, now)?;
     let birth = matches!(by, By::Birth { .. });
     may_enter(&frame, birth, sent)?;
     let mut ids = Ids::open().map_err(fault)?;
     let mut tried = head(&frame, &mut ids, sent)?;
     let (mut warnings, mut new) = (Vec::new(), Vec::new());
     let beside = (&mut warnings, &mut new);
-    match check(&frame, &mut ids, by, sent, &mut tried, beside) {
+    let checked = check(&frame, &mut ids, by, sent, &mut tried, beside);
+    let called = match &sent.content {
+        Content::Call(call) => Some(call.kind.as_str()),
+        Content::Propose(_) => Some(PROPOSE),
+        Content::Facts(_) => None,
+    };
+    told(&frame, checked, tried, called, (new, warnings))
+}
+
+/// An approved action, checked again at this moment (D-93, point 5).
+fn judged_again<R: SetResolver<Kernel>>(
+    kernel: &Kernel,
+    graph: &ModelStore,
+    sets: &R,
+    clock: &Clock,
+    of: (&Id, &Id),
+) -> Checked<Judged> {
+    let now = the_clock::instant(clock);
+    let frame = Frame::new(kernel, graph, clock, set(kernel, sets, &By::Doors)?, now)?;
+    let mut ids = Ids::open().map_err(fault)?;
+    let mut tried = proposal::approved(&frame, &mut ids, of)?;
+    let kind = tried.kind.clone();
+    let new = created(&tried.facts);
+    let mut warnings = Vec::new();
+    let checked = proposal::check_again(&frame, &mut tried, &mut warnings);
+    told(&frame, checked, tried, kind.as_deref(), (new, warnings))
+}
+
+fn told(
+    frame: &Frame<'_>,
+    checked: Checked<()>,
+    tried: Action,
+    called: Option<&str>,
+    (new, warnings): (Vec<(String, Id)>, Vec<Warning>),
+) -> Checked<Judged> {
+    match checked {
         Ok(()) => Ok(Judged::Passed(tried, new, warnings)),
         Err(Stop::Rejected(reasons)) => {
             let rejection = Rejection {
@@ -185,7 +245,7 @@ fn judged<R: SetResolver<Kernel>>(
                 warnings,
             };
             Ok(Judged::Rejected(
-                record::named(&frame, tried, sent)?,
+                record::named(frame, tried, called)?,
                 rejection,
             ))
         }
@@ -244,7 +304,7 @@ fn label(s: &str) -> bool {
 
 /// What is told beside a refusal: warnings, and the entities it would have
 /// made.
-type Beside<'a> = (&'a mut Vec<Warning>, &'a mut Vec<(String, Id)>);
+pub(crate) type Beside<'a> = (&'a mut Vec<Warning>, &'a mut Vec<(String, Id)>);
 
 /// Every stage. `action`, the frame at first, holds at any end what was tried
 /// as far as it became facts; passed, it is ready to be recorded.
@@ -254,19 +314,55 @@ fn check(
     by: &By,
     sent: &Sent,
     action: &mut Action,
-    (warnings, made): Beside<'_>,
+    beside: Beside<'_>,
 ) -> Checked<()> {
     let birth = matches!(by, By::Birth { .. });
     if !birth && !frame.example {
-        fences::may_try(frame, by, sent)?;
+        let Some(standing) = agents::standing(frame, sent)? else {
+            fences::may_try(frame, by, sent)?;
+            return stages(frame, ids, by, sent, action, beside);
+        };
+        // Its proposing is covered by what its person allowed when the task
+        // began (D-297): they approve it, by that.
+        action.on_behalf_of = Some(standing.person.clone());
+        action.approver = Some(standing.person.clone());
+        action.approval = Some(standing.task.as_str().to_owned());
+        let proposes = agents::may_try(frame, sent, &standing)?;
+        let of = (proposes, &standing);
+        return proposal::propose(frame, ids, sent, of, action, beside);
     }
-    if !birth {
+    stages(frame, ids, by, sent, action, beside)
+}
+
+/// From what is sent to the whole of it judged, once it may be tried.
+pub(crate) fn stages(
+    frame: &Frame<'_>,
+    ids: &mut Ids,
+    by: &By,
+    sent: &Sent,
+    action: &mut Action,
+    (warnings, made): Beside<'_>,
+) -> Checked<()> {
+    if !matches!(by, By::Birth { .. }) {
         // Of an example kernel too: they are content, which its examples
         // prove.
         fences::may_change(frame, action, &fences::stated(frame, &sent.content)?)?;
     }
     as_facts(frame, ids, action, by, sent, made)?;
+    rest(frame, action, by, made, None, warnings)
+}
 
+/// Every stage from the form of its facts on. `proof`: what is missing of the
+/// proof of approval, where one is needed.
+pub(crate) fn rest(
+    frame: &Frame<'_>,
+    action: &mut Action,
+    by: &By,
+    made: &[(String, Id)],
+    proof: Option<Reason>,
+    warnings: &mut Vec<Warning>,
+) -> Checked<()> {
+    let birth = matches!(by, By::Birth { .. });
     // 2. The form of facts; 3. fences: each stops.
     let targets = form::check(frame, action, made, birth)?;
     if !birth {
@@ -280,8 +376,7 @@ fn check(
         fences::check(frame, action, by, &targets)?;
     }
 
-    // 4. Structure; 5. constraints: gathered. *Not yet:* 6. the proof of
-    // approval, with approving itself (slice 4 of stage 1).
+    // 4. Structure; 5. constraints; 6. the proof of approval: gathered.
     let retracted = |f: &&kernel::Fact| f.kind == FactKind::Retraction;
     for f in action.facts.iter().filter(retracted) {
         let target = f.target.as_ref().and_then(|t| targets.get(t));
@@ -294,6 +389,7 @@ fn check(
     }
     let mut reasons = structure::check(frame, action, &targets, warnings)?;
     constraints(frame, action, &mut reasons, warnings)?;
+    reasons.extend(proof);
     if !reasons.is_empty() {
         return Err(Stop::Rejected(reasons));
     }
@@ -347,6 +443,17 @@ fn head(frame: &Frame<'_>, ids: &mut Ids, sent: &Sent) -> Checked<Action> {
         Content::Call(call) => door_8::kind(frame.graph, &frame.set, &call.kind)?
             .is_some()
             .then(|| call.kind.clone()),
+        Content::Propose(_) => Some(PROPOSE.to_owned()),
+    };
+    let proposed = match &sent.content {
+        Content::Propose(p) => Some(Box::new(Proposed {
+            kind: p.call.kind.clone(),
+            name: p.name.clone(),
+            reason: p.reason.clone(),
+            attachments: p.attachments.clone(),
+            facts: Vec::new(),
+        })),
+        _ => None,
     };
     Ok(Action {
         id: ids.fresh().map_err(fault)?,
@@ -360,12 +467,12 @@ fn head(frame: &Frame<'_>, ids: &mut Ids, sent: &Sent) -> Checked<Action> {
         reason: sent.reason.clone(),
         confidence: sent.confidence.clone(),
         authority: sent.authority.clone(),
-        task: None,
+        task: sent.task.clone(),
         request_key: sent.request_key.clone(),
         // Compared only under a key (D-97, rule c).
         sent: sent.request_key.is_some().then(|| sent.fingerprint()),
         kind,
-        proposed: None,
+        proposed,
         attachments: sent.attachments.clone(),
         facts,
     })
@@ -394,7 +501,8 @@ fn as_facts(
 ) -> Checked<()> {
     let reason = sent.reason.as_deref().unwrap_or("").trim();
     match &sent.content {
-        Content::Facts(_) => {}
+        // A proposal is two calls, each checked by itself.
+        Content::Facts(_) | Content::Propose(_) => {}
         Content::Call(call) => {
             let Some(kind) = door_8::kind(frame.graph, &frame.set, &call.kind)? else {
                 let by = Source::Code(Code::UnknownActionKind);
