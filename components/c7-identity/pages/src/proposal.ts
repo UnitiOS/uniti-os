@@ -26,8 +26,8 @@ export type Change = {
   value?: Value;
   was?: Value;
   from?: string;
-  /** It repairs a value that is not the one there now. */
-  elsewhere?: boolean;
+  /** What holds now once it is recorded, where that is not what is proposed. */
+  leaves?: { what: "another" | "nothing" | "not_this"; value?: Value };
 };
 
 export type Proposal = {
@@ -110,8 +110,10 @@ function change(of: Change): HTMLElement {
   if (of.how === "retracted") line(of.was ? "Taken back, as if never said: " : "Takes back what stands there now", of.was);
   const repairs = of.how === "corrected" || of.how === "retracted";
   if (of.from) line(`${repairs ? "Said from" : "From"} ${time(of.from)}`);
-  if (of.how === "retracted") line("Whatever it had taken the place of stands again.");
-  if (of.elsewhere) line("This is not what stands there now, which stays as it is.");
+  const { what, value: other } = of.leaves ?? {};
+  if (what === "another") line(other ? "What holds now, after this: " : "What holds now, after this, can no longer be read.", other);
+  if (what === "nothing") line("After this, no value holds there now.");
+  if (what === "not_this") line("This value does not hold now.");
   return dd;
 }
 

@@ -8,7 +8,7 @@ mod package;
 
 use kernel::{Action, Id, Time, Value, door_2, door_6 as stream, door_13};
 use reactions_and_clock::door_1 as the_clock;
-use read_gate::door_6::{self, How, Put};
+use read_gate::door_6::{self, How, Leaves, Put};
 use shared::json::Json;
 use write_gate::door_1::{After, By, Call, Content, Given, One, Part, Proposes, Sent, submit};
 use write_gate::door_3::{self, Waiting};
@@ -943,11 +943,12 @@ fn a_repair_says_which_value_it_is_of_and_warns_beforehand() {
         let change = page.touches[0].changes[0].clone();
         assert_eq!(change.how, How::Corrected);
         assert_eq!(change.was, Some(Put::Value(text("Joko"))));
-        (change.from.expect("its date"), change.elsewhere)
+        (change.from.expect("its date"), change.leaves)
     };
     let (of_past, of_present) = (said(&w, &past), said(&w, &present));
     assert_ne!(of_past.0, of_present.0);
-    assert_eq!((of_past.1, of_present.1), (true, false));
+    let stays = |name| Some(Leaves::Another(Some(Put::Value(text(name)))));
+    assert_eq!((of_past.1, of_present.1), (stays("Joko"), None));
     assert!(matches!(w.approved(&past), Answer::Recorded(_)));
     assert_eq!(w.holds(&joko, NAME), [text("Joko")], "as the page said");
 
@@ -956,12 +957,102 @@ fn a_repair_says_which_value_it_is_of_and_warns_beforehand() {
     assert!(matches!(w.approved(&present), Answer::Recorded(_)));
     assert_eq!(w.holds(&joko, NAME), [text("Yoko")]);
     let back = w.proposes(repair(&joko, NAME, None, None));
+    let page = w.page(&back, &sari).expect("open to her");
+    assert_eq!(page.touches[0].changes[0].leaves, stays("Djoko"));
     let waits = w.waits(&back, &sari).expect("it waits");
     let warned: Vec<_> = waits.warnings.iter().map(|w| w.word()).collect();
     assert_eq!(warned, ["correction_retracted"]);
     assert_eq!(waits.checked_at, door_13::state(&w.n.kernel).last);
     assert!(matches!(w.approved(&back), Answer::Recorded(_)));
     assert_eq!(w.holds(&joko, NAME), [text("Djoko")]);
+    w.end();
+}
+
+/// F-65: whatever a change does, what holds now once it is recorded is said
+/// beforehand, and it is what holds then.
+#[test]
+fn what_holds_after_it_is_said_beforehand() {
+    let Some(mut w) = Work::begun("leaves") else {
+        return;
+    };
+    let sari = w.sari.clone();
+    let at = |w: &Work| shared::written::write_instant(w.n.now, 7 * HOUR).expect("an instant");
+    let joko = w.n.person("Joko", "joko@else.example");
+    let done = w.recorded(&sari, None, &By::Doors, Content::Call(record("Dewi")));
+    let dewi = done.new[0].1.clone();
+    w.n.now += HOUR;
+    let between = at(&w);
+    w.n.now += HOUR;
+    w.recorded(&sari, None, &By::Doors, change_of(&joko, "name", "Djoko"));
+    let mailed = change_of(&dewi, "email", "new@else.example");
+    w.recorded(&sari, None, &By::Doors, mailed);
+    let dated = |who: &Id, name: &str, to: &str, at: &str| {
+        let Content::Call(mut call) = change_of(who, name, to) else {
+            panic!()
+        };
+        call.valid = Some(Time::parse(at).expect("a time"));
+        call
+    };
+    let another = |of: &str| Some(Leaves::Another(Some(Put::Value(text(of)))));
+    let nothing = Some(Leaves::Nothing);
+    let Content::Call(mut renamed) = change_of(&joko, "name", "Iko") else {
+        panic!()
+    };
+    let eko = w.n.person("Eko", "eko@else.example");
+    let subject = renamed.entities.get_mut("person").expect("a person");
+    subject[0].id = Some(eko.clone());
+    let cases = [
+        // Of the past, in place of a value and where there was none: today's
+        // stays.
+        (
+            dated(&joko, "name", "Yoko", &between),
+            NAME,
+            another("Djoko"),
+        ),
+        (
+            dated(&dewi, "email", "old@else.example", &between),
+            EMAIL,
+            another("new@else.example"),
+        ),
+        // Of the future.
+        (
+            dated(&dewi, "name", "Dewi A", "2099-06-01"),
+            NAME,
+            another("Dewi"),
+        ),
+        // Of now; taken back, with one before it and with none.
+        (renamed, NAME, None),
+        (repair(&joko, NAME, None, None), NAME, another("Yoko")),
+        (
+            repair(&eko, EMAIL, Some("iko@else.example"), None),
+            EMAIL,
+            None,
+        ),
+        (repair(&eko, EMAIL, None, None), EMAIL, nothing),
+    ];
+    for (n, (call, property, leaves)) in cases.into_iter().enumerate() {
+        let who = call.entities.values().next().expect("one")[0].id.clone();
+        let who = who.expect("one there already");
+        let proposal = w.proposes(call);
+        let page = w.page(&proposal, &sari).expect("open to her");
+        let [change] = &page.touches[0].changes[..] else {
+            panic!("{n}: {:?}", page.touches)
+        };
+        assert_eq!(change.leaves, leaves, "case {n}");
+        let answer = w.approved(&proposal);
+        assert!(matches!(answer, Answer::Recorded(_)), "{n}: {answer:?}");
+        let holds: Vec<_> = w
+            .holds(&who, property)
+            .into_iter()
+            .map(Put::Value)
+            .collect();
+        let said = match &change.leaves {
+            None => change.value.clone(),
+            Some(Leaves::Another(value)) => value.clone(),
+            _ => None,
+        };
+        assert_eq!(holds, Vec::from_iter(said), "case {n}");
+    }
     w.end();
 }
 
@@ -1002,8 +1093,12 @@ fn a_past_value_closed_at_its_time_is_not_shown() {
     let new = change_of(&joko, "email", "new@else.example");
     w.recorded(&sari, None, &By::Doors, new);
     let past = w.proposes(repair(&joko, EMAIL, None, Some(&then)));
-    let present = w.proposes(repair(&joko, EMAIL, None, None));
+    let present = w.proposes(repair(&joko, EMAIL, Some("newer@else.example"), None));
+    // Taken back, the one of today lets the old one stand again: it would
+    // be told as what holds afterwards.
+    let back = w.proposes(repair(&joko, EMAIL, None, None));
     assert_eq!(w.page(&past, &sari), None);
+    assert_eq!(w.page(&back, &sari), None);
     assert!(w.page(&present, &sari).is_some());
     w.end();
 }
