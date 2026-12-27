@@ -26,6 +26,8 @@ export type Change = {
   value?: Value;
   was?: Value;
   from?: string;
+  /** It repairs a value that is not the one there now. */
+  elsewhere?: boolean;
 };
 
 export type Proposal = {
@@ -106,7 +108,10 @@ function change(of: Change): HTMLElement {
   if (of.how === "corrected") line(of.was ? "Corrects " : "Corrects what stands there now", of.was);
   if (of.how === "ended") line(of.was ? "Ends: " : "Ends what stands there now", of.was);
   if (of.how === "retracted") line(of.was ? "Taken back, as if never said: " : "Takes back what stands there now", of.was);
-  if (of.from) line(`From ${time(of.from)}`);
+  const repairs = of.how === "corrected" || of.how === "retracted";
+  if (of.from) line(`${repairs ? "Said from" : "From"} ${time(of.from)}`);
+  if (of.how === "retracted") line("Whatever it had taken the place of stands again.");
+  if (of.elsewhere) line("This is not what stands there now, which stays as it is.");
   return dd;
 }
 

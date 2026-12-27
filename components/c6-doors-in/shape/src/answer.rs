@@ -44,15 +44,34 @@ pub fn mentions(answer: &Answer) -> Vec<(&Id, Option<&str>)> {
         let property = r.part.as_deref().filter(|p| p.contains('/'));
         r.entity.as_ref().map(|e| (e, property))
     });
-    let warnings = warnings.iter().map(|w| match w {
+    let reasons = reasons.flat_map(|(e, p)| [(e, None), (e, p)]);
+    reasons.chain(warned(warnings)).collect()
+}
+
+/// The same, of warnings alone.
+pub fn warned(warnings: &[Warning]) -> Vec<(&Id, Option<&str>)> {
+    let of = warnings.iter().map(|w| match w {
         Warning::CorrectionRetracted { entity, property }
         | Warning::OldGap {
             entity, property, ..
         } => (entity, Some(property.as_str())),
         Warning::OldViolation { entity, .. } => (entity, None),
     });
-    let both = reasons.chain(warnings);
-    both.flat_map(|(e, p)| [(e, None), (e, p)]).collect()
+    of.flat_map(|(e, p)| [(e, None), (e, p)]).collect()
+}
+
+/// Warnings told before anything is recorded; `open` as for [`answer`], in the
+/// order of [`warned`].
+pub fn warnings_told(all: &[Warning], open: &[bool]) -> Option<Json> {
+    let mut open = open.iter().copied();
+    let mut next = || {
+        let (entity, place) = (open.next() == Some(true), open.next() == Some(true));
+        Open {
+            entity,
+            place: entity && place,
+        }
+    };
+    warnings(all, &mut next).filter(|_| !all.is_empty())
 }
 
 /// What the read gate said of one place: whether the entity may be told, and

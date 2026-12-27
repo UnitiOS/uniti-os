@@ -15,6 +15,7 @@ use crate::answer::{
 };
 use crate::call::{Who, expand, misfit};
 use crate::ids::Ids;
+use crate::proposal::Proof;
 use crate::sent::{By, Content, Given, Sent};
 use crate::state::Frame;
 use crate::{fences, form, proposal, record, structure};
@@ -232,7 +233,8 @@ fn judged_again<R: SetResolver<Kernel>>(
     let kind = tried.kind.clone();
     let new = created(&tried.facts);
     let mut warnings = Vec::new();
-    let proof = proposal::proved(&frame, &tried)?;
+    let missing = proposal::proved(&frame, &tried)?;
+    let proof = Proof::Held(missing.into_iter().collect());
     let checked = proposal::check_again(&frame, &mut tried, &since, proof, &mut warnings);
     told(&frame, checked, tried, kind.as_deref(), (new, warnings))
 }
@@ -245,6 +247,10 @@ pub struct Waiting {
     /// Why it would be refused if they approved it now: of this moment, and
     /// no promise.
     pub refused: Option<Rejection>,
+    /// The order number of the state it was checked against (D-98).
+    pub checked_at: u64,
+    /// What would be told beside its recording.
+    pub warnings: Vec<Warning>,
 }
 
 /// "Would this be accepted now?" of a proposal (door 3): every stage, and
@@ -262,22 +268,38 @@ pub fn check_only<R: SetResolver<Kernel>>(
         let Some(action) = proposal::waits(&frame, proposal, person)? else {
             return Ok(None);
         };
-        let mut ids = Ids::open().map_err(fault)?;
-        let (mut tried, since) = proposal::approved(&frame, &mut ids, (proposal, proposal))?;
-        proposal::before_approval(&mut tried);
-        let kind = tried.kind.clone();
-        let new = created(&tried.facts);
-        let mut warnings = Vec::new();
-        let checked = proposal::check_again(&frame, &mut tried, &since, None, &mut warnings);
-        let refused = match told(&frame, checked, tried, kind.as_deref(), (new, warnings))? {
-            Judged::Passed(..) => None,
-            Judged::Rejected(_, mut rejection) => {
-                let reasons = &mut rejection.reasons;
-                reasons.retain(|r| !proposal::awaits_approval(r, proposal));
-                (!rejection.reasons.is_empty()).then_some(rejection)
+        // First the approval, whose own rules may refuse it (D-94): then
+        // nothing of the two would be recorded.
+        let approval = proposal::approval(proposal, person);
+        let approval = judged(kernel, graph, sets, clock, &By::Identity, &approval)?;
+        let (refused, warnings) = match approval {
+            Judged::Rejected(_, rejection) => (Some(rejection), Vec::new()),
+            Judged::Passed(_, _, mut warned) => {
+                let mut ids = Ids::open().map_err(fault)?;
+                let of = (proposal, proposal);
+                let (mut tried, since) = proposal::approved(&frame, &mut ids, of)?;
+                proposal::before_approval(&mut tried);
+                let kind = tried.kind.clone();
+                let new = created(&tried.facts);
+                let mut warnings = Vec::new();
+                let proof = Proof::Awaited(proposal);
+                let checked =
+                    proposal::check_again(&frame, &mut tried, &since, proof, &mut warnings);
+                match told(&frame, checked, tried, kind.as_deref(), (new, warnings))? {
+                    Judged::Rejected(_, rejection) => (Some(rejection), Vec::new()),
+                    Judged::Passed(_, _, warnings) => {
+                        warned.extend(warnings);
+                        (None, warned)
+                    }
+                }
             }
         };
-        Ok(Some(Waiting { action, refused }))
+        Ok(Some(Waiting {
+            action,
+            checked_at: frame.last,
+            refused,
+            warnings,
+        }))
     };
     checked().map_err(|e| match e {
         Stop::Fault(f) => f,
@@ -408,17 +430,16 @@ pub(crate) fn stages(
         fences::may_change(frame, action, &fences::stated(frame, &sent.content)?)?;
     }
     as_facts(frame, ids, action, by, sent, made)?;
-    rest(frame, action, by, made, None, warnings)
+    rest(frame, action, by, made, Proof::Held(Vec::new()), warnings)
 }
 
-/// Every stage from the form of its facts on. `proof`: what is missing of the
-/// proof of approval, where one is needed.
+/// Every stage from the form of its facts on.
 pub(crate) fn rest(
     frame: &Frame<'_>,
     action: &mut Action,
     by: &By,
     made: &[(String, Id)],
-    proof: Option<Reason>,
+    proof: Proof<'_>,
     warnings: &mut Vec<Warning>,
 ) -> Checked<()> {
     let birth = matches!(by, By::Birth { .. });
@@ -448,7 +469,7 @@ pub(crate) fn rest(
     }
     let mut reasons = structure::check(frame, action, &targets, warnings)?;
     constraints(frame, action, &mut reasons, warnings)?;
-    reasons.extend(proof);
+    proof.judge(&mut reasons);
     if !reasons.is_empty() {
         return Err(Stop::Rejected(reasons));
     }

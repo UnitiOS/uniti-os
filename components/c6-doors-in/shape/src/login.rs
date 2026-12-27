@@ -100,8 +100,9 @@ fn words(of: &Words) -> Json {
 }
 
 /// What the confirmation page shows. `refused`: the answer it would have now,
-/// as the write gate and then the read gate gave it.
-pub fn shown(of: &Shown, refused: Option<Json>) -> (u16, Json) {
+/// as the write gate and then the read gate gave it; `warnings`, what it would
+/// be told beside.
+pub fn shown(of: &Shown, refused: Option<Json>, warnings: Option<Json>) -> (u16, Json) {
     let part = |p: &Stands| {
         object(vec![
             ("label", words(&p.label)),
@@ -131,6 +132,7 @@ pub fn shown(of: &Shown, refused: Option<Json>) -> (u16, Json) {
     parts.extend(of.reason.as_deref().map(|r| ("reason", text(r))));
     parts.extend(of.proposal.clone().map(|p| ("proposal", p)));
     parts.extend(refused.map(|r| ("refused", r)));
+    parts.extend(warnings.map(|w| ("warnings", w)));
     (200, object(parts))
 }
 

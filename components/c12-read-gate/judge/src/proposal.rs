@@ -10,6 +10,7 @@
 
 use std::fmt::Display;
 
+use kernel::door_12::Touched;
 use kernel::{Action, Fact, FactKind, Id, Kernel, Time, Value, door_12};
 use model_store::ModelStore;
 use model_store::door_1::SetResolver;
@@ -57,8 +58,11 @@ pub struct Change {
     /// What stands there now, where it is touched; `None` too where it can no
     /// longer be read.
     pub was: Option<Put>,
-    /// From when, where that is not when it was proposed.
+    /// From when, where that is not when it was proposed; of a repair, always:
+    /// the date of what it repairs.
     pub from: Option<Time>,
+    /// It repairs a value that is not the one in force now, which stays.
+    pub elsewhere: bool,
 }
 
 /// One entity the action touches, and how.
@@ -98,7 +102,10 @@ where
     S: SetResolver<Kernel>,
     S::Error: Display,
 {
-    let Some(found) = door_12::proposing(at.0, action)? else {
+    let Some(now) = Request::new(at, from, asked)? else {
+        return Ok(None);
+    };
+    let Some(found) = door_12::proposing(at.0, action, &now.judge.now)? else {
         return Ok(None);
     };
     let Some(proposed) = found.action.proposed.as_deref() else {
@@ -113,28 +120,80 @@ where
         attachments: proposed.attachments.clone(),
         ..found.action.clone()
     };
-    let now = Request::new(at, from, asked)?;
-    let after = Request::after(at, from, asked, Some(&would))?;
-    let (Some(now), Some(after)) = (now, after) else {
+    let Some(after) = Request::after(at, from, asked, Some(&would))? else {
         return Ok(None);
     };
+    let Some(proposed) = Time::parse(&found.action.recorded) else {
+        return Ok(None);
+    };
+    // A rule may read the time asked about (`question_time`): of a value of
+    // another time than now, that is its own, as in a history (the read rule,
+    // rule 7).
+    let times: Vec<Vec<Time>> = (would.facts.iter().zip(&found.touched))
+        .map(|(f, touched)| own_times(f, touched.as_ref(), &proposed))
+        .collect();
+    let mut others: Vec<(Time, bool, Request<'_>)> = Vec::new();
+    for (f, times) in would.facts.iter().zip(&times) {
+        let new = found.made.contains(&f.entity);
+        for t in times {
+            if others.iter().any(|(at, of, _)| at == t && *of == new) {
+                continue;
+            }
+            let asked = Asked {
+                t: Some(t),
+                ..*asked
+            };
+            let plus = new.then_some(&would);
+            let Some(then) = Request::after(at, from, &asked, plus)? else {
+                return Ok(None);
+            };
+            others.push((t.clone(), new, then));
+        }
+    }
     let whole = Whole {
         now: &now,
         after: &after,
+        others: &others,
+        times: &times,
         would: &would,
         made: &found.made,
     };
-    let shown = whole.shown(asked.reader, &found, proposal)?;
+    let shown = whole.shown(asked.reader, &found, (proposal, &proposed))?;
     // Written down also where it is not shown in the end: never less.
     now.release(releases)?;
     after.release(releases)?;
+    for (_, _, then) in &others {
+        then.release(releases)?;
+    }
     Ok(shown)
+}
+
+fn repairs(f: &Fact) -> bool {
+    matches!(f.kind, FactKind::Correction | FactKind::Retraction)
+}
+
+/// The times beside now at which a proposed fact, and the one it touches,
+/// are asked about: its own date where it is not of the present, and that of
+/// one no longer, or not yet, in force.
+fn own_times(f: &Fact, touched: Option<&Touched>, proposed: &Time) -> Vec<Time> {
+    let mut out = Vec::new();
+    if !repairs(f) && f.valid != *proposed {
+        out.push(f.valid.clone());
+    }
+    if let Some(t) = touched.filter(|t| !t.in_force) {
+        out.push(t.fact.fact.valid.clone());
+    }
+    out
 }
 
 struct Whole<'a> {
     /// The rules as they stand, and as they would, once it is recorded.
     now: &'a Request<'a>,
     after: &'a Request<'a>,
+    /// The same, asked about another time; whether as it would be.
+    others: &'a [(Time, bool, Request<'a>)],
+    /// Of each fact, the times beside now it is asked about.
+    times: &'a [Vec<Time>],
     would: &'a Action,
     /// The entities there are none of yet.
     made: &'a [Id],
@@ -189,27 +248,57 @@ impl Whole<'_> {
         })
     }
 
-    /// The entity as the page names it, and whether these properties of it
-    /// are open.
-    fn touched(&self, id: &Id, properties: &[&str]) -> Result<Option<(Named, bool)>, Error> {
-        let made = self.made(id);
-        let new = !made.is_empty();
-        let (request, concepts) = match new {
-            true => (self.after, made),
-            false => (self.now, self.now.concepts(id)?),
-        };
-        if request.judge.there(id, &concepts)?.is_err() {
-            return Ok(None);
+    /// Whether these properties of an entity are open, in one request.
+    fn open(
+        request: &Request<'_>,
+        id: &Id,
+        concepts: &[String],
+        properties: &[&str],
+    ) -> Result<bool, Error> {
+        if request.judge.there(id, concepts)?.is_err() {
+            return Ok(false);
         }
         for p in properties {
-            if request.judge.open(id, &concepts, p)?.is_err() {
-                return Ok(None);
+            if request.judge.open(id, concepts, p)?.is_err() {
+                return Ok(false);
             }
             request.tells(id, p);
         }
-        let named = match new {
-            false => self.now.named(id)?,
-            true => self.makes(id, &concepts[0])?,
+        Ok(true)
+    }
+
+    /// The entity as the page names it, and whether it is made; `None` where
+    /// a property of these is closed, now or at a time of its own.
+    fn touched(
+        &self,
+        id: &Id,
+        properties: &[(&str, &[Time])],
+    ) -> Result<Option<(Named, bool)>, Error> {
+        let made = self.made(id);
+        let new = !made.is_empty();
+        let concepts = |request: &Request<'_>| match new {
+            true => Ok(made.clone()),
+            false => request.concepts(id),
+        };
+        let all: Vec<&str> = properties.iter().map(|(p, _)| *p).collect();
+        let request = if new { self.after } else { self.now };
+        if !Self::open(request, id, &concepts(request)?, &all)? {
+            return Ok(None);
+        }
+        for (p, times) in properties {
+            for t in *times {
+                let of = |(at, of, _): &&(Time, bool, Request<'_>)| at == t && *of == new;
+                let Some((_, _, then)) = self.others.iter().find(of) else {
+                    return Ok(None);
+                };
+                if !Self::open(then, id, &concepts(then)?, &[p])? {
+                    return Ok(None);
+                }
+            }
+        }
+        let named = match made.first() {
+            None => self.now.named(id)?,
+            Some(concept) => self.makes(id, concept)?,
         };
         Ok(named.map(|n| (n, new)))
     }
@@ -218,7 +307,7 @@ impl Whole<'_> {
         &self,
         reader: &Id,
         found: &door_12::Proposing,
-        proposal: &Id,
+        (proposal, proposed): (&Id, &Time),
     ) -> Result<Option<Proposal>, Error> {
         let by = &found.action;
         let makes = |f: &Fact| f.entity == *proposal && f.property == TYPE;
@@ -233,9 +322,8 @@ impl Whole<'_> {
             None => None,
         };
         let (person, agent) = (self.now.named(reader)?, self.now.named(&by.actor)?);
-        let proposed = Time::parse(&by.recorded);
-        let (Some(act), Some(organisation), Some(person), Some(agent), Some(proposed)) =
-            (act, organisation, person, agent, proposed)
+        let (Some(act), Some(organisation), Some(person), Some(agent)) =
+            (act, organisation, person, agent)
         else {
             return Ok(None);
         };
@@ -253,18 +341,20 @@ impl Whole<'_> {
             if !self.made.contains(id) && self.would.facts.iter().any(kind) {
                 return Ok(None);
             }
-            let of = self.would.facts.iter().zip(&found.touched);
+            let of = self.would.facts.iter().zip(&found.touched).zip(self.times);
             let of: Vec<_> = of
-                .filter(|(f, _)| f.entity == *id && f.property != TYPE)
+                .filter(|((f, _), _)| f.entity == *id && f.property != TYPE)
                 .collect();
-            let properties: Vec<&str> = of.iter().map(|(f, _)| f.property.as_str()).collect();
+            let properties: Vec<_> = of
+                .iter()
+                .map(|((f, _), times)| (f.property.as_str(), times.as_slice()))
+                .collect();
             let Some((named, new)) = self.touched(id, &properties)? else {
                 return Ok(None);
             };
             let mut changes = Vec::new();
-            for (f, target) in of {
-                let was = target.as_ref().and_then(|h| h.fact.value.as_ref());
-                let Some(change) = self.change(f, was, &proposed)? else {
+            for ((f, target), _) in of {
+                let Some(change) = self.change(f, target.as_ref(), proposed)? else {
                     return Ok(None);
                 };
                 changes.push(change);
@@ -283,7 +373,7 @@ impl Whole<'_> {
             agent,
             name: words.and_then(|p| p.name.clone()),
             reason: words.and_then(|p| p.reason.clone()),
-            proposed,
+            proposed: proposed.clone(),
             touches,
         }))
     }
@@ -291,7 +381,7 @@ impl Whole<'_> {
     fn change(
         &self,
         f: &Fact,
-        was: Option<&Value>,
+        touched: Option<&Touched>,
         proposed: &Time,
     ) -> Result<Option<Change>, Error> {
         let how = match f.kind {
@@ -303,6 +393,7 @@ impl Whole<'_> {
             // None is proposed (F-61, 4).
             _ => return Ok(None),
         };
+        let was = touched.and_then(|t| t.fact.fact.value.as_ref());
         let mut both = [None, None];
         for (at, value) in both.iter_mut().zip([f.value.as_ref(), was]) {
             if let Some(value) = value {
@@ -313,9 +404,10 @@ impl Whole<'_> {
             }
         }
         let [value, was] = both;
-        // What repairs takes the date of what it repairs, not one of its own.
-        let repairs = matches!(how, How::Corrected | How::Retracted);
-        let from = (f.valid != *proposed && !repairs).then(|| f.valid.clone());
+        // What repairs takes the date of what it repairs, and which that is
+        // is said: a value of the past, or the one there now.
+        let from = (repairs(f) || f.valid != *proposed).then(|| f.valid.clone());
+        let elsewhere = repairs(f) && touched.is_some_and(|t| !t.in_force);
         let label = self.words(&f.property)?;
         Ok(label.map(|label| Change {
             label,
@@ -323,6 +415,7 @@ impl Whole<'_> {
             value,
             was,
             from,
+            elsewhere,
         }))
     }
 }

@@ -623,7 +623,11 @@ impl Behind<'_> {
                         let refused = refused.map(|r| self.told(who, &r, request));
                         let failed = refused.as_ref().and_then(|(_, failed)| *failed);
                         let refused = refused.map(|((_, told), _)| told);
-                        return (doors_in_shape::shown(&shown, refused), failed);
+                        let mentions = doors_in_shape::warned(&shown.warnings);
+                        let (open, unjudged) = self.open(who, &mentions);
+                        let warned = doors_in_shape::warnings_told(&shown.warnings, &open);
+                        let told = doors_in_shape::shown(&shown, refused, warned);
+                        return (told, failed.or(unjudged));
                     }
                     Err(why) => Err(why),
                 },
@@ -669,16 +673,14 @@ impl Behind<'_> {
         }
     }
 
-    /// An answer of the write gate, through the read gate, to who wrote.
-    fn told(&self, who: &Id, answer: &Answer, request: u64) -> Answered {
+    /// Which of these the reader may be told of. What cannot be judged is
+    /// closed, and why goes to the log: the outcome itself is told all the
+    /// same, for it may be recorded already.
+    fn open(&self, who: &Id, of: &[(&Id, Option<&str>)]) -> (Vec<bool>, Option<&'static str>) {
+        if of.is_empty() {
+            return (Vec::new(), None);
+        }
         let o = &self.opened;
-        let failed = match answer {
-            Answer::Fault(Fault::System(_)) => Some("action: the write gate"),
-            Answer::Fault(Fault::WritingClosed) => Some("action: writing is closed"),
-            Answer::Fault(Fault::RecordingUnknown) => Some("action: not known if recorded"),
-            _ => None,
-        };
-        let mentions = doors_in_shape::mentions(answer);
         let reading = Reading {
             reader: who,
             now: None,
@@ -686,15 +688,22 @@ impl Behind<'_> {
             r: None,
         };
         let at = (&o.kernel, o.graph);
-        // What cannot be judged is closed: the outcome itself is told all the
-        // same, for it may be recorded already.
-        let (open, unjudged) = match mentions.is_empty() {
-            true => (Vec::new(), None),
-            false => match door_4::told(at, (&o.sets, &o.clock), &reading, &mentions) {
-                Ok(open) => (open, None),
-                Err(_) => (Vec::new(), Some("action: the read gate, for its answer")),
-            },
+        match door_4::told(at, (&o.sets, &o.clock), &reading, of) {
+            Ok(open) => (open, None),
+            Err(_) => (Vec::new(), Some("action: the read gate, for its answer")),
+        }
+    }
+
+    /// An answer of the write gate, through the read gate, to who wrote.
+    fn told(&self, who: &Id, answer: &Answer, request: u64) -> Answered {
+        let failed = match answer {
+            Answer::Fault(Fault::System(_)) => Some("action: the write gate"),
+            Answer::Fault(Fault::WritingClosed) => Some("action: writing is closed"),
+            Answer::Fault(Fault::RecordingUnknown) => Some("action: not known if recorded"),
+            _ => None,
         };
+        let mentions = doors_in_shape::mentions(answer);
+        let (open, unjudged) = self.open(who, &mentions);
         let answered = doors_in_shape::answer(answer, &open, LANGUAGE, request);
         (answered, failed.or(unjudged))
     }
