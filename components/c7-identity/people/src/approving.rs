@@ -120,12 +120,13 @@ fn put(of: &Put) -> Json {
 }
 
 /// Of what holds afterwards: `another`, with its `value` where it can be
-/// read; `nothing`; or `not_this`.
+/// read; `nothing`; of many values, `not_this` or `still`.
 fn leaves(of: &Leaves) -> Json {
     let (what, value) = match of {
         Leaves::Another(value) => ("another", value.as_ref().map(put)),
         Leaves::Nothing => ("nothing", None),
         Leaves::NotThis => ("not_this", None),
+        Leaves::Still => ("still", None),
     };
     object([("what", Some(text(what))), ("value", value)])
 }
