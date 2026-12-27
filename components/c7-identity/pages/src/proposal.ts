@@ -27,7 +27,7 @@ export type Change = {
   was?: Value;
   from?: string;
   /** What holds now once it is recorded, where that is not what is proposed. */
-  leaves?: { what: "another" | "nothing" | "not_this"; value?: Value };
+  leaves?: { what: "another" | "nothing" | "not_this" | "still"; value?: Value };
 };
 
 export type Proposal = {
@@ -113,7 +113,8 @@ function change(of: Change): HTMLElement {
   const { what, value: other } = of.leaves ?? {};
   if (what === "another") line(other ? "What holds now, after this: " : "What holds now, after this, can no longer be read.", other);
   if (what === "nothing") line("After this, no value holds there now.");
-  if (what === "not_this") line("This value does not hold now.");
+  if (what === "not_this") line("This does not hold now.");
+  if (what === "still") line("This still holds now, after this.");
   return dd;
 }
 

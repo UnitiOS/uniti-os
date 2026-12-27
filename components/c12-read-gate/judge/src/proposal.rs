@@ -72,8 +72,10 @@ pub enum Leaves {
     /// Another value; `None` where it can no longer be read.
     Another(Option<Put>),
     Nothing,
-    /// Of a property with many values: not this one.
+    /// Of a property with many values: not the one it gives.
     NotThis,
+    /// Of the same: the one it ends or takes back, all the same.
+    Still,
 }
 
 /// One entity the action touches, and how.
@@ -397,14 +399,39 @@ impl Whole<'_> {
         }))
     }
 
-    /// `None`: closed.
-    fn leaves(&self, f: &Fact, of: &door_12::Leaves) -> Result<Option<Option<Leaves>>, Error> {
-        let (many, all) = (of.many, &of.holds);
-        let itself = all.iter().any(|t| t.fact.fact.id == f.id);
-        let ends = matches!(f.kind, FactKind::Ending | FactKind::Retraction);
-        Ok(Some(match all.first() {
-            _ if itself || (many && ends) => None,
-            _ if many => Some(Leaves::NotThis),
+    /// `None`: closed. `was`: the value it touches.
+    fn leaves(
+        &self,
+        f: &Fact,
+        was: Option<&Value>,
+        of: &door_12::Leaves,
+    ) -> Result<Option<Option<Leaves>>, Error> {
+        if of.many {
+            // Its other values are not of this change; but one that would
+            // stand again by it is, and no page says that yet: no kind of
+            // action does it.
+            let own = |id: &Id| self.would.facts.iter().any(|g| g.id == *id);
+            if of
+                .holds
+                .iter()
+                .any(|t| !t.in_force && !own(&t.fact.fact.id))
+            {
+                return Ok(None);
+            }
+            // By its value, for another fact may say the same.
+            let holds = |v: Option<&Value>| {
+                v.is_some() && of.holds.iter().any(|t| t.fact.fact.value.as_ref() == v)
+            };
+            let ends = matches!(f.kind, FactKind::Ending | FactKind::Retraction);
+            return Ok(Some(match ends {
+                true => holds(was).then_some(Leaves::Still),
+                false => (!holds(f.value.as_ref())).then_some(Leaves::NotThis),
+            }));
+        }
+        if of.holds.iter().any(|t| t.fact.fact.id == f.id) {
+            return Ok(Some(None));
+        }
+        Ok(Some(match of.holds.first() {
             None if f.kind == FactKind::Ending => None,
             None => Some(Leaves::Nothing),
             Some(t) => match &t.fact.fact.value {
@@ -432,9 +459,9 @@ impl Whole<'_> {
             // None is proposed (F-61, 4).
             _ => return Ok(None),
         };
-        let was = touched.and_then(|t| t.fact.fact.value.as_ref());
+        let was_value = touched.and_then(|t| t.fact.fact.value.as_ref());
         let mut both = [None, None];
-        for (at, value) in both.iter_mut().zip([f.value.as_ref(), was]) {
+        for (at, value) in both.iter_mut().zip([f.value.as_ref(), was_value]) {
             if let Some(value) = value {
                 match self.put(value)? {
                     None => return Ok(None),
@@ -446,7 +473,7 @@ impl Whole<'_> {
         // What repairs takes the date of what it repairs, and which that is
         // is said: a value of the past, or the one there now.
         let from = (repairs(f) || f.valid != *proposed).then(|| f.valid.clone());
-        let Some(leaves) = self.leaves(f, leaves)? else {
+        let Some(leaves) = self.leaves(f, was_value, leaves)? else {
             return Ok(None);
         };
         let label = self.words(&f.property)?;

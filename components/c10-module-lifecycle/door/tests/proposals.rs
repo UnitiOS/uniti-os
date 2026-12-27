@@ -1056,6 +1056,62 @@ fn what_holds_after_it_is_said_beforehand() {
     w.end();
 }
 
+/// The same of a property with many values, the members: whether this one
+/// holds now, by whichever fact.
+#[test]
+fn whether_one_of_many_holds_after_it_is_said_beforehand() {
+    const MEMBERS: &str = "uniti-base/permissions/";
+    let Some(mut w) = Work::begun("many-leaves") else {
+        return;
+    };
+    let sari = w.sari.clone();
+    let organisation = w.n.born.organisation.clone();
+    let role = |kind: &str, who: &Id, at: Option<&str>| {
+        let parts = vec![
+            ("organisation", of(Some(&organisation), vec![])),
+            ("person", of(Some(who), vec![])),
+        ];
+        let mut call = call(&format!("{MEMBERS}{kind}"), parts);
+        call.valid = at.map(|t| Time::parse(t).expect("a time"));
+        call
+    };
+    let gita = w.n.person("Gita", "gita@else.example");
+    let hadi = w.n.person("Hadi", "hadi@else.example");
+    let (still, not_this) = (Some(Leaves::Still), Some(Leaves::NotThis));
+    let (later, last) = (Some("2098-01-01"), Some("2099-01-01"));
+    // Each: whether they are a member now, once it is recorded.
+    let cases = [
+        // Planned, and the plan withdrawn, while no member.
+        ("add_member", &hadi, last, not_this, false),
+        ("withdraw_membership", &hadi, last, None, false),
+        // A member now; ended later, planned again, and that withdrawn.
+        ("add_member", &gita, None, None, true),
+        ("end_membership", &gita, later, still.clone(), true),
+        ("add_member", &gita, last, None, true),
+        ("withdraw_membership", &gita, last, still, true),
+        ("add_member", &hadi, None, None, true),
+        ("end_membership", &hadi, None, None, false),
+    ];
+    for (n, (kind, who, at, leaves, member)) in cases.into_iter().enumerate() {
+        let proposal = w.proposes(role(kind, who, at));
+        let page = w.page(&proposal, &sari).expect("open to her");
+        let all: Vec<_> = page.touches.iter().flat_map(|t| &t.changes).collect();
+        let [change] = &all[..] else {
+            panic!("{n}: {:?}", page.touches)
+        };
+        assert_eq!(change.leaves, leaves, "case {n}");
+        let answer = w.approved(&proposal);
+        assert!(matches!(answer, Answer::Recorded(_)), "{n}: {answer:?}");
+        let members = w.holds(&organisation, "uniti-base/permissions/members");
+        assert_eq!(
+            members.contains(&Value::Reference(who.clone())),
+            member,
+            "case {n}"
+        );
+    }
+    w.end();
+}
+
 /// F-65: a value of the past is judged at its own time, as in a history (the
 /// read rule, rule 7): a proposal does not open what a rule keeps closed.
 #[test]
