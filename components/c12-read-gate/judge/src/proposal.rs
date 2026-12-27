@@ -408,8 +408,8 @@ impl Whole<'_> {
     ) -> Result<Option<Option<Leaves>>, Error> {
         if of.many {
             // Its other values are not of this change; but one that would
-            // stand again by it is, and no page says that yet: no kind of
-            // action does it.
+            // stand again by it is, and the page has no words for that yet:
+            // one written directly in place of another, then taken back.
             let own = |id: &Id| self.would.facts.iter().any(|g| g.id == *id);
             if of
                 .holds
