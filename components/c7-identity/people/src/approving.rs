@@ -5,7 +5,7 @@
 //! fingerprint is taken of, and that fingerprint is kept with the approval.
 
 use kernel::{Id, Value};
-use read_gate::door_6::{CardWords, Change, How, Named, Proposal, Put, Touches};
+use read_gate::door_6::{CardWords, Change, How, Leaves, Named, Proposal, Put, Touches};
 use shared::json::Json;
 use write_gate::door_1::{Content, One, Part, Sent};
 
@@ -119,6 +119,17 @@ fn put(of: &Put) -> Json {
     }
 }
 
+/// Of what holds afterwards: `another`, with its `value` where it can be
+/// read; `nothing`; or `not_this`.
+fn leaves(of: &Leaves) -> Json {
+    let (what, value) = match of {
+        Leaves::Another(value) => ("another", value.as_ref().map(put)),
+        Leaves::Nothing => ("nothing", None),
+        Leaves::NotThis => ("not_this", None),
+    };
+    object([("what", Some(text(what))), ("value", value)])
+}
+
 fn change(of: &Change) -> Json {
     let how = match of.how {
         How::Given => "given",
@@ -133,7 +144,7 @@ fn change(of: &Change) -> Json {
         ("value", of.value.as_ref().map(put)),
         ("was", of.was.as_ref().map(put)),
         ("from", of.from.as_ref().map(|t| text(t.as_str()))),
-        ("elsewhere", of.elsewhere.then_some(Json::YesNo(true))),
+        ("leaves", of.leaves.as_ref().map(leaves)),
     ])
 }
 

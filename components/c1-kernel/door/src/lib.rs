@@ -368,13 +368,20 @@ pub mod door_11 {
 pub mod door_12 {
     use kernel_store::Ask;
 
-    use crate::{Action, AsOf, Error, Holding, Id, Kernel, Time};
+    use crate::{Action, AsOf, Error, Fact, Holding, Id, Kernel, Time};
 
-    /// A recorded fact that a proposed one ends, replaces, or repairs.
+    /// A fact that a proposed one ends, replaces, or repairs, or leaves.
     pub struct Touched {
         pub fact: Holding,
         /// Whether it is in force at the time asked about.
         pub in_force: bool,
+    }
+
+    /// What would hold of one property, at one time.
+    pub struct Leaves {
+        /// The property may have many values at once.
+        pub many: bool,
+        pub holds: Vec<Touched>,
     }
 
     /// An action that proposes, whole, with what it proposes, of which **no
@@ -383,6 +390,9 @@ pub mod door_12 {
         pub action: Action,
         /// Of each fact proposed, in their order.
         pub touched: Vec<Option<Touched>>,
+        /// Of each, what would hold of its property at the time asked about,
+        /// were the action recorded now; and whether it holds already.
+        pub leaves: Vec<Leaves>,
         /// The entities it speaks of that nothing recorded is a fact of: it
         /// would make them.
         pub made: Vec<Id>,
@@ -398,35 +408,52 @@ pub mod door_12 {
         let Some(proposed) = &action.proposed else {
             return Ok(None);
         };
-        let targets = proposed.facts.iter().map(|f| f.target.clone());
+        let last = kernel.0.last();
+        let would = Action {
+            facts: proposed.facts.clone(),
+            proposed: None,
+            request_key: None,
+            sent: None,
+            ..action.clone()
+        };
+        let ask = |f: &Fact, r| Ask {
+            entity: f.entity.clone(),
+            property: f.property.clone(),
+            t: t.clone(),
+            r: AsOf::Position(r),
+        };
+        let before: Vec<Ask> = proposed.facts.iter().map(|f| ask(f, last)).collect();
+        let after: Vec<Ask> = proposed.facts.iter().map(|f| ask(f, last + 1)).collect();
+        let before = kernel.0.holds(&before, None)?;
+        let after = kernel.0.holds(&after, Some(&would))?;
+        let there = |fact: Holding, now: &[Holding]| {
+            let in_force = now.iter().any(|h| h.fact.id == fact.fact.id);
+            Touched { fact, in_force }
+        };
+        let mut leaves = Vec::new();
+        for ((f, all), now) in proposed.facts.iter().zip(after).zip(&before) {
+            leaves.push(Leaves {
+                many: kernel.0.many(&f.property)?,
+                holds: all.into_iter().map(|h| there(h, now)).collect(),
+            });
+        }
         let (mut touched, mut made) = (Vec::new(), Vec::new());
         for f in &proposed.facts {
             if !kernel.0.is_entity(&f.entity)? && !made.contains(&f.entity) {
                 made.push(f.entity.clone());
             }
         }
-        for target in targets {
-            let found = match target {
-                Some(id) => kernel.0.facts(&[id])?.pop().flatten(),
+        for (f, now) in proposed.facts.iter().zip(&before) {
+            let found = match &f.target {
+                Some(id) => kernel.0.facts(std::slice::from_ref(id))?.pop().flatten(),
                 None => None,
             };
-            let Some(fact) = found else {
-                touched.push(None);
-                continue;
-            };
-            let ask = Ask {
-                entity: fact.fact.entity.clone(),
-                property: fact.fact.property.clone(),
-                t: t.clone(),
-                r: AsOf::Position(kernel.0.last()),
-            };
-            let held = kernel.0.holds(&[ask], None)?;
-            let in_force = held.iter().flatten().any(|h| h.fact.id == fact.fact.id);
-            touched.push(Some(Touched { fact, in_force }));
+            touched.push(found.map(|fact| there(fact, now)));
         }
         Ok(Some(Proposing {
             action,
             touched,
+            leaves,
             made,
         }))
     }

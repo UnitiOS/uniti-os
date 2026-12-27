@@ -26,7 +26,7 @@ type Shown = Told & {
   /** The answer it would have now, where it would be refused. */
   refused?: { reasons?: Reasons };
   /** What to know before it is recorded, by its code. */
-  warnings?: { code: string }[];
+  warnings?: { code: string; constraint?: string }[];
 };
 
 type Done = Told & {
@@ -179,7 +179,7 @@ async function show(): Promise<{ open: boolean; words?: string }> {
     return { open: false, words: "You log in here already. To make another passkey, add it with the one you have." };
   }
   part("ends").textContent = ending(told);
-  const warned = [...new Set((told.warnings ?? []).map((w) => WARNED[w.code] ?? w.code))];
+  const warned = [...new Set((told.warnings ?? []).map((w) => `${WARNED[w.code] ?? w.code}${w.constraint ? ` (${w.constraint})` : ""}`))];
   part("warned").hidden = warned.length === 0;
   part("warned").replaceChildren(
     ...warned.map((words) => {

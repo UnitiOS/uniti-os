@@ -22,7 +22,7 @@ mod releases;
 pub use confirmation::{Confirmation, Named, confirmation};
 pub use evaluator::{Number, Reason, Time, Value};
 pub use judge::Why;
-pub use proposal::{Change, How, Proposal, Put, Touches, proposal};
+pub use proposal::{Change, How, Leaves, Proposal, Put, Touches, proposal};
 pub use reading::{
     Asked, Cell, Entity, List, Model, One, Page, Scope, Shown, list, model, one, referring, search,
     told, why,

@@ -61,8 +61,19 @@ pub struct Change {
     /// From when, where that is not when it was proposed; of a repair, always:
     /// the date of what it repairs.
     pub from: Option<Time>,
-    /// It repairs a value that is not the one in force now, which stays.
-    pub elsewhere: bool,
+    /// What holds of it now once this is recorded, where that is not what is
+    /// proposed.
+    pub leaves: Option<Leaves>,
+}
+
+/// What a change leaves in force now, beside what it says itself.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Leaves {
+    /// Another value; `None` where it can no longer be read.
+    Another(Option<Put>),
+    Nothing,
+    /// Of a property with many values: not this one.
+    NotThis,
 }
 
 /// One entity the action touches, and how.
@@ -129,8 +140,8 @@ where
     // A rule may read the time asked about (`question_time`): of a value of
     // another time than now, that is its own, as in a history (the read rule,
     // rule 7).
-    let times: Vec<Vec<Time>> = (would.facts.iter().zip(&found.touched))
-        .map(|(f, touched)| own_times(f, touched.as_ref(), &proposed))
+    let times: Vec<Vec<Time>> = (would.facts.iter().zip(&found.touched).zip(&found.leaves))
+        .map(|((f, touched), leaves)| own_times(f, (touched.as_ref(), &leaves.holds), &proposed))
         .collect();
     let mut others: Vec<(Time, bool, Request<'_>)> = Vec::new();
     for (f, times) in would.facts.iter().zip(&times) {
@@ -174,13 +185,19 @@ fn repairs(f: &Fact) -> bool {
 
 /// The times beside now at which a proposed fact, and the one it touches,
 /// are asked about: its own date where it is not of the present, and that of
-/// one no longer, or not yet, in force.
-fn own_times(f: &Fact, touched: Option<&Touched>, proposed: &Time) -> Vec<Time> {
+/// one no longer, or not yet, in force; so of what it leaves, where that is
+/// not in force before it.
+fn own_times(
+    f: &Fact,
+    (touched, leaves): (Option<&Touched>, &[Touched]),
+    proposed: &Time,
+) -> Vec<Time> {
     let mut out = Vec::new();
     if !repairs(f) && f.valid != *proposed {
         out.push(f.valid.clone());
     }
-    if let Some(t) = touched.filter(|t| !t.in_force) {
+    let others = leaves.iter().filter(|t| t.fact.fact.id != f.id);
+    for t in touched.into_iter().chain(others).filter(|t| !t.in_force) {
         out.push(t.fact.fact.valid.clone());
     }
     out
@@ -341,20 +358,22 @@ impl Whole<'_> {
             if !self.made.contains(id) && self.would.facts.iter().any(kind) {
                 return Ok(None);
             }
-            let of = self.would.facts.iter().zip(&found.touched).zip(self.times);
+            let of = self.would.facts.iter().zip(&found.touched);
+            let of = of.zip(self.times).zip(&found.leaves);
             let of: Vec<_> = of
-                .filter(|((f, _), _)| f.entity == *id && f.property != TYPE)
+                .filter(|(((f, _), _), _)| f.entity == *id && f.property != TYPE)
                 .collect();
             let properties: Vec<_> = of
                 .iter()
-                .map(|((f, _), times)| (f.property.as_str(), times.as_slice()))
+                .map(|(((f, _), times), _)| (f.property.as_str(), times.as_slice()))
                 .collect();
             let Some((named, new)) = self.touched(id, &properties)? else {
                 return Ok(None);
             };
             let mut changes = Vec::new();
-            for ((f, target), _) in of {
-                let Some(change) = self.change(f, target.as_ref(), proposed)? else {
+            for (((f, target), _), leaves) in of {
+                let about = (target.as_ref(), leaves);
+                let Some(change) = self.change(f, about, proposed)? else {
                     return Ok(None);
                 };
                 changes.push(change);
@@ -378,10 +397,30 @@ impl Whole<'_> {
         }))
     }
 
+    /// `None`: closed.
+    fn leaves(&self, f: &Fact, of: &door_12::Leaves) -> Result<Option<Option<Leaves>>, Error> {
+        let (many, all) = (of.many, &of.holds);
+        let itself = all.iter().any(|t| t.fact.fact.id == f.id);
+        let ends = matches!(f.kind, FactKind::Ending | FactKind::Retraction);
+        Ok(Some(match all.first() {
+            _ if itself || (many && ends) => None,
+            _ if many => Some(Leaves::NotThis),
+            None if f.kind == FactKind::Ending => None,
+            None => Some(Leaves::Nothing),
+            Some(t) => match &t.fact.fact.value {
+                None => Some(Leaves::Another(None)),
+                Some(value) => match self.put(value)? {
+                    None => return Ok(None),
+                    put => Some(Leaves::Another(put)),
+                },
+            },
+        }))
+    }
+
     fn change(
         &self,
         f: &Fact,
-        touched: Option<&Touched>,
+        (touched, leaves): (Option<&Touched>, &door_12::Leaves),
         proposed: &Time,
     ) -> Result<Option<Change>, Error> {
         let how = match f.kind {
@@ -407,7 +446,9 @@ impl Whole<'_> {
         // What repairs takes the date of what it repairs, and which that is
         // is said: a value of the past, or the one there now.
         let from = (repairs(f) || f.valid != *proposed).then(|| f.valid.clone());
-        let elsewhere = repairs(f) && touched.is_some_and(|t| !t.in_force);
+        let Some(leaves) = self.leaves(f, leaves)? else {
+            return Ok(None);
+        };
         let label = self.words(&f.property)?;
         Ok(label.map(|label| Change {
             label,
@@ -415,7 +456,7 @@ impl Whole<'_> {
             value,
             was,
             from,
-            elsewhere,
+            leaves,
         }))
     }
 }

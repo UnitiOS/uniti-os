@@ -186,7 +186,7 @@ pub mod door_4 {
 pub mod door_6 {
     pub use crate::door_1::Asked;
     pub use model_store::door_2::CardWords;
-    pub use read_gate_judge::{Change, Confirmation, How, Named, Proposal, Put, Touches};
+    pub use read_gate_judge::{Change, Confirmation, How, Leaves, Named, Proposal, Put, Touches};
 
     use std::fmt::Display;
 

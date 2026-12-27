@@ -88,7 +88,8 @@ impl Plus<'_> {
 }
 
 impl Kernel {
-    pub(crate) fn many(&self, property: &str) -> Result<bool, Error> {
+    /// Whether a property may have many values at once, as registered.
+    pub fn many(&self, property: &str) -> Result<bool, Error> {
         self.values
             .many(property)?
             .ok_or_else(|| Error::Unregistered(property.to_owned()))
