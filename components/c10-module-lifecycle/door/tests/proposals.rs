@@ -61,6 +61,7 @@ struct Work {
     n: Nusantara,
     sari: Id,
     rina: Id,
+    client: Id,
     claude: Id,
     for_sari: Id,
     for_rina: Id,
@@ -73,6 +74,7 @@ impl Work {
         let rina = n.person("Rina", "rina@nusantara.example");
         n.role("add_member", &rina);
         let mut w = Work {
+            client: sari.clone(),
             claude: sari.clone(),
             for_sari: sari.clone(),
             for_rina: sari.clone(),
@@ -81,7 +83,7 @@ impl Work {
             rina: rina.clone(),
         };
         let (client, agent, task) = w.allows(&sari, "Claude", None);
-        (w.claude, w.for_sari) = (agent.clone(), task);
+        (w.client, w.claude, w.for_sari) = (client.clone(), agent.clone(), task);
         w.for_rina = w.allows(&rina, "Claude", Some((&client, &agent))).2;
         Some(w)
     }
@@ -403,7 +405,7 @@ fn an_agent_may_what_its_person_may_and_no_more() {
     let email = |value: &str| {
         let part = Part::Of(EMAIL.to_owned(), Some(text(value)));
         let one = of(Some(&sari), vec![("value", part)]);
-        call("uniti-base/system/retract_value", vec![("entity", one)])
+        call("uniti-base/system/retract_value", vec![("subject", one)])
     };
     // Whether the guess is right or wrong, the same.
     for guess in ["sari@nusantara.example", "wrong@nusantara.example"] {
@@ -460,6 +462,18 @@ fn an_agent_may_what_its_person_may_and_no_more() {
         vec![("person", new.clone())],
     ));
     assert_eq!(w.refused(&for_rina, alone), ["not_there"]);
+    // Nor does one referred to hide as the new one it is said of: Joko, whom
+    // Rina may not see, against one who is nobody and may be made.
+    let within = |who: &Id| {
+        let mut one = of(Some(who), vec![("name", Part::Value(text("Another")))]);
+        one.within = Some(who.clone());
+        proposes(call(
+            "uniti-base/system/record_person",
+            vec![("person", one)],
+        ))
+    };
+    assert_eq!(w.refused(&for_rina, within(&joko)), ["not_there"]);
+    assert_ne!(w.refused(&for_rina, within(&nobody)), ["not_there"]);
     // Referred to, as much as spoken of.
     let organisation = w.n.born.organisation.clone();
     let parts = vec![
@@ -529,6 +543,34 @@ fn changed_in_between_it_is_refused_and_ended() {
     assert!(matches!(w.approved(&first), Answer::Recorded(_)));
     assert_eq!(by(&w.approved(&second)), ["action_not_fitting_kind"]);
     assert!(w.holds(&second, CARRIED_OUT).is_empty());
+    // In the other order as well, though the first ends it earlier.
+    w.recorded(&sari, None, &By::Doors, Content::Call(role("add_member")));
+    let (first, second) = (
+        w.proposes(role("end_membership")),
+        w.proposes(role("end_membership")),
+    );
+    assert!(matches!(w.approved(&second), Answer::Recorded(_)));
+    assert_eq!(by(&w.approved(&first)), ["action_not_fitting_kind"]);
+    // Ended by its person meanwhile, and a value replaced before it is
+    // corrected or taken back.
+    w.recorded(&sari, None, &By::Doors, Content::Call(role("add_member")));
+    let ending = w.proposes(role("end_membership"));
+    w.recorded(
+        &sari,
+        None,
+        &By::Doors,
+        Content::Call(role("end_membership")),
+    );
+    assert_eq!(by(&w.approved(&ending)), ["action_not_fitting_kind"]);
+    let repair = |kind: &str| {
+        let part = Part::Of(NAME.to_owned(), Some(text("Rina A")));
+        let one = of(Some(&rina), vec![("value", part)]);
+        call(&format!("uniti-base/system/{kind}"), vec![("subject", one)])
+    };
+    let taking_back = w.proposes(repair("retract_value"));
+    w.recorded(&sari, None, &By::Doors, Content::Call(renamed("Rina C")));
+    assert_eq!(by(&w.approved(&taking_back)), ["action_not_fitting_kind"]);
+    assert_eq!(w.holds(&rina, NAME), [text("Rina C")]);
     // And begun twice.
     let (first, second) = (
         w.proposes(role("add_member")),
@@ -536,6 +578,47 @@ fn changed_in_between_it_is_refused_and_ended() {
     );
     assert!(matches!(w.approved(&first), Answer::Recorded(_)));
     assert_eq!(by(&w.approved(&second)), ["action_not_fitting_kind"]);
+
+    // Whoever lost the right since is told that alone, whether or not what
+    // they approve is still in force (F-43).
+    w.recorded(
+        &sari,
+        None,
+        &By::Doors,
+        Content::Call(role("appoint_administrator")),
+    );
+    let (claude, for_rina) = (w.claude.clone(), w.for_rina.clone());
+    let budi = w.n.person("Budi", "budi@nusantara.example");
+    let eko = w.n.person("Eko", "eko@nusantara.example");
+    for who in [&budi, &eko] {
+        w.n.role("add_member", who);
+    }
+    let ends = |who: &Id| {
+        let parts = vec![
+            ("organisation", of(Some(&organisation), vec![])),
+            ("person", of(Some(who), vec![])),
+        ];
+        proposes(call("uniti-base/permissions/end_membership", parts))
+    };
+    let waiting = [&budi, &eko].map(|who| {
+        let done = w.recorded(&claude, Some(&for_rina), &By::Doors, ends(who));
+        done.new[0].1.clone()
+    });
+    w.n.role("end_membership", &budi);
+    w.recorded(
+        &sari,
+        None,
+        &By::Doors,
+        Content::Call(role("remove_administrator")),
+    );
+    let told = waiting.map(|proposal| {
+        let Answer::Recorded(r) = w.approve(&rina, &proposal, &By::Identity) else {
+            panic!("the approval is Rina's to give")
+        };
+        by(&r.carried_out.expect("an outcome"))
+    });
+    assert_eq!(told[0], told[1]);
+    assert_ne!(told[0], ["action_not_fitting_kind"]);
     w.end();
 }
 
@@ -558,6 +641,15 @@ fn a_request_key_sent_again_proposes_and_approves_once() {
         let answer = w.send(&claude, task, &By::Doors, proposes(record("Budi")));
         assert!(matches!(answer, Answer::KeyReused), "{answer:?}");
     }
+    // Under a new task for the same person, it is the first result still.
+    let known = (w.client.clone(), w.claude.clone());
+    let key = w.n.key.take();
+    let again = w
+        .allows(&w.sari.clone(), "Claude", Some((&known.0, &known.1)))
+        .2;
+    w.n.key = key;
+    let answer = w.send(&claude, Some(&again), &By::Doors, proposes(record("Budi")));
+    assert!(matches!(answer, Answer::First { .. }), "{answer:?}");
     // The approver's own key; sent again, nothing is carried out again.
     let proposal = done.new[0].1.clone();
     assert!(matches!(w.approved(&proposal), Answer::Recorded(_)));

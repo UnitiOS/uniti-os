@@ -17,13 +17,13 @@
 
 use std::collections::BTreeMap;
 
-use kernel::{Action, Fact, FactKind, Id, Value, door_1};
+use kernel::{Action, AsOf, Fact, FactKind, Holding, Id, Time, Value, door_1, door_2};
 use model_store::door_8;
 
 use crate::agents::{PROPOSE, Standing, created, reference, still_there};
 use crate::answer::{Checked, Code, Reason, Source, Stop, Warning, fault};
 use crate::call::misfit;
-use crate::fences::{APPROVE, may_repair};
+use crate::fences::{APPROVE, may_change, may_repair};
 use crate::gate::{Beside, rest, stages};
 use crate::ids::Ids;
 use crate::sent::{By, Call, Content, One, Part, Proposes, Sent};
@@ -138,6 +138,12 @@ pub(crate) fn approves(action: &Action) -> Option<Id> {
     of.value.as_ref().and_then(reference)
 }
 
+/// When an action was proposed, and its place in the order.
+pub(crate) struct Since {
+    recorded: Time,
+    position: u64,
+}
+
 /// The action a proposal holds, as it is recorded once approved: its own
 /// facts, given new identifiers, and that the proposal was carried out.
 /// `approval`: the entity that approves it, recorded just before.
@@ -145,7 +151,7 @@ pub(crate) fn approved(
     frame: &Frame<'_>,
     ids: &mut Ids,
     (proposal, approval): (&Id, &Id),
-) -> Checked<Action> {
+) -> Checked<(Action, Since)> {
     let one = |entity: &Id, property: &str| -> Checked<_> {
         let held = frame.holds(entity, property, &frame.recorded, None)?;
         Ok(held.into_iter().next())
@@ -154,6 +160,10 @@ pub(crate) fn approved(
     let names = one(proposal, APPROVER)?.ok_or_else(missing)?;
     let approver = names.fact.value.as_ref().and_then(reference);
     let approver = approver.ok_or_else(missing)?;
+    let since = Since {
+        recorded: Time::parse(&names.action.recorded).ok_or_else(missing)?,
+        position: names.position,
+    };
     let by = names.action;
     let proposed = door_1::proposed(frame.kernel, &by.id)?.ok_or_else(missing)?;
     let mut facts = proposed.facts;
@@ -171,7 +181,7 @@ pub(crate) fn approved(
         f.id = ids.fresh().map_err(fault)?;
         f.version = String::new();
     }
-    Ok(Action {
+    let action = Action {
         id: ids.fresh().map_err(fault)?,
         recorded: frame.recorded.as_str().to_owned(),
         actor: by.actor,
@@ -190,7 +200,8 @@ pub(crate) fn approved(
         attachments: proposed.attachments,
         facts,
         proposed: None,
-    })
+    };
+    Ok((action, since))
 }
 
 /// Stage 6, the proof of approval (D-94, point 4): the approval is there, of this
@@ -216,27 +227,44 @@ fn proved(frame: &Frame<'_>, action: &Action) -> Checked<Option<Reason>> {
     Ok(Some(missing.part("approver")))
 }
 
-/// **It still fits its kind** (D-93, stage 3; D-159): what it ends, retracts,
-/// or corrects is in force, and what it adds is not — as of a call sent now.
-/// What was proposed is never changed to fit: it is refused.
-fn still_fits(frame: &Frame<'_>, facts: &[Fact]) -> Checked<()> {
+/// **It still fits its kind** (D-93, stage 3; D-159). At its own date, what
+/// it ends, retracts, or corrects is in force, and what it adds is not, as
+/// asked of any call; and **neither has changed since it was proposed**: one
+/// in force then is in force now, and one that was not is not. What was
+/// proposed is never changed to fit: it is refused.
+fn still_fits(frame: &Frame<'_>, facts: &[Fact], since: &Since) -> Checked<()> {
     let mut out = Vec::new();
     for f in facts.iter().filter(|f| f.property != TYPE) {
-        let held = || frame.holds(&f.entity, &f.property, &f.valid, None);
-        let why = match f.kind {
-            FactKind::Ending | FactKind::Retraction | FactKind::Correction => {
-                let mut held = held()?.into_iter();
-                let there = held.any(|h| Some(&h.fact.id) == f.target.as_ref());
-                (!there).then_some("no such value is in force")
-            }
-            FactKind::Statement if frame.property(&f.property)?.is_some_and(|p| p.0.many) => {
-                let there = held()?.iter().any(|h| h.fact.value == f.value);
-                there.then_some("this value is in force already")
-            }
+        let adds = match f.kind {
+            FactKind::Ending | FactKind::Retraction | FactKind::Correction => false,
+            FactKind::Statement if frame.property(&f.property)?.is_some_and(|p| p.0.many) => true,
             // One value over another, stage 2 asks (FACT-14).
-            _ => None,
+            _ => continue,
         };
-        out.extend(why.map(|why| misfit(&f.property, why).at(&f.entity, &f.valid)));
+        let meant = |held: Vec<Holding>| {
+            held.iter().any(|h| match adds {
+                true => h.fact.value == f.value,
+                false => Some(&h.fact.id) == f.target.as_ref(),
+            })
+        };
+        let at = |t: &Time| -> Checked<bool> {
+            Ok(meant(frame.holds(&f.entity, &f.property, t, None)?))
+        };
+        let ask = door_2::Ask {
+            entity: f.entity.clone(),
+            property: f.property.clone(),
+            t: since.recorded.clone(),
+            r: AsOf::Position(since.position),
+        };
+        let then = door_2::holds(frame.kernel, &[ask], None)?;
+        let then = meant(then.into_iter().flatten().collect());
+        let now = at(&frame.recorded)?;
+        let why = match adds {
+            true if at(&f.valid)? || (now && !then) => "this value is in force already",
+            false if !at(&f.valid)? || (then && !now) => "no such value is in force",
+            _ => continue,
+        };
+        out.push(misfit(&f.property, why).at(&f.entity, &f.valid));
     }
     match out.is_empty() {
         true => Ok(()),
@@ -248,6 +276,7 @@ fn still_fits(frame: &Frame<'_>, facts: &[Fact]) -> Checked<()> {
 pub(crate) fn check_again(
     frame: &Frame<'_>,
     action: &mut Action,
+    since: &Since,
     warnings: &mut Vec<Warning>,
 ) -> Checked<()> {
     let kind = action.kind.clone().unwrap_or_default();
@@ -272,7 +301,11 @@ pub(crate) fn check_again(
         .cloned()
         .collect();
     still_there(frame, &action.actor, &standing, &own)?;
-    still_fits(frame, &own)?;
+    // Who may change it, before anything is held against what is recorded
+    // (F-43, F-56): the approver may have lost the right since.
+    let touches = |f: &Fact| (f.entity.clone(), f.property.clone());
+    may_change(frame, action, &own.iter().map(touches).collect::<Vec<_>>())?;
+    still_fits(frame, &own, since)?;
     let proof = proved(frame, action)?;
     let new = created(&action.facts);
     rest(frame, action, &By::Doors, &new, proof, warnings)
