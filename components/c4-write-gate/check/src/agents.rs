@@ -106,13 +106,24 @@ pub fn may_try<'s>(
     }
     // Approved at once, by the one it works for (F-62): checked as if
     // another had approved it, it would tell what only that one may know.
-    if proposes
-        .approver
-        .as_ref()
-        .is_some_and(|a| *a != standing.person)
+    let approvers = [&sent.approver, &proposes.approver];
+    if approvers
+        .into_iter()
+        .flatten()
+        .any(|a| *a != standing.person)
     {
         let why = "the one the agent works for approves, and no other yet";
         return stop(misfit("approver", why));
+    }
+    // The action recorded in the end would hold neither: how sure an agent
+    // is, it says in its reason (C6, agents at work, point 6).
+    for (part, given) in [
+        ("confidence", &sent.confidence),
+        ("authority", &sent.authority),
+    ] {
+        if given.is_some() {
+            return stop(misfit(part, "a proposal says it in its reason"));
+        }
     }
     // Until it is decided who opens the file of a proposal, and how long it
     // is held and kept (F-61, 5; slice 5a).
@@ -166,30 +177,35 @@ fn there(frame: &Frame<'_>, standing: &Standing, all: BTreeSet<Id>) -> Checked<(
 }
 
 /// Every entity a call names but those it creates: whom it is about, and
-/// whom its values refer to.
+/// whom its values refer to. **Only one that its kind creates is left out,
+/// and only where the call names it as nothing else**: what a call says of
+/// itself opens nothing.
 fn named(frame: &Frame<'_>, call: &Call) -> Checked<BTreeSet<Id>> {
-    let (mut all, mut new) = (BTreeSet::new(), BTreeSet::new());
+    let (mut all, mut told, mut new) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     let kind = door_8::kind(frame.graph, &frame.set, &call.kind)?;
-    let created = |role: &str| {
-        let declared = kind.as_ref().and_then(|k| k.entities.get(role));
-        declared.is_some_and(|e| e.is == Some(door_8::EntityIs::New))
-    };
     for (role, ones) in &call.entities {
+        let declared = kind.as_ref().and_then(|k| k.entities.get(role));
+        let is = declared.and_then(|e| e.is);
         for one in ones {
-            match one.new || created(role) {
+            let creates = match is {
+                Some(door_8::EntityIs::New) => true,
+                Some(door_8::EntityIs::ExistingOrNew) => one.new,
+                _ => false,
+            };
+            match creates {
                 true => new.extend(one.id.clone()),
                 false => all.extend(one.id.clone()),
             }
-            all.extend(one.within.clone());
+            told.extend(one.within.clone());
             let values = one.given.values().flat_map(|part| match part {
                 Part::Value(v) => std::slice::from_ref(v),
                 Part::List(of) => of,
                 Part::Of(_, v) => v.as_slice(),
             });
-            all.extend(values.filter_map(reference));
+            told.extend(values.filter_map(reference));
         }
     }
-    all.retain(|id| !new.contains(id));
+    all.extend(told.into_iter().filter(|id| !new.contains(id)));
     Ok(all)
 }
 

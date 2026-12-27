@@ -72,22 +72,6 @@ impl Work {
         let sari = n.born.founder.clone();
         let rina = n.person("Rina", "rina@nusantara.example");
         n.role("add_member", &rina);
-        let until = shared::written::write_instant(NINE + 8 * HOUR, 7 * HOUR).expect("an instant");
-        let task = || {
-            let until = Part::Value(Value::Instant(until.clone()));
-            of(None, vec![("lives_until", until)])
-        };
-        let mut client = of(
-            None,
-            vec![
-                ("client_name", Part::Value(text("Claude"))),
-                ("identifier", Part::Value(text("https://claude.example"))),
-            ],
-        );
-        let given = vec![("agent_name", Part::Value(text("Claude at Nusantara")))];
-        let mut agent = of(None, given);
-        (client.new, agent.new) = (true, true);
-        let parts = vec![("client", client), ("agent", agent), ("task", task())];
         let mut w = Work {
             claude: sari.clone(),
             for_sari: sari.clone(),
@@ -96,36 +80,51 @@ impl Work {
             sari: sari.clone(),
             rina: rina.clone(),
         };
-        let done = w.recorded(
-            &sari,
-            None,
-            &By::Identity,
-            Content::Call(call(ALLOW, parts)),
-        );
-        let new = |done: &Recorded, role: &str| {
-            let of = done.new.iter().find(|(name, _)| name == role);
-            of.expect("made").1.clone()
-        };
-        let client = new(&done, "client");
-        (w.claude, w.for_sari) = (new(&done, "agent"), new(&done, "task"));
-        let parts = vec![
-            ("client", of(Some(&client), vec![])),
-            ("agent", of(Some(&w.claude), vec![])),
-            ("task", task()),
-        ];
-        let done = w.recorded(
-            &rina,
-            None,
-            &By::Identity,
-            Content::Call(call(ALLOW, parts)),
-        );
-        w.for_rina = new(&done, "task");
+        let (client, agent, task) = w.allows(&sari, "Claude", None);
+        (w.claude, w.for_sari) = (agent.clone(), task);
+        w.for_rina = w.allows(&rina, "Claude", Some((&client, &agent))).2;
         Some(w)
     }
 
-    fn send(&mut self, actor: &Id, task: Option<&Id>, by: &By, content: Content) -> Answer {
-        self.n.now += 60;
-        let sent = Sent {
+    /// A client allowed for eight hours, a new one or one known: it, its
+    /// agent, and the task.
+    fn allows(&mut self, who: &Id, name: &str, known: Option<(&Id, &Id)>) -> (Id, Id, Id) {
+        let until = shared::written::write_instant(NINE + 8 * HOUR, 7 * HOUR).expect("an instant");
+        let task = of(
+            None,
+            vec![("lives_until", Part::Value(Value::Instant(until)))],
+        );
+        let named = |part: &'static str| (part, Part::Value(text(name)));
+        let address = Part::Value(text(&format!("https://{name}.example")));
+        let (client, agent) = match known {
+            Some((client, agent)) => (of(Some(client), vec![]), of(Some(agent), vec![])),
+            None => {
+                let given = vec![named("client_name"), ("identifier", address)];
+                let mut both = (of(None, given), of(None, vec![named("agent_name")]));
+                (both.0.new, both.1.new) = (true, true);
+                both
+            }
+        };
+        let parts = vec![("client", client), ("agent", agent), ("task", task)];
+        let allowing = Content::Call(call(ALLOW, parts));
+        let done = self.recorded(who, None, &By::Identity, allowing);
+        let new = |role: &str| {
+            let of = done.new.iter().find(|(name, _)| name == role);
+            of.map(|(_, id)| id.clone())
+        };
+        let task = new("task").expect("a task");
+        match known {
+            Some((client, agent)) => (client.clone(), agent.clone(), task),
+            None => (
+                new("client").expect("made"),
+                new("agent").expect("made"),
+                task,
+            ),
+        }
+    }
+
+    fn sent(&self, actor: &Id, task: Option<&Id>, content: Content) -> Sent {
+        Sent {
             actor: actor.clone(),
             task: task.cloned(),
             approver: None,
@@ -137,12 +136,21 @@ impl Work {
             authority: None,
             attachments: Vec::new(),
             content,
-        };
+        }
+    }
+
+    fn submit(&mut self, by: &By, sent: Sent) -> Answer {
+        self.n.now += 60;
         let clock = the_clock::set(self.n.now);
         let n = &mut self.n;
         let (sent, after) = ([sent], After::Stop);
         let mut told = submit(&mut n.kernel, n.graph, &n.sets, &clock, by, &sent, after);
         told.pop().expect("one answer")
+    }
+
+    fn send(&mut self, actor: &Id, task: Option<&Id>, by: &By, content: Content) -> Answer {
+        let sent = self.sent(actor, task, content);
+        self.submit(by, sent)
     }
 
     fn recorded(&mut self, actor: &Id, task: Option<&Id>, by: &By, content: Content) -> Recorded {
@@ -339,6 +347,20 @@ fn nothing_but_a_proposal_is_an_agents() {
         ..Proposes::default()
     }));
     assert_eq!(w.refused(&task, other), ["action_not_fitting_kind"]);
+    for (approver, confidence, authority) in [
+        (Some(rina.clone()), None, None),
+        (None, Some("high"), None),
+        (None, None, Some("the chat")),
+    ] {
+        let sent = Sent {
+            approver,
+            confidence: confidence.map(str::to_owned),
+            authority: authority.map(str::to_owned),
+            ..w.sent(&claude, Some(&task), proposes(record("Budi")))
+        };
+        let answer = w.submit(&By::Doors, sent);
+        assert_eq!(by(&answer), ["action_not_fitting_kind"]);
+    }
     let file = format!("sha256:{}", "0".repeat(64));
     let with_file = Content::Propose(Box::new(Proposes {
         call: record("Budi"),
@@ -347,7 +369,9 @@ fn nothing_but_a_proposal_is_an_agents() {
     }));
     assert_eq!(w.refused(&task, with_file), ["action_not_fitting_kind"]);
 
-    // No task, one of nobody, one of another agent's making, one ended.
+    // A task that is another agent's, one that is none, no task, one ended.
+    let (_, _, others) = w.allows(&sari, "Another", None);
+    assert_eq!(w.refused(&others, proposes(record("Budi"))), ["task_life"]);
     let nobody = w.sari.clone();
     assert_eq!(w.refused(&nobody, proposes(record("Budi"))), ["task_life"]);
     let answer = w.send(&claude, None, &By::Doors, proposes(record("Budi")));
@@ -414,6 +438,28 @@ fn an_agent_may_what_its_person_may_and_no_more() {
         .collect();
     assert_eq!(told[0], told[1]);
     assert_eq!(told[0].0, Source::Code(write_gate::Code::NotThere));
+    // Naming it once more as something new hides nothing: by a part the kind
+    // does not have, by the same one, or by one it creates.
+    let mut new = of(Some(&joko), vec![]);
+    new.new = true;
+    let given = vec![("name", Part::Value(text("Another")))];
+    let twice = |part: &str| {
+        let mut call = call(
+            "uniti-base/system/change_person",
+            vec![("person", of(Some(&joko), given.clone()))],
+        );
+        let ones = call.entities.entry(part.to_owned()).or_default();
+        ones.push(new.clone());
+        proposes(call)
+    };
+    for part in ["zzz", "person"] {
+        assert_eq!(w.refused(&for_rina, twice(part)), ["not_there"], "{part}");
+    }
+    let alone = proposes(call(
+        "uniti-base/system/change_person",
+        vec![("person", new.clone())],
+    ));
+    assert_eq!(w.refused(&for_rina, alone), ["not_there"]);
     // Referred to, as much as spoken of.
     let organisation = w.n.born.organisation.clone();
     let parts = vec![
@@ -472,6 +518,24 @@ fn changed_in_between_it_is_refused_and_ended() {
     assert!(matches!(w.approved(&first), Answer::Recorded(_)));
     assert_eq!(by(&w.approved(&second)), ["FACT-14"]);
     assert_eq!(w.holds(&rina, NAME), [text("Rina A")]);
+
+    // One role ended twice: the second does nothing, and says so, as it
+    // would sent now.
+    w.recorded(&sari, None, &By::Doors, Content::Call(role("add_member")));
+    let (first, second) = (
+        w.proposes(role("end_membership")),
+        w.proposes(role("end_membership")),
+    );
+    assert!(matches!(w.approved(&first), Answer::Recorded(_)));
+    assert_eq!(by(&w.approved(&second)), ["action_not_fitting_kind"]);
+    assert!(w.holds(&second, CARRIED_OUT).is_empty());
+    // And begun twice.
+    let (first, second) = (
+        w.proposes(role("add_member")),
+        w.proposes(role("add_member")),
+    );
+    assert!(matches!(w.approved(&first), Answer::Recorded(_)));
+    assert_eq!(by(&w.approved(&second)), ["action_not_fitting_kind"]);
     w.end();
 }
 
@@ -487,6 +551,13 @@ fn a_request_key_sent_again_proposes_and_approves_once() {
     assert!(matches!(answer, Answer::First { .. }), "{answer:?}");
     let answer = w.send(&claude, Some(&task), &By::Doors, proposes(record("Eko")));
     assert!(matches!(answer, Answer::KeyReused), "{answer:?}");
+    // For Rina, whose agent it is too, it is another's: neither told nor
+    // taken for hers (F-62, 8).
+    let for_rina = w.for_rina.clone();
+    for task in [Some(&for_rina), None] {
+        let answer = w.send(&claude, task, &By::Doors, proposes(record("Budi")));
+        assert!(matches!(answer, Answer::KeyReused), "{answer:?}");
+    }
     // The approver's own key; sent again, nothing is carried out again.
     let proposal = done.new[0].1.clone();
     assert!(matches!(w.approved(&proposal), Answer::Recorded(_)));
@@ -504,9 +575,19 @@ fn a_request_key_sent_again_proposes_and_approves_once() {
     assert_eq!(by(&first), by(&again));
     let kept = kernel::door_8::by_request_key(&w.n.kernel, &claude, "two");
     let (_, kept) = kept.expect("read").expect("kept");
+    assert_eq!(kept.tried.approver.as_ref(), Some(&w.sari));
     let proposed = kept.tried.proposed.expect("what was proposed");
     assert_eq!(proposed.kind, "");
     let told = String::from_utf8(shared::canonical::canonical(&kept.told.expect("words")));
     assert!(told.expect("text").contains("demo/none/of_it"));
+
+    // What may not be tried is kept as it was sent, with no approver.
+    w.n.key = Some("three".into());
+    let direct = Content::Call(record("Budi"));
+    let _ = w.send(&claude, Some(&task), &By::Doors, direct);
+    let kept = kernel::door_8::by_request_key(&w.n.kernel, &claude, "three");
+    let (_, kept) = kept.expect("read").expect("kept");
+    assert_eq!((kept.tried.approver, kept.tried.approval), (None, None));
+    assert_eq!(kept.tried.on_behalf_of.as_ref(), Some(&w.sari));
     w.end();
 }

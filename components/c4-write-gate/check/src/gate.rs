@@ -322,12 +322,13 @@ fn check(
             fences::may_try(frame, by, sent)?;
             return stages(frame, ids, by, sent, action, beside);
         };
-        // Its proposing is covered by what its person allowed when the task
-        // began (D-297): they approve it, by that.
         action.on_behalf_of = Some(standing.person.clone());
+        let proposes = agents::may_try(frame, sent, &standing)?;
+        // Its proposing is covered by what its person allowed when the task
+        // began (D-297): they approve it, by that. Said of a proposal alone:
+        // what may not be tried is kept as it was sent (CALC-42).
         action.approver = Some(standing.person.clone());
         action.approval = Some(standing.task.as_str().to_owned());
-        let proposes = agents::may_try(frame, sent, &standing)?;
         let of = (proposes, &standing);
         return proposal::propose(frame, ids, sent, of, action, beside);
     }

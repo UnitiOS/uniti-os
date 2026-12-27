@@ -22,11 +22,12 @@ use model_store::door_8;
 
 use crate::agents::{PROPOSE, Standing, created, reference, still_there};
 use crate::answer::{Checked, Code, Reason, Source, Stop, Warning, fault};
+use crate::call::misfit;
 use crate::fences::{APPROVE, may_repair};
 use crate::gate::{Beside, rest, stages};
 use crate::ids::Ids;
 use crate::sent::{By, Call, Content, One, Part, Proposes, Sent};
-use crate::state::Frame;
+use crate::state::{Frame, TYPE};
 
 const APPROVER: &str = "uniti-base/approvals/approver";
 const APPROVES: &str = "uniti-base/approvals/approves";
@@ -215,6 +216,34 @@ fn proved(frame: &Frame<'_>, action: &Action) -> Checked<Option<Reason>> {
     Ok(Some(missing.part("approver")))
 }
 
+/// **It still fits its kind** (D-93, stage 3; D-159): what it ends, retracts,
+/// or corrects is in force, and what it adds is not — as of a call sent now.
+/// What was proposed is never changed to fit: it is refused.
+fn still_fits(frame: &Frame<'_>, facts: &[Fact]) -> Checked<()> {
+    let mut out = Vec::new();
+    for f in facts.iter().filter(|f| f.property != TYPE) {
+        let held = || frame.holds(&f.entity, &f.property, &f.valid, None);
+        let why = match f.kind {
+            FactKind::Ending | FactKind::Retraction | FactKind::Correction => {
+                let mut held = held()?.into_iter();
+                let there = held.any(|h| Some(&h.fact.id) == f.target.as_ref());
+                (!there).then_some("no such value is in force")
+            }
+            FactKind::Statement if frame.property(&f.property)?.is_some_and(|p| p.0.many) => {
+                let there = held()?.iter().any(|h| h.fact.value == f.value);
+                there.then_some("this value is in force already")
+            }
+            // One value over another, stage 2 asks (FACT-14).
+            _ => None,
+        };
+        out.extend(why.map(|why| misfit(&f.property, why).at(&f.entity, &f.valid)));
+    }
+    match out.is_empty() {
+        true => Ok(()),
+        false => Err(Stop::Rejected(out)),
+    }
+}
+
 /// An approved action, checked through every stage again.
 pub(crate) fn check_again(
     frame: &Frame<'_>,
@@ -243,6 +272,7 @@ pub(crate) fn check_again(
         .cloned()
         .collect();
     still_there(frame, &action.actor, &standing, &own)?;
+    still_fits(frame, &own)?;
     let proof = proved(frame, action)?;
     let new = created(&action.facts);
     rest(frame, action, &By::Doors, &new, proof, warnings)
