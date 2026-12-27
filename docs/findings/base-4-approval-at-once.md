@@ -1,6 +1,6 @@
 # Base modules, part 4 — approval at once
 
-*Finding F-11, **approved** by the system's owner on 14 Dec 2026, with form A — the content of the base module Approvals and proposals as far as stage 1 needs it: an agent's writing proposed, and approved at once by its person on the confirmation page; and **where the proposed facts wait**, a form kept for ever (D-392: approved by the system's owner before its code). **Amended on 15 Dec 2026** ([F-14](../findings.md)): how a proposal and an approval are guarded. **Amended on 16 Dec 2026** ([F-22 – F-25](../findings.md)): when the approver must be a member, when an approval counts, and the task of a proposal.*
+*Finding F-11, **approved** by the system's owner on 14 Dec 2026, with form A — the content of the base module Approvals and proposals as far as stage 1 needs it: an agent's writing proposed, and approved at once by its person on the confirmation page; and **where the proposed facts wait**, a form kept for ever (D-392: approved by the system's owner before its code). **Amended on 15 Dec 2026** ([F-14](../findings.md)): how a proposal and an approval are guarded. **Amended on 16 Dec 2026** ([F-22 – F-25](../findings.md)): when the approver must be a member, when an approval counts, and the task of a proposal. **Amended on 28 Dec 2026** ([F-62](../findings.md)): until stage 3 the approver is the person of the task, and no other.*
 
 **What the specification fixes** ([§2 approval](../../specification/spec/2-architecture.md#approval); [C4 who acts](../../specification/spec/3-components/c4-write-gate.md#who-acts-and-approval); [C7 a person's own door](../../specification/spec/3-components/c7-identity.md#a-persons-own-door); [C2 base modules](../../specification/spec/3-components/c2-model-store/11-base-modules.md#base-modules-the-application-and-the-birth-package)):
 
@@ -46,7 +46,7 @@ With A:
 
 | Card | Label | On | Type | Notes |
 |---|---|---|---|---|
-| `approver` | Approver | `Proposal` | Reference to *Person* | Named when proposing. In a chat with no workflow, the person of the task, unless the agent names another |
+| `approver` | Approver | `Proposal` | Reference to *Person* | Named when proposing. In a chat with no workflow, the person of the task; another only from stage 3 (F-62) |
 | `task` | Task | `Proposal` | Reference to `Task` | The proposing action's own task |
 | `status` | Status | `Proposal` | Computed choice: *waiting*, *done*, *failed to record* | Done: an action recorded under its approval. Failed to record: approved, no action |
 | `approves` | Approves | `Approval` | Reference to `Proposal` | The one proposal approved |
@@ -56,7 +56,7 @@ With A:
 
 | Card | Label | Actor | Entities | The caller gives | A confirmation of will |
 |---|---|---|---|---|---|
-| `propose` | Propose | An agent in its task — a person in stage 3 | `proposal` new | The approver, if not the task's person; **the proposed action** — a kind of action and what it is given | — (covered by the task's allowing, D-297) |
+| `propose` | Propose | An agent in its task — a person in stage 3 | `proposal` new | The approver, if not the task's person (from stage 3, F-62); **the proposed action** — a kind of action and what it is given | — (covered by the task's allowing, D-297) |
 | `approve` | Approve | The approver | `approval` new; `proposal` existing | — | Yes, on the confirmation page |
 
 After `approve` is recorded, **the write gate records the proposed action**, checked again (§2 path 4).
