@@ -40,13 +40,16 @@ const FORM: &str = "1/";
 
 impl Sent {
     /// The fingerprint of **what the writer sent** (D-97, rule c; F-38): every
-    /// part of it, as it was sent, but who, for which task, and under which
-    /// key; never what the gate fills in. It names the form it is written in, so that one of
+    /// part of it, as it was sent, but who and under which key; never what
+    /// the gate fills in. **The task is a part of it**: one agent works for
+    /// several people, and what it sent for one is never the answer to
+    /// another (F-62, 8). It names the form it is written in, so that one of
     /// another form is never taken for other content.
     pub(crate) fn fingerprint(&self) -> String {
         let id = |i: &Id| text(i.as_str());
         let files = self.attachments.iter().map(|f| text(f.as_str())).collect();
         let of = canonical::fingerprint(&object([
+            ("task", self.task.as_ref().map(id)),
             ("approver", self.approver.as_ref().map(id)),
             ("source", Some(text(&self.source))),
             ("name", self.name.as_ref().map(text)),
