@@ -26,6 +26,8 @@ pub enum Why {
     ClosedBy(String),
     /// A property of an entity not there for the reader.
     NotThere,
+    /// A personal value, for an agent with no workflow.
+    Floor,
 }
 
 /// One reader at one time, with the read rules installed now.
@@ -33,7 +35,12 @@ pub struct Judge<'a> {
     pub kernel: &'a Kernel,
     pub graph: &'a ModelStore,
     pub readable: Readable,
-    pub reader: &'a Id,
+    /// Whose rights are judged: the reader's own, or for an agent those of
+    /// the person it reads for.
+    pub reader: Id,
+    /// What no rule opens to this reader: to an agent with no workflow, what
+    /// is personal, now or at the time known (D-180, point 1).
+    pub never: BTreeSet<String>,
     /// The conditions of the rules, asked for this reader, at the time asked
     /// about, by the latest there is to know: for this request only (D-185).
     pub asking: door_4::Asking<'a>,
@@ -103,6 +110,9 @@ impl Judge<'_> {
     /// Whether some rule may open the property to some reader: if none may,
     /// nothing says that there is one.
     pub fn may_open(&self, concepts: &[String], property: &str) -> bool {
+        if self.never.contains(property) {
+            return false;
+        }
         let mut rules = self.rules(concepts).filter(|(_, r)| !r.closes);
         rules.any(|(_, r)| self.reaches(r, concepts, property))
     }
@@ -169,6 +179,7 @@ impl Judge<'_> {
         let named = of().filter(|(_, r)| !r.whole && r.properties.contains(property));
         Ok(match self.closed(named, entity)? {
             Some(why) => Err(why),
+            None if self.never.contains(property) => Err(Why::Floor),
             None => Ok(()),
         })
     }

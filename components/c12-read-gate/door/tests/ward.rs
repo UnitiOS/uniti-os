@@ -9,7 +9,7 @@ use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::{ModelStore, door_44};
 use reactions_and_clock::door_1 as the_clock;
 use read_gate::door_1::{
-    Asked, Cell, Entity, List, Page, Scope, Shown, list, one, referring, search,
+    Asked, Cell, Entity, List, OnBehalf, Page, Scope, Shown, list, one, referring, search,
 };
 use read_gate::{Error, Releases, start};
 
@@ -77,7 +77,7 @@ impl Ward {
             set.set
         };
         let (v1, v2) = (set("v1", FIRST), set("v2", SECOND));
-        let kernel = kernel(&at.join("kernel"));
+        let kernel = kernel(&at.join("kernel"), door_9::Kind::Main);
         let releases = start::releases(&kernel).expect("the record");
         Ward {
             at,
@@ -100,6 +100,7 @@ impl Ward {
         let (reader, clock) = (id(reader), the_clock::set(NOW));
         let asked = Asked {
             reader: &reader,
+            on_behalf: OnBehalf::Themselves,
             now: None,
             t: None,
             r,
@@ -124,6 +125,7 @@ impl Ward {
         let (reader, clock) = (id(reader), the_clock::set(NOW));
         let asked = Asked {
             reader: &reader,
+            on_behalf: OnBehalf::Themselves,
             now: None,
             t: None,
             r: None,
@@ -150,6 +152,7 @@ impl Ward {
         let (reader, clock) = (id(reader), the_clock::set(NOW));
         let asked = Asked {
             reader: &reader,
+            on_behalf: OnBehalf::Themselves,
             now: None,
             t: None,
             r: None,
@@ -182,6 +185,7 @@ impl Ward {
         let (reader, clock) = (id(reader), the_clock::set(NOW));
         let asked = Asked {
             reader: &reader,
+            on_behalf: OnBehalf::Themselves,
             now: None,
             t: None,
             r: None,
@@ -214,8 +218,8 @@ impl Drop for Ward {
     }
 }
 
-fn kernel(at: &std::path::Path) -> Kernel {
-    let mut kernel = door_9::birth(at, door_9::Kind::Main, "+07:00").expect("a kernel");
+fn kernel(at: &std::path::Path, kind: door_9::Kind) -> Kernel {
+    let mut kernel = door_9::birth(at, kind, "+07:00").expect("a kernel");
     let number = |n: &str| Value::Number {
         number: n.into(),
         unit: None,
@@ -444,6 +448,63 @@ fn what_was_personal_then_or_is_now_is_written_down() {
     assert!(w.record().contains(&phone), "personal then");
 }
 
+/// F-66: closed to an agent with no workflow by the wider of the two, asked
+/// by name; left out, and found by no search, otherwise.
+#[test]
+fn what_was_personal_then_or_is_now_is_closed_to_an_agent() {
+    let mut w = Ward::new("agent");
+    // An example: its agent reads for whom it names.
+    let example = kernel(&w.at.join("example"), door_9::Kind::Example);
+    let (doctor, both, agent) = (id(DOCTOR), id(BOTH), id(0xa9e7));
+    let clock = the_clock::set(NOW);
+    let [ward, phone, desk, alias] = ["ward", "phone", "desk", "alias"].map(address);
+    let mut seen = |on_behalf, person: &Id, named: Option<&[&str]>| {
+        let asked = Asked {
+            reader: if on_behalf { &agent } else { person },
+            on_behalf: match on_behalf {
+                true => OnBehalf::Example(person),
+                false => OnBehalf::Themselves,
+            },
+            now: None,
+            t: None,
+            r: Some(AsOf::Instant(THEN)),
+        };
+        let at = (&example, &w.graph);
+        let from = (&w.both, &clock);
+        let found = one(at, from, &mut w.releases, &asked, &both, named);
+        found.expect("read").of.expect("there")
+    };
+    // The ward is personal now, the phone was then, the desk never.
+    for (person, property, open) in [
+        (&doctor, &ward, false),
+        (&both, &phone, false),
+        (&both, &desk, true),
+    ] {
+        let of = seen(false, person, Some(&[property]));
+        assert_ne!(of.properties[property], Cell::Closed, "to the person");
+        let of = seen(true, person, Some(&[property]));
+        assert_eq!(of.properties[property] != Cell::Closed, open, "{property}");
+        let of = seen(true, person, None);
+        assert_eq!(of.properties.contains_key(property), open, "{property}");
+    }
+    let mut found = |on_behalf| {
+        let asked = Asked {
+            reader: &agent,
+            on_behalf,
+            now: None,
+            t: None,
+            r: None,
+        };
+        let (at, from) = ((&example, &w.graph), (&w.both, &clock));
+        let of = (&*address("Employee"), &[&*alias][..]);
+        let found = search(at, from, &mut w.releases, &asked, of, ("Sa", 10));
+        let of = found.expect("read").of;
+        of.into_iter().map(|e| e.id).collect::<Vec<_>>()
+    };
+    // Sandewa, by a name that is not personal; no one by an alias.
+    assert_eq!(found(OnBehalf::Example(&doctor)), [id(DOCTOR)]);
+}
+
 /// F-42, 8: a notice that shows somebody's number names them too.
 #[test]
 fn whose_a_value_is_that_another_carries_is_written_down() {
@@ -508,11 +569,12 @@ fn whose_a_value_is_that_another_carries_is_written_down() {
 fn nothing_is_released_into_another_record() {
     let mut w = Ward::new("record");
     assert!(start::releases(&w.kernel).is_err());
-    let other = kernel(&w.at.join("other"));
+    let other = kernel(&w.at.join("other"), door_9::Kind::Main);
     let mut releases = start::releases(&other).expect("its own record");
     let (reader, clock) = (id(DOCTOR), the_clock::set(NOW));
     let asked = Asked {
         reader: &reader,
+        on_behalf: OnBehalf::Themselves,
         now: None,
         t: None,
         r: None,

@@ -52,7 +52,8 @@ use model_store::ModelStore;
 use module_lifecycle::Sets;
 use presentation::door_1::{self as pages, compose};
 use reactions_and_clock::{Clock, door_1 as clock};
-use read_gate::{Releases, door_1::Asked as Reading, door_4};
+use read_gate::door_1::{Asked as Reading, OnBehalf};
+use read_gate::{Releases, door_4};
 use shared::json::Json;
 use write_gate::door_1::{After, By, CONFIRMED, FOUND, submit};
 use write_gate::{Answer, Fault};
@@ -683,6 +684,8 @@ impl Behind<'_> {
         let o = &self.opened;
         let reading = Reading {
             reader: who,
+            // No agent has a token yet (F-62).
+            on_behalf: OnBehalf::Themselves,
             now: None,
             t: None,
             r: None,

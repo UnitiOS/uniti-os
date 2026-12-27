@@ -235,6 +235,7 @@ impl Work {
         let mut releases = read_gate::start::releases(&n.kernel).expect("the record");
         let asked = door_6::Asked {
             reader: who,
+            on_behalf: door_6::OnBehalf::Themselves,
             now: None,
             t: None,
             r: None,

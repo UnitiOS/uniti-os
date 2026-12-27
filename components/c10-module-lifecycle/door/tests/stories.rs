@@ -23,7 +23,7 @@ use model_store::{ModelStore, door_44};
 use module_lifecycle::door_2::{Founding, found};
 use module_lifecycle::start;
 use reactions_and_clock::door_1 as the_clock;
-use read_gate::door_1::{Asked, Cell, one};
+use read_gate::door_1::{Asked, Cell, OnBehalf, one};
 use shared::json::Json;
 use write_gate::door_1::{
     APPROVE, After, By, Call, Content, Given, One, Part, Proposes, Sent, submit,
@@ -395,6 +395,7 @@ fn tell(
             let clock = the_clock::set(shared::written::instant_seconds(at).expect("an instant"));
             let asked = Asked {
                 reader: &reader,
+                on_behalf: OnBehalf::Themselves,
                 now: None,
                 t: None,
                 r: None,

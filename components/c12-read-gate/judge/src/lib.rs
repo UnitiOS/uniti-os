@@ -7,8 +7,10 @@
 //! the meaning of a read rule, `c2-model-store/12-module-text-format.md`,
 //! "The read rule"; the approved findings F-9, F-24, and F-60.
 //!
-//! **Closed unless opened** (discipline 3), and closed where it is not built:
-//! an agent is refused altogether until it may read (slice 4 of stage 1).
+//! **Closed unless opened** (discipline 3), and closed where it is not built.
+//! **An agent in a chat, with no workflow**, reads under its task what the
+//! person it works for may, but nothing personal (D-180, point 1; F-66); one
+//! with a workflow, or woken by a reaction, not at all yet.
 //! *Not yet:* free questions and layer 2, traces, files, rejections,
 //! messages, whose statement a value is. The model itself, as far as the
 //! words of its cards (slice 2).
@@ -18,14 +20,15 @@ mod judge;
 mod proposal;
 mod reading;
 mod releases;
+mod task;
 
 pub use confirmation::{Confirmation, Named, confirmation};
 pub use evaluator::{Number, Reason, Time, Value};
 pub use judge::Why;
 pub use proposal::{Change, How, Leaves, Proposal, Put, Touches, proposal};
 pub use reading::{
-    Asked, Cell, Entity, List, Model, One, Page, Scope, Shown, list, model, one, referring, search,
-    told, why,
+    Asked, Cell, Entity, List, Model, OnBehalf, One, Page, Scope, Shown, list, model, one,
+    referring, search, told, why,
 };
 pub use releases::Releases;
 
@@ -38,8 +41,11 @@ pub enum Error {
     /// The module set could not be told (read rules that cannot be loaded
     /// close everything: the floor).
     Resolver(String),
-    /// The reader is an agent: what it may see is built in slice 4.
+    /// Not for an agent: a person's own page, or not built yet (a workflow).
     Agent,
+    /// An agent with no task of its own that has not ended: it reads nothing
+    /// (the floor). Never said which of these it is.
+    TaskLife,
     /// What was to be released could not be recorded, so it was not.
     Releases(std::io::Error),
     /// The reasons of a closed answer are told on an example kernel only.
@@ -54,7 +60,8 @@ impl std::fmt::Display for Error {
             Error::Model(e) => write!(f, "{e}"),
             Error::Evaluator(e) => write!(f, "{e}"),
             Error::Resolver(why) | Error::Wrong(why) => f.write_str(why),
-            Error::Agent => f.write_str("an agent may not read yet"),
+            Error::Agent => f.write_str("not for an agent"),
+            Error::TaskLife => f.write_str("it has no task that has not ended"),
             Error::Releases(e) => write!(f, "the record of releases: {e}"),
             Error::NotAnExample => f.write_str("why something is closed is told of examples only"),
         }
