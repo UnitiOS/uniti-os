@@ -155,6 +155,9 @@ impl Reading {
         let found = search(at, from, &mut self.releases, asked, of, (words, 1));
         let found = found.expect("read");
         let more = found.more;
+        // Of people it is told that it was not searched by their names.
+        let agent = asked.on_behalf != OnBehalf::Themselves;
+        assert_eq!(found.closed, agent && concept == PERSON);
         (ids(found), more)
     }
 

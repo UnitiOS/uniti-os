@@ -112,6 +112,9 @@ pub struct List {
     pub of: Vec<Entity>,
     /// Whether more are there for the reader after these.
     pub more: bool,
+    /// Of an agent: what this was asked by is personal, so closed to it, in
+    /// part or whole, whatever there is. Never told as nothing found.
+    pub closed: bool,
     pub scope: Scope,
 }
 
@@ -129,6 +132,10 @@ pub(crate) struct Request<'a> {
     pub(crate) judge: Judge<'a>,
     /// Who is told: an agent, where it reads for a person.
     by: &'a Id,
+    /// Of what an agent is never shown, that which the cards of *R* did not
+    /// call personal: one computed then may pass it on, and not say so
+    /// (D-160 could not hold it to it).
+    unheld: BTreeSet<String>,
     example: bool,
     pub(crate) r: AsOf,
     /// The set as it was at *R*, with what there is to read in it; `None`
@@ -251,10 +258,13 @@ impl<'a> Request<'a> {
             None => None,
         };
         let readable = readable(graph, &set)?;
-        let mut never = BTreeSet::new();
+        let (mut never, mut unheld) = (BTreeSet::new(), BTreeSet::new());
         if person.is_some() {
-            never.clone_from(&readable.personal);
-            never.extend(then.iter().flat_map(|(_, r)| r.personal.iter().cloned()));
+            for of in then.iter().map(|(_, r)| r).chain([&readable]) {
+                never.extend(of.personal.union(&of.unsaid).cloned());
+            }
+            let held = |p: &&String| then.iter().any(|(_, r)| r.personal.contains(*p));
+            unheld.extend(never.iter().filter(|p| !held(p)).cloned());
         }
         let reader = person.unwrap_or_else(|| asked.reader.clone());
         let t = asked.t.cloned().unwrap_or_else(|| now.clone());
@@ -268,6 +278,7 @@ impl<'a> Request<'a> {
         };
         Ok(Some(Request {
             by: asked.reader,
+            unheld,
             r: asked.r.unwrap_or(latest),
             then,
             example,
@@ -384,6 +395,22 @@ impl<'a> Request<'a> {
             }
             cells.insert(p.to_owned(), cell);
         }
+        // What passes on what the cards of then did not call personal is
+        // closed too.
+        let open = if self.unheld.is_empty() {
+            open
+        } else {
+            let mut still = Vec::new();
+            for p in open {
+                let (_, read) = ask::value_and_read(kernel, graph, set, id, p, at)?;
+                if read.values().any(|of| !of.is_disjoint(&self.unheld)) {
+                    cells.insert(p.to_owned(), Cell::Closed);
+                } else {
+                    still.push(p);
+                }
+            }
+            still
+        };
         let values = |of: &[&str]| tried(ask::values(kernel, graph, set, id, of, at));
         let mut found: Vec<Option<Answer>> = Vec::new();
         match values(&open)? {
@@ -511,6 +538,7 @@ where
     let mut out = List {
         of: Vec::new(),
         more: false,
+        closed: false,
         scope: Scope::AsFarAsYouMaySee,
     };
     let Some(request) = Request::new(at, from, asked)? else {
@@ -569,6 +597,7 @@ where
     let mut out = List {
         of: Vec::new(),
         more: false,
+        closed: false,
         scope: Scope::AsFarAsYouMaySee,
     };
     if asked.r.is_some() {
@@ -584,8 +613,11 @@ where
     let below: Vec<String> = below.cloned().collect();
     let searched = readable.searchable.iter().filter(|p| {
         let mut of = below.iter().filter_map(|c| readable.of.get(c));
-        of.any(|of| of.contains(*p)) && !request.judge.never.contains(*p)
+        of.any(|of| of.contains(*p))
     });
+    let (never, searched): (Vec<_>, Vec<_>) =
+        searched.partition(|p| request.judge.never.contains(*p));
+    out.closed = !never.is_empty();
     // What the rules ask of the reader is worked out before anything is
     // found: worked out at the first match, the time taken would tell of one
     // that is closed (F-60).
@@ -672,12 +704,16 @@ where
     let nothing = || List {
         of: Vec::new(),
         more: false,
+        closed: false,
         scope: Scope::AsFarAsYouMaySee,
     };
     let mut out: Vec<List> = by.iter().map(|_| nothing()).collect();
     let Some(request) = Request::new(at, from, asked)? else {
         return Ok(out);
     };
+    for (of, (property, _)) in out.iter_mut().zip(by) {
+        of.closed = request.judge.never.contains(*property);
+    }
     if by.is_empty() || !request.is_there(entity)? {
         return Ok(out);
     }

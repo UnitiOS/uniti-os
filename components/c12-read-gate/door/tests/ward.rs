@@ -487,6 +487,31 @@ fn what_was_personal_then_or_is_now_is_closed_to_an_agent() {
         let of = seen(true, person, None);
         assert_eq!(of.properties.contains_key(property), open, "{property}");
     }
+    // What passed the ward on before it was personal is closed with it, and
+    // one whose card says nothing.
+    let place = address("place");
+    let of = seen(false, &doctor, Some(&[&place]));
+    assert_eq!(shown(&of, "place").as_deref(), Some("3"));
+    let of = seen(true, &doctor, Some(&[&place, &desk]));
+    assert_eq!(shown(&of, "place"), None);
+    assert_eq!(shown(&of, "desk").as_deref(), Some("12"));
+    let silent = address("silent");
+    let mut told = |reader: &Id, on_behalf| {
+        let asked = Asked {
+            reader,
+            on_behalf,
+            now: None,
+            t: None,
+            r: None,
+        };
+        let (at, from) = ((&example, &w.graph), (&w.first, &clock));
+        let named = Some(&[silent.as_str()][..]);
+        let found = one(at, from, &mut w.releases, &asked, &id(NOTICE), named);
+        shown(&found.expect("read").of.expect("there"), "silent")
+    };
+    let hers = told(&doctor, OnBehalf::Themselves);
+    assert_eq!(hers.as_deref(), Some("500"));
+    assert_eq!(told(&agent, OnBehalf::Example(&doctor)), None);
     let mut found = |on_behalf| {
         let asked = Asked {
             reader: &agent,
@@ -498,11 +523,34 @@ fn what_was_personal_then_or_is_now_is_closed_to_an_agent() {
         let (at, from) = ((&example, &w.graph), (&w.both, &clock));
         let of = (&*address("Employee"), &[&*alias][..]);
         let found = search(at, from, &mut w.releases, &asked, of, ("Sa", 10));
-        let of = found.expect("read").of;
-        of.into_iter().map(|e| e.id).collect::<Vec<_>>()
+        let found = found.expect("read");
+        assert!(found.closed, "not told as if no one had such an alias");
+        let of = found.of.into_iter();
+        of.map(|e| e.id).collect::<Vec<_>>()
     };
     // Sandewa, by a name that is not personal; no one by an alias.
     assert_eq!(found(OnBehalf::Example(&doctor)), [id(DOCTOR)]);
+    // Whose witness somebody is is personal: closed, and said to be, also of
+    // one of whom nothing says so, or who is not there.
+    let asked = Asked {
+        reader: &agent,
+        on_behalf: OnBehalf::Example(&doctor),
+        now: None,
+        t: None,
+        r: None,
+    };
+    let (witness, whose) = (address("witness"), address("whose"));
+    let page = Page {
+        after: None,
+        most: 9,
+    };
+    for (about, notices) in [(BOTH, 2), (DOCTOR, 0), (0xffff, 0)] {
+        let of = (&id(about), &[(&*witness, &[][..]), (&*whose, &[][..])][..]);
+        let (at, from) = ((&example, &w.graph), (&w.both, &clock));
+        let told = referring(at, from, &mut w.releases, &asked, of, page).expect("read");
+        assert_eq!((told[0].closed, told[0].of.len()), (true, 0));
+        assert_eq!((told[1].closed, told[1].of.len()), (false, notices));
+    }
 }
 
 /// F-42, 8: a notice that shows somebody's number names them too.

@@ -37,15 +37,13 @@ pub fn person(
         }
         _ => false,
     };
-    let Answer::Value(Value::Entity(person)) = person else {
-        return Err(Error::TaskLife);
-    };
     if !own || !lives {
         return Err(Error::TaskLife);
     }
-    // What a workflow narrows is not known yet: nothing, never too much.
-    match workflow {
-        Answer::Value(Value::Empty) => Ok(person.clone()),
+    // For no person, a woken agent's; and what a workflow narrows is not
+    // known yet: nothing, never too much.
+    match (person, workflow) {
+        (Answer::Value(Value::Entity(person)), Answer::Value(Value::Empty)) => Ok(person.clone()),
         _ => Err(Error::Agent),
     }
 }
