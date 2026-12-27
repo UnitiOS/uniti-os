@@ -229,22 +229,20 @@ fn proved(frame: &Frame<'_>, action: &Action) -> Checked<Option<Reason>> {
 
 /// **It still fits its kind** (D-93, stage 3; D-159). At its own date, what
 /// it ends, retracts, or corrects is in force, and what it adds is not, as
-/// asked of any call; and **neither has changed since it was proposed**: one
-/// in force then is in force now, and one that was not is not. What was
-/// proposed is never changed to fit: it is refused.
+/// asked of any call. And **nothing it touches has changed since it was
+/// proposed**: what it replaces, ends, or repairs, in force then, is in force
+/// now; and what it adds, or gives where there was nothing, is not there now
+/// either. What was proposed is never changed to fit: it is refused.
 fn still_fits(frame: &Frame<'_>, facts: &[Fact], since: &Since) -> Checked<()> {
     let mut out = Vec::new();
     for f in facts.iter().filter(|f| f.property != TYPE) {
-        let adds = match f.kind {
-            FactKind::Ending | FactKind::Retraction | FactKind::Correction => false,
-            FactKind::Statement if frame.property(&f.property)?.is_some_and(|p| p.0.many) => true,
-            // One value over another, stage 2 asks (FACT-14).
-            _ => continue,
-        };
+        let many = frame.property(&f.property)?.is_some_and(|p| p.0.many);
+        // What of the property's values this fact is about.
         let meant = |held: Vec<Holding>| {
-            held.iter().any(|h| match adds {
-                true => h.fact.value == f.value,
-                false => Some(&h.fact.id) == f.target.as_ref(),
+            held.iter().any(|h| match (&f.target, many) {
+                (Some(target), _) => h.fact.id == *target,
+                (None, true) => h.fact.value == f.value,
+                (None, false) => true,
             })
         };
         let at = |t: &Time| -> Checked<bool> {
@@ -259,9 +257,14 @@ fn still_fits(frame: &Frame<'_>, facts: &[Fact], since: &Since) -> Checked<()> {
         let then = door_2::holds(frame.kernel, &[ask], None)?;
         let then = meant(then.into_iter().flatten().collect());
         let now = at(&frame.recorded)?;
-        let why = match adds {
-            true if at(&f.valid)? || (now && !then) => "this value is in force already",
-            false if !at(&f.valid)? || (then && !now) => "no such value is in force",
+        // One value over another at its own date, stage 2 asks (FACT-14).
+        let why = match f.kind {
+            FactKind::Ending | FactKind::Retraction | FactKind::Correction if !at(&f.valid)? => {
+                "no such value is in force"
+            }
+            FactKind::Statement if many && at(&f.valid)? => "this value is in force already",
+            _ if f.target.is_some() && then && !now => "it has changed since it was proposed",
+            _ if f.target.is_none() && now && !then => "it has changed since it was proposed",
             _ => continue,
         };
         out.push(misfit(&f.property, why).at(&f.entity, &f.valid));
