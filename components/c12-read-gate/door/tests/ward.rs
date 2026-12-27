@@ -11,6 +11,8 @@ use reactions_and_clock::door_1 as the_clock;
 use read_gate::door_1::{
     Asked, Cell, Entity, List, OnBehalf, Page, Scope, Shown, list, one, referring, search,
 };
+use read_gate::door_1::{Why, why};
+use read_gate::door_4::told;
 use read_gate::{Error, Releases, start};
 
 const FIRST: &str = include_str!("own/test.ward@v1.json");
@@ -495,8 +497,23 @@ fn what_was_personal_then_or_is_now_is_closed_to_an_agent() {
     let of = seen(true, &doctor, Some(&[&place, &desk]));
     assert_eq!(shown(&of, "place"), None);
     assert_eq!(shown(&of, "desk").as_deref(), Some("12"));
+    let of = seen(true, &doctor, None);
+    assert!(!of.properties.contains_key(&place), "nor told of");
+    // Whatever is asked says the same of it.
+    let then = Asked {
+        reader: &agent,
+        on_behalf: OnBehalf::Example(&doctor),
+        now: None,
+        t: None,
+        r: Some(AsOf::Instant(THEN)),
+    };
+    let (at, from) = ((&example, &w.graph), (&w.both, &clock));
+    let reason = why(at, from, &then, &both, Some(&place)).expect("told");
+    assert_eq!(reason, Some(Why::Floor));
+    let of = [(&both, Some(&*place)), (&both, Some(&*desk))];
+    assert_eq!(told(at, from, &then, &of).expect("told"), [false, true]);
     let silent = address("silent");
-    let mut told = |reader: &Id, on_behalf| {
+    let mut read = |reader: &Id, on_behalf| {
         let asked = Asked {
             reader,
             on_behalf,
@@ -509,9 +526,9 @@ fn what_was_personal_then_or_is_now_is_closed_to_an_agent() {
         let found = one(at, from, &mut w.releases, &asked, &id(NOTICE), named);
         shown(&found.expect("read").of.expect("there"), "silent")
     };
-    let hers = told(&doctor, OnBehalf::Themselves);
+    let hers = read(&doctor, OnBehalf::Themselves);
     assert_eq!(hers.as_deref(), Some("500"));
-    assert_eq!(told(&agent, OnBehalf::Example(&doctor)), None);
+    assert_eq!(read(&agent, OnBehalf::Example(&doctor)), None);
     let mut found = |on_behalf| {
         let asked = Asked {
             reader: &agent,
