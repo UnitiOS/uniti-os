@@ -288,7 +288,7 @@ fn a_person_is_recorded_and_read_through_the_doors() {
     assert_eq!((status, body.as_str()), (200, "ok 7\n"));
     assert!(head.contains("content-security-policy: default-src 'none'"));
 
-    // The shell's files, and the page a person begins at.
+    // The shell's files, and the page a person begins at: the first there is.
     let (status, head, body) = get("/", "localhost");
     assert_eq!((status, body.as_str()), (200, "<!doctype html>"));
     assert!(head.contains("content-type: text/html") && head.contains("content-security-policy"));
@@ -300,7 +300,7 @@ fn a_person_is_recorded_and_read_through_the_doors() {
     assert_eq!(get("/shell/../component.toml", "localhost").0, 400);
     let (status, page) = post(to, "/api/page", "{}");
     let begins = ["frame", "page", "model"];
-    assert_eq!((status, at(&page, &begins)), (200, "uniti/party/Person"));
+    assert_eq!((status, at(&page, &begins)), (200, "demo/boat-hire/Boat"));
     let who = ["frame", "reader", "title"];
     assert_eq!(at(&page, &who), "Sari Wulandari");
 

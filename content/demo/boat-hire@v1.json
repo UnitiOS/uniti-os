@@ -1,0 +1,1057 @@
+{
+  "applies_to": {
+    "Boat": {
+      "berth": {
+        "required": true
+      },
+      "boat_name": {
+        "required": true
+      },
+      "boat_state": {
+        "required": true
+      },
+      "seats": {
+        "required": true
+      }
+    },
+    "Rental": {
+      "boat": {
+        "required": true
+      },
+      "first_day": {
+        "required": true
+      },
+      "last_day": {
+        "required": true
+      },
+      "returned": {
+        "required": true
+      }
+    }
+  },
+  "content": {
+    "Boat": {
+      "definition": {
+        "en": "A boat the organisation rents out."
+      },
+      "excludes": {
+        "en": [
+          "A boat of someone else",
+          "The days it is rented: a rental"
+        ]
+      },
+      "form": "concept",
+      "includes": {
+        "en": [
+          "A boat of the organisation, rented out by the day"
+        ]
+      },
+      "label": {
+        "en": "Boat"
+      },
+      "title": "boat_name"
+    },
+    "BoatState": {
+      "choices": [
+        "ready",
+        "under_repair"
+      ],
+      "definition": {
+        "en": "Whether a boat can be rented out now: ready, or under repair."
+      },
+      "form": "choice_list",
+      "kind": "closed",
+      "label": {
+        "en": "State of a boat"
+      }
+    },
+    "Rental": {
+      "definition": {
+        "en": "One boat, rented out from a first day to a last day. Who rents it is not kept: this example holds nothing personal."
+      },
+      "excludes": {
+        "en": [
+          "The person who rents: not kept here",
+          "A boat being repaired: a state of the boat"
+        ]
+      },
+      "form": "concept",
+      "includes": {
+        "en": [
+          "A boat rented out for one day or more"
+        ]
+      },
+      "label": {
+        "en": "Rental"
+      }
+    },
+    "berth": {
+      "definition": {
+        "en": "Where the boat lies when it is not out."
+      },
+      "form": "property",
+      "label": {
+        "en": "Berth"
+      },
+      "personal": false,
+      "searchable": true,
+      "type": {
+        "type": "text"
+      }
+    },
+    "boat": {
+      "definition": {
+        "en": "The boat rented out."
+      },
+      "form": "property",
+      "label": {
+        "en": "Boat"
+      },
+      "personal": false,
+      "type": {
+        "to": "Boat",
+        "type": "reference"
+      }
+    },
+    "boat_name": {
+      "definition": {
+        "en": "What the boat is called."
+      },
+      "form": "property",
+      "label": {
+        "en": "Name"
+      },
+      "personal": false,
+      "searchable": true,
+      "type": {
+        "type": "text"
+      }
+    },
+    "boat_state": {
+      "definition": {
+        "en": "Ready, or under repair."
+      },
+      "form": "property",
+      "label": {
+        "en": "State"
+      },
+      "personal": false,
+      "type": {
+        "to": "BoatState",
+        "type": "choice"
+      }
+    },
+    "boats_by_administrators": {
+      "applies_to": {
+        "concept": "Boat",
+        "properties": [
+          "boat_name",
+          "seats",
+          "berth",
+          "boat_state"
+        ]
+      },
+      "condition": {
+        "args": [
+          {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "actor",
+                "op": "get"
+              },
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "approver",
+                "op": "get"
+              }
+            ],
+            "name": "responsible_party",
+            "op": "helper"
+          },
+          {
+            "from": {
+              "op": "this_action"
+            },
+            "name": "recorded",
+            "op": "get"
+          }
+        ],
+        "name": "administrator_at",
+        "op": "helper"
+      },
+      "definition": {
+        "en": "A boat already recorded is changed only by an administrator."
+      },
+      "form": "change_rule",
+      "label": {
+        "en": "Only an administrator changes a boat"
+      },
+      "message": {
+        "en": "Only an administrator may do this."
+      }
+    },
+    "change_boat_state": {
+      "definition": {
+        "en": "Marks a boat as under repair, or as ready again."
+      },
+      "entities": {
+        "boat": {
+          "concept": "Boat",
+          "is": "existing"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "state": {
+          "entity": "boat",
+          "property": "boat_state",
+          "required": true
+        }
+      },
+      "label": {
+        "en": "Change a boat's state"
+      }
+    },
+    "days_in_order": {
+      "concept": "Rental",
+      "definition": {
+        "en": "A rental does not end before it starts."
+      },
+      "form": "constraint",
+      "formula": {
+        "a": {
+          "from": {
+            "op": "this"
+          },
+          "name": "first_day",
+          "op": "get"
+        },
+        "b": {
+          "from": {
+            "op": "this"
+          },
+          "name": "last_day",
+          "op": "get"
+        },
+        "op": "at_most"
+      },
+      "label": {
+        "en": "The days are in order"
+      },
+      "message": {
+        "en": "The last day is before the first day."
+      }
+    },
+    "first_day": {
+      "definition": {
+        "en": "The first day of the rental."
+      },
+      "form": "property",
+      "label": {
+        "en": "From"
+      },
+      "personal": false,
+      "type": {
+        "type": "date"
+      }
+    },
+    "last_day": {
+      "definition": {
+        "en": "The last day of the rental: the boat is still out on it."
+      },
+      "form": "property",
+      "label": {
+        "en": "Until"
+      },
+      "personal": false,
+      "type": {
+        "type": "date"
+      }
+    },
+    "member_at": {
+      "definition": {
+        "en": "The party is a member at the time given, asked as administrator_at is."
+      },
+      "form": "helper",
+      "formula": {
+        "args": [
+          {
+            "name": "when",
+            "op": "name"
+          },
+          {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "name": "who",
+                    "op": "name"
+                  },
+                  "name": "is_member",
+                  "op": "get"
+                }
+              ],
+              "name": "exists",
+              "op": "call"
+            },
+            "b": {
+              "from": {
+                "name": "who",
+                "op": "name"
+              },
+              "name": "is_member",
+              "op": "get"
+            },
+            "op": "and"
+          }
+        ],
+        "name": "at",
+        "op": "call"
+      },
+      "label": {
+        "en": "Is a member at a time"
+      },
+      "parameters": [
+        "who",
+        "when"
+      ],
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "members_see_boats": {
+      "applies_to": {
+        "concept": "Boat"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "reader"
+              },
+              "name": "is_member",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "op": "reader"
+          },
+          "name": "is_member",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Every boat, to members."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Members see boats"
+      }
+    },
+    "members_see_rentals": {
+      "applies_to": {
+        "concept": "Rental"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "reader"
+              },
+              "name": "is_member",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "op": "reader"
+          },
+          "name": "is_member",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Every rental, to members."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Members see rentals"
+      }
+    },
+    "not_while_under_repair": {
+      "concept": "Rental",
+      "definition": {
+        "en": "A boat under repair is not rented out, asked at the time the rental is recorded, whatever date it is given. A rental there already stays, so that its boat can still come back."
+      },
+      "form": "constraint",
+      "formula": {
+        "a": {
+          "args": [
+            {
+              "args": [
+                {
+                  "from": {
+                    "op": "this"
+                  },
+                  "name": "boat",
+                  "op": "get"
+                }
+              ],
+              "name": "before_action",
+              "op": "call"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "args": [
+            {
+              "from": {
+                "op": "this"
+              },
+              "name": "boat",
+              "op": "get"
+            },
+            {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "recorded",
+              "op": "get"
+            }
+          ],
+          "name": "ready_at",
+          "op": "helper"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "Not while under repair"
+      },
+      "message": {
+        "en": "This boat is under repair."
+      }
+    },
+    "ready_at": {
+      "definition": {
+        "en": "The boat is ready at the time given."
+      },
+      "form": "helper",
+      "formula": {
+        "args": [
+          {
+            "name": "when",
+            "op": "name"
+          },
+          {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "name": "which",
+                    "op": "name"
+                  },
+                  "name": "boat_state",
+                  "op": "get"
+                }
+              ],
+              "name": "exists",
+              "op": "call"
+            },
+            "b": {
+              "a": {
+                "from": {
+                  "name": "which",
+                  "op": "name"
+                },
+                "name": "boat_state",
+                "op": "get"
+              },
+              "b": {
+                "name": "ready",
+                "op": "name"
+              },
+              "op": "equal"
+            },
+            "op": "and"
+          }
+        ],
+        "name": "at",
+        "op": "call"
+      },
+      "label": {
+        "en": "Is ready at a time"
+      },
+      "parameters": [
+        "which",
+        "when"
+      ],
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "record_boat": {
+      "definition": {
+        "en": "Records a boat, ready to be rented out."
+      },
+      "entities": {
+        "boat": {
+          "concept": "Boat",
+          "is": "new"
+        }
+      },
+      "fixed": {
+        "boat": {
+          "boat_state": {
+            "value": {
+              "choice": "ready"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "berth": {
+          "entity": "boat",
+          "property": "berth",
+          "required": true
+        },
+        "name": {
+          "entity": "boat",
+          "property": "boat_name",
+          "required": true
+        },
+        "seats": {
+          "entity": "boat",
+          "property": "seats",
+          "required": true
+        }
+      },
+      "label": {
+        "en": "Record a boat"
+      }
+    },
+    "record_return": {
+      "definition": {
+        "en": "The boat of a rental came back."
+      },
+      "entities": {
+        "rental": {
+          "concept": "Rental",
+          "is": "existing"
+        }
+      },
+      "fixed": {
+        "rental": {
+          "returned": {
+            "value": {
+              "yes_no": true
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "label": {
+        "en": "Record a boat's return"
+      }
+    },
+    "rent_out": {
+      "definition": {
+        "en": "Rents out one boat, from a first day to a last day."
+      },
+      "entities": {
+        "rental": {
+          "concept": "Rental",
+          "is": "new"
+        }
+      },
+      "fixed": {
+        "rental": {
+          "returned": {
+            "value": {
+              "yes_no": false
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "boat": {
+          "entity": "rental",
+          "property": "boat",
+          "required": true
+        },
+        "from": {
+          "entity": "rental",
+          "property": "first_day",
+          "required": true
+        },
+        "until": {
+          "entity": "rental",
+          "property": "last_day",
+          "required": true
+        }
+      },
+      "label": {
+        "en": "Rent out a boat"
+      }
+    },
+    "rentals_by_members": {
+      "applies_to": {
+        "concept": "Rental",
+        "properties": [
+          "boat",
+          "first_day",
+          "last_day",
+          "returned"
+        ]
+      },
+      "condition": {
+        "args": [
+          {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "actor",
+                "op": "get"
+              },
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "approver",
+                "op": "get"
+              }
+            ],
+            "name": "responsible_party",
+            "op": "helper"
+          },
+          {
+            "from": {
+              "op": "this_action"
+            },
+            "name": "recorded",
+            "op": "get"
+          }
+        ],
+        "name": "member_at",
+        "op": "helper"
+      },
+      "definition": {
+        "en": "A rental already recorded is changed only by a member."
+      },
+      "form": "change_rule",
+      "label": {
+        "en": "Only a member changes a rental"
+      },
+      "message": {
+        "en": "Only a member may do this."
+      }
+    },
+    "rented_once_a_day": {
+      "concept": "Rental",
+      "definition": {
+        "en": "A boat is not rented out twice for the same day, unless the first rental is back."
+      },
+      "form": "constraint",
+      "formula": {
+        "a": {
+          "a": {
+            "from": {
+              "op": "this"
+            },
+            "name": "returned",
+            "op": "get"
+          },
+          "b": {
+            "op": "value",
+            "value": {
+              "yes_no": true
+            }
+          },
+          "op": "equal"
+        },
+        "b": {
+          "a": {
+            "args": [
+              {
+                "args": [
+                  {
+                    "name": "Rental",
+                    "op": "name"
+                  },
+                  {
+                    "bind": [
+                      "s"
+                    ],
+                    "body": {
+                      "a": {
+                        "a": {
+                          "a": {
+                            "a": {
+                              "a": {
+                                "name": "s",
+                                "op": "name"
+                              },
+                              "b": {
+                                "op": "this"
+                              },
+                              "op": "not_equal"
+                            },
+                            "b": {
+                              "a": {
+                                "from": {
+                                  "name": "s",
+                                  "op": "name"
+                                },
+                                "name": "boat",
+                                "op": "get"
+                              },
+                              "b": {
+                                "from": {
+                                  "op": "this"
+                                },
+                                "name": "boat",
+                                "op": "get"
+                              },
+                              "op": "equal"
+                            },
+                            "op": "and"
+                          },
+                          "b": {
+                            "a": {
+                              "from": {
+                                "name": "s",
+                                "op": "name"
+                              },
+                              "name": "returned",
+                              "op": "get"
+                            },
+                            "b": {
+                              "op": "value",
+                              "value": {
+                                "yes_no": false
+                              }
+                            },
+                            "op": "equal"
+                          },
+                          "op": "and"
+                        },
+                        "b": {
+                          "a": {
+                            "from": {
+                              "name": "s",
+                              "op": "name"
+                            },
+                            "name": "first_day",
+                            "op": "get"
+                          },
+                          "b": {
+                            "from": {
+                              "op": "this"
+                            },
+                            "name": "last_day",
+                            "op": "get"
+                          },
+                          "op": "at_most"
+                        },
+                        "op": "and"
+                      },
+                      "b": {
+                        "a": {
+                          "from": {
+                            "op": "this"
+                          },
+                          "name": "first_day",
+                          "op": "get"
+                        },
+                        "b": {
+                          "from": {
+                            "name": "s",
+                            "op": "name"
+                          },
+                          "name": "last_day",
+                          "op": "get"
+                        },
+                        "op": "at_most"
+                      },
+                      "op": "and"
+                    }
+                  }
+                ],
+                "name": "all",
+                "op": "call"
+              }
+            ],
+            "name": "count",
+            "op": "call"
+          },
+          "b": {
+            "op": "value",
+            "value": {
+              "number": "0"
+            }
+          },
+          "op": "equal"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "Rented once a day"
+      },
+      "message": {
+        "en": "This boat is already rented out on one of these days."
+      }
+    },
+    "returned": {
+      "definition": {
+        "en": "Whether the boat came back. Once it is back, the days left of the rental are free again."
+      },
+      "form": "property",
+      "label": {
+        "en": "Returned"
+      },
+      "personal": false,
+      "type": {
+        "type": "yes_no"
+      }
+    },
+    "seats": {
+      "definition": {
+        "en": "How many people the boat takes."
+      },
+      "form": "property",
+      "label": {
+        "en": "Seats"
+      },
+      "personal": false,
+      "type": {
+        "direction": "position",
+        "type": "number"
+      }
+    },
+    "who_records_boats": {
+      "concept": "Boat",
+      "definition": {
+        "en": "A boat is recorded only when the responsible party is an administrator."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "record_boat",
+              "op": "name"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "args": [
+            {
+              "args": [
+                {
+                  "args": [
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "actor",
+                      "op": "get"
+                    },
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "approver",
+                      "op": "get"
+                    }
+                  ],
+                  "name": "responsible_party",
+                  "op": "helper"
+                },
+                {
+                  "from": {
+                    "op": "this_action"
+                  },
+                  "name": "recorded",
+                  "op": "get"
+                }
+              ],
+              "name": "administrator_at",
+              "op": "helper"
+            }
+          ],
+          "name": "before_action",
+          "op": "call"
+        }
+      },
+      "label": {
+        "en": "Who records boats"
+      },
+      "message": {
+        "en": "Only an administrator may do this."
+      }
+    },
+    "who_rents_out": {
+      "concept": "Rental",
+      "definition": {
+        "en": "A boat is rented out only when the responsible party is a member."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "rent_out",
+              "op": "name"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "args": [
+            {
+              "args": [
+                {
+                  "args": [
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "actor",
+                      "op": "get"
+                    },
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "approver",
+                      "op": "get"
+                    }
+                  ],
+                  "name": "responsible_party",
+                  "op": "helper"
+                },
+                {
+                  "from": {
+                    "op": "this_action"
+                  },
+                  "name": "recorded",
+                  "op": "get"
+                }
+              ],
+              "name": "member_at",
+              "op": "helper"
+            }
+          ],
+          "name": "before_action",
+          "op": "call"
+        }
+      },
+      "label": {
+        "en": "Who rents out"
+      },
+      "message": {
+        "en": "Only a member may do this."
+      }
+    }
+  },
+  "forms": {
+    "action_kind": "1",
+    "action_parts": "1",
+    "applies_to": "1",
+    "change_rule": "1",
+    "choice_list": "1",
+    "concept": "1",
+    "constraint": "1",
+    "formula": "1",
+    "helper": "1",
+    "module": "1",
+    "property": "1",
+    "read_rule": "1",
+    "title": "1"
+  },
+  "module": "demo/boat-hire",
+  "uses": {
+    "uniti-base/permissions": "v1",
+    "uniti-base/system": "v1",
+    "uniti/party": "v1"
+  },
+  "version": "v1"
+}

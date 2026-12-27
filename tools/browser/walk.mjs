@@ -4,7 +4,7 @@
 //   node walk.mjs <the browser> <the program> <its arguments, the folder of the trial first>
 
 import { spawn } from "node:child_process";
-import { open, until } from "./browser.mjs";
+import { open, sleep, until } from "./browser.mjs";
 
 const [browser, program, ...given] = process.argv.slice(2);
 
@@ -50,6 +50,16 @@ const logOut = () => js(`fetch("/login/out", { method: "POST", headers: { "conte
 const fits = async () => so(await js("document.documentElement.scrollWidth <= 360"), "wider than a phone");
 const passkeys = (n) => until(async () => (await js(`document.querySelectorAll("#list li").length`)) === n, `not ${n} passkeys in the list`);
 const value = (selector) => js(`document.querySelector(${JSON.stringify(selector)}).value`);
+
+/** Chooses in a form by the words shown; and fills in a day. */
+const set = (selector, given) =>
+  js(`(() => {
+    const field = document.querySelector(${JSON.stringify(selector)});
+    const to = field.options ? [...field.options].find((o) => o.text === ${JSON.stringify(given)})?.value : ${JSON.stringify(given)};
+    if (to === undefined) throw new Error("not among: " + [...field.options].map((o) => o.text));
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, to);
+    for (const told of ["input", "change"]) field.dispatchEvent(new Event(told, { bubbles: true }));
+  })()`);
 
 /** Records a person, and stays on their page; its address. */
 async function record(name) {
@@ -125,6 +135,41 @@ async function walk() {
   await go("/login");
   await press("Log in with a passkey");
   await see("Logged in as Sari");
+
+  // The example module (B-29) ------------------------------------------------
+  step("a boat is recorded and rented out, and not twice for one day");
+  await go("/#model=demo/boat-hire/record_boat");
+  await type(`[name="boat.name"]`, "Camar");
+  await type(`[name="boat.seats"]`, "8");
+  await type(`[name="boat.berth"]`, "North pier");
+  await submit();
+  await see("Recorded.");
+  const camar = `/${await js("location.hash")}`;
+  const rent = async (first, last) => {
+    await go("/#model=demo/boat-hire/rent_out");
+    await there(`[name="rental.until"]`);
+    await set(`[name="rental.boat"]`, "Camar");
+    await set(`[name="rental.from"]`, first);
+    await set(`[name="rental.until"]`, last);
+    await submit();
+  };
+  await rent("2027-01-05", "2027-01-07");
+  await see("Recorded.");
+  await rent("2027-01-07", "2027-01-08");
+  const twice = await see("This boat is already rented out on one of these days.");
+  so(twice.split("already rented out").length === 2, "it is said twice");
+
+  step("under repair, it is not rented out");
+  await go(camar);
+  await press("Change a boat's state");
+  // Two values given in one second have no order, and the second is refused.
+  await sleep(1000);
+  await there(`[name="boat.state"]`);
+  await set(`[name="boat.state"]`, "under repair");
+  await submit();
+  await see("Recorded.");
+  await rent("2027-01-20", "2027-01-21");
+  await see("This boat is under repair.");
 
   // One's own passkeys ------------------------------------------------------
   step("a second passkey: one proves who one is first, and the same place is refused in words");

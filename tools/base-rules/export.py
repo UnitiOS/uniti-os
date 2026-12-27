@@ -65,7 +65,9 @@ def step(s: dict, names: dict[str, str]) -> dict:
 
 def with_forms(d: dict) -> dict:
     """The forms a module beside the base modules uses, stated as its
-    document must."""
+    document must; a whole document states its own."""
+    if d.get("forms"):
+        return d
     used = {"module", *(c["form"] for c in d["content"].values())} | ({"applies_to"} if d["applies_to"] else set())
     used |= {"formula"} if any("condition" in c for c in d["content"].values()) else set()
     used |= {"setting"} if any(c.get("setting") for c in d["content"].values()) else set()

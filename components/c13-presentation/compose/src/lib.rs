@@ -304,10 +304,9 @@ where
     /// The label of a card; where it has none, or is not told, its name.
     pub(crate) fn label(&self, address: &str) -> page::Label {
         let told = self.words.get(address).and_then(|w| self.pick(&w.label));
-        told.unwrap_or_else(|| page::Label {
-            text: name(address).to_owned(),
-            language: None,
-        })
+        // A choice inside its list has no words of its own (standard, 03 §2.6):
+        // its name, as one reads it.
+        told.unwrap_or_else(|| words(&name(address).replace('_', " ")))
     }
 
     pub(crate) fn card(&self, address: &str) -> page::Card {

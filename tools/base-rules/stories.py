@@ -5,6 +5,8 @@ or, for a step `sees`, what the reader sees (none: not even that it is there).""
 from __future__ import annotations
 
 import copy
+import json
+from pathlib import Path
 
 
 def at(day: int, hour: int = 9) -> str:
@@ -163,6 +165,9 @@ WITH_THE_SHOP = [SHOP]
 WITH_THE_MAIL = [MAIL]
 WITH_THE_CLUB = [CLUB]
 WITH_THE_CLINIC = [CLINIC]
+# The example module of the trial (B-29), as it is brought in.
+WITH_THE_BOATS = [json.loads((Path(__file__).resolve().parents[2] / "content" / "demo" / "boat-hire@v1.json")
+                             .read_text(encoding="utf-8"))]
 
 # What a person sees of themselves, and an administrator of every person.
 DETAILS = ["there", "person_name", "email", "own_language", "can_log_in", "is_member", "is_administrator",
@@ -194,6 +199,21 @@ def allow(actor: str, when: str, client: str, identifier: str | None, agent: str
     if agent_new:
         step["entities"]["agent"][0]["new"] = True
     return step
+
+
+def boat(name: str, actor: str, when: str, **more) -> dict:
+    return call("record_boat", actor, when, **more, boat=(name, {
+        "name": text(name.capitalize()), "seats": {"number": "8"}, "berth": text("North pier")}))
+
+
+def state(name: str, actor: str, when: str, choice: str, **more) -> dict:
+    return call("change_boat_state", actor, when, **more, boat=(name, {"state": {"choice": choice}}))
+
+
+def rent(rental: str, name: str, actor: str, when: str, first: int, last: int, **more) -> dict:
+    """Rents the boat out from one day of January to another."""
+    return call("rent_out", actor, when, **more, rental=(rental, {
+        "boat": to(name), "from": {"date": f"2027-01-{first:02}"}, "until": {"date": f"2027-01-{last:02}"}}))
 
 
 # The approved action is of the kind proposed, whatever that is, and says of
@@ -690,5 +710,49 @@ STORIES = [
             "withdraw_direct_writing", "sari", at(4), "nia", valid=at(25), reason="she did not come"), []),
         ("then the membership", role(
             "withdraw_membership", "sari", at(4, 10), "nia", valid=at(25), reason="she did not come"), []),
+    ]),
+    ("Boats are rented out by every member, and recorded by an administrator", WITH_THE_BOATS, [
+        FOUNDED, passkey("sari", 1), *member("rina", 2),
+        ("Rina records a boat", boat("camar", "rina", at(3)), ["who_records_boats"]),
+        ("Sari records Camar", boat("camar", "sari", at(3)), []),
+        ("and Pelikan", boat("pelikan", "sari", at(3)), []),
+        ("Rina sees Camar", sees("rina", "camar", at(3, 10)), ["there", "boat_name", "seats", "berth", "boat_state"]),
+        ("Rina rents Camar out, 5 to 7 January", rent("first", "camar", "rina", at(4), 5, 7), []),
+        ("Sari sees the rental", sees("sari", "first", at(4, 10)), ["there", "boat", "first_day", "last_day", "returned"]),
+        ("again, from its last day", rent("second", "camar", "sari", at(4), 7, 9), ["rented_once_a_day"]),
+        ("to its first day", rent("second", "camar", "sari", at(4), 3, 5), ["rented_once_a_day"]),
+        ("within it", rent("second", "camar", "sari", at(4), 6, 6), ["rented_once_a_day"]),
+        ("around it", rent("second", "camar", "sari", at(4), 4, 8), ["rented_once_a_day"]),
+        ("the day after it", rent("second", "camar", "sari", at(4), 8, 9), []),
+        ("Pelikan, the same days", rent("third", "pelikan", "rina", at(4), 5, 7), []),
+        ("to a day before the first", rent("fourth", "pelikan", "rina", at(4), 12, 11), ["days_in_order"]),
+        ("Camar comes back early", call("record_return", "rina", at(5), rental="first"), []),
+        ("Its days are free again", rent("fifth", "camar", "rina", at(5, 10), 6, 7), []),
+    ]),
+    ("A boat under repair is not rented out", WITH_THE_BOATS, [
+        FOUNDED, passkey("sari", 1), *member("rina", 2),
+        ("Sari records Camar", boat("camar", "sari", at(3)), []),
+        ("Rina rents it out", rent("first", "camar", "rina", at(4), 5, 7), []),
+        ("Rina marks it as under repair", state("camar", "rina", at(5), "under_repair"), ["boats_by_administrators"]),
+        ("Sari does, while it is out", state("camar", "sari", at(5), "under_repair"), []),
+        ("Rina rents it out for later", rent("second", "camar", "rina", at(6), 20, 21), ["not_while_under_repair"]),
+        ("dated the day it was ready", rent("second", "camar", "rina", at(6), 20, 21, valid=at(4)),
+         ["not_while_under_repair"]),
+        ("It comes back all the same", call("record_return", "rina", at(7), rental="first"), []),
+        ("Ready again", state("camar", "sari", at(8), "ready"), []),
+        ("Rina rents it out", rent("second", "camar", "rina", at(8, 10), 20, 21), []),
+    ]),
+    ("An agent rents out as its person may, no more", WITH_THE_BOATS, [
+        FOUNDED, passkey("sari", 1), *member("rina", 2),
+        ("Sari records Camar", boat("camar", "sari", at(3)), []),
+        ("Sari allows Claude", CLAUDE, []),
+        ("Claude rents Camar out alone", rent("first", "camar", "claude", at(4, 10), 5, 7, under="chat"),
+         ["who_rents_out"]),
+        ("Claude rents it out, approved by Sari",
+         rent("first", "camar", "claude", at(4, 10), 5, 7, approver="sari", under="chat"), []),
+        ("Claude marks it as under repair, approved by Rina",
+         state("camar", "claude", at(4, 11), "under_repair", approver="rina", under="chat"), ["boats_by_administrators"]),
+        ("approved by Sari",
+         state("camar", "claude", at(4, 11), "under_repair", approver="sari", under="chat"), []),
     ]),
 ]
