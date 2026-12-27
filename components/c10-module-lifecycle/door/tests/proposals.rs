@@ -530,8 +530,32 @@ fn changed_in_between_it_is_refused_and_ended() {
     };
     let (first, second) = (w.proposes(renamed("Rina A")), w.proposes(renamed("Rina B")));
     assert!(matches!(w.approved(&first), Answer::Recorded(_)));
-    assert_eq!(by(&w.approved(&second)), ["FACT-14"]);
+    assert_eq!(by(&w.approved(&second)), ["action_not_fitting_kind"]);
     assert_eq!(w.holds(&rina, NAME), [text("Rina A")]);
+    // In the other order too; and a value given meanwhile by a person,
+    // where there was one and where there was none: what is refused is never
+    // told as done.
+    let (first, second) = (w.proposes(renamed("Rina X")), w.proposes(renamed("Rina A")));
+    assert!(matches!(w.approved(&second), Answer::Recorded(_)));
+    assert_eq!(by(&w.approved(&first)), ["action_not_fitting_kind"]);
+    let waiting = w.proposes(renamed("Rina X"));
+    w.recorded(&sari, None, &By::Doors, Content::Call(renamed("Rina A")));
+    assert_eq!(by(&w.approved(&waiting)), ["action_not_fitting_kind"]);
+    assert!(w.holds(&waiting, CARRIED_OUT).is_empty());
+    let done = w.recorded(&sari, None, &By::Doors, Content::Call(record("Dewi")));
+    let dewi = done.new[0].1.clone();
+    let reached = |at: &str| {
+        let one = of(Some(&dewi), vec![("email", Part::Value(text(at)))]);
+        call("uniti-base/system/change_person", vec![("person", one)])
+    };
+    let waiting = w.proposes(reached("one@else.example"));
+    let given = Content::Call(reached("two@else.example"));
+    w.recorded(&sari, None, &By::Doors, given);
+    assert_eq!(by(&w.approved(&waiting)), ["action_not_fitting_kind"]);
+    assert_eq!(w.holds(&dewi, EMAIL), [text("two@else.example")]);
+    // Nothing changed: it is recorded.
+    let waiting = w.proposes(reached("three@else.example"));
+    assert!(matches!(w.approved(&waiting), Answer::Recorded(_)));
 
     // One role ended twice: the second does nothing, and says so, as it
     // would sent now.
