@@ -45,7 +45,9 @@ export function outcome(of: Form, answer: Answer, resent: boolean): Outcome {
         const words = r.message ?? { text: `Refused by the rule ${r.name}.` };
         return at ? { at: key(at), words } : { words };
       });
-      return { refused: [...refused, ...(answer.warnings ?? []).map((w) => ({ words: { text: warned(of, w) } }))] };
+      // One rule may refuse for several things at once, in the same words.
+      const once = refused.filter((r, n) => n === refused.findIndex((o) => o.at === r.at && o.words.text === r.words.text));
+      return { refused: [...once, ...(answer.warnings ?? []).map((w) => ({ words: { text: warned(of, w) } }))] };
     }
     case "to_confirm":
       return { refused: [{ words: { text: "Nothing was recorded: it awaits your confirmation." } }] };

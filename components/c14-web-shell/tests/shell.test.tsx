@@ -131,6 +131,9 @@ test("what may be recorded is never told as not recorded, nor the other way", ()
   assert.match(told.recorded, /^Recorded\. .*still is: E-mail \(8c21f0d4\)\. Warning: of_later\./);
   assert.deepEqual(told.to, { model: "uniti/party/Person", on: KEY });
   assert.equal(outcome(form, { outcome: "rejected", reasons: [], warnings }, false).refused.length, 2);
+  // A rule that refuses for two things, in the same words: said once.
+  const twice = ["a", "b"].map(() => ({ by: "constraint", name: "demo/boat-hire/rented_once_a_day", stage: "5", again: "after_change", message: { text: "Rented out already." } }));
+  assert.equal(outcome(form, { outcome: "rejected", reasons: twice }, false).refused.length, 1);
 });
 
 test("words of another language say which, wherever they stand", () => {

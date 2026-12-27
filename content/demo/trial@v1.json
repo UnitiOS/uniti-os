@@ -4,6 +4,7 @@
   },
   "module": "demo/trial",
   "uses": {
+    "demo/boat-hire": "v1",
     "demo/people-views": "v1",
     "uniti-base/approvals": "v1",
     "uniti-base/permissions": "v1",

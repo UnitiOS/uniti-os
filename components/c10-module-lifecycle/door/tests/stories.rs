@@ -118,6 +118,11 @@ impl Story {
             ("choice" | "concept", Json::Text(c)) => Value::Choice(c.clone()),
             ("instant", Json::Text(i)) => Value::Instant(i.clone()),
             ("yes_no", Json::YesNo(x)) => Value::YesNo(*x),
+            ("date", Json::Text(d)) => Value::Date(d.clone()),
+            ("number", Json::Text(n)) => Value::Number {
+                number: n.clone(),
+                unit: None,
+            },
             other => panic!("{other:?}"),
         }
     }
