@@ -42,7 +42,7 @@ pub struct Confirmation {
 
 impl Request<'_> {
     /// `None`: closed to the reader, itself or its title.
-    fn named(&self, id: &Id) -> Result<Option<Named>, Error> {
+    pub(crate) fn named(&self, id: &Id) -> Result<Option<Named>, Error> {
         let Some((set, readable)) = &self.then else {
             return Ok(None);
         };
@@ -77,7 +77,7 @@ impl Request<'_> {
 
     /// The organisation the kernel is of. Which it is, a mechanism finds;
     /// its name is released as any.
-    fn organisation(&self) -> Result<Option<Id>, Error> {
+    pub(crate) fn organisation(&self) -> Result<Option<Id>, Error> {
         let Some((set, _)) = &self.then else {
             return Ok(None);
         };

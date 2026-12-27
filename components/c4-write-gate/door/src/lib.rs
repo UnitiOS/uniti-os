@@ -64,3 +64,32 @@ pub mod door_2 {
         write_gate_check::by_key(kernel, actor, key)
     }
 }
+
+/// **Door 3 — check only** (D-98, D-375): "would this be accepted now?", by
+/// every stage, with nothing recorded and nothing promised. **Only through a
+/// door a person uses directly**, never an agent's. As far as slice 4 of
+/// stage 1: a proposal, asked by identity (C7) for the one who approves it.
+/// *Not yet:* an action a form would send; the next set, for the module
+/// lifecycle (C10).
+pub mod door_3 {
+    pub use write_gate_check::Waiting;
+
+    use kernel::{Id, Kernel};
+    use model_store::ModelStore;
+    use model_store::door_1::SetResolver;
+    use reactions_and_clock::Clock;
+
+    use crate::Fault;
+
+    /// `of`: the proposal, and the person who would approve it. `None` where
+    /// nothing of it waits for them. *Not yet filtered* for who reads it.
+    pub fn proposal<R: SetResolver<Kernel>>(
+        kernel: &Kernel,
+        graph: &ModelStore,
+        sets: &R,
+        clock: &Clock,
+        of: (&Id, &Id),
+    ) -> Result<Option<Waiting>, Fault> {
+        write_gate_check::check_only(kernel, graph, sets, clock, of)
+    }
+}

@@ -232,8 +232,57 @@ fn judged_again<R: SetResolver<Kernel>>(
     let kind = tried.kind.clone();
     let new = created(&tried.facts);
     let mut warnings = Vec::new();
-    let checked = proposal::check_again(&frame, &mut tried, &since, &mut warnings);
+    let proof = proposal::proved(&frame, &tried)?;
+    let checked = proposal::check_again(&frame, &mut tried, &since, proof, &mut warnings);
     told(&frame, checked, tried, kind.as_deref(), (new, warnings))
+}
+
+/// A proposal that waits for one person's yes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Waiting {
+    /// The action that proposes it.
+    pub action: Id,
+    /// Why it would be refused if they approved it now: of this moment, and
+    /// no promise.
+    pub refused: Option<Rejection>,
+}
+
+/// "Would this be accepted now?" of a proposal (door 3): every stage, and
+/// nothing recorded. `None`: nothing of it waits for this person.
+pub fn check_only<R: SetResolver<Kernel>>(
+    kernel: &Kernel,
+    graph: &ModelStore,
+    sets: &R,
+    clock: &Clock,
+    (proposal, person): (&Id, &Id),
+) -> Result<Option<Waiting>, Fault> {
+    let checked = || -> Checked<Option<Waiting>> {
+        let now = the_clock::instant(clock);
+        let frame = Frame::new(kernel, graph, clock, set(kernel, sets, &By::Doors)?, now)?;
+        let Some(action) = proposal::waits(&frame, proposal, person)? else {
+            return Ok(None);
+        };
+        let mut ids = Ids::open().map_err(fault)?;
+        let (mut tried, since) = proposal::approved(&frame, &mut ids, (proposal, proposal))?;
+        proposal::before_approval(&mut tried);
+        let kind = tried.kind.clone();
+        let new = created(&tried.facts);
+        let mut warnings = Vec::new();
+        let checked = proposal::check_again(&frame, &mut tried, &since, None, &mut warnings);
+        let refused = match told(&frame, checked, tried, kind.as_deref(), (new, warnings))? {
+            Judged::Passed(..) => None,
+            Judged::Rejected(_, mut rejection) => {
+                let reasons = &mut rejection.reasons;
+                reasons.retain(|r| !proposal::awaits_approval(r, proposal));
+                (!rejection.reasons.is_empty()).then_some(rejection)
+            }
+        };
+        Ok(Some(Waiting { action, refused }))
+    };
+    checked().map_err(|e| match e {
+        Stop::Fault(f) => f,
+        _ => Fault::System("a proposal that cannot be checked".into()),
+    })
 }
 
 fn told(

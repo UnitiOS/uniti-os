@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use evaluator_value::{Reason, Time};
-use kernel::{AsOf, Id, Kernel, door_13};
+use kernel::{Action, AsOf, Id, Kernel, door_13};
 use model_store::door_14::{Node, Plans};
 use model_store::door_16::{Expected, Question};
 
@@ -81,13 +81,13 @@ impl<'a> Asking<'a> {
     pub fn new(
         kernel: &'a Kernel,
         plans: Arc<Plans>,
-        r: AsOf,
+        (r, plus): (AsOf, Option<&'a Action>),
         (reader, question_time): (Option<&Id>, Option<&kernel::Time>),
     ) -> Result<Asking<'a>, Fault> {
         let zone = zone(kernel)?;
         Ok(Asking {
             plans,
-            facts: Rc::new(Facts::new(kernel, r, None, zone)),
+            facts: Rc::new(Facts::new(kernel, r, plus, zone)),
             zone,
             reader: reader.cloned(),
             question_time: question_time.map(|t| time(t.as_str())).transpose()?,
@@ -118,7 +118,7 @@ pub fn compute(
     };
     for asks in asks.chunk_by(same) {
         let (r, asker) = (asks[0].r, (asks[0].reader, asks[0].question_time));
-        let asking = Asking::new(kernel, plans.clone(), r, asker)?;
+        let asking = Asking::new(kernel, plans.clone(), (r, None), asker)?;
         for a in asks {
             out.push(asking.ask(a.rule, a.entity, a.t)?);
         }

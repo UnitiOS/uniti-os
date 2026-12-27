@@ -176,6 +176,10 @@ pub mod door_11 {
 
     use crate::{People, Refused};
 
+    /// What the page states itself of the acts confirmed: each kind of
+    /// action, and the part of it that nobody is asked for.
+    pub use identity_people::STATED;
+
     /// Whether acts of this kind are confirmed here.
     pub fn confirms(kind: &str) -> bool {
         identity_people::confirms(kind)
@@ -240,20 +244,32 @@ pub mod door_12 {
 /// **Door 13 — found an organisation** (D-345, D-354, D-364): by the
 /// operator, a command on the server. *Not yet:* any but a trial (B-13).
 pub mod door_13 {
-    pub use identity_people::{Founded, Founding, NotFounded};
+    pub use identity_people::{Founded, Founding, NotFounded, Proposed};
 
     use std::path::Path;
 
+    use kernel::Id;
     use model_store::ModelStore;
     use module_lifecycle::Sets;
     use reactions_and_clock::Clock;
 
-    use crate::{People, Refused};
+    use crate::{People, Refused, With};
 
     /// The founder's link once more, for a trial stopped before it was used;
     /// it ends when the first would have. `None` once someone can log in.
     pub fn invite_again(people: &mut People) -> Result<Option<String>, Refused> {
         people.0.invite_again()
+    }
+
+    /// In a trial: an agent the founder allowed, and what it proposes, each
+    /// waiting for the founder's yes (B-32). Called at a later second than
+    /// the founding; `of`: the founder, and when it was.
+    pub fn example(
+        with: &mut With<'_>,
+        of: (&Id, i64),
+        all: Vec<Proposed>,
+    ) -> Result<Vec<Id>, String> {
+        identity_people::example(with, of, all)
     }
 
     /// A trial organisation, its test kernel made in `at`.

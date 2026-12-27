@@ -22,7 +22,9 @@
 //!
 //! *Not yet:* ending a login, clients other than the shell.
 
+mod approving;
 mod confirming;
+mod example;
 mod founding;
 mod passkeys;
 #[cfg(test)]
@@ -43,7 +45,8 @@ use write_gate::{Answer, Fault};
 
 use confirming::Awaiting;
 
-pub use confirming::{Done, Shown, Stands, Words, confirms};
+pub use confirming::{Done, STATED, Shown, Stands, Words, confirms};
+pub use example::{Proposed, example};
 pub use founding::{Founded, Founding, NotFounded, trial};
 pub use identity_logins::Held;
 

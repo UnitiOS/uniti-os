@@ -56,6 +56,10 @@ door = 11
 name = "Search by written values"
 
 [[offers]]
+door = 12
+name = "Actions by actor or kind"
+
+[[offers]]
 door = 13
 name = "The kernel's state"
 

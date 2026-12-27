@@ -58,8 +58,15 @@ fn pages() -> Pages {
     }
 }
 
-/// The organisation founded, and its founder's invitation.
 fn opened(name: &str, port: u16) -> Option<(Opened<'static>, String)> {
+    founded(name, port).map(|(opened, invitation, _)| (opened, invitation))
+}
+
+/// The organisation founded, its founder's invitation, and the founder and
+/// when it was.
+type Begun = (Opened<'static>, String, (kernel::Id, i64));
+
+fn founded(name: &str, port: u16) -> Option<Begun> {
     let documents = documents()?;
     let at = kept_in(name);
     let _ = std::fs::remove_dir_all(&at);
@@ -91,7 +98,7 @@ fn opened(name: &str, port: u16) -> Option<(Opened<'static>, String)> {
         releases,
         people,
     };
-    Some((opened, founded.invitation))
+    Some((opened, founded.invitation, (founded.founder, founded.at)))
 }
 
 fn shell() -> Shell {
@@ -171,9 +178,18 @@ impl Again for Faults {
 /// Served until the tests end; where, the founder's invitation, and the
 /// faults to be made there.
 fn faulty(name: &str) -> Option<(SocketAddr, String, &'static Faults)> {
+    began(name, |_, _| ())
+}
+
+/// `first`: what is done there before it is served.
+fn began(
+    name: &str,
+    first: impl FnOnce(&mut Opened<'static>, (&kernel::Id, i64)),
+) -> Option<(SocketAddr, String, &'static Faults)> {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let to = listener.local_addr().expect("an address");
-    let (opened, invitation) = opened(name, to.port())?;
+    let (mut opened, invitation, (founder, at)) = founded(name, to.port())?;
+    first(&mut opened, (&founder, at));
     let faults: &'static Faults = Box::leak(Box::new(Faults::none(name, to.port())));
     let serve = move || start::trial(listener, "7", opened, faults, &shell());
     std::thread::spawn(move || serve().expect("served"));
@@ -747,6 +763,153 @@ fn a_second_person_is_invited_on_the_confirmation_page_and_comes_in() {
     let act = budis.to_invite(27, &rina);
     let show = format!(r#"{{"act": "{act}"}}"#);
     assert_eq!(budis.code("/confirm/show", &show), closed);
+}
+
+const APPROVE: &str = "/api/confirm/uniti-base/approvals/approve";
+
+/// What Claude proposes to Sari: a person recorded, and her name changed.
+fn proposing(opened: &mut Opened<'static>, founder: (&kernel::Id, i64)) -> Vec<kernel::Id> {
+    // A value is replaced from a later second on (FACT-10).
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let mut with = identity::With {
+        kernel: &mut opened.kernel,
+        graph: opened.graph,
+        sets: &opened.sets,
+        clock: &opened.clock,
+        releases: &mut opened.releases,
+    };
+    let of = |founder, name: &str| door_13::Proposed {
+        kind: match founder {
+            true => "uniti-base/system/change_person",
+            false => "uniti-base/system/record_person",
+        },
+        entity: "person",
+        founder,
+        given: vec![(
+            "name",
+            kernel::Value::Text {
+                text: name.into(),
+                lang: None,
+            },
+        )],
+        reason: "you asked for it",
+    };
+    let all = vec![of(false, "Dewi"), of(true, "Sari W")];
+    door_13::example(&mut with, founder, all).expect("proposed")
+}
+
+#[test]
+fn what_an_agent_proposes_is_approved_on_the_confirmation_page() {
+    let mut waiting = Vec::new();
+    let first = |o: &mut Opened<'static>, founder: (&kernel::Id, i64)| {
+        waiting = proposing(o, founder);
+    };
+    let Some((to, invitation, _)) = began("approving", first) else {
+        return;
+    };
+    let [dewi, own] = &waiting[..] else { panic!() };
+    let (phone, session) = joined(to, &invitation);
+    let sari = Desk { to, phone, session };
+    let me = sari.is();
+    let body = |key: u8, proposal: &str, more: &str| {
+        format!(
+            r#"{{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c{key:02}", "entities": {{
+                "approval": [{{"given": {{{more}}}}}], "proposal": [{{"id": "{proposal}", "given": {{}}}}]}}}}"#
+        )
+    };
+    let to_approve = |desk: &Desk, key: u8, proposal: &str| {
+        let (status, told) = desk.say(APPROVE, &body(key, proposal, ""));
+        assert_eq!(status, 200, "{told:?}");
+        let act = at(&told, &["link"]).strip_prefix("/confirm#act=");
+        act.expect("its own page").to_owned()
+    };
+    let show = |act: &str| format!(r#"{{"act": "{act}"}}"#);
+    let gone = (404, "closed".to_owned());
+
+    // Its form asks for nothing the page states itself; and no other door
+    // approves.
+    let form = format!(
+        r#"{{"page": {{"model": "uniti-base/approvals/approve", "on": "{}"}}}}"#,
+        dewi.as_str()
+    );
+    let (status, form) = sari.say("/api/page", &form);
+    assert_eq!(status, 200, "{form:?}");
+    assert!(!format!("{form:?}").contains("confirmation\""), "{form:?}");
+    let own_words = r#""confirmation": {"text": "sha256:1"}"#;
+    let said = sari.code(APPROVE, &body(51, dewi.as_str(), own_words));
+    assert_eq!(said, (400, "not_readable".to_owned()));
+    let door = "/api/action/uniti-base/approvals/approve";
+    assert_eq!(sari.say(door, &body(51, dewi.as_str(), "")).0, 400);
+
+    // The page: who proposes, and every fact; nothing of it is there yet.
+    let act = to_approve(&sari, 51, dewi.as_str());
+    let page = sari.shown(&act);
+    assert_eq!(at(&page, &["act", "text"]), "Record a person");
+    assert_eq!(at(&page, &["proposal", "agent", "name"]), "Claude");
+    assert_eq!(at(&page, &["proposal", "reason"]), "you asked for it");
+    let change = ["proposal", "touches", "0", "changes", "0"];
+    let of = |rest: &[&'static str]| [&change[..], rest].concat();
+    assert_eq!(at(&page, &of(&["value", "text"])), "Dewi");
+    assert_eq!(at(&page, &of(&["how"])), "given");
+    assert!(page.get("refused").is_none());
+    let new = at(&page, &["proposal", "touches", "0", "of", "id"]).to_owned();
+    let read = format!(r#"{{"page": {{"model": "uniti/party/Person", "on": "{new}"}}}}"#);
+    assert_eq!(sari.code("/api/page", &read), gone);
+
+    // Approved with her passkey: the approval, and what it approved, each
+    // with an outcome; and never again.
+    let (status, told) = sari.confirms(&act);
+    assert_eq!(
+        (status, at(&told, &["outcome"])),
+        (200, "recorded"),
+        "{told:?}"
+    );
+    assert_eq!(
+        at(&told, &["carried_out", "outcome"]),
+        "recorded",
+        "{told:?}"
+    );
+    assert_eq!(at(&told, &["carried_out", "new", "0", "id"]), new);
+    let (status, there) = sari.say("/api/page", &read);
+    assert_eq!(status, 200, "{there:?}");
+    assert_eq!(sari.code("/confirm/show", &show(&act)), gone);
+    let again = to_approve(&sari, 52, dewi.as_str());
+    assert_eq!(sari.code("/confirm/show", &show(&again)), gone);
+    // What was shown is kept with the approval.
+    let approval = at(&told, &["new", "0", "id"]);
+    let kept =
+        format!(r#"{{"page": {{"model": "uniti-base/approvals/Approval", "on": "{approval}"}}}}"#);
+    let (_, kept) = sari.say("/api/page", &kept);
+    let printed = at(&page, &["shown"]);
+    assert!(format!("{kept:?}").contains(printed), "{kept:?}");
+
+    // What stands there now, beside what would. Her name is changed while
+    // the page is open: what she confirms then is not what she was shown.
+    let act = to_approve(&sari, 53, own.as_str());
+    let page = sari.shown(&act);
+    assert_eq!(at(&page, &of(&["how"])), "replaced");
+    assert_eq!(at(&page, &of(&["value", "text"])), "Sari W");
+    assert_eq!(at(&page, &of(&["was", "text"])), "Sari Wulandari");
+    let asked = sari.asked(&act);
+    let named = format!(
+        r#"{{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c54", "entities": {{"person":
+            [{{"id": "{me}", "given": {{"name": {{"text": "Sari Putri"}}}}}}]}}}}"#
+    );
+    let (_, told) = sari.say("/api/action/uniti-base/system/change_person", &named);
+    assert_eq!(at(&told, &["outcome"]), "recorded", "{told:?}");
+    let answer = answered(&asked, &sari.phone.show(at(&asked, &["ask"])));
+    let changed = (409, "confirmation_changed".to_owned());
+    assert_eq!(sari.code("/confirm/answer", &answer), changed);
+    // It would be refused now, and why; so there is nothing to confirm.
+    let page = sari.shown(&act);
+    assert_eq!(at(&page, &["refused", "outcome"]), "rejected");
+    let why = at(&page, &["refused", "reasons", "0", "message", "text"]);
+    assert!(!why.is_empty());
+    let ask = format!(
+        r#"{{"act": "{act}", "shown": "{}"}}"#,
+        at(&page, &["shown"])
+    );
+    assert_eq!(sari.code("/confirm/ask", &ask), changed);
 }
 
 #[test]

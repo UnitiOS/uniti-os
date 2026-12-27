@@ -491,6 +491,7 @@ impl Behind<'_> {
             language: LANGUAGE,
             no_door: &no_door,
             confirmed: &confirmed,
+            stated: &door_11::STATED,
             own: &[(REGISTER_PASSKEY, pages::Own::AddPasskey)],
         };
         let at = (&o.kernel, o.graph);
@@ -615,7 +616,15 @@ impl Behind<'_> {
         let done = match door {
             Confirm::Show => match doors_in_shape::act(body) {
                 Ok(act) => match door_12::shown(i, &mut with, (who, &act), now) {
-                    Ok(shown) => return (doors_in_shape::shown(&shown), None),
+                    Ok(shown) => {
+                        // Why it would be refused now, through the read gate
+                        // as any answer of the write gate (D-375).
+                        let refused = shown.refused.clone().map(Answer::Rejected);
+                        let refused = refused.map(|r| self.told(who, &r, request));
+                        let failed = refused.as_ref().and_then(|(_, failed)| *failed);
+                        let refused = refused.map(|((_, told), _)| told);
+                        return (doors_in_shape::shown(&shown, refused), failed);
+                    }
                     Err(why) => Err(why),
                 },
                 Err(r) => return read(r),
@@ -635,7 +644,15 @@ impl Behind<'_> {
         match done {
             Ok(done) => {
                 let (answer, failed) = self.told(who, &done.answer, request);
-                (doors_in_shape::done(answer, &done), failed)
+                // Of an approval: what became of the action approved.
+                let carried = match &done.answer {
+                    Answer::Recorded(r) => r.carried_out.as_deref(),
+                    _ => None,
+                };
+                let carried = carried.map(|of| self.told(who, of, request));
+                let failed = failed.or(carried.as_ref().and_then(|(_, failed)| *failed));
+                let carried = carried.map(|((_, told), _)| told);
+                (doors_in_shape::done(answer, &done, carried), failed)
             }
             Err(why) => {
                 // As at logging in (D-220).

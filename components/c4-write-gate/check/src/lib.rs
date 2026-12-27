@@ -6,7 +6,7 @@
 //! "Checking one action" (D-93), "Rejections, answers, and doors" (D-98);
 //! `c2-model-store/12-module-text-format.md`, "From a call to facts" (D-159);
 //! the approved findings F-13, F-18, F-22, F-26, F-27, F-28, F-32, F-38,
-//! F-56, and F-58
+//! F-56, F-58, and F-62; and F-65, proposed
 //! (`docs/findings.md`).
 //!
 //! | Stage | Here | If it fails |
@@ -45,5 +45,5 @@ pub use answer::{
     Again, Answer, Code, Fault, NotComputable, Place, Reason, Recorded, Rejection, Source, Warning,
 };
 pub use fences::{APPROVE, CONFIRMED, FOUND};
-pub use gate::{After, by_key, identifier, submit};
+pub use gate::{After, Waiting, by_key, check_only, identifier, submit};
 pub use sent::{By, Call, Content, Given, One, Part, Proposes, Sent};

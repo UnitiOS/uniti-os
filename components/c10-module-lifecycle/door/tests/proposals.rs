@@ -6,9 +6,11 @@
 mod nusantara;
 mod package;
 
-use kernel::{Action, Id, Time, Value, door_2, door_6, door_13};
+use kernel::{Action, Id, Time, Value, door_2, door_6 as stream, door_13};
 use reactions_and_clock::door_1 as the_clock;
+use read_gate::door_6::{self, How, Put};
 use write_gate::door_1::{After, By, Call, Content, Given, One, Part, Proposes, Sent, submit};
+use write_gate::door_3::{self, Waiting};
 use write_gate::{Answer, Recorded, Source};
 
 use nusantara::{EMAIL, NAME, NINE, Nusantara, PERSON};
@@ -188,13 +190,50 @@ impl Work {
         self.send(who, None, by, Content::Call(call(APPROVE, parts)))
     }
 
-    /// What became of the action approved.
+    /// What waits of a proposal for this person, as it stands when the next
+    /// is sent; nothing is recorded by asking.
+    fn waits(&self, proposal: &Id, who: &Id) -> Option<Waiting> {
+        let clock = the_clock::set(self.n.now + 60);
+        let n = &self.n;
+        let before = door_13::state(&n.kernel).last;
+        let asked = door_3::proposal(&n.kernel, n.graph, &n.sets, &clock, (proposal, who));
+        assert_eq!(door_13::state(&n.kernel).last, before);
+        asked.expect("checked")
+    }
+
+    /// What became of the action approved: the same as "check only" said of
+    /// it just before, reason by reason.
     fn approved(&mut self, proposal: &Id) -> Answer {
         let sari = self.sari.clone();
-        match self.approve(&sari, proposal, &By::Identity) {
+        let before = self.waits(proposal, &sari).expect("it waits for her");
+        let answer = match self.approve(&sari, proposal, &By::Identity) {
             Answer::Recorded(r) => *r.carried_out.expect("an outcome of its own"),
             other => panic!("{other:?}"),
+        };
+        match (&before.refused, &answer) {
+            (None, Answer::Recorded(_)) => {}
+            (Some(said), Answer::Rejected(is)) => assert_eq!(said.reasons, is.reasons),
+            other => panic!("{other:?}"),
         }
+        assert_eq!(self.waits(proposal, &sari), None, "approved once");
+        answer
+    }
+
+    /// The page on which this person approves it.
+    fn page(&self, proposal: &Id, who: &Id) -> Option<door_6::Proposal> {
+        let waits = self.waits(proposal, &self.sari).expect("it waits for Sari");
+        let n = &self.n;
+        let clock = the_clock::set(n.now + 60);
+        let mut releases = read_gate::start::releases(&n.kernel).expect("the record");
+        let asked = door_6::Asked {
+            reader: who,
+            now: None,
+            t: None,
+            r: None,
+        };
+        let (at, from) = ((&n.kernel, n.graph), (&n.sets, &clock));
+        let of = (&waits.action, proposal);
+        door_6::proposal(at, from, &mut releases, &asked, of).expect("read")
     }
 
     fn holds(&self, entity: &Id, property: &str) -> Vec<Value> {
@@ -213,7 +252,7 @@ impl Work {
     }
 
     fn all(&self) -> Vec<Action> {
-        let all = door_6::changes(&self.n.kernel, 1, 1000).expect("the journal");
+        let all = stream::changes(&self.n.kernel, 1, 1000).expect("the journal");
         all.into_iter().map(|(_, a)| a).collect()
     }
 
@@ -741,5 +780,117 @@ fn a_request_key_sent_again_proposes_and_approves_once() {
     let (_, kept) = kept.expect("read").expect("kept");
     assert_eq!((kept.tried.approver, kept.tried.approval), (None, None));
     assert_eq!(kept.tried.on_behalf_of.as_ref(), Some(&w.sari));
+    w.end();
+}
+
+/// F-65: the one who approves sees every fact of it, or nothing.
+#[test]
+fn it_is_shown_whole_to_the_one_who_approves_or_not_at_all() {
+    let Some(mut w) = Work::begun("page") else {
+        return;
+    };
+    let (sari, rina) = (w.sari.clone(), w.rina.clone());
+    let joko = w.n.person("Joko", "joko@else.example");
+    let put = |of: &str| Some(Put::Value(text(of)));
+
+    // One it would make: judged as if it were made, and named as new.
+    let mut call_of_dewi = record("Dewi");
+    let ones = call_of_dewi.entities.get_mut("person").expect("a person");
+    ones[0]
+        .given
+        .insert("email".into(), Part::Value(text("d@else.example")));
+    let new = w.proposes(call_of_dewi);
+    let page = w.page(&new, &sari).expect("open to her");
+    assert_eq!(page.act.label["en"], "Record a person");
+    assert_eq!(
+        page.organisation.title.as_deref(),
+        Some("PT Nusantara Sejahtera")
+    );
+    assert_eq!(page.person.id, sari);
+    let agent = (
+        page.agent.title.as_deref(),
+        page.agent.concept.label["en"].as_str(),
+    );
+    assert_eq!(agent, (Some("Claude"), "Agent"));
+    assert_eq!(page.name.as_deref(), Some("As you asked"));
+    assert_eq!(page.reason.as_deref(), Some("asked in the chat"));
+    let [dewi] = &page.touches[..] else {
+        panic!("{:?}", page.touches)
+    };
+    assert!(dewi.new && dewi.of.title.is_none());
+    assert_eq!(dewi.of.concept.label["en"], "Person");
+    let mut said: Vec<_> = dewi
+        .changes
+        .iter()
+        .map(|c| (c.how, c.value.clone()))
+        .collect();
+    said.sort_by_key(|(_, value)| format!("{value:?}"));
+    assert_eq!(
+        said,
+        [
+            (How::Given, put("Dewi")),
+            (How::Given, put("d@else.example"))
+        ]
+    );
+    assert!(
+        dewi.changes
+            .iter()
+            .all(|c| c.was.is_none() && c.from.is_none())
+    );
+    // Seen by nobody else, who is not told why; nor does it wait for them.
+    assert_eq!(w.page(&new, &rina), None);
+    assert_eq!(w.waits(&new, &rina), None);
+    assert_eq!(w.waits(&joko, &sari), None, "no proposal");
+
+    // One there already: what stands there, and what would.
+    let given = vec![("name", Part::Value(text("Djoko")))];
+    let renamed = call(
+        "uniti-base/system/change_person",
+        vec![("person", of(Some(&joko), given))],
+    );
+    let change = w.proposes(renamed);
+    let page = w.page(&change, &sari).expect("open to her");
+    let [touched] = &page.touches[..] else {
+        panic!("{:?}", page.touches)
+    };
+    assert_eq!(
+        (touched.new, touched.of.title.as_deref()),
+        (false, Some("Joko"))
+    );
+    let [name] = &touched.changes[..] else {
+        panic!("{:?}", touched.changes)
+    };
+    assert_eq!(
+        (name.how, &name.value, &name.was),
+        (How::Replaced, &put("Djoko"), &put("Joko"))
+    );
+
+    // Sari is no administrator any more: Joko is closed to her, and so is
+    // the whole of it; what is of herself is not. What the proposal would
+    // give opens nothing that stands there.
+    let own = call(
+        "uniti-base/system/change_person",
+        vec![(
+            "person",
+            of(Some(&sari), vec![("name", Part::Value(text("Sari W")))]),
+        )],
+    );
+    let own = w.proposes(own);
+    w.n.role("appoint_administrator", &rina);
+    let organisation = w.n.born.organisation.clone();
+    let back = w.proposes(call(
+        "uniti-base/permissions/add_member",
+        vec![
+            ("organisation", of(Some(&organisation), vec![])),
+            ("person", of(Some(&joko), vec![])),
+        ],
+    ));
+    assert!(w.page(&back, &sari).is_some());
+    w.n.role("remove_administrator", &sari);
+    assert_eq!(w.page(&change, &sari), None);
+    assert_eq!(w.page(&back, &sari), None);
+    assert!(w.page(&own, &sari).is_some());
+    let refused = w.waits(&change, &sari).and_then(|w| w.refused);
+    assert!(refused.is_some(), "nor may she change him");
     w.end();
 }

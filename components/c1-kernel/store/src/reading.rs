@@ -260,6 +260,11 @@ impl Kernel {
         named.iter().map(&mut one).collect()
     }
 
+    /// Whether something recorded is a fact of it, or names it as an entity.
+    pub fn is_entity(&self, id: &Id) -> Result<bool, Error> {
+        Ok(self.used(id)? == Some(Use::Entity))
+    }
+
     /// **Door 2, an identifier alone**: what it is used for, if for
     /// anything (FACT-5, B-9).
     pub fn used(&self, id: &Id) -> Result<Option<Use>, Error> {

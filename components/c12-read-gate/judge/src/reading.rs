@@ -6,9 +6,9 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Display;
 
-use evaluator::door_4::{Answer, begin};
+use evaluator::door_4::{Answer, begin, begin_after};
 use evaluator::{Error as Unanswered, Fault, Reason, Value, door_1 as ask};
-use kernel::{AsOf, Id, Kernel, Time, door_10, door_11, door_13};
+use kernel::{Action, AsOf, Id, Kernel, Time, door_10, door_11, door_13};
 use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::door_2::{self as cards, CardWords};
 use model_store::door_33::{Readable, readable};
@@ -162,6 +162,21 @@ impl<'a> Request<'a> {
         S: SetResolver<Kernel>,
         S::Error: Display,
     {
+        Request::after((kernel, graph), (sets, the_clock), asked, None)
+    }
+
+    /// `plus`: an action the rules are read after, as if it were recorded —
+    /// for the entities it would make alone, which are nothing before.
+    pub(crate) fn after<S>(
+        (kernel, graph): (&'a Kernel, &'a ModelStore),
+        (sets, the_clock): (&S, &Clock),
+        asked: &Asked<'a>,
+        plus: Option<&'a Action>,
+    ) -> Result<Option<Request<'a>>, Error>
+    where
+        S: SetResolver<Kernel>,
+        S::Error: Display,
+    {
         let state = door_13::state(kernel);
         let example = state.kind == door_13::Kind::Example;
         let mut now = asked.now.unwrap_or_else(|| clock::instant(the_clock));
@@ -201,7 +216,13 @@ impl<'a> Request<'a> {
         };
         let t = asked.t.cloned().unwrap_or_else(|| now.clone());
         let asker = (Some(asked.reader), Some(&t));
-        let asking = begin(kernel, graph, &set, latest, asker)?;
+        let asking = match plus {
+            None => begin(kernel, graph, &set, latest, asker)?,
+            Some(action) => {
+                let after = AsOf::Position(state.last + 1);
+                begin_after(kernel, graph, &set, (after, action), asker)?
+            }
+        };
         Ok(Some(Request {
             r: asked.r.unwrap_or(latest),
             then,
@@ -338,6 +359,16 @@ impl<'a> Request<'a> {
             concepts: shown_as,
             properties: cells,
         }))
+    }
+
+    /// That a value of it is told, to be written down where it is personal.
+    pub(crate) fn tells(&self, id: &Id, property: &str) {
+        if !self.example && self.personal(property) {
+            let mut told = self.told.borrow_mut();
+            told.entry(id.clone())
+                .or_default()
+                .insert(property.to_owned());
+        }
     }
 
     /// Personal as it is now, or as it was then.

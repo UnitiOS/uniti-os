@@ -20,6 +20,7 @@ use write_gate::Answer;
 use write_gate::door_1::{After, By, Call, Content, One, Part, Sent, submit};
 
 /// 1 December 2026, 09:00 in Jakarta.
+const APPROVE: &str = "uniti-base/approvals/approve";
 const NINE: i64 = 1_796_090_400;
 const PERSON: &str = "uniti/party/Person";
 
@@ -179,7 +180,8 @@ impl Trial {
                 "uniti-base/system/register_passkey",
                 "uniti-base/system/revoke_passkey",
             ],
-            confirmed: &["uniti-base/system/invite"],
+            confirmed: &["uniti-base/system/invite", APPROVE],
+            stated: &[(APPROVE, "confirmation")],
             own: &[("uniti-base/system/register_passkey", Own::AddPasskey)],
         };
         let clock = the_clock::set(NINE + 120);
