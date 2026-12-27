@@ -595,6 +595,42 @@ fn changed_in_between_it_is_refused_and_ended() {
     w.recorded(&sari, None, &By::Doors, Content::Call(renamed("Rina C")));
     assert_eq!(by(&w.approved(&taking_back)), ["action_not_fitting_kind"]);
     assert_eq!(w.holds(&rina, NAME), [text("Rina C")]);
+    // A role planned ahead is withdrawn by a proposal as directly (F-64);
+    // one that begins while the proposal waits is not (F-29).
+    let gita = w.n.person("Gita", "gita@nusantara.example");
+    let from = |kind: &str, at: &str| {
+        let parts = vec![
+            ("organisation", of(Some(&organisation), vec![])),
+            ("person", of(Some(&gita), vec![])),
+        ];
+        let mut call = call(&format!("uniti-base/permissions/{kind}"), parts);
+        call.valid = Time::parse(at);
+        assert!(call.valid.is_some());
+        call
+    };
+    let june = "2099-06-01";
+    w.recorded(
+        &sari,
+        None,
+        &By::Doors,
+        Content::Call(from("add_member", june)),
+    );
+    let withdrawing = w.proposes(from("withdraw_membership", june));
+    let done = w.approved(&withdrawing);
+    assert!(matches!(done, Answer::Recorded(_)), "{done:?}");
+    let soon = shared::written::write_instant(w.n.now + HOUR, 0).expect("an instant");
+    w.recorded(
+        &sari,
+        None,
+        &By::Doors,
+        Content::Call(from("add_member", &soon)),
+    );
+    let withdrawing = w.proposes(from("withdraw_membership", &soon));
+    w.n.now += 2 * HOUR;
+    assert_eq!(
+        by(&w.approved(&withdrawing)),
+        ["withdrawn_before_it_begins"]
+    );
     // And begun twice.
     let (first, second) = (
         w.proposes(role("add_member")),

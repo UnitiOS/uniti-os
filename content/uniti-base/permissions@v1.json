@@ -4391,16 +4391,94 @@
         "op": "if",
         "then": {
           "a": {
-            "op": "T"
+            "a": {
+              "op": "T"
+            },
+            "b": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "recorded",
+              "op": "get"
+            },
+            "op": "greater"
           },
           "b": {
-            "from": {
-              "op": "this_action"
+            "a": {
+              "a": {
+                "a": {
+                  "args": [
+                    {
+                      "from": {
+                        "op": "this"
+                      },
+                      "name": "members",
+                      "op": "get"
+                    }
+                  ],
+                  "name": "before_action",
+                  "op": "call"
+                },
+                "b": {
+                  "from": {
+                    "op": "this"
+                  },
+                  "name": "members",
+                  "op": "get"
+                },
+                "op": "equal"
+              },
+              "b": {
+                "a": {
+                  "args": [
+                    {
+                      "from": {
+                        "op": "this"
+                      },
+                      "name": "administrators",
+                      "op": "get"
+                    }
+                  ],
+                  "name": "before_action",
+                  "op": "call"
+                },
+                "b": {
+                  "from": {
+                    "op": "this"
+                  },
+                  "name": "administrators",
+                  "op": "get"
+                },
+                "op": "equal"
+              },
+              "op": "and"
             },
-            "name": "recorded",
-            "op": "get"
+            "b": {
+              "a": {
+                "args": [
+                  {
+                    "from": {
+                      "op": "this"
+                    },
+                    "name": "direct_writers",
+                    "op": "get"
+                  }
+                ],
+                "name": "before_action",
+                "op": "call"
+              },
+              "b": {
+                "from": {
+                  "op": "this"
+                },
+                "name": "direct_writers",
+                "op": "get"
+              },
+              "op": "equal"
+            },
+            "op": "and"
           },
-          "op": "greater"
+          "op": "or"
         }
       },
       "label": {
