@@ -82,7 +82,7 @@ After `approve` is recorded, **the write gate records the proposed action**, che
 2. **The link opened twice.** Sari opens the same link again later and confirms: refused, "This proposal was approved already." Nothing is recorded twice.
 3. **Claude tries to approve.** Claude sends the approval itself, with Sari's token: refused — an approval comes only from the confirmation page, with a passkey.
 4. **Rina's agent asks too much.** Rina, a member but not an administrator, asks her agent to record a person. The proposal itself is refused when made — "Only an administrator may do this." — since the rule reads Rina: nothing waits.
-5. **Changed in between.** Claude proposes appointing Rina administrator. Before Sari opens the link, Rina's membership is ended. The page shows "would be rejected now: every administrator is a member". Sari confirms anyway: the approval is recorded, the action refused; status *failed to record*. Claude may propose again.
+5. **Changed in between.** Claude proposes appointing Rina administrator. Before Sari opens the link, Rina's membership is ended. The page shows "would be rejected now: every administrator is a member". *F-65:* it offers her nothing to confirm; the proposal waits on, and may be approved if it fits again. Were it to change in the very instant between her confirming and the recording: the approval is recorded, the action refused; status *failed to record*, and Claude may propose again.
 6. **A waiting value and erasure.** A proposal waiting with Budi's phone, never approved. With form A, a salary or a phone in a waiting proposal is seen only by whoever may see it on Budi; and when Budi is erased (stage 8), the phone in the proposal is erased with the rest.
 
 ## Left to other parts and stages
