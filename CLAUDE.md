@@ -7,7 +7,7 @@ For the coding agents who build Uniti OS v1, and for anyone who reads how they w
 | | |
 |---|---|
 | **At the start** | Read [`README.md`](README.md) — the stage under way, its steps, what is parked; [`docs/findings.md`](docs/findings.md) — the approved findings, which bind like the specification; then [the ways of reading](docs/guide/README.md) for the stage |
-| **During** | One stage, one step. A question that belongs elsewhere is pointed out, not pursued |
+| **During** | One stage, one step — or, in a round, one step per lane ([§12](#12-rounds-work-side-by-side)). A question that belongs elsewhere is pointed out, not pursued |
 | **At the end** | Update the step's status in [`README.md`](README.md) — **the only place of progress**; every finding met is a row in [`docs/findings.md`](docs/findings.md); every decision about building a row in [`docs/decisions.md`](docs/decisions.md). Commit to a working branch |
 
 ## 1. Sources
@@ -161,5 +161,22 @@ In [`.claude/`](.claude/):
 | [`conformance-reviewer`](.claude/agents/conformance-reviewer.md) | Checks a change against the text of the standard and the specification, rule by rule, before its request to merge is opened (B-3) |
 | [`outside-agent-test-runner`](.claude/agents/outside-agent-test-runner.md) | Runs the outside agent's test for a stage's capability (D-326, D-327), **from a folder outside the workspace**, so that no rule of work reaches the agent tested |
 | [`spec-findings-writer`](.claude/agents/spec-findings-writer.md) | Writes a finding into [`docs/findings.md`](docs/findings.md), status proposed — never decides it (D-292, D-399) |
-| [The guard](.claude/hooks/guard_paths.py) — a hook before every edit | Refuses an edit in another repository of the workspace or inside a submodule (§2) |
+| [The guard](.claude/hooks/guard_paths.py) — a hook before every edit | Refuses an edit in another repository of the workspace or inside a submodule (§2), in every lane's copy too; and an agent of one lane an edit in another's copy (§12) |
 | [The formatter](.claude/hooks/format_rust.py) — a hook after every edit | Formats an edited Rust file with `rustfmt`, as CI checks it |
+
+## 12. Rounds: work side by side
+
+*(B-33, on trial.)* **What does not touch the same parts is built side by side, and brought to the system's owner as one.** A round has at most **two lanes of code and one of preparing** — content, sample pages, choices for a later round — and one **coordinator**, the session that talks with the system's owner.
+
+| | |
+|---|---|
+| **1. Before** | The coordinator writes for each lane its step, the part of the specification, the components it may change, and what the lanes ask of each other, agreed first (B-6). **No component is changed by two lanes**; where one must, the round is split otherwise |
+| **2. Each lane** | Works in a copy of its own, `.claude/worktrees/<lane>`, on the branch `stage-N/<lane>`, with a folder of build output of its own. It meets every rule of this file. **It stops and reports** what is the system's owner's to decide, or lies outside its components; it never goes around it |
+| **3. The shared notes** | [`README.md`](README.md), [`docs/findings.md`](docs/findings.md), and [`docs/decisions.md`](docs/decisions.md) are **written by the coordinator alone**, who gives the numbers `F-n` and `B-n`. A lane hands over its text |
+| **4. Each lane is checked** | By its tests, and by [the reviewer](.claude/agents/conformance-reviewer.md) where §6 asks for one, never by the agent that built it; again after a correction |
+| **5. Joined** | The coordinator puts the lanes that passed on one branch, `stage-N/round-<n>`, their commits kept apart. **Every CI check runs on the whole**, and the reviewer looks at where the lanes meet. A lane not ready waits for the next round, and holds up no other |
+| **6. One request to merge** | One report and one trial for the round. **Only the system's owner merges to `main`**, as in §6 |
+
+**Never side by side:** two changes of what the write gate and the read gate agree on; the freezing of anything; what follows a decision not yet taken.
+
+**Measured each round:** from its start to its merge, how much of it waited for the system's owner, and what the check of the whole found that the lanes' own did not. If the last grows, the lanes are fewer.
