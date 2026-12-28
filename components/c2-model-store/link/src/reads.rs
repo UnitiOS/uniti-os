@@ -33,8 +33,9 @@ pub struct Readable {
     pub of: BTreeMap<Address, BTreeSet<Address>>,
     /// Personal (CONCEPT-20): recorded ones, and computed ones that say so.
     pub personal: BTreeSet<Address>,
-    /// Computed ones whose card does not say whether they are: of a draft
-    /// alone, and nothing holds them to what they pass on.
+    /// Those whose card does not say whether they are: of a draft alone. A
+    /// computed one is held to nothing it passes on, and what passes a
+    /// recorded one on is not held to say so.
     pub unsaid: BTreeSet<Address>,
     /// Those whose text is searched (D-198).
     pub searchable: BTreeSet<Address>,
@@ -54,7 +55,7 @@ pub fn readable(set: &Set, store: &[&Module]) -> Readable {
         if personal(p) {
             out.personal.insert(address.clone());
         }
-        if p.computed && p.personal.is_none() {
+        if p.personal.is_none() {
             out.unsaid.insert(address.clone());
         }
         if p.searchable {

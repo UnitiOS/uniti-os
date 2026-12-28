@@ -242,6 +242,7 @@ fn kernel(at: &std::path::Path, kind: door_9::Kind) -> Kernel {
         (BOTH, "alias", text("Sari")),
         (BOTH, "desk", number("12")),
         (BOTH, "phone", number("500")),
+        (BOTH, "mute", number("77")),
         (BOTH, "badge", number("7")),
         (BOTH, "ward", number("3")),
         (BOTH, "illness", number("41")),
@@ -274,7 +275,7 @@ fn kernel(at: &std::path::Path, kind: door_9::Kind) -> Kernel {
     };
     let known = [
         "type", "doctor", "desk", "phone", "badge", "ward", "illness", "notes", "about", "blood",
-        "locker", "whose", "called", "alias", "told_by", "witness",
+        "locker", "whose", "called", "alias", "told_by", "witness", "mute",
     ];
     let known = known.map(|p| door_9::Property {
         address: named(p),
@@ -498,7 +499,7 @@ fn what_was_personal_then_or_is_now_is_closed_to_an_agent() {
     assert_eq!(shown(&of, "place"), None);
     assert_eq!(shown(&of, "desk").as_deref(), Some("12"));
     let of = seen(true, &doctor, None);
-    assert!(!of.properties.contains_key(&place), "nor told of");
+    assert_eq!(of.properties[&place], Cell::Closed, "nor left out unsaid");
     // Whatever is asked says the same of it.
     let then = Asked {
         reader: &agent,
@@ -529,6 +530,28 @@ fn what_was_personal_then_or_is_now_is_closed_to_an_agent() {
     let hers = read(&doctor, OnBehalf::Themselves);
     assert_eq!(hers.as_deref(), Some("500"));
     assert_eq!(read(&agent, OnBehalf::Example(&doctor)), None);
+    // A draft may leave unsaid that a recorded one is personal: taken as
+    // such, and what passes it on, though called not personal, closed too.
+    let (mute, copy) = (address("mute"), address("mute_copy"));
+    let mut read = |reader: &Id, on_behalf, named: Option<&[&str]>| {
+        let asked = Asked {
+            reader,
+            on_behalf,
+            now: None,
+            t: None,
+            r: None,
+        };
+        let (at, from) = ((&example, &w.graph), (&w.first, &clock));
+        let found = one(at, from, &mut w.releases, &asked, &both, named);
+        found.expect("read").of.expect("there").properties
+    };
+    let hers = read(&doctor, OnBehalf::Themselves, Some(&[&copy]));
+    assert!(matches!(hers[&copy], Cell::Shown(_)));
+    for named in [Some(&[&*mute, &*copy][..]), None] {
+        let told = read(&agent, OnBehalf::Example(&doctor), named);
+        assert_eq!(told[&copy], Cell::Closed);
+        assert_eq!(told.get(&mute), named.map(|_| &Cell::Closed));
+    }
     let mut found = |on_behalf| {
         let asked = Asked {
             reader: &agent,

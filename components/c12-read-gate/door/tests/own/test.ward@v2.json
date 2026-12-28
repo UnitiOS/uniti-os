@@ -7,6 +7,7 @@
    "desk": {},
    "doctor": {},
    "locker": {},
+   "mute": {},
    "phone": {}
   },
   "Notice": {
@@ -473,6 +474,29 @@
    "named_only": true,
    "personal": false,
    "type": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "mute": {
+   "form": "property",
+   "type": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "mute_copy": {
+   "concept": "Employee",
+   "form": "computed",
+   "formula": {
+    "from": {
+     "op": "this"
+    },
+    "name": "mute",
+    "op": "get"
+   },
+   "personal": false,
+   "result": {
     "direction": "position",
     "type": "number"
    }
