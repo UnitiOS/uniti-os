@@ -20,6 +20,7 @@ echo "== tests";        cargo test --workspace --features uniti/trial --locked
 echo "== libraries";    "$BIN/cargo-deny" --locked check
 echo "== manifests";    python3 -m unittest discover -q -s tools/manifest-check
                        python3 tools/manifest-check/check.py
+echo "== guard of paths"; python3 -B -m unittest discover -q -s .claude/hooks
 echo "== web shell";    scripts/ci/shell.sh
 echo "== browser";      scripts/ci/browser.sh built
 echo "== notices";      scripts/ci/notices.sh --pages --features trial >/dev/null
