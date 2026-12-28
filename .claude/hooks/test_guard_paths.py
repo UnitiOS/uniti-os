@@ -26,6 +26,13 @@ class Guard(unittest.TestCase):
         for path in ("specification/spec/a.md", "standard/README.md", "../system-design/log.md"):
             self.assertIsNotNone(self.asked(os.path.join(self.root, path)), path)
 
+    @unittest.skipUnless(os.name == "nt", "Windows writes a path in several ways")
+    def test_a_path_written_otherwise_is_the_same(self):
+        path = os.path.join(self.root, "standard", "README.md")
+        drive, rest = os.path.splitdrive(path)
+        for written in ("\\\\?\\" + path, "/" + drive[0].lower() + rest.replace("\\", "/")):
+            self.assertIsNotNone(self.asked(written), written)
+
     def test_a_lanes_copy_is_guarded_as_the_first(self):
         for root in (self.root, self.lane):
             for cwd in (self.root, self.lane):
