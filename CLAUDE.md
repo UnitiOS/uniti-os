@@ -8,7 +8,7 @@ For the coding agents who build Uniti OS v1, and for anyone who reads how they w
 |---|---|
 | **At the start** | Read [`README.md`](README.md) — the stage under way, its steps, what is parked; [`docs/findings.md`](docs/findings.md) — the approved findings, which bind like the specification; then [the ways of reading](docs/guide/README.md) for the stage |
 | **During** | One stage, one step — or, in a round, one step per lane ([§12](#12-rounds-work-side-by-side)). A question that belongs elsewhere is pointed out, not pursued |
-| **At the end** | Update the step's status in [`README.md`](README.md) — **the only place of progress**; every finding met is a row in [`docs/findings.md`](docs/findings.md); every decision about building a row in [`docs/decisions.md`](docs/decisions.md). Commit to a working branch |
+| **At the end** | Update the step's status in [`README.md`](README.md) — **the only place of progress**; every finding met is a row in [`docs/findings.md`](docs/findings.md); every decision about building a row in [`docs/decisions.md`](docs/decisions.md) — in a round, by the coordinator ([§12](#12-rounds-work-side-by-side)). Commit to a working branch |
 
 ## 1. Sources
 
@@ -53,7 +53,7 @@ A hook ([`.claude/hooks/guard_paths.py`](.claude/hooks/guard_paths.py)) refuses 
 **Safeguards:**
 
 1. **Check against the sources before deciding alone**, not after being asked.
-2. What the coding agent decides alone is **recorded in full and marked "decided by Claude"** — a finding (`F-n`) if it can be observed from outside, otherwise a decision about building (`B-n`) in [`docs/decisions.md`](docs/decisions.md) — and committed, so that it can be traced and undone.
+2. What the coding agent decides alone is **recorded in full and marked "decided by Claude"** — a finding (`F-n`) if it can be observed from outside, otherwise a decision about building (`B-n`) in [`docs/decisions.md`](docs/decisions.md); in a round, by the coordinator, from the lane's text (§12) — and committed, so that it can be traced and undone.
 3. **Every message to the system's owner lists what was decided alone**, one line each, so that any can be refused.
 4. **At most three decisions for the system's owner per message**, each as: the question, the options, the recommendation with a short reason, and the consequence.
 5. Where the line between small and important is unclear, the system's owner says so and this table is sharpened.
@@ -161,7 +161,7 @@ In [`.claude/`](.claude/):
 | [`conformance-reviewer`](.claude/agents/conformance-reviewer.md) | Checks a change against the text of the standard and the specification, rule by rule, before its request to merge is opened (B-3) |
 | [`outside-agent-test-runner`](.claude/agents/outside-agent-test-runner.md) | Runs the outside agent's test for a stage's capability (D-326, D-327), **from a folder outside the workspace**, so that no rule of work reaches the agent tested |
 | [`spec-findings-writer`](.claude/agents/spec-findings-writer.md) | Writes a finding into [`docs/findings.md`](docs/findings.md), status proposed — never decides it (D-292, D-399) |
-| [The guard](.claude/hooks/guard_paths.py) — a hook before every edit | Refuses an edit in another repository of the workspace or inside a submodule (§2), in every lane's copy too; and an agent of one lane an edit in another's copy (§12) |
+| [The guard](.claude/hooks/guard_paths.py) — a hook before every edit | Refuses an edit in another repository of the workspace or inside a submodule (§2), in every lane's copy too; and an agent whose folder is a lane's copy an edit in another (§12) |
 | [The formatter](.claude/hooks/format_rust.py) — a hook after every edit | Formats an edited Rust file with `rustfmt`, as CI checks it |
 
 ## 12. Rounds: work side by side
@@ -171,11 +171,13 @@ In [`.claude/`](.claude/):
 | | |
 |---|---|
 | **1. Before** | The coordinator writes for each lane its step, the part of the specification, the components it may change, and what the lanes ask of each other, agreed first (B-6). **No component is changed by two lanes**; where one must, the round is split otherwise |
-| **2. Each lane** | Works in a copy of its own, `.claude/worktrees/<lane>`, on the branch `stage-N/<lane>`, with a folder of build output of its own. It meets every rule of this file. **It stops and reports** what is the system's owner's to decide, or lies outside its components; it never goes around it |
-| **3. The shared notes** | [`README.md`](README.md), [`docs/findings.md`](docs/findings.md), and [`docs/decisions.md`](docs/decisions.md) are **written by the coordinator alone**, who gives the numbers `F-n` and `B-n`. A lane hands over its text |
+| **2. Each lane** | Works in a copy of its own, `.claude/worktrees/<lane>`, on the branch `stage-N/<lane>`, with a folder of build output of its own. It meets every rule of this file, but for what this section says otherwise. **It stops and reports** what is the system's owner's to decide, or lies outside its components; it never goes around it |
+| **3. The shared notes** | [`README.md`](README.md), [`docs/findings.md`](docs/findings.md), and [`docs/decisions.md`](docs/decisions.md) are **written by the coordinator alone**. A lane that meets a finding or takes a decision hands its text to the coordinator, who gives the number `F-n` or `B-n` and writes the row; **the code that follows it is written after that**, and names it (§4). A finding still to be approved parks its part, as ever |
 | **4. Each lane is checked** | By its tests, and by [the reviewer](.claude/agents/conformance-reviewer.md) where §6 asks for one, never by the agent that built it; again after a correction |
 | **5. Joined** | The coordinator puts the lanes that passed on one branch, `stage-N/round-<n>`, their commits kept apart. **Every CI check runs on the whole**, and the reviewer looks at where the lanes meet. A lane not ready waits for the next round, and holds up no other |
-| **6. One request to merge** | One report and one trial for the round. **Only the system's owner merges to `main`**, as in §6 |
+| **6. One request to merge** | One report and one trial for the round; where a slice has a report of its own (B-28), it is a part of it with its own heading. **Only the system's owner merges to `main`**, as in §6 |
+
+**What the guard of paths does not see:** a shell command; an agent whose folder is not a lane's copy; a lane that edits the shared notes in its own copy. There the rule binds alone, and the coordinator reads each lane's changed files before joining them.
 
 **Never side by side:** two changes of what the write gate and the read gate agree on; the freezing of anything; what follows a decision not yet taken.
 

@@ -9,6 +9,7 @@ Reads the hook's JSON from standard input; standard library only.
 """
 import json
 import os
+import re
 import sys
 
 LOCKED = ("specification", "standard")
@@ -16,6 +17,10 @@ LANES = os.path.join(".claude", "worktrees")
 
 
 def norm(path):
+    if os.name == "nt":  # other writings of one path: \\?\C:\a, and Git Bash's /c/a
+        path = path.replace("/", os.sep)
+        path = path[4:] if path.startswith("\\\\?\\") else path
+        path = re.sub(r"^\\([A-Za-z])(?=\\|$)", r"\1:", path)
     return os.path.normcase(os.path.realpath(path))
 
 
@@ -78,7 +83,7 @@ def main():
     if not path:
         return 0
     cwd = data.get("cwd") or root
-    why = refusal(path if os.path.isabs(path) else os.path.join(cwd, path), cwd, root)
+    why = refusal(path if path.startswith("/") or os.path.isabs(path) else os.path.join(cwd, path), cwd, root)
     if why:
         print(why, file=sys.stderr)
         return 2
