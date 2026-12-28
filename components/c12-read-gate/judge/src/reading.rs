@@ -133,8 +133,9 @@ pub(crate) struct Request<'a> {
     /// Who is told: an agent, where it reads for a person.
     by: &'a Id,
     /// Of what an agent is never shown, that which the cards of *R* did not
-    /// call personal: one computed then may pass it on, and not say so
-    /// (D-160 could not hold it to it).
+    /// themselves call personal, a card that says nothing among them: one
+    /// computed then may pass it on, and not say so (D-160 could not hold it
+    /// to it).
     unheld: BTreeSet<String>,
     example: bool,
     pub(crate) r: AsOf,
@@ -263,7 +264,10 @@ impl<'a> Request<'a> {
             for of in then.iter().map(|(_, r)| r).chain([&readable]) {
                 never.extend(of.personal.union(&of.unsaid).cloned());
             }
-            let held = |p: &&String| then.iter().any(|(_, r)| r.personal.contains(*p));
+            let held = |p: &&String| {
+                let said = |r: &Readable| r.personal.contains(*p) && !r.unsaid.contains(*p);
+                then.iter().any(|(_, r)| said(r))
+            };
             unheld.extend(never.iter().filter(|p| !held(p)).cloned());
         }
         let reader = person.unwrap_or_else(|| asked.reader.clone());
@@ -399,8 +403,9 @@ impl<'a> Request<'a> {
             };
             match why {
                 None => open.push(p),
-                // Not asked for, an agent is not told of what is personal.
-                Some(Why::Floor) if properties.is_none() => {}
+                // Not asked for, an agent is not told of what is personal; of
+                // what only passes it on, that it is closed (F-45, 3).
+                Some(Why::Floor) if properties.is_none() && self.judge.never.contains(p) => {}
                 Some(_) => drop(cells.insert(p.to_owned(), Cell::Closed)),
             }
         }
