@@ -68,7 +68,22 @@ fn people_at(at: &Path) -> People {
 
 impl Trial {
     fn new(name: &str) -> Option<Trial> {
-        let documents = documents()?;
+        Trial::founded(name, &format!("{HERE}/"), None)
+    }
+
+    /// `shell`: the identifier of its own shell. `own`: a module of its own,
+    /// by its address and its text, installed with the others.
+    fn founded(name: &str, shell: &str, own: Option<(&str, &str)>) -> Option<Trial> {
+        let mut documents = documents()?;
+        if let Some((address, text)) = own {
+            let uses = r#""demo/boat-hire": "v1","#;
+            let with = format!(r#"{uses} "{address}": "v1","#);
+            let trial = |d: &&mut String| d.contains(r#""module": "demo/trial""#);
+            let of = documents.iter_mut().find(trial).expect("the application");
+            assert!(of.contains(uses));
+            *of = of.replace(uses, &with);
+            documents.push(text.to_owned());
+        }
         let at = std::env::temp_dir().join(format!("uniti-people-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&at);
         let graph = model_store::start::open(&at.join("models")).expect("a store");
@@ -82,7 +97,7 @@ impl Trial {
             time_zone: "+07:00".into(),
             founder_name: "Sari Wulandari".into(),
             founder_email: None,
-            shell: format!("{HERE}/"),
+            shell: shell.to_owned(),
         };
         let mut people = people_at(&at);
         let of = (graph, &sets, &clock);

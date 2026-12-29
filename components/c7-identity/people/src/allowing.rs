@@ -10,6 +10,8 @@
 //! 3. The client allowed waits, is recorded through the write gate, and is
 //!    known from then on; after a crash it is carried out at the next start,
 //!    without a code (D-344).
+//!    One that the kernel knows, and the store of logins does not, is found
+//!    there by its identifier, once the person confirmed (F-86).
 //! 4. **While its task lives, it goes on with that one**, until the end that
 //!    stands: nothing is recorded anew.
 //!
@@ -18,7 +20,7 @@
 use std::fmt;
 
 use identity_clients::{Asked as Request, Error, Goes, Refused as NotAsked, Wrong, asked};
-use identity_logins::{Allowing, Allows, Bound};
+use identity_logins::{Allowing, Allows, Bound, Client};
 use kernel::{Id, Value};
 use read_gate::door_6;
 use shared::canonical::fingerprint;
@@ -138,13 +140,7 @@ impl People {
         (person, request): (&Id, &Request),
         now: i64,
     ) -> Result<Wants, Refused> {
-        let reading = door_6::Asked {
-            reader: person,
-            on_behalf: door_6::OnBehalf::Themselves,
-            now: Some(now),
-            t: None,
-            r: None,
-        };
+        let reading = reading(person, now);
         let at = (&*with.kernel, with.graph);
         let from = (with.sets, with.clock);
         let read = door_6::confirmation(at, from, with.releases, &reading, ALLOW, &[], &[]);
@@ -238,7 +234,8 @@ impl People {
         if is.fingerprint != shown || until <= now {
             return Err(Refused::Changed);
         }
-        let allowing = self.allowing_of(&login, &request, until)?;
+        let known = self.known(with, (person, &request), now)?;
+        let allowing = allowing_of(&login, (&request, known), until)?;
         let allows = self.logins.allow(&allowing, now).map_err(fault(LOGINS))?;
         let task = match allows {
             Allows::GoesOn(task) => task.task,
@@ -262,34 +259,34 @@ impl People {
         Ok(Allowed::To(request.allowed(&self.server, &code)))
     }
 
-    /// Its entities are those known, or chosen here (D-344).
-    fn allowing_of(&self, login: &str, request: &Request, until: i64) -> Result<Allowing, Refused> {
-        let new = || {
-            let new = identifier().map_err(fault("identity: an identifier"))?;
-            Ok(new.as_str().to_owned())
+    /// The client, where it is recorded already: as the store of logins knows
+    /// it, or else as the kernel does, by its identifier (F-86).
+    fn known(
+        &mut self,
+        with: &mut With<'_>,
+        (person, request): (&Id, &Request),
+        now: i64,
+    ) -> Result<Option<Client>, Refused> {
+        let identifier = &request.client.identifier;
+        let known = self.logins.client(KERNEL, identifier);
+        if let Some(known) = known.map_err(fault(LOGINS))? {
+            return Ok(Some(known));
+        }
+        let reading = reading(person, now);
+        let at = (&*with.kernel, with.graph);
+        let from = (with.sets, with.clock);
+        let found = door_6::client(at, from, with.releases, &reading, identifier);
+        let found = found.map_err(fault("identity: a client recorded before"))?;
+        let Some((client, agent)) = found else {
+            return Ok(None);
         };
-        let client = &request.client;
-        let known = self.logins.client(KERNEL, &client.identifier);
-        let known = known.map_err(fault(LOGINS))?;
-        // One that calls itself nothing is told by its host.
-        let named = || client.name.clone().unwrap_or_else(|| client.host());
-        let name = known.is_none().then(named);
-        let (entity, agent) = match known {
-            Some(known) => (known.client, known.agent),
-            None => (new()?, new()?),
+        let of = Client {
+            client: client.as_str().to_owned(),
+            agent: agent.as_str().to_owned(),
         };
-        Ok(Allowing {
-            request_key: new()?,
-            login: login.to_owned(),
-            kernel: KERNEL.to_owned(),
-            identifier: client.identifier.clone(),
-            client: entity,
-            agent,
-            name,
-            returns: client.returning(),
-            task: new()?,
-            until,
-        })
+        let learnt = self.logins.learns(KERNEL, identifier, &of);
+        learnt.map_err(fault(LOGINS))?;
+        Ok(Some(of))
     }
 
     /// Recorded, it is allowed. **Whatever else the write gate answers, it
@@ -347,6 +344,48 @@ impl People {
         }
         settled
     }
+}
+
+pub(crate) fn reading(person: &Id, now: i64) -> door_6::Asked<'_> {
+    door_6::Asked {
+        reader: person,
+        on_behalf: door_6::OnBehalf::Themselves,
+        now: Some(now),
+        t: None,
+        r: None,
+    }
+}
+
+/// Its entities are those known, or chosen here (D-344).
+fn allowing_of(
+    login: &str,
+    (request, known): (&Request, Option<Client>),
+    until: i64,
+) -> Result<Allowing, Refused> {
+    let new = || {
+        let new = identifier().map_err(fault("identity: an identifier"))?;
+        Ok(new.as_str().to_owned())
+    };
+    let client = &request.client;
+    // One that calls itself nothing is told by its host.
+    let named = || client.name.clone().unwrap_or_else(|| client.host());
+    let name = known.is_none().then(named);
+    let (entity, agent) = match known {
+        Some(known) => (known.client, known.agent),
+        None => (new()?, new()?),
+    };
+    Ok(Allowing {
+        request_key: new()?,
+        login: login.to_owned(),
+        kernel: KERNEL.to_owned(),
+        identifier: client.identifier.clone(),
+        client: entity,
+        agent,
+        name,
+        returns: client.returning(),
+        task: new()?,
+        until,
+    })
 }
 
 /// The act of allowing, written alike each time it is submitted; `None`: of
