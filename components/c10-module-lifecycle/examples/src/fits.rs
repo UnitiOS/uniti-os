@@ -6,8 +6,8 @@
 //!
 //! What a call records is asked of the write gate itself, which is given each
 //! call that the change could have come from. **Constraints and change rules
-//! are taken out of every module**: whether facts fit their kind is asked
-//! before them, and a call they refuse would tell nothing.
+//! are taken out of every module**: neither decides whether facts fit their
+//! kind, and a call they refuse would tell nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -629,8 +629,12 @@ impl Case<'_> {
         for f in facts {
             let touched = f.target.and_then(|t| began[t].value.clone());
             let entity = Value::Reference(f.entity.clone());
+            // Who stays in a list set as a whole is named by no fact.
+            let there = began.iter().filter(|b| b.entity == f.entity);
+            let there = there.filter(|b| b.property == f.property);
             for v in [Some(entity), f.value.clone(), touched]
                 .into_iter()
+                .chain(there.map(|b| b.value.clone()))
                 .flatten()
             {
                 if !out.contains(&v) {
@@ -683,14 +687,16 @@ impl Case<'_> {
         for (what, facts, calls) in changed(self, &facts) {
             let mut back = facts.clone();
             back.reverse();
-            let fits = !matches!(self.writes(&facts), Came::Misfit);
+            let came = self.writes(&facts);
+            let fits = !matches!(came, Came::Misfit);
             if fits == matches!(self.writes(&back), Came::Misfit) {
                 wrong.push(format!("by its order alone: {what}"));
             }
             asked += 1;
             let mut records = self.records(calls, &facts);
             // It may be of a call further from the one it was changed from.
-            if fits && records == Some(false) {
+            let recorded = matches!(came, Came::Recorded(_));
+            if fits && (records == Some(false) || recorded && records.is_none()) {
                 let named = self.named(&facts);
                 let first = near(self.call(), &named);
                 let second = first.clone().into_iter().map(|c| near(&c, &named));
@@ -705,6 +711,12 @@ impl Case<'_> {
                 }
             }
             match records {
+                // It cannot be judged, but nothing of it may be recorded.
+                None if recorded => {
+                    wrong.push(format!(
+                        "recorded, and no call tells whether it may be: {what}"
+                    ));
+                }
                 None => unknown += 1,
                 Some(records) if records == fits => {}
                 Some(true) => wrong.push(format!("a call records it, and it is refused: {what}")),
