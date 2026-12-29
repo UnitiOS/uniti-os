@@ -481,6 +481,7 @@
       "label": {
         "en": "Confirmation"
       },
+      "named_only": true,
       "personal": false,
       "type": {
         "type": "text"

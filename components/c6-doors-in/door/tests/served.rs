@@ -918,13 +918,28 @@ fn what_an_agent_proposes_is_approved_on_the_confirmation_page() {
     assert_eq!(sari.code("/confirm/show", &show(&act)), gone);
     let again = to_approve(&sari, 52, dewi.as_str());
     assert_eq!(sari.code("/confirm/show", &show(&again)), gone);
-    // What was shown is kept with the approval.
+    // The fingerprint of what was shown is kept with the approval.
+    let holds = |file: std::path::PathBuf| {
+        let bytes = std::fs::read(file).unwrap_or_default();
+        let printed = at(&page, &["shown"]).as_bytes();
+        assert!(printed.len() > 20, "a fingerprint");
+        bytes.windows(printed.len()).any(|w| w == printed)
+    };
+    let files = std::fs::read_dir(kept_in("approving").join("kernel")).expect("the kernel");
+    assert!(files.map(|f| f.expect("a file").path()).any(holds));
+    // The approval is there to read, but not the fingerprint of what was
+    // shown: guesses could be tried against it (F-66).
     let approval = at(&told, &["new", "0", "id"]);
     let kept =
         format!(r#"{{"page": {{"model": "uniti-base/approvals/Approval", "on": "{approval}"}}}}"#);
     let (_, kept) = sari.say("/api/page", &kept);
     let printed = at(&page, &["shown"]);
-    assert!(format!("{kept:?}").contains(printed), "{kept:?}");
+    let kept = format!("{kept:?}");
+    assert!(kept.contains("uniti-base/approvals/approves"), "{kept}");
+    assert!(
+        !kept.contains(printed) && !kept.contains("confirmation"),
+        "{kept}"
+    );
 
     // What stands there now, beside what would. Her name is changed while
     // the page is open: what she confirms then is not what she was shown.
