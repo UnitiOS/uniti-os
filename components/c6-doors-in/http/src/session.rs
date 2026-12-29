@@ -39,7 +39,7 @@ pub enum Session {
 }
 
 /// Whose the sessions shown were found to be.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Who {
     /// It was not asked.
     NotAsked,
@@ -47,6 +47,17 @@ pub enum Who {
     Nobody,
     /// This person's, by this session.
     Person(String, String),
+}
+
+/// Never the session: whoever holds it is let in.
+impl std::fmt::Debug for Who {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Who::NotAsked => f.write_str("NotAsked"),
+            Who::Nobody => f.write_str("Nobody"),
+            Who::Person(person, _) => write!(f, "Person({person:?}, ..)"),
+        }
+    }
 }
 
 pub struct Reply {
@@ -116,5 +127,11 @@ mod tests {
         assert_eq!(read("a=b; uniti_8081=x; c=d"), ["x"]);
         assert!(read("uniti_8082=x; uniti=y").is_empty());
         assert_eq!(read("uniti_8081=x; uniti_8081=y"), ["x", "y"]);
+    }
+
+    #[test]
+    fn who_comes_is_printed_without_their_session() {
+        let who = Who::Person("sari".into(), "a secret".into());
+        assert_eq!(format!("{who:?}"), r#"Person("sari", ..)"#);
     }
 }
