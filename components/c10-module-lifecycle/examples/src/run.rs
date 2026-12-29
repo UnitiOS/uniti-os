@@ -91,7 +91,7 @@ pub fn run(
     Ok(out)
 }
 
-fn one(
+pub(crate) fn one(
     graph: &ModelStore,
     set: &SetFingerprint,
     e: &Example,
@@ -123,6 +123,10 @@ fn one(
     match ran {
         Err(Stop::Error(e)) => return Err(e),
         Err(Stop::Differs) | Ok(()) => discarded?,
+        Err(Stop::NotRun(why)) => {
+            discarded?;
+            return Ok(Outcome::NotRun(why));
+        }
     }
     Ok(match differs.is_empty() {
         true => Outcome::Passed { not_computable },
@@ -133,10 +137,12 @@ fn one(
     })
 }
 
-/// Why it goes no further: a fault, or something that differs, and is told.
+/// Why it goes no further: a fault, or something that differs, and is told;
+/// or it needs what is not built.
 enum Stop {
     Error(Error),
     Differs,
+    NotRun(NotRun),
 }
 
 impl<E: Into<Error>> From<E> for Stop {
@@ -429,7 +435,19 @@ impl<'a> Running<'a> {
             }
             (Some(Answer::Door(why)), _) => self.differs(Differs::NotTaken(why)),
             (Some(Answer::Fault(f)), _) => Err(f.into()),
-            (other, _) => Err(Fault::System(format!("no outcome: {other:?}")).into()),
+            // Door 42 leaves such an example out; if it is met, it is told so.
+            (Some(Answer::AsWritten), _) => {
+                let kind = self.e.action.as_ref().and_then(|a| a.kind.as_deref());
+                Err(Stop::NotRun(NotRun::Later(format!(
+                    "a kind of action whose facts are given as written, `{}`",
+                    kind.unwrap_or_default()
+                ))))
+            }
+            // One action, sent once, under no request key: none of these.
+            (
+                other @ (None | Some(Answer::First { .. } | Answer::NotTried | Answer::KeyReused)),
+                _,
+            ) => Err(Fault::System(format!("no outcome: {other:?}")).into()),
         }
     }
 }

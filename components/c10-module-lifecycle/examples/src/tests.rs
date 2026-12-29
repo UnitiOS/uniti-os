@@ -5,11 +5,12 @@ use std::path::{Path, PathBuf};
 use kernel::door_9::{self, Kind};
 use kernel::{Kernel, Value as Held, door_13};
 use model_store::door_1::{At, SetFingerprint, SetResolver};
-use model_store::door_42::{Example, Value, examples};
+use model_store::door_42::{Example, ExampleAction, NotRun, Value, examples};
 use model_store::{ModelStore, door_44, start};
 use write_gate::Code;
 
-use crate::{Error, Made, Names};
+use crate::run::one;
+use crate::{Error, Made, Names, Outcome};
 
 const TEAM: &str = r#"{"module":"u/team","version":"v1",
     "forms":{"module":"1","concept":"1","property":"1","applies_to":"1","example":"1","formula":"1","action_kind":"1"},
@@ -19,6 +20,7 @@ const TEAM: &str = r#"{"module":"u/team","version":"v1",
       "members":{"form":"property","type":{"type":"reference","to":"Person","many":true}},
       "join":{"form":"action_kind","entities":{"team":{"concept":"Team","is":"existing"},"person":{"concept":"Person","is":"new"}},
         "fixed":{"team":{"members":{"value":{"entity":"person"},"mode":"add"}}}},
+      "merge":{"form":"action_kind","as_written":true},
       "e":{"form":"example","kind":"call","facts":{"recorded":"2026-01-01","rows":[
           {"label":"t","entity":"support","property":"type","value":{"concept":"Team"},"valid":"2026-01-01"},
           {"label":"m","entity":"support","property":"members","value":{"entity":"budi"},"valid":"2026-01-01"}]},
@@ -160,5 +162,34 @@ fn an_example_may_name_every_check_of_the_write_gate() {
         assert!(found["u/team/e"].is_ok(), "{}: {found:?}", one.word());
         code = next(one);
     }
+    let _ = std::fs::remove_dir_all(&at);
+}
+
+/// Door 42 tells it before; what the write gate answers is told the same,
+/// never as a failure, a pass, or a fault (F-69, point 3; F-70).
+#[test]
+fn a_kind_given_as_written_is_not_run() {
+    let at = folder("written");
+    let (graph, set) = team(&at);
+    let mut e = example(&graph, &set);
+    let call = e.call.take().expect("a call");
+    e.action = Some(ExampleAction {
+        recorded: call.recorded,
+        actor: call.actor,
+        approver: None,
+        reason: None,
+        task: None,
+        on_behalf_of: None,
+        kind: Some("u/team/merge".into()),
+        facts: Vec::new(),
+        rejected_by: None,
+    });
+    let kernels = at.join("kernels");
+    let told = one(&graph, &set, &e, &kernels).expect("told");
+    assert!(
+        matches!(&told, Outcome::NotRun(NotRun::Later(what)) if what.contains("`u/team/merge`")),
+        "{told:?}"
+    );
+    assert_eq!(std::fs::read_dir(&kernels).expect("there").count(), 0);
     let _ = std::fs::remove_dir_all(&at);
 }
