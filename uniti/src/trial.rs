@@ -9,13 +9,15 @@
 //! trial was stopped before; a folder with a trial in it is
 //! opened again, its people logging in with the passkeys they have.
 
+mod stand_in;
+
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use doors_in::start::Again;
 use doors_in::{Opened, Shell};
-use identity::{Pages, With, door_13};
+use identity::{Pages, People, With, door_13};
 use kernel::{Id, Kernel, Value};
 
 /// Where a trial listens unless `UNITI_LISTEN` says otherwise.
@@ -41,6 +43,15 @@ fn founder(address: &str, invitation: &str) -> String {
 /// The folders of the kernel and of the graph, in the trial's.
 const KERNEL: &str = "kernel";
 const MODELS: &str = "models";
+
+/// Those who come to the trial; the one client they know is its own
+/// stand-in, and no real one (F-75).
+fn people(folder: &Path, address: &str, pages: &Pages) -> Result<People, String> {
+    let mut people = identity::start::open(folder, address, pages.clone())?;
+    let known = identity::start::knows(&mut people, stand_in::CLIENT, &stand_in::document());
+    known.map_err(|e| format!("the stand-in agent: {e:?}"))?;
+    Ok(people)
+}
 
 /// Where a trial is kept, to open it again after a fault, as if the program
 /// were started again (F-59) — but for the founder's link: the one shown
@@ -69,7 +80,7 @@ impl Again for Trial<'_> {
         }
         let graph = model_store::start::open(&self.folder.join(MODELS));
         let graph = graph.map_err(part("the graph"))?;
-        let people = identity::start::open(self.folder, self.address, self.pages.clone());
+        let people = people(self.folder, self.address, &self.pages);
         let people = people.map_err(part("identity"))?;
         let kernel = kernel::start::open_again(&self.folder.join(KERNEL));
         let kernel = kernel.map_err(part("the kernel"))?;
@@ -232,7 +243,7 @@ fn run(build: &'static str, given: &[String]) -> Result<(), String> {
     let graph = &graph.map_err(|e| e.to_string())?;
     let sets = module_lifecycle::start::sets(graph);
     let clock = reactions_and_clock::start::clock();
-    let mut people = identity::start::open(folder, &address, pages.clone())?;
+    let mut people = people(folder, &address, &pages)?;
     let (kernel, founder_is, link) = if again {
         let kernel = kernel::start::open(&at).map_err(|e| e.to_string())?;
         let again = door_13::invite_again(&mut people).map_err(|e| format!("{e:?}"))?;
@@ -271,6 +282,15 @@ fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         );
     }
     eprintln!("uniti: open {link}");
+    match stand_in::listen(port) {
+        Ok(link) => {
+            eprintln!(
+                "uniti: then, as an agent would send you there, to allow a stand-in for one:"
+            );
+            eprintln!("uniti: agent {link}");
+        }
+        Err(why) => eprintln!("uniti: no agent asks to come in, in this trial: {why}"),
+    }
     let again = Trial {
         folder,
         address: &address,
