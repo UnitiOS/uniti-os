@@ -156,7 +156,7 @@ fn a_folder_reached_through_a_link_is_not_emptied() {
     let before = there(&dir);
     let refused = k.discard().unwrap_err();
     assert_eq!(there(&dir), before);
-    assert!(matches!(refused.why, Error::AnotherFolder));
+    assert!(matches!(refused.why, Error::ThroughALink));
     drop(refused);
     Kernel::open(&dir).unwrap().discard().unwrap();
     fs::remove_file(&link).unwrap();

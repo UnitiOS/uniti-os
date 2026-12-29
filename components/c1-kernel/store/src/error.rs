@@ -89,6 +89,9 @@ pub enum Error {
     /// The folder is no longer the one this kernel was opened in: another may
     /// stand there.
     AnotherFolder,
+    /// The kernel was opened through a link: what the link leads to would be
+    /// emptied, and the folder itself left.
+    ThroughALink,
     /// A time zone is written as an offset, such as `+07:00`.
     NotAnOffset(String),
     /// The zone is fixed once a fact has a date as its valid time (D-54).
@@ -144,6 +147,9 @@ impl fmt::Display for Error {
             }
             Error::AnotherFolder => {
                 write!(f, "the folder is not the one the kernel was opened in")
+            }
+            Error::ThroughALink => {
+                write!(f, "a kernel opened through a link is not discarded")
             }
             Error::NotAnOffset(z) => write!(f, "{z:?} is not an offset such as +07:00"),
             Error::ZoneFixed => write!(f, "a fact has a date as its valid time: the zone is fixed"),
