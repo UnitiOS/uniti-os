@@ -7,7 +7,6 @@ use kernel::{Kernel, Value as Held, door_13};
 use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::door_42::{Example, Value, examples};
 use model_store::{ModelStore, door_44, start};
-use reactions_and_clock::door_1::instant;
 use write_gate::Code;
 
 use crate::{Error, Made, Names};
@@ -53,9 +52,9 @@ fn example(graph: &ModelStore, set: &SetFingerprint) -> Example {
 fn its_set_is_for_its_own_kernel_alone() {
     let at = folder("set");
     let (graph, set) = team(&at);
-    let made = |name: &str| Made::born(&graph, &set, (&at.join(name), "+07:00"), 5).expect("made");
+    let made = |name: &str| Made::born(&graph, &set, (&at.join(name), "+07:00")).expect("made");
     let (one, other) = (made("one"), made("other"));
-    let (own, _, uses) = one.parts();
+    let (own, uses) = (one.kernel(), one.uses());
     for when in [At::Current, At::Known(0), At::Position(0)] {
         assert_eq!(uses.set(own, when).expect("answered"), Some(set.clone()));
     }
@@ -64,20 +63,17 @@ fn its_set_is_for_its_own_kernel_alone() {
             .into_iter()
             .all(|when| matches!(uses.set(kernel, when), Err(Error::AnotherKernel)))
     };
-    assert!(refused(other.parts().0), "another example's");
+    assert!(refused(other.kernel()), "another example's");
     for kind in [Kind::Main, Kind::Test] {
         let name = kind.as_str();
         let kernel = door_9::birth(&at.join(name), kind, "+07:00").expect("born");
         assert!(refused(&kernel), "{name}");
     }
     // Nor for one of another kind that stands where its own stood.
-    let was = one.parts().2.clone();
-    one.discard().expect("discarded");
-    let main = door_9::birth(&at.join("one"), Kind::Main, "+07:00").expect("born");
-    assert!(matches!(
-        was.set(&main, At::Current),
-        Err(Error::AnotherKernel)
-    ));
+    let there = at.join("one");
+    std::fs::rename(&there, at.join("away")).expect("moved");
+    let main = door_9::birth(&there, Kind::Main, "+07:00").expect("born");
+    assert!(refused(&main), "a main kernel in its place");
     let _ = std::fs::remove_dir_all(&at);
 }
 
@@ -86,18 +82,14 @@ fn it_is_an_examples_empty_and_knows_its_properties() {
     let at = folder("born");
     let (graph, set) = team(&at);
     let place = at.join("kernel");
-    let mut made = Made::born(&graph, &set, (&place, "+07:00"), 5).expect("made");
-    let (kernel, clock, _) = made.parts();
-    let state = door_13::state(kernel);
+    let made = Made::born(&graph, &set, (&place, "+07:00")).expect("made");
+    let state = door_13::state(made.kernel());
     assert_eq!(
         (state.kind, state.zone.as_str(), state.last),
         (Kind::Example, "+07:00", 0)
     );
-    assert_eq!(instant(clock), 5);
-    made.stand(9);
-    assert_eq!(instant(made.parts().1), 9);
     // A folder that holds a kernel is never taken over.
-    assert!(Made::born(&graph, &set, (&place, "+07:00"), 5).is_err());
+    assert!(Made::born(&graph, &set, (&place, "+07:00")).is_err());
     made.discard().expect("discarded");
     assert!(!place.exists());
     let _ = std::fs::remove_dir_all(&at);

@@ -29,6 +29,10 @@ name = "The set resolver"
 door = 2
 name = "The birth of a kernel"
 
+[[offers]]
+door = 4
+name = "Run examples"
+
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]
 #   component = "c1-kernel"
@@ -43,11 +47,19 @@ component = "c2-model-store"
 doors = [1, 36, 40, 42, 44, 49]
 
 [[uses]]
+component = "c3-evaluator"
+doors = [6]
+
+[[uses]]
 component = "c4-write-gate"
 doors = [1]
 
 [[uses]]
 component = "c5-reactions-and-clock"
+doors = [1]
+
+[[uses]]
+component = "c12-read-gate"
 doors = [1]
 
 # Its reach outside the process; an empty list means none.
