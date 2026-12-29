@@ -121,16 +121,7 @@ pub(crate) fn one(
     // A name of its own, so that what a program cut off left is not met.
     let folder = folder.join(identifier()?.as_str());
     let mut made = Made::born(graph, set, (&folder, &e.zone))?;
-    let mut running = Running {
-        graph,
-        set,
-        e,
-        names: &names,
-        made: &mut made,
-        labels: BTreeMap::new(),
-        differs: Vec::new(),
-        not_computable: Vec::new(),
-    };
+    let mut running = Running::new((graph, set), (e, &names), &mut made);
     let ran = running.all();
     let (differs, not_computable) = (running.differs, running.not_computable);
     let discarded = made.discard();
@@ -180,6 +171,29 @@ pub(crate) fn faulted(
     Ok(Differs::Values { why, starting })
 }
 
+/// The call of an example that has one, made ready but not sent: its starting
+/// facts recorded in `made`, their identifiers in the order written.
+#[cfg(test)]
+pub(crate) fn ready(
+    (graph, set): (&ModelStore, &SetFingerprint),
+    (e, names): (&Example, &Names),
+    made: &mut Made,
+) -> (Vec<Id>, (i64, By, Sent)) {
+    let mut running = Running::new((graph, set), (e, names), made);
+    let sends = |r: &mut Running<'_>| {
+        r.start()?;
+        r.sends(e.call.as_ref().expect("a call"))
+    };
+    let Ok(sent) = sends(&mut running) else {
+        panic!("not ready: {:?}", running.differs);
+    };
+    let ids = e
+        .facts
+        .iter()
+        .map(|f| running.labels[f.label.as_str()].clone());
+    (ids.collect(), sent)
+}
+
 /// Why it goes no further: a fault, or something that differs, and is told;
 /// or it needs what is not built.
 enum Stop {
@@ -210,6 +224,23 @@ struct Running<'a> {
 }
 
 impl<'a> Running<'a> {
+    fn new(
+        (graph, set): (&'a ModelStore, &'a SetFingerprint),
+        (e, names): (&'a Example, &'a Names),
+        made: &'a mut Made,
+    ) -> Running<'a> {
+        Running {
+            graph,
+            set,
+            e,
+            names,
+            made,
+            labels: BTreeMap::new(),
+            differs: Vec::new(),
+            not_computable: Vec::new(),
+        }
+    }
+
     fn all(&mut self) -> Step<()> {
         self.start()?;
         if let Some(a) = &self.e.action {
@@ -354,7 +385,8 @@ impl<'a> Running<'a> {
         Ok(())
     }
 
-    fn call(&mut self, c: &ExampleCall) -> Step<()> {
+    /// What its call sends, and when.
+    fn sends(&mut self, c: &ExampleCall) -> Step<(i64, By, Sent)> {
         let mut entities = BTreeMap::new();
         for (role, called) in &c.entities {
             let mut given = Vec::with_capacity(called.len());
@@ -378,7 +410,11 @@ impl<'a> Running<'a> {
             reason: c.reason.clone(),
             ..sent(self.actor(&c.actor)?, Content::Call(call))
         };
-        let at = self.seconds(&c.recorded)?;
+        Ok((self.seconds(&c.recorded)?, by, sent))
+    }
+
+    fn call(&mut self, c: &ExampleCall) -> Step<()> {
+        let (at, by, sent) = self.sends(c)?;
         let (wanted, rejected_by) = match &c.result {
             Expected::Recorded(facts) => (facts.as_slice(), None),
             Expected::RejectedBy(by) => (&[][..], Some(by)),
