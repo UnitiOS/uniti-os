@@ -278,8 +278,6 @@ pub mod door_8 {
 /// for (D-180, point 1) — the reader asked here. One that does not exist is
 /// not there. Called by the write gate (C4), for what an agent proposes.
 pub mod door_9 {
-    pub use crate::door_1::{Asked, OnBehalf};
-
     use std::fmt::Display;
 
     use kernel::{Id, Kernel};
@@ -289,18 +287,21 @@ pub mod door_9 {
 
     use crate::Error;
 
-    /// One answer for each, in their order.
+    /// An agent, and the person it works for, as the write gate found.
+    pub type ForPerson<'a> = (&'a Id, &'a Id);
+
+    /// One answer for each, in their order; `now`, the time it is asked at.
     pub fn there<S>(
         at: (&Kernel, &ModelStore),
         from: (&S, &Clock),
-        asked: &Asked<'_>,
+        agent: ForPerson<'_>,
+        now: i64,
         entities: &[&Id],
     ) -> Result<Vec<bool>, Error>
     where
         S: SetResolver<Kernel>,
         S::Error: Display,
     {
-        let of: Vec<(&Id, Option<&str>)> = entities.iter().map(|e| (*e, None)).collect();
-        read_gate_judge::told(at, from, asked, &of)
+        read_gate_judge::there_for_agent(at, from, agent, now, entities)
     }
 }

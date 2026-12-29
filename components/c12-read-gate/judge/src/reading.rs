@@ -11,12 +11,14 @@ use evaluator::{Error as Unanswered, Fault, Reason, Value, door_1 as ask};
 use kernel::{Action, AsOf, Id, Kernel, Time, door_10, door_11, door_13};
 use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::door_2::{self as cards, CardWords};
-use model_store::door_33::{Readable, readable};
+use model_store::door_33::{Readable, readable, using};
 use model_store::{ModelStore, door_13 as actors};
 use reactions_and_clock::{Clock, door_1 as clock};
 
-use crate::judge::{Judge, Why};
+use crate::judge::{ForAgent, Judge, Why};
 use crate::{Error, Releases, task};
+
+const AGENT: &str = "uniti-base/system/Agent";
 
 /// For whom a reader reads (D-180).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,21 +129,14 @@ pub(crate) fn of_a_person(asked: &Asked<'_>) -> Result<(), Error> {
     }
 }
 
-/// Of how many people a personal value must be read before an agent is told
-/// what was worked out of them (F-66, 4): the least group commonly published
-/// in statistics of people.
-const MANY: usize = 5;
-
 /// One request: the judge, and the point it asks about.
 pub(crate) struct Request<'a> {
     pub(crate) judge: Judge<'a>,
     /// Who is told: an agent, where it reads for a person.
     by: &'a Id,
-    /// Of what an agent is never shown, that which the cards of *R* did not
-    /// themselves call personal, a card that says nothing among them: one
-    /// computed then may pass it on, and not say so (D-160 could not hold it
-    /// to it).
-    unheld: BTreeSet<String>,
+    /// What was computed then of what an agent is never shown, or may have
+    /// been: whose values made it is not known, so it is not told (F-66, 4).
+    passes: BTreeSet<String>,
     example: bool,
     pub(crate) r: AsOf,
     /// The set as it was at *R*, with what there is to read in it; `None`
@@ -215,6 +210,21 @@ impl<'a> Request<'a> {
         S: SetResolver<Kernel>,
         S::Error: Display,
     {
+        Request::made((kernel, graph), (sets, the_clock), asked, plus, None)
+    }
+
+    /// `person`: for whom an agent reads, where the caller has found it.
+    fn made<S>(
+        (kernel, graph): (&'a Kernel, &'a ModelStore),
+        (sets, the_clock): (&S, &Clock),
+        asked: &Asked<'a>,
+        plus: Option<&'a Action>,
+        person: Option<&Id>,
+    ) -> Result<Option<Request<'a>>, Error>
+    where
+        S: SetResolver<Kernel>,
+        S::Error: Display,
+    {
         let state = door_13::state(kernel);
         let example = state.kind == door_13::Kind::Example;
         let mut now = asked.now.unwrap_or_else(|| clock::instant(the_clock));
@@ -242,6 +252,7 @@ impl<'a> Request<'a> {
         let is: Vec<&str> = is.iter().map(String::as_str).collect();
         let agent = actors::actor(graph, &set, &is)? == Some(actors::Actor::Agent);
         let person = match asked.on_behalf {
+            _ if person.is_some() && agent => person.cloned(),
             OnBehalf::Themselves if agent => return Err(Error::TaskLife),
             OnBehalf::Themselves => None,
             OnBehalf::Task(_) if !agent => {
@@ -264,16 +275,14 @@ impl<'a> Request<'a> {
             None => None,
         };
         let readable = readable(graph, &set)?;
-        let (mut never, mut unheld) = (BTreeSet::new(), BTreeSet::new());
+        let (mut never, mut passes) = (BTreeSet::new(), BTreeSet::new());
         if person.is_some() {
             for of in then.iter().map(|(_, r)| r).chain([&readable]) {
                 never.extend(of.personal.union(&of.unsaid).cloned());
             }
-            let held = |p: &&String| {
-                let said = |r: &Readable| r.personal.contains(*p) && !r.unsaid.contains(*p);
-                then.iter().any(|(_, r)| said(r))
-            };
-            unheld.extend(never.iter().filter(|p| !held(p)).cloned());
+            if let Some((set, _)) = &then {
+                passes = using(graph, set, &never)?;
+            }
         }
         let for_agent = person.is_some();
         let reader = person.unwrap_or_else(|| asked.reader.clone());
@@ -291,12 +300,18 @@ impl<'a> Request<'a> {
         let asking = begins(&reader)?;
         let closes = readable.rules.iter().any(|r| r.closes);
         let for_agent = match for_agent && closes {
-            true => Some(begins(asked.reader)?),
+            true => Some(ForAgent {
+                asking: begins(asked.reader)?,
+                own: match readable.of.get(AGENT) {
+                    Some(of) => using(graph, &set, of)?,
+                    None => BTreeSet::new(),
+                },
+            }),
             false => None,
         };
         Ok(Some(Request {
             by: asked.reader,
-            unheld,
+            passes,
             r: asked.r.unwrap_or(latest),
             then,
             example,
@@ -329,10 +344,8 @@ impl<'a> Request<'a> {
         )?)
     }
 
-    /// Whether a property of it is open, by the rules, and to an agent also by
-    /// what its value then was made of: one that may pass on what the cards
-    /// of then did not call personal is closed with it, and one worked out of
-    /// what is personal, where that is not of many people.
+    /// Whether a property of it is open, by the rules, and to an agent only
+    /// where nothing personal could have been used for its value.
     fn open(
         &self,
         entity: &Id,
@@ -340,63 +353,9 @@ impl<'a> Request<'a> {
         property: &str,
     ) -> Result<Result<(), Why>, Error> {
         let judged = self.judge.open(entity, concepts, property)?;
-        let (Ok(()), false, Some((set, then))) = (&judged, self.judge.never.is_empty(), &self.then)
-        else {
-            return Ok(judged);
-        };
-        let has = |c: &String| then.of.get(c).is_some_and(|of| of.contains(property));
-        if !concepts.iter().any(has) {
-            return Ok(judged);
-        }
-        let (kernel, graph) = (self.judge.kernel, self.judge.graph);
-        let at = (&self.judge.t, self.r);
-        let (_, read) = ask::value_and_read(kernel, graph, set, entity, property, at)?;
-        let passes = read.values().any(|of| !of.is_disjoint(&self.unheld));
-        let open = !passes && self.of_many(set, entity, &read)?;
-        Ok(if open { judged } else { Err(Why::Floor) })
-    }
-
-    /// Whether every personal property read for a value of an entity has a
-    /// value of many people, and none of that entity itself. What is read may
-    /// be more than what the value shows, so each property counts apart.
-    fn of_many(&self, set: &SetFingerprint, entity: &Id, read: &ask::Read) -> Result<bool, Error> {
-        let mut of: BTreeMap<&str, Vec<&Id>> = BTreeMap::new();
-        for (id, names) in read {
-            for name in names.intersection(&self.judge.never) {
-                of.entry(name).or_default().push(id);
-            }
-        }
-        for (property, ids) in of {
-            let mut people = 0;
-            for id in ids {
-                if id == entity {
-                    return Ok(false);
-                }
-                if people < MANY && self.a_persons(set, id, property)? {
-                    people += 1;
-                }
-            }
-            if people < MANY {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
-    /// Whether an entity is a person, with a value of this property.
-    fn a_persons(&self, set: &SetFingerprint, id: &Id, property: &str) -> Result<bool, Error> {
-        let (kernel, graph) = (self.judge.kernel, self.judge.graph);
-        let is = self.concepts(id)?;
-        let is: Vec<&str> = is.iter().map(String::as_str).collect();
-        if actors::actor(graph, set, &is)? != Some(actors::Actor::Person) {
-            return Ok(false);
-        }
-        let at = (&self.judge.t, self.r);
-        let held = tried(ask::values(kernel, graph, set, id, &[property], at))?;
-        Ok(match held.as_deref() {
-            Some([Answer::Value(Value::Collection(m))]) => !m.of.is_empty(),
-            Some([Answer::Value(v)]) => *v != Value::Empty,
-            _ => false,
+        Ok(match judged {
+            Ok(()) if self.passes.contains(property) => Err(Why::Floor),
+            judged => judged,
         })
     }
 
@@ -860,6 +819,37 @@ where
         Some(p) => request.open(entity, &concepts, p)?,
     };
     Ok(judged.err())
+}
+
+/// Which of these entities are there for an agent and the person it works for,
+/// as the write gate has found (D-186, D-201): what it proposed is asked
+/// about again once approved, when its task may have ended.
+pub fn there_for_agent<S>(
+    at: (&Kernel, &ModelStore),
+    from: (&S, &Clock),
+    (agent, person): (&Id, &Id),
+    now: i64,
+    entities: &[&Id],
+) -> Result<Vec<bool>, Error>
+where
+    S: SetResolver<Kernel>,
+    S::Error: Display,
+{
+    let asked = Asked {
+        reader: agent,
+        on_behalf: OnBehalf::Themselves,
+        now: Some(now),
+        t: None,
+        r: None,
+    };
+    let Some(request) = Request::made(at, from, &asked, None, Some(person))? else {
+        return Ok(vec![false; entities.len()]);
+    };
+    let there = |entity: &&Id| {
+        let concepts = request.concepts(entity)?;
+        Ok(request.judge.there(entity, &concepts)?.is_ok())
+    };
+    entities.iter().map(there).collect()
 }
 
 /// Of what an answer to a writer names — an entity, or one property of it —,

@@ -1,16 +1,17 @@
 //! **What an agent in a chat is told beyond its person's rights** (F-66), on
-//! a module of our own: a value worked out of what is personal only where
-//! that is of many people, and what the organisation closes to agents.
+//! a module of our own: nothing of a value made of what is personal, and
+//! what the organisation closes to agents.
 
 use kernel::{Action, Fact, FactKind, Id, Kernel, Time, Value, door_1, door_9};
 use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::door_44;
 use reactions_and_clock::door_1 as the_clock;
 use read_gate::door_1::{Asked, Cell, OnBehalf, Why, one, why};
-use read_gate::start;
+use read_gate::{door_9 as touching, start};
 
 const PAY: &str = include_str!("own/test.pay@v1.json");
 const PARTY: &str = r#"{"content":{"Person":{"form":"concept"}},"forms":{"concept":"1","module":"1"},"module":"uniti/party","uses":{},"version":"v1"}"#;
+const SYSTEM: &str = r#"{"applies_to":{"Agent":{"client":{}},"Client":{"client_kind":{}}},"content":{"Agent":{"form":"concept"},"Client":{"form":"concept"},"client":{"form":"property","personal":false,"type":{"to":"Client","type":"reference"}},"client_kind":{"form":"property","personal":false,"type":{"type":"text"}}},"forms":{"applies_to":"1","concept":"1","module":"1","property":"1"},"module":"uniti-base/system","uses":{},"version":"v1"}"#;
 const UNITS: &str =
     r#"{"content":{},"forms":{"module":"1"},"module":"uniti/unit","uses":{},"version":"v1"}"#;
 /// 1 December 2026, 10:00 in Jakarta.
@@ -20,7 +21,9 @@ const LARGE: usize = 1;
 const SMALL: usize = 2;
 const ITEM: usize = 3;
 const AGENT: usize = 4;
-/// Five of the large team, and five of the small, one with no salary told.
+const CLIENT: usize = 5;
+const SECRET: usize = 6;
+/// Five of the large team, and five of the small.
 const FIRST: usize = 10;
 
 fn id(n: usize) -> Id {
@@ -30,6 +33,7 @@ fn id(n: usize) -> Id {
 fn address(name: &str) -> String {
     match name {
         "type" => "standard/type".into(),
+        "client" | "client_kind" => format!("uniti-base/system/{name}"),
         name => format!("test/pay/{name}"),
     }
 }
@@ -55,14 +59,17 @@ fn kernel(at: &std::path::Path) -> Kernel {
         lang: None,
     };
     let is = |c: &str| Value::Choice(address(c));
+    let system = |c: &str| Value::Choice(format!("uniti-base/system/{c}"));
     let mut rows = vec![
         (LARGE, "type", is("Team")),
         (SMALL, "type", is("Team")),
         (ITEM, "type", is("Item")),
         (ITEM, "cost", number("40")),
         (ITEM, "margin", number("9")),
-        (AGENT, "type", is("Tool")),
-        (AGENT, "made_by", text("Anthropic")),
+        (SECRET, "type", is("Secret")),
+        (AGENT, "type", system("Agent")),
+        (AGENT, "client", Value::Reference(id(CLIENT))),
+        (CLIENT, "type", system("Client")),
     ];
     for n in 0..10 {
         let of = FIRST + n;
@@ -72,12 +79,18 @@ fn kernel(at: &std::path::Path) -> Kernel {
         let name = if n == 0 { "Ann" } else { "Bo" };
         rows.push((of, "nickname", text(name)));
         rows.push((of, "role", text(["purchasing", "sales"][n % 2])));
-        if n < 9 {
-            rows.push((of, "salary", number("100")));
-        }
+        rows.push((of, "salary", number("100")));
     }
     let known = [
-        "type", "team", "nickname", "role", "salary", "cost", "margin", "made_by",
+        "type",
+        "team",
+        "nickname",
+        "role",
+        "salary",
+        "cost",
+        "margin",
+        "client",
+        "client_kind",
     ];
     let known = known.map(|p| door_9::Property {
         address: address(p),
@@ -120,11 +133,11 @@ fn kernel(at: &std::path::Path) -> Kernel {
 }
 
 #[test]
-fn an_agent_is_told_what_is_of_many_and_not_closed_to_agents() {
+fn an_agent_is_told_nothing_made_of_what_is_personal_or_closed_to_agents() {
     let at = std::env::temp_dir().join(format!("uniti-pay-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&at);
     let graph = model_store::start::open(&at.join("models")).expect("a store");
-    let set = door_44::compile(&graph, &[("test/pay", "v1")], &[PAY, PARTY, UNITS]);
+    let set = door_44::compile(&graph, &[("test/pay", "v1")], &[PAY, PARTY, SYSTEM, UNITS]);
     let set = set.expect("a set");
     assert_eq!(set.findings, []);
     let (sets, clock) = (Always(set.set), the_clock::set(NOW));
@@ -162,30 +175,37 @@ fn an_agent_is_told_what_is_of_many_and_not_closed_to_agents() {
     let (buyer, seller) = (FIRST, FIRST + 1);
     let by = |rule: &str| Some(Why::ClosedBy(address(rule)));
 
-    // The salaries of five people tell none of them; those of four do, one
-    // more counted who has none; and one person's, times twelve, does.
-    assert_eq!(closed(buyer, LARGE, "total"), [None, None]);
-    assert_eq!(closed(buyer, SMALL, "total"), [None, Some(Why::Floor)]);
-    assert_eq!(closed(buyer, buyer, "yearly"), [None, Some(Why::Floor)]);
-    // Many names read on the way do not make one salary many.
-    assert_eq!(
-        closed(buyer, LARGE, "total_of_ann"),
-        [None, Some(Why::Floor)]
-    );
-    // Nor do others beside the salary of the very one asked about.
-    assert_eq!(
-        closed(buyer, buyer, "total_and_own"),
-        [None, Some(Why::Floor)]
-    );
+    // What was, or may have been, made of what is personal is not told: whose
+    // values made it is not known, be they one person's or a whole team's.
+    let floor = Some(Why::Floor);
+    assert_eq!(closed(buyer, LARGE, "total"), [None, floor.clone()]);
+    assert_eq!(closed(buyer, buyer, "yearly"), [None, floor]);
+    // What is made of nothing personal is.
+    assert_eq!(closed(buyer, LARGE, "size"), [None, None]);
+    assert_eq!(closed(buyer, ITEM, "doubled"), [None, None]);
 
-    // A closing about agents holds in a chat; one about the person's role is
-    // judged by the person, and cannot tell of an agent, which has none.
-    assert_eq!(
-        closed(buyer, ITEM, "margin"),
-        [None, by("margin_is_not_for_agents")]
-    );
+    // A closing about agents holds in a chat, also where it cannot tell: of
+    // what client it is, nobody has said yet.
+    let platforms = by("margin_is_not_for_platforms");
+    assert_eq!(closed(buyer, ITEM, "margin"), [None, platforms]);
+    // One about the role of a person is judged by the person: an agent has
+    // none, ever.
     assert_eq!(closed(buyer, ITEM, "cost"), [None, None]);
     let role = "cost_is_for_purchasing";
     assert_eq!(closed(seller, ITEM, "cost"), [by(role), by(role)]);
+
+    // The write gate is told the same of what an agent may touch at all.
+    let (person, agent, secret, item) = (id(buyer), id(AGENT), id(SECRET), id(ITEM));
+    let asked = Asked {
+        reader: &person,
+        on_behalf: OnBehalf::Themselves,
+        now: None,
+        t: None,
+        r: None,
+    };
+    let (kept, from) = ((&kernel, &graph), (&sets, &clock));
+    assert_eq!(why(kept, from, &asked, &secret, None).expect("told"), None);
+    let touches = touching::there(kept, from, (&agent, &person), NOW, &[&secret, &item]);
+    assert_eq!(touches.expect("told"), [false, true]);
     let _ = std::fs::remove_dir_all(&at);
 }

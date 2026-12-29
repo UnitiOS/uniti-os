@@ -5,7 +5,7 @@
 //! As far as slice 4 of stage 1: an agent in a chat, with no workflow. It
 //! works under a task its person opened, and **every writing of it is a
 //! proposal**, for that person to approve; it touches only what is there for
-//! that person. *Not yet:* workflows, their limits, and approval by another
+//! it, reading for that person. *Not yet:* workflows, their limits, and approval by another
 //! (stage 3).
 
 use std::collections::BTreeSet;
@@ -159,7 +159,8 @@ pub fn may_try<'s>(
     if let Some(reason) = may_repair(frame, kind, &standing.person)? {
         return stop(reason);
     }
-    there(frame, standing, named(frame, &proposes.call)?)?;
+    let named = named(frame, &proposes.call)?;
+    there(frame, &sent.actor, standing, named)?;
     Ok(proposes)
 }
 
@@ -177,21 +178,16 @@ impl SetResolver<Kernel> for InForce {
 /// **An agent touches only what is there for it** (D-186, D-201), by the read
 /// gate's verdict. One that does not exist is not there either, and told in
 /// the same words (D-207).
-fn there(frame: &Frame<'_>, standing: &Standing, all: BTreeSet<Id>) -> Checked<()> {
+fn there(frame: &Frame<'_>, agent: &Id, standing: &Standing, all: BTreeSet<Id>) -> Checked<()> {
     let all: Vec<&Id> = all.iter().collect();
     if all.is_empty() {
         return Ok(());
     }
     let set = InForce(frame.set.clone());
     let from = (&set, frame.clock);
-    let asked = door_9::Asked {
-        reader: &standing.person,
-        on_behalf: door_9::OnBehalf::Themselves,
-        now: Some(frame.seconds(&frame.recorded)),
-        t: None,
-        r: None,
-    };
-    let found = door_9::there((frame.kernel, frame.graph), from, &asked, &all).map_err(fault)?;
+    let (at, now) = ((frame.kernel, frame.graph), frame.seconds(&frame.recorded));
+    let whom = (agent, &standing.person);
+    let found = door_9::there(at, from, whom, now, &all).map_err(fault)?;
     let not = all.iter().zip(found).filter(|(_, there)| !there);
     let not = not.map(|(id, _)| {
         let reason = Reason::new(Source::Code(Code::NotThere), 3, "there is no such entity");
@@ -262,7 +258,7 @@ pub fn still_there(
         .filter_map(|f| f.value.as_ref().and_then(reference));
     let mut all: BTreeSet<Id> = subjects.chain(referred).collect();
     all.retain(|id| id != actor && *id != standing.person && !new.iter().any(|n| n.1 == *id));
-    there(frame, standing, all)
+    there(frame, actor, standing, all)
 }
 
 /// The entities facts create, each by its concept: a type is stated of a new

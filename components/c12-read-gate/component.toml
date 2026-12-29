@@ -16,6 +16,7 @@ addresses = [
     "uniti-base/system/installed_application",
     # For whom an agent reads, by its task (door 1, F-66).
     "uniti-base/system/agent",
+    "uniti-base/system/Agent",
     "uniti-base/system/for_person",
     "uniti-base/system/lives_until",
     "uniti-base/system/workflow",

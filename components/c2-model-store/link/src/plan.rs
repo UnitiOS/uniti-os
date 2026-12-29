@@ -47,6 +47,13 @@ impl Plans {
     /// Every recorded property a rule may read, through every rule it uses.
     /// The type of an entity, which any rule may read, is not among them.
     pub fn may_read<'a>(&'a self, rule: &'a Rule) -> BTreeSet<&'a str> {
+        let mut seen = self.may_use(rule);
+        seen.retain(|a| self.properties.contains_key(*a));
+        seen
+    }
+
+    /// The same, with every computed property and helper on the way.
+    pub fn may_use<'a>(&'a self, rule: &'a Rule) -> BTreeSet<&'a str> {
         let (mut seen, mut todo) = (BTreeSet::new(), vec![rule]);
         while let Some(rule) = todo.pop() {
             for address in &rule.reads {
@@ -58,7 +65,6 @@ impl Plans {
                 todo.extend(adds.filter_map(|c| self.rules.get(c)));
             }
         }
-        seen.retain(|a| self.properties.contains_key(*a));
         seen
     }
 }

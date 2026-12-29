@@ -90,6 +90,7 @@ On purpose, each closed until it is built: refused, or answered as a fault, neve
 | Left out | Until |
 |---|---|
 | An agent that reads, at the read gate | Slice 4 |
+| An agent is told no value worked out of personal ones, not even a total of many people's ([F-66](docs/findings.md), 4) | Stage 2, with traces |
 | **An agent can test a guessed value, also a personal one closed to it, by a kind its person may call that adds, ends, or retracts one**: today, the repair of a value; **and the gate's door 2 gives the result of a request key by the agent alone**, whomever it worked for ([F-62](docs/findings.md)): no door for agents is open yet | Settled before the first is, slice 4 |
 | **A list set as a whole by a proposal, and changed by another meanwhile, ends as neither list** ([F-62](docs/findings.md), 6) | Before a kind that sets a whole list is installed |
 | Approval by another than the agent's person, later, or in advance; a person who proposes; workflows | Stage 3 |

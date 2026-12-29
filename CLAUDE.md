@@ -41,12 +41,12 @@ A hook ([`.claude/hooks/guard_paths.py`](.claude/hooks/guard_paths.py)) refuses 
 | An established pattern applied to a new case | Direction and principles — the feel of use, the community, the business |
 | Small details cheap to change — names, levels, the cases chosen | What people see, call by name, or rely on for ever. **What is purely technical** — the shape of a record, a format, which part calls which — is *the coding agent's since B-34*, once [the reviewer](.claude/agents/conformance-reviewer.md) agrees, until the format of the data is frozen (D-317) |
 | Fixing stale text and consistency | **Loosening** security or privacy; law. The stricter reading is the coding agent's |
-| **The inner structure of the code**, as long as the conformance suites and the system's tests are unchanged and pass (D-293) | A choice **that people or organisations would notice**, that trades one value for another — flexibility against safety |
+| **The inner structure of the code**, as long as the conformance suites and the system's tests are unchanged and pass (D-293) | A choice that trades one value for another — flexibility against safety —, and any weaker promise that data is kept |
 | Matters left to implementation that are **numbers** (limits, lengths of time, frequencies, sizes), from their evidence — a prototype, a measure | **The visual design and interaction** — judged by looking at a prototype |
 | **The exact writing of a form whose principle is fixed** | **The content of base modules** |
 | Heuristics, and small details cheap to change | Changing a decision the system's owner took; a proposal to the standard; budget and order of work |
 | | Accounts, money, anything made public, anything pushed to a branch that is not a working branch |
-| | **Whenever the coding agent is unsure, or the sources conflict — unsure counts as important**; where it is purely technical, the reviewer is asked first (B-34) |
+| | **Whenever the coding agent is unsure, or the sources conflict — unsure counts as important**; where it is purely technical, the reviewer is asked first, and what stays unsure is brought (B-34) |
 
 *(D-392, D-399)* **The content of the base modules is approved before its code:** the coding agent writes each part here, as a finding (`docs/findings/`), and shows it to the system's owner as cards and examples in the words of the business; the code of the birth package that uses it is written only after the system's owner approves it.
 
@@ -94,7 +94,7 @@ A hook ([`.claude/hooks/guard_paths.py`](.claude/hooks/guard_paths.py)) refuses 
 | **Working branches** | Named `stage-N/<topic>`. The coding agent pushes them and opens requests to merge **without asking each time** |
 | **The main branch** | Protected: a change only through a request to merge, never by a push. **Only the system's owner merges**, from the report. **The coding agent never merges, never approves, never pushes to `main`, never changes a protection** — even though the account could |
 | **A request to merge** | Carries its report: the part of the specification it implements and its version, and the findings it follows; what changed, in the words of the business; **the table of rules checked** (B-3); the tests run and their results; what was decided alone; the libraries added or updated, with the reviewer's report. **Short and readable without the code** |
-| **Before a request to merge** | *(B-3)* **The change is checked against the standard and the specification, rule by rule, from their text and not from memory.** The report carries the table: each rule, whether it is met, and its evidence. **A departure from them, or a choice kept for ever, goes to the system's owner before the request is opened** — one that is purely technical, and departs from the specification alone, is decided with the reviewer and told in one line (B-34). What touches data that is kept, security, or the core of calculation is also checked by a separate session ([the reviewer](.claude/agents/conformance-reviewer.md)), and again after a correction it asked for |
+| **Before a request to merge** | *(B-3)* **The change is checked against the standard and the specification, rule by rule, from their text and not from memory.** The report carries the table: each rule, whether it is met, and its evidence. **A departure from them, or a choice kept for ever, goes to the system's owner before the request is opened** — but one of the specification that nobody outside can observe, as which part calls which: the reviewer agrees to it, and it is told in one line (B-34). What touches data that is kept, security, or the core of calculation is also checked by a separate session ([the reviewer](.claude/agents/conformance-reviewer.md)), and again after a correction it asked for |
 | **Commits** | Small, each with a message that names what it holds; the decisions and findings it follows named by ID. **The author's e-mail is the host's private "noreply" address**, never a personal one (D-387) |
 
 **Never without the system's owner's approval:** making anything public, creating an account or a service, spending money, pushing to `main` of any repository, pushing or tagging the specification, changing the settings of the repository's host.
@@ -177,7 +177,7 @@ In [`.claude/`](.claude/):
 | **5. Joined** | The coordinator puts the lanes that passed on one branch, `stage-N/round-<n>`, their commits kept apart. **Every CI check runs on the whole**, and the reviewer looks at where the lanes meet. A lane not ready waits for the next round, and holds up no other |
 | **6. One request to merge** | One report and one trial for the round; where a slice has a report of its own (B-28), it is a part of it with its own heading. **Only the system's owner merges to `main`**, as in §6 |
 
-**What the guard of paths does not see:** a shell command; an agent whose folder is not a lane's copy; a lane that edits the shared notes in its own copy. There the rule binds alone, and the coordinator reads each lane's changed files before joining them.
+**What the guard of paths does not see:** a shell command; a path through a share of the network (`\\localhost\c$\…`); an agent whose folder is not a lane's copy; a lane that edits the shared notes in its own copy. There the rule binds alone, and the coordinator reads each lane's changed files before joining them.
 
 **Never side by side:** two changes of what the write gate and the read gate agree on; the freezing of anything; what follows a decision not yet taken.
 

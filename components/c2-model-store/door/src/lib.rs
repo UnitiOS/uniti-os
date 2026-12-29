@@ -347,11 +347,34 @@ pub mod door_16 {
 pub mod door_33 {
     pub use model_store_link::{ReadRule, Readable};
 
+    use std::collections::BTreeSet;
+
+    use model_store_link::Address;
+
     use crate::door_1::SetFingerprint;
     use crate::{Error, ModelStore};
 
     pub fn readable(graph: &ModelStore, set: &SetFingerprint) -> Result<Readable, Error> {
         Ok(graph.0.compiled(set.as_str())?.readable())
+    }
+
+    /// The rules of a set that may use one of these properties, themselves
+    /// or through others: whatever they come to give, no value of any other
+    /// rule was made of one.
+    pub fn using(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        properties: &BTreeSet<Address>,
+    ) -> Result<BTreeSet<Address>, Error> {
+        let plans = &graph.0.compiled(set.as_str())?.plans;
+        let uses = |rule| {
+            plans
+                .may_use(rule)
+                .into_iter()
+                .any(|p| properties.contains(p))
+        };
+        let of = plans.rules.iter().filter(|(_, rule)| uses(rule));
+        Ok(of.map(|(address, _)| address.clone()).collect())
     }
 }
 
