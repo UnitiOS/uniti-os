@@ -6,19 +6,11 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use model_store_ir::{
-    Argument, Body, Example, ExampleKind, Fact, Module, Node as Written, Outcome, Value,
-};
+use model_store_ir::{Argument, Body, Module, Node as Written, Value};
 
-use crate::plan::{
-    Closed, Combine, ExampleAction, ExampleFact, Expected, Node, Operation, Plans, Question, Read,
-    Rule, RuleKind, Seen, Sees, Type,
-};
+use crate::plan::{Combine, Node, Operation, Plans, Read, Rule, RuleKind, Type};
 use crate::rules::UNITS;
 use crate::set::{Address, Found, Kind, LinkedType, Linker, Set};
-
-/// The basic property *type*, owned by the form (FACT-7).
-const TYPE: &str = "standard/type";
 
 /// The plans of `set`, linked from the versions in `store`.
 pub fn plans(set: &Set, store: &[&Module]) -> Plans {
@@ -49,32 +41,14 @@ pub fn plans(set: &Set, store: &[&Module]) -> Plans {
         for (name, card) in m.cards.iter().flatten() {
             let address = format!("{}/{name}", m.address.as_deref().unwrap_or_default());
             if let Some(rule) = e.rule(set, &address, &card.body) {
+                if let Some(what) = e.unbuilt.take() {
+                    out.unbuilt.insert(address.clone(), what);
+                }
                 out.rules.insert(address, rule);
             }
         }
     }
     out
-}
-
-/// The examples of `module`, a member of `set`, that compute, accept,
-/// reject, or say who sees (door 16). One of a kind built later, or replaced, is left out.
-pub fn examples(
-    set: &Set,
-    store: &[&Module],
-    module: &str,
-) -> BTreeMap<Address, crate::plan::Example> {
-    let l = Linker::of(set, store);
-    let Some(m) = l.members.get(module).copied() else {
-        return BTreeMap::new();
-    };
-    let e = Emitter::of(&l, m);
-    let cards = m.cards.iter().flatten();
-    cards
-        .filter_map(|(name, card)| match &card.body {
-            Body::Example(x) => Some((format!("{module}/{name}"), e.example(x)?)),
-            _ => None,
-        })
-        .collect()
 }
 
 /// What a kernel is told of a recorded property, and a birth of a setting.
@@ -119,22 +93,25 @@ fn of_type(t: &LinkedType) -> Type {
     }
 }
 
-struct Emitter<'a> {
-    l: &'a Linker<'a>,
-    m: &'a Module,
+pub(crate) struct Emitter<'a> {
+    pub(crate) l: &'a Linker<'a>,
+    pub(crate) m: &'a Module,
     /// What the rule being emitted reads.
     reads: RefCell<BTreeSet<Address>>,
     /// The entities of the example being emitted, by their local names.
-    entities: RefCell<BTreeSet<String>>,
+    pub(crate) entities: RefCell<BTreeSet<String>>,
+    /// The first thing of the formula being emitted that computes nothing.
+    pub(crate) unbuilt: RefCell<Option<String>>,
 }
 
 impl<'a> Emitter<'a> {
-    fn of(l: &'a Linker<'a>, m: &'a Module) -> Emitter<'a> {
+    pub(crate) fn of(l: &'a Linker<'a>, m: &'a Module) -> Emitter<'a> {
         Emitter {
             l,
             m,
             reads: RefCell::default(),
             entities: RefCell::default(),
+            unbuilt: RefCell::default(),
         }
     }
 }
@@ -235,6 +212,7 @@ impl Emitter<'_> {
         };
         let mut names: Names = parameters.into_iter().flatten().cloned().collect();
         self.reads.take();
+        self.unbuilt.take();
         Some(Rule {
             kind,
             module: format!(
@@ -259,7 +237,13 @@ impl Emitter<'_> {
         of.iter().map(|n| self.node(names, n)).collect()
     }
 
-    fn node(&self, names: &mut Names, n: &Written) -> Node {
+    fn not_built(&self, what: &str) -> Node {
+        let mut first = self.unbuilt.borrow_mut();
+        first.get_or_insert_with(|| what.to_owned());
+        Node::NotBuilt(what.to_owned())
+    }
+
+    pub(crate) fn node(&self, names: &mut Names, n: &Written) -> Node {
         match n {
             Written::Value(v) => Node::Value(self.value(v)),
             Written::Name(name) => self.name(names, name),
@@ -269,8 +253,8 @@ impl Emitter<'_> {
             Written::Contributions => Node::Contributions,
             Written::Reader => Node::Reader,
             Written::QuestionTime => Node::QuestionTime,
-            Written::Subject | Written::SubjectKey => Node::NotBuilt("subject".into()),
-            Written::Hole => Node::NotBuilt("a hole".into()),
+            Written::Subject | Written::SubjectKey => self.not_built("subject"),
+            Written::Hole => self.not_built("a hole"),
             Written::Get { from, name, args } => Node::Get {
                 from: self.boxed(names, from),
                 name: name.clone(),
@@ -283,7 +267,7 @@ impl Emitter<'_> {
                 named: by_name,
             } => self
                 .call(names, name, args, by_name.as_ref())
-                .unwrap_or_else(|| Node::NotBuilt(name.clone())),
+                .unwrap_or_else(|| self.not_built(name)),
             Written::Helper { name, args } => match self.l.lookup(self.m, name, Kind::Helper) {
                 Found::One(rule, _) => {
                     self.reads.borrow_mut().insert(rule.clone());
@@ -292,7 +276,7 @@ impl Emitter<'_> {
                         args: self.several(names, args),
                     }
                 }
-                _ => Node::NotBuilt(name.clone()),
+                _ => self.not_built(name),
             },
             Written::Negate(x) => Node::Negate(self.boxed(names, x)),
             Written::Not(x) => Node::Not(self.boxed(names, x)),
@@ -337,7 +321,7 @@ impl Emitter<'_> {
     }
 
     /// The names an example writes as values: a choice, a concept.
-    fn value(&self, v: &Value) -> Value {
+    pub(crate) fn value(&self, v: &Value) -> Value {
         match v {
             Value::Choice(c) => Value::Choice(match self.l.lookup(self.m, c, Kind::Choice) {
                 Found::One(a, _) => a,
@@ -358,11 +342,11 @@ impl Emitter<'_> {
         match self.l.lookup(self.m, name, Kind::Choice) {
             Found::One(a, _) => Node::Choice(a),
             Found::Other(a, Kind::Action) => Node::Kind(a),
-            _ => unit_choice(name).map_or_else(|| Node::NotBuilt(name.into()), Node::Choice),
+            _ => unit_choice(name).map_or_else(|| self.not_built(name), Node::Choice),
         }
     }
 
-    fn read(&self, name: &str) -> Read {
+    pub(crate) fn read(&self, name: &str) -> Read {
         let read = match self.l.lookup(self.m, name, Kind::AnyProperty) {
             Found::One(a, Kind::Property) => Read::Property(a),
             Found::One(a, _) | Found::Other(a, Kind::Helper) => Read::Rule(a),
@@ -525,171 +509,11 @@ impl Emitter<'_> {
         names.truncate(before);
         Some(body)
     }
-
-    // Examples.
-
-    /// `None` for an example of a form whose running is built later, or one
-    /// replaced by another.
-    fn example(&self, e: &Example) -> Option<crate::plan::Example> {
-        let kind = e.kind?;
-        if !matches!(
-            kind,
-            ExampleKind::Compute | ExampleKind::Accept | ExampleKind::Reject | ExampleKind::Sees
-        ) || e.status == Some(model_store_ir::Status::Replaced)
-        {
-            return None;
-        }
-        let mut facts = Vec::new();
-        self.facts(e, &mut facts, 0)?;
-        let action = match &e.action {
-            None => None,
-            Some(a) => {
-                let recorded = a.recorded.clone()?;
-                Some(ExampleAction {
-                    facts: a
-                        .facts
-                        .iter()
-                        .flatten()
-                        .map(|f| self.fact(f, Some(&recorded)))
-                        .collect::<Option<_>>()?,
-                    recorded,
-                    actor: a.actor.clone(),
-                    approver: a.approver.clone(),
-                    kind: a.action_kind.as_ref().and_then(|k| {
-                        match self.l.lookup(self.m, k, Kind::Action) {
-                            Found::One(a, _) => Some(a),
-                            _ => None,
-                        }
-                    }),
-                    rejected_by: match &a.result {
-                        Some(Outcome::RejectedBy {
-                            constraint,
-                            entity,
-                            at,
-                        }) => Some((constraint.clone(), entity.clone(), at.clone())),
-                        _ => None,
-                    },
-                })
-            }
-        };
-        let all = facts.iter().chain(action.iter().flat_map(|a| &a.facts));
-        *self.entities.borrow_mut() = all.map(|f| f.entity.clone()).collect();
-        let sees = match kind {
-            ExampleKind::Sees => Some(self.sees(e)?),
-            _ => None,
-        };
-        let computed = e.questions.iter().flatten().filter(|_| sees.is_none());
-        let questions = computed.map(|q| {
-            let property = match self.read(q.property.as_ref()?) {
-                Read::Property(a) | Read::Rule(a) => a,
-                Read::Part => return None,
-            };
-            Some(Question {
-                entity: q.entity.clone()?,
-                property,
-                args: self.several(&mut Names::new(), q.args.as_deref().unwrap_or(&[])),
-                t: q.t.clone()?,
-                r: q.r.clone()?,
-                result: match q.result.as_ref()? {
-                    Outcome::Value(n) => Expected::Value(self.node(&mut Names::new(), n)),
-                    Outcome::Empty => Expected::Empty,
-                    Outcome::NotComputable(why) => Expected::NotComputable(why.clone()),
-                    _ => return None,
-                },
-            })
-        });
-        Some(crate::plan::Example {
-            kind,
-            zone: e.zone.clone().unwrap_or_else(|| "+00:00".into()),
-            questions: questions.collect::<Option<_>>()?,
-            facts,
-            action,
-            sees,
-        })
-    }
-
-    fn sees(&self, e: &Example) -> Option<Sees> {
-        let questions = e.questions.iter().flatten().map(|q| {
-            Some(Seen {
-                entity: q.entity.clone()?,
-                property: match &q.property {
-                    None => None,
-                    Some(p) => match self.read(p) {
-                        Read::Property(a) | Read::Rule(a) => Some(a),
-                        Read::Part => return None,
-                    },
-                },
-                t: q.t.clone()?,
-                r: q.r.clone()?,
-                closed: match q.result.as_ref()? {
-                    Outcome::Visible => None,
-                    Outcome::Closed(why) => Some(Closed::Why(*why)),
-                    Outcome::ClosedBy(rule) => match self.l.lookup(self.m, rule, Kind::Other) {
-                        Found::One(a, _) => Some(Closed::By(a)),
-                        _ => return None,
-                    },
-                    _ => return None,
-                },
-            })
-        });
-        Some(Sees {
-            reader: e.reader.clone()?,
-            read_at: e.read_at.clone()?,
-            of_an_agent: e.on_behalf_of.is_some() || e.workflow.is_some(),
-            questions: questions.collect::<Option<_>>()?,
-        })
-    }
-
-    /// The facts an example starts from, those of the example it names
-    /// first. The chain ends: the linker checked it (`example.1`).
-    fn facts(&self, e: &Example, out: &mut Vec<ExampleFact>, deep: usize) -> Option<()> {
-        let Some(facts) = &e.facts else {
-            return Some(());
-        };
-        if let Some(other) = &facts.as_in {
-            let Found::One(address, _) = self.l.lookup(self.m, other, Kind::Example) else {
-                return None;
-            };
-            let (module, name) = address.rsplit_once('/')?;
-            let m = *self.l.members.get(module)?;
-            let Body::Example(other) = &m.cards.as_ref()?.get(name)?.body else {
-                return None;
-            };
-            if deep > self.l.members.len() + m.cards.iter().flatten().count() {
-                return None;
-            }
-            Emitter::of(self.l, m).facts(other, out, deep + 1)?;
-        }
-        for f in facts.rows.iter().flatten() {
-            out.push(self.fact(f, facts.recorded.as_ref())?);
-        }
-        Some(())
-    }
-
-    fn fact(&self, f: &Fact, recorded: Option<&String>) -> Option<ExampleFact> {
-        let property = match f.property.as_str() {
-            "type" => TYPE.to_owned(),
-            p => match self.read(p) {
-                Read::Property(a) => a,
-                _ => return None,
-            },
-        };
-        Some(ExampleFact {
-            label: f.label.clone(),
-            entity: f.entity.clone(),
-            property,
-            value: f.value.as_ref().map(|v| self.value(v)),
-            valid: f.valid.clone()?,
-            recorded: f.recorded.as_ref().or(recorded)?.clone(),
-            kind: f.kind,
-            target: f.target.clone(),
-        })
-    }
 }
 
 /// A unit by how a module writes it, as a choice of the list of units:
 /// `day` is `uniti/unit/d`.
-fn unit_choice(name: &str) -> Option<Address> {
+pub(crate) fn unit_choice(name: &str) -> Option<Address> {
     let unit = &shared::unit::UNITS[shared::unit::place(name)?];
     let (module, _) = UNITS.rsplit_once('/')?;
     Some(format!("{module}/{}", unit.listed))

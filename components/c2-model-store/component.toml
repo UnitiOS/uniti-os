@@ -76,6 +76,10 @@ door = 40
 name = "The defaults of settings"
 
 [[offers]]
+door = 42
+name = "The freeze gate"
+
+[[offers]]
 door = 44
 name = "Compiling on demand"
 

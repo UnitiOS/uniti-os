@@ -28,6 +28,7 @@
 //! the formulas of a linked set with their names resolved.
 
 mod emit;
+mod emit_examples;
 mod examples;
 mod loops;
 mod operations;
@@ -42,7 +43,8 @@ mod value;
 mod views;
 mod written;
 
-pub use emit::{Recorded, examples, plans, recorded};
+pub use emit::{Recorded, plans, recorded};
+pub use emit_examples::examples;
 pub use reads::{ReadRule, Readable, readable};
 pub use set::*;
 pub use system::{LinkedActionKind, LinkedEntity, LinkedFixed, LinkedGiven, LinkedReadRule};

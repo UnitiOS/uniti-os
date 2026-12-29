@@ -28,6 +28,9 @@ pub struct Plans {
     pub changes: BTreeMap<Address, BTreeSet<Address>>,
     /// The order of the choices of each list whose order means something.
     pub ordered: BTreeMap<Address, Vec<Address>>,
+    /// The rules that cannot be computed yet, each with the first thing in
+    /// its formula whose computing is built in a later stage.
+    pub unbuilt: BTreeMap<Address, String>,
 }
 
 impl Plans {
@@ -63,6 +66,29 @@ impl Plans {
                 .chain(adds.filter_map(|c| self.rules.get(c)))
                 .collect(),
         )
+    }
+
+    /// The first rule not built yet among these and those they use, and what
+    /// it needs (F-70).
+    pub fn not_built<'a>(
+        &'a self,
+        roots: impl Iterator<Item = &'a str>,
+    ) -> Option<(&'a str, &'a str)> {
+        let mut todo: Vec<&str> = roots.collect();
+        let mut seen = BTreeSet::new();
+        while let Some(address) = todo.pop() {
+            if !seen.insert(address) {
+                continue;
+            }
+            if let Some(what) = self.unbuilt.get(address) {
+                return Some((address, what));
+            }
+            let rule = self.rules.get(address);
+            todo.extend(rule.iter().flat_map(|r| &r.reads).map(String::as_str));
+            let adds = self.contributions.get(address).into_iter().flatten();
+            todo.extend(adds.map(String::as_str));
+        }
+        None
     }
 
     /// What these rules name, and what is named on the way.
@@ -296,7 +322,10 @@ pub struct Example {
     pub zone: String,
     /// What it starts from, those of another example before its own.
     pub facts: Vec<ExampleFact>,
+    /// Of an example that accepts or rejects.
     pub action: Option<ExampleAction>,
+    /// Of an example `call`.
+    pub call: Option<ExampleCall>,
     pub questions: Vec<Question>,
     /// Of an example `sees`, whose questions are all here.
     pub sees: Option<Sees>,
@@ -307,8 +336,9 @@ pub struct Example {
 pub struct Sees {
     pub reader: String,
     pub read_at: String,
-    /// For an agent: the person it acts for, or a workflow is named.
+    /// An agent reads, for the person below (D-186).
     pub of_an_agent: bool,
+    pub on_behalf_of: Option<String>,
     pub questions: Vec<Seen>,
 }
 
@@ -350,11 +380,106 @@ pub struct ExampleAction {
     pub recorded: String,
     pub actor: Option<String>,
     pub approver: Option<String>,
+    pub reason: Option<String>,
+    pub task: Option<String>,
+    pub on_behalf_of: Option<String>,
     pub kind: Option<Address>,
     pub facts: Vec<ExampleFact>,
-    /// The constraint, or the rule of the standard, that rejects it; and
-    /// for which entity and when, where the example says so.
-    pub rejected_by: Option<(String, Option<String>, Option<String>)>,
+    pub rejected_by: Option<RejectedBy>,
+}
+
+/// The constraint, or the rule of the standard, that rejects an action; and
+/// for which entity and when, where the example says so.
+pub type RejectedBy = (String, Option<String>, Option<String>);
+
+/// A call of a kind of action, and what comes of it (D-77).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExampleCall {
+    pub kind: Address,
+    pub recorded: String,
+    pub actor: Option<String>,
+    pub approver: Option<String>,
+    pub reason: Option<String>,
+    pub task: Option<String>,
+    pub on_behalf_of: Option<String>,
+    pub valid: Option<String>,
+    /// By the name the kind gives them, those given.
+    pub entities: BTreeMap<String, Vec<Called>>,
+    pub result: Outcome,
+}
+
+/// One entity given in a call.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Called {
+    /// The local name the example uses, also for one created.
+    pub id: Option<String>,
+    /// By the name of the part.
+    pub given: BTreeMap<String, Given>,
+    /// The entity above it, where that one repeats.
+    pub within: Option<String>,
+    /// Created, where it may be found or created.
+    pub new: bool,
+    /// The narrower concept the caller names.
+    pub concept: Option<Address>,
+}
+
+/// What is given of a part: a value as it is written, its choice by its
+/// address where there is one.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Given {
+    One(Value),
+    Many(Vec<Value>),
+    /// For a part whose property the caller names (D-397).
+    Named {
+        property: Address,
+        value: Value,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    /// Exactly the facts recorded, in no order.
+    Recorded(Vec<RecordedFact>),
+    RejectedBy(RejectedBy),
+}
+
+/// A fact a call records, at the level of meaning.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecordedFact {
+    pub entity: String,
+    pub property: Address,
+    /// None where the value of a property with one value ends, or is
+    /// retracted (D-137).
+    pub value: Option<Value>,
+    /// None for a plain statement.
+    pub mark: Option<model_store_ir::Mark>,
+}
+
+/// Why an example is not run: never taken for one that passes, but the one
+/// replaced (F-70).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotRun {
+    /// It is marked as replaced (PROOF-20).
+    Replaced,
+    /// It needs this, which is built in a later stage.
+    Later(String),
+    /// It lacks this part: of a draft.
+    Lacks(&'static str),
+    /// It names this, which is nothing it may name there: neither content
+    /// its module sees, of that kind and once, nor an entity or a fact of its
+    /// own.
+    NotFound(String),
+}
+
+impl std::fmt::Display for NotRun {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NotRun::Replaced => write!(f, "it is replaced"),
+            NotRun::Later(what) => write!(f, "built in a later stage: {what}"),
+            NotRun::Lacks(what) => write!(f, "it lacks {what}"),
+            NotRun::NotFound(name) => write!(f, "it names `{name}`, which is not found"),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

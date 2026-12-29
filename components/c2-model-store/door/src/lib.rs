@@ -337,7 +337,10 @@ pub mod door_16 {
         set: &SetFingerprint,
         module: &str,
     ) -> Result<BTreeMap<Address, Example>, Error> {
-        Ok(graph.0.compiled(set.as_str())?.examples(module))
+        let found = graph.0.compiled(set.as_str())?.examples(module)?;
+        let found = found.into_iter().filter_map(|(a, e)| Some((a, e.ok()?)));
+        // A call is run by the write gate, and never by the evaluator.
+        Ok(found.filter(|(_, e)| e.call.is_none()).collect())
     }
 }
 
@@ -429,6 +432,35 @@ pub mod door_40 {
         let defaults = compiled.recorded().into_iter();
         let defaults = defaults.filter_map(|(a, p)| Some((a, p.default?)));
         Ok(defaults.filter(|(a, _)| applies(a)).collect())
+    }
+}
+
+/// **Door 42 — for the freeze gate: every example of a module, to be run or
+/// told why not** (D-77, F-70). Called by the module lifecycle (C10), whose
+/// runner takes each to the component that owns its form; the caller names
+/// the module's own set (PROOF-6). *Not yet:* the map of coverage.
+pub mod door_42 {
+    pub use model_store_ir::{ClosedWhy, ExampleKind, FactKind, Mark, Value};
+    pub use model_store_link::plan::{
+        Called, Closed, Example, ExampleAction, ExampleCall, ExampleFact, Expected, Given, NotRun,
+        Outcome, Question, RecordedFact, RejectedBy, Seen, Sees,
+    };
+
+    use std::collections::BTreeMap;
+
+    use crate::door_1::SetFingerprint;
+    use crate::door_14::Address;
+    use crate::{Error, ModelStore};
+
+    /// Each example by its address. **None is left out**: an example that
+    /// cannot be run now says why, so that it is never taken for one that
+    /// passed.
+    pub fn examples(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        module: &str,
+    ) -> Result<BTreeMap<Address, Result<Example, NotRun>>, Error> {
+        graph.0.compiled(set.as_str())?.examples(module)
     }
 }
 
