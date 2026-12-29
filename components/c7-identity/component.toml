@@ -34,6 +34,10 @@ door = 1
 name = "Recognise a request"
 
 [[offers]]
+door = 7
+name = "The authorisation server"
+
+[[offers]]
 door = 8
 name = "The login page"
 

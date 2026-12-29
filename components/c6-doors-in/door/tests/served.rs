@@ -1193,6 +1193,36 @@ fn another_site_reaches_nothing_with_a_session() {
     assert!(head.contains("frame-ancestors 'none'"));
 }
 
+/// What OAuth requires is published to whoever asks, of the one address
+/// (F-73); no client is known, so none is told to come with a document.
+#[test]
+fn an_agent_is_told_where_to_log_in() {
+    let Some((to, _)) = served("published") else {
+        return;
+    };
+    let here = format!("http://localhost:{}", to.port());
+    let get = |path: &str| {
+        let head = format!("GET {path} HTTP/1.1\r\nhost: localhost:{}\r\n", to.port());
+        let (status, head, body) = send(to, &format!("{head}connection: close\r\n\r\n"));
+        assert_eq!(status, 200, "{path}");
+        assert!(
+            head.contains("content-type: application/json\r\n"),
+            "{head}"
+        );
+        shared::json::read(&body).expect("JSON")
+    };
+    let server = get("/.well-known/oauth-authorization-server");
+    assert_eq!(at(&server, &["issuer"]), here);
+    assert_eq!(at(&server, &["token_endpoint"]), format!("{here}/token"));
+    assert_eq!(server.get("client_id_metadata_document_supported"), None);
+    for (path, of) in [("", ""), ("/mcp", "/mcp")] {
+        let told = get(&format!("/.well-known/oauth-protected-resource{path}"));
+        assert_eq!(at(&told, &["resource"]), format!("{here}{of}"));
+        let by = told.get("authorization_servers");
+        assert_eq!(by, Some(&Json::List(vec![Json::Text(here.clone())])));
+    }
+}
+
 #[test]
 fn a_trial_is_served_to_this_machine_alone() {
     let everyone = TcpListener::bind("0.0.0.0:0").expect("a port");

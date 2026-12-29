@@ -15,6 +15,7 @@ from rust_source import Source
 LIBRARIES: dict[str, tuple[str, ...]] = {
     "sha2": (), "unicode-normalization": (), "num-bigint": (), "num-integer": (),
     "getrandom": (), "serde_json": (), "webauthn-rs": (),
+    "base64": (), "form_urlencoded": (), "url": (),
     "rusqlite": ("tables",), "axum": ("network",), "tokio": ("network",),
     "hyper": ("network",), "hyper-util": ("network",),
 }

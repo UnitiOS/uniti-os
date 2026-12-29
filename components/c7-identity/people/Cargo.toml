@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+identity-clients = { path = "../clients" }
 identity-logins = { path = "../logins" }
 identity-passkey = { path = "../passkey" }
 kernel = { path = "../../c1-kernel/door" }
