@@ -91,8 +91,14 @@ fn need<'a, T>(part: &'a Option<T>, what: &'static str) -> Told<&'a T> {
     part.as_ref().ok_or(NotRun::Lacks(what))
 }
 
-fn rejected_by(constraint: &str, entity: &Option<String>, at: &Option<String>) -> RejectedBy {
-    (constraint.to_owned(), entity.clone(), at.clone())
+/// Whether it is written as a rule of the standard is, `CONCEPT-18`.
+fn of_the_standard(rule: &str) -> bool {
+    rule.split_once('-').is_some_and(|(words, n)| {
+        !words.is_empty()
+            && words.bytes().all(|b| b.is_ascii_uppercase())
+            && !n.is_empty()
+            && n.bytes().all(|b| b.is_ascii_digit())
+    })
 }
 
 impl Emitter<'_> {
@@ -101,6 +107,22 @@ impl Emitter<'_> {
             Found::One(address, _) => Ok(address),
             _ => Err(NotRun::NotFound(name.to_owned())),
         }
+    }
+
+    /// What an example says rejects it: a rule of the standard, or a constraint
+    /// or a change rule, by its address, so that one of the same name in
+    /// another module is never taken for it.
+    fn rejected_by(
+        &self,
+        by: &str,
+        entity: &Option<String>,
+        at: &Option<String>,
+    ) -> Told<RejectedBy> {
+        let by = match of_the_standard(by) {
+            true => by.to_owned(),
+            false => self.found(by, Kind::Other)?,
+        };
+        Ok((by, entity.clone(), at.clone()))
     }
 
     /// A property that is recorded, *type* among them.
@@ -266,7 +288,7 @@ impl Emitter<'_> {
                     entity,
                     at,
                 }),
-            ) => Some(rejected_by(constraint, entity, at)),
+            ) => Some(self.rejected_by(constraint, entity, at)?),
             _ => return Err(NotRun::Lacks("the result of the action")),
         };
         Ok(ExampleAction {
@@ -305,7 +327,7 @@ impl Emitter<'_> {
                 constraint,
                 entity,
                 at,
-            }) => Outcome::RejectedBy(rejected_by(constraint, entity, at)),
+            }) => Outcome::RejectedBy(self.rejected_by(constraint, entity, at)?),
             _ => return Err(NotRun::Lacks("the result of the call")),
         };
         Ok(ExampleCall {

@@ -318,12 +318,14 @@ pub mod door_14 {
 
 /// **Door 16 — a module's examples**, for the evaluator (C3) to run; the
 /// caller names the module's own set (D-77, PROOF-6). *As far as stage 1:*
-/// those that compute, accept, reject, and say who sees.
+/// those that compute, accept, reject, and say who sees; and the form of
+/// what a call records, for the evaluator to compare.
 pub mod door_16 {
     pub use model_store_ir::ClosedWhy;
-    pub use model_store_ir::{ExampleKind, FactKind};
+    pub use model_store_ir::{ExampleKind, FactKind, Mark};
     pub use model_store_link::plan::{
-        Closed, Example, ExampleAction, ExampleFact, Expected, Question, Seen, Sees,
+        Closed, Example, ExampleAction, ExampleFact, Expected, Question, RecordedFact, RejectedBy,
+        Seen, Sees,
     };
 
     use std::collections::BTreeMap;
