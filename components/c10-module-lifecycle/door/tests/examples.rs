@@ -2,6 +2,9 @@
 //! samples, run by the module lifecycle as at freezing (PROOF-6, D-108,
 //! D-365) — and none told as passed that was not run (F-70).
 
+#[allow(dead_code)]
+mod package;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -265,6 +268,75 @@ fn one_that_is_wrong_fails_and_says_how() {
         );
         assert!(names.contains_key("support"));
     }
+}
+
+/// An example that approves passes, or fails, by the approval alone. Nothing
+/// was proposed in it, so nothing of the proposal is carried out: today the
+/// write gate does not try to, of facts written out; if it did, the runner
+/// does not read what became of it.
+#[test]
+fn what_becomes_of_an_approved_proposal_is_not_the_examples_result() {
+    let Some(base) = package::package() else {
+        return;
+    };
+    let fact = |label: &str, entity: &str, property: &str, value: &str| {
+        format!(
+            r#"{{"label":"{label}","entity":"{entity}","property":"{property}","value":{value},"valid":"2026-01-01"}}"#
+        )
+    };
+    let concept = |c: &str| format!(r#"{{"concept":"{c}"}}"#);
+    let start = [
+        fact("o", "office", "type", &concept("Organisation")),
+        fact("o1", "office", "name", r#"{"text":"Office"}"#),
+        fact("o2", "office", "time_zone", r#"{"text":"+07:00"}"#),
+        fact("o3", "office", "members", r#"{"entity":"sari"}"#),
+        fact("s", "sari", "type", &concept("Person")),
+        fact("p", "asked", "type", &concept("Proposal")),
+        fact("p1", "asked", "approver", r#"{"entity":"sari"}"#),
+    ];
+    let approval = [
+        fact("a", "yes", "type", &concept("Approval")),
+        fact("a1", "yes", "approves", r#"{"entity":"asked"}"#),
+        fact("a2", "yes", "confirmation", r#"{"text":"seen"}"#),
+    ];
+    let approval = approval.join(",").replace("2026-01-01", "2026-01-02");
+    let module = |status: &str| {
+        format!(
+            r#"{{"module":"u/approving","version":"v1",
+            "uses":{{"uniti-base/approvals":"v1","uniti-base/permissions":"v1","uniti-base/system":"v1","uniti/party":"v1"}},
+            "forms":{{"module":"1","example":"1","formula":"1","action_kind":"1"}},
+            "content":{{"e":{{"form":"example","kind":"accept",
+              "facts":{{"recorded":"2026-01-01","rows":[{}]}},
+              "action":{{"recorded":"2026-01-02","actor":"sari","action_kind":"approve","facts":[{approval}],
+                "result":{{"accepted":true}}}},
+              "questions":[{{"entity":"asked","property":"status","T":"2026-01-03","R":"2026-01-03",
+                "result":{{"value":{{"op":"name","name":"{status}"}}}}}}]}}}}}}"#,
+            start.join(",")
+        )
+    };
+    let at = folder("approve");
+    let graph = start::open(&at.join("models")).expect("a store");
+    let told = |status: &str| {
+        let mut drafts: Vec<&str> = base.iter().map(String::as_str).collect();
+        let text = module(status);
+        drafts.push(&text);
+        let compiled =
+            door_44::compile(&graph, &[("u/approving", "v1")], &drafts).expect("compiled");
+        assert!(compiled.findings.is_empty(), "{:?}", compiled.findings);
+        let found = run(&graph, &compiled.set, "u/approving", &at.join("kernels"));
+        found.expect("run").remove("u/approving/e").expect("told")
+    };
+    let right = told("failed_to_record");
+    assert!(matches!(right, Outcome::Passed { .. }), "{right:?}");
+    let wrong = told("done");
+    let Outcome::Failed { differs, .. } = &wrong else {
+        panic!("{wrong:?}");
+    };
+    assert!(
+        matches!(&differs[..], [Differs::Question { which: 0, .. }]),
+        "{differs:?}"
+    );
+    let _ = std::fs::remove_dir_all(&at);
 }
 
 /// A starting fact the kernel itself refuses: the example's own mistake, told

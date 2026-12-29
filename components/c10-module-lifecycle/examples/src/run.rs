@@ -405,7 +405,8 @@ impl<'a> Running<'a> {
     }
 
     /// Submits it: gives what was recorded, if that was expected; nothing if
-    /// it was rejected as expected.
+    /// it was rejected as expected. Of an approval, `carried_out` is not
+    /// looked at: another action, which the example says nothing of.
     fn submitted(
         &mut self,
         at: i64,
