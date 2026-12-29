@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use model_store_ir::Module;
-use model_store_link::plan::{Example, Plans};
+use model_store_link::plan::{Example, NotRun, Plans};
 use model_store_link::{Address, Set};
 use model_store_read::Finding;
 
@@ -36,6 +36,8 @@ pub enum Error {
     Number(String, String),
     /// A module it uses is not stored.
     Missing(String),
+    /// The module asked for is not of the set.
+    NotOfTheSet(String),
     /// No set of this fingerprint was compiled here.
     UnknownSet(String),
 }
@@ -56,6 +58,7 @@ impl std::fmt::Display for Error {
             Error::Exists(which) => write!(f, "{which} is stored, with another content"),
             Error::Number(next, is) => write!(f, "the next version is {next}, not {is}"),
             Error::Missing(which) => write!(f, "{which} is not stored"),
+            Error::NotOfTheSet(module) => write!(f, "{module} is not of the module set"),
             Error::UnknownSet(set) => write!(f, "no module set {set} is compiled"),
         }
     }
@@ -317,10 +320,17 @@ impl Compiled {
         })
     }
 
-    /// The examples of a module of the set.
-    pub fn examples(&self, module: &str) -> BTreeMap<Address, Example> {
+    /// Every example of a module of the set: to be run, or why not.
+    pub fn examples(
+        &self,
+        module: &str,
+    ) -> Result<BTreeMap<Address, Result<Example, NotRun>>, Error> {
+        if !self.set.modules.contains_key(module) {
+            return Err(Error::NotOfTheSet(module.to_owned()));
+        }
         let store: Vec<&Module> = self.members.iter().map(Arc::as_ref).collect();
-        model_store_link::examples(&self.set, &store, module)
+        let found = model_store_link::examples(&self.set, &self.plans, &store, module);
+        Ok(found)
     }
 }
 
