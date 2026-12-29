@@ -60,6 +60,13 @@ pub fn check(
             many.insert(p);
         }
     }
+    let (mut met, mut again) = (BTreeSet::new(), BTreeSet::new());
+    for f in &action.facts {
+        let says = (&f.entity, &f.property, &f.target, format!("{:?}", f.value));
+        if !met.insert(says) {
+            again.insert(&f.id);
+        }
+    }
     let mut search = Search {
         frame,
         ids,
@@ -68,6 +75,7 @@ pub fn check(
         who,
         touched: BTreeMap::new(),
         many,
+        again,
         steps: STEPS + STEPS_EACH * action.facts.len(),
         nearest: None,
     };
@@ -86,14 +94,15 @@ pub fn check(
             None => entities.push((&f.entity, vec![f])),
         }
     }
-    let t = search.time();
-    let mut all = Vec::new();
-    for (id, facts) in entities {
-        let roles = search.roles(id, &facts, &t)?;
-        all.push((id, facts, roles));
-    }
-    if search.place(&all, &t)? {
-        return Ok(());
+    for t in search.times() {
+        let mut all = Vec::new();
+        for (id, facts) in &entities {
+            let roles = search.roles(id, facts, &t)?;
+            all.push((*id, facts.clone(), roles));
+        }
+        if search.place(&all, &t)? {
+            return Ok(());
+        }
     }
     let first = || action.facts.iter().take(1).map(misplaced).collect();
     Err(Stop::Rejected(search.nearest.unwrap_or_else(first)))
@@ -178,6 +187,9 @@ struct Search<'a, 'i> {
     touched: BTreeMap<Id, Fact>,
     /// Which properties of the facts written have many values.
     many: BTreeSet<&'a str>,
+    /// Those that may say what one before them says, which a call records
+    /// twice only where it is given twice.
+    again: BTreeSet<&'a Id>,
     /// Those left.
     steps: usize,
     /// What the call that came nearest leaves unmet.
@@ -185,17 +197,19 @@ struct Search<'a, 'i> {
 }
 
 impl<'a> Search<'a, '_> {
-    /// The valid time of the call: the one stated; where every fact takes
-    /// that of its target, the first at which all of those may hold.
-    fn time(&self) -> Time {
+    /// The valid times the call could be of: the one stated; where every
+    /// fact takes that of its target, the first at which all of those may
+    /// hold, and that of recording, for a call that states none.
+    fn times(&self) -> Vec<Time> {
         let own = |f: &&Fact| !matches!(f.kind, FactKind::Correction | FactKind::Retraction);
-        let stated = self.action.facts.iter().find(own).map(|f| &f.valid);
+        if let Some(stated) = self.action.facts.iter().find(own) {
+            return vec![stated.valid.clone()];
+        }
         let begins = self.touched.values().map(|f| &f.valid);
-        let latest = || begins.max_by_key(|t| self.frame.seconds(t));
-        stated
-            .or_else(latest)
-            .unwrap_or(&self.frame.recorded)
-            .clone()
+        let latest = begins.max_by_key(|t| self.frame.seconds(t));
+        let mut out: Vec<Time> = latest.into_iter().cloned().collect();
+        out.push(self.frame.recorded.clone());
+        out
     }
 
     /// So many more.
@@ -304,12 +318,27 @@ impl<'a> Search<'a, '_> {
         f.value.as_ref().or_else(touched)
     }
 
+    /// What a fixed reference from one of these to one of those records:
+    /// certainly that very one, being the only one, or that above it; or
+    /// those of several that belong to it, if any. `None`: nothing ever.
+    fn reaches(&self, from: &str, to: &str) -> Option<bool> {
+        let entities = &self.kind.entities;
+        let above = |role: &str, of: &str| {
+            let up = |r: &&'a str| entities.get(*r)?.within.as_deref();
+            let first = entities.get(role).and_then(|e| e.within.as_deref());
+            let mut all = std::iter::successors(first, up).take(entities.len());
+            all.any(|r| r == of)
+        };
+        let certain = above(from, to) || entities.get(to).is_some_and(|e| !e.repeats);
+        (certain || above(to, from)).then_some(certain)
+    }
+
     /// Whom the kind has this fact refer to: one it names so, and which.
     fn refers<'f>(&'f self, role: &str, f: &'f Fact, many: bool) -> Option<(&'a str, &'f Id)> {
         let fixed = self.kind.fixed.get(role)?.get(&f.property)?;
         match (&fixed.value, self.value(f)) {
             (Some(FixedValue::Entity(of)), Some(Value::Reference(id)))
-                if by_mode(fixed.mode, f.kind, many) =>
+                if by_mode(fixed.mode, f.kind, many) && self.reaches(role, of).is_some() =>
             {
                 Some((of, id))
             }
@@ -326,6 +355,9 @@ impl<'a> Search<'a, '_> {
         let value = self.value(f);
         let is = |id: &Id| value == Some(&Value::Reference(id.clone()));
         let this = match (value, &fixed.value) {
+            (_, Some(FixedValue::Entity(of))) if self.reaches(role, of).is_none() => {
+                return Fixes::Nothing;
+            }
             // Which one it touches, or names, is asked of the call.
             (None, _) | (_, None | Some(FixedValue::Entity(_))) => return Fixes::MayBe,
             (Some(v), Some(FixedValue::Value(of))) => held(of).as_ref() == Some(v),
@@ -336,13 +368,16 @@ impl<'a> Search<'a, '_> {
     }
 
     /// One taken as this, and those that it names so for certain: by the
-    /// reference the kind fixes, where its property has one value. Each with
-    /// the fact that says so.
+    /// reference the kind fixes to it alone, where its property has one value.
+    /// Each with the fact that says so.
     fn names(&self, role: &'a str, id: &Id, facts: &[&'a Fact]) -> Vec<Named<'a>> {
         let mut out = vec![(role, id.clone(), facts[0])];
         for f in facts {
             let many = self.many(&f.property);
-            if let Some((of, id)) = self.refers(role, f, many).filter(|_| !many) {
+            if let Some((of, id)) = self.refers(role, f, many)
+                && !many
+                && self.reaches(role, of) == Some(true)
+            {
                 out.push((of, id.clone(), f));
             }
         }
@@ -444,7 +479,8 @@ impl<'a> Search<'a, '_> {
                     continue;
                 };
                 // Of one value there is no other, by whatever it is given.
-                if many && !self.parts(p.role, (p.new, many), f, &[]).is_empty() {
+                let one = !many && self.reaches(p.role, role) == Some(true);
+                if !one && !self.parts(p.role, (p.new, many), f, &[]).is_empty() {
                     maybe.push((role, id.clone()));
                 } else {
                     certain.push((role, id.clone()));
@@ -589,11 +625,12 @@ impl<'a> Search<'a, '_> {
             // The kind records it by itself: for certain, but for one of
             // several entities, of which it takes those that belong to this.
             let there = |role: &str, id: &Id| all.iter().any(|x| x.role == role && x.id == *id);
+            let own = !self.again.contains(&f.id);
             let maybe = match (self.fixes(p.role, f, many), self.refers(p.role, f, many)) {
-                (Fixes::This, _) | (Fixes::MayBe, None) => continue,
-                (Fixes::MayBe, Some((role, id))) => {
-                    let one = !self.kind.entities.get(role).is_some_and(|e| e.repeats);
-                    if !many || one && there(role, id) {
+                (Fixes::This, _) | (Fixes::MayBe, None) if own => continue,
+                (Fixes::MayBe, Some((role, id))) if own => {
+                    let sure = self.reaches(p.role, role) == Some(true);
+                    if sure && (!many || there(role, id)) {
                         continue;
                     }
                     there(role, id)
@@ -653,7 +690,8 @@ impl<'a> Search<'a, '_> {
             }
             (None, None) => false,
         };
-        by_mode(g.mode, f.kind, many) && room && property && (new || !g.when_new)
+        let twice = self.again.contains(&f.id) && has.iter().any(|h| same(h, f));
+        by_mode(g.mode, f.kind, many) && room && !twice && property && (new || !g.when_new)
     }
 
     /// What a part gave, for these facts of one property.
