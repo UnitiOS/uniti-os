@@ -9,8 +9,9 @@ use kernel::{Action, FactKind, Holding, Id, Time, Value, door_4, door_10};
 
 use crate::answer::{Checked, Code, Reason, Source, Warning};
 use crate::state::{Frame, TYPE, concept, touched};
+use crate::words::Says;
 
-fn broken(by: Source, why: &str, entity: &Id, at: &Time, property: &str) -> Reason {
+fn broken(by: Source, why: impl Into<String>, entity: &Id, at: &Time, property: &str) -> Reason {
     Reason::new(by, 4, why).at(entity, at).part(property)
 }
 
@@ -27,14 +28,14 @@ pub fn check(
         }
         let types = frame.types(&f.entity, &f.valid, Some(action))?;
         if !frame.applies(&types)?.contains_key(&f.property) {
-            let why = "this property does not apply to what the entity is then";
+            let why = Says::NotOfIt.of(&frame.label(&f.property)?);
             let rule = Source::Rule("CONCEPT-6".to_owned());
             out.push(broken(rule, why, &f.entity, &f.valid, &f.property));
         }
         if let Some(Value::Reference(other)) = &f.value
             && !points_well(frame, action, &f.property, other, &f.valid)?
         {
-            let why = "what it refers to is not there then, or is something else";
+            let why = Says::NotThere.of(&frame.label(&f.property)?);
             let rule = Source::Rule("VALUE-16".to_owned());
             out.push(broken(rule, why, &f.entity, &f.valid, &f.property));
         }
@@ -126,7 +127,7 @@ fn required(
                 });
                 continue;
             }
-            let why = "a required property has no value";
+            let why = Says::LeftEmpty.of(&frame.label(&property)?);
             let rule = Source::Rule("CONCEPT-18".to_owned());
             out.push(broken(rule, why, &f.entity, t, &property));
         }
@@ -180,7 +181,7 @@ fn types_gone(
                 Ok(frame.applies(&types)?.contains_key(p))
             };
             if applies(None)? && !applies(Some(action))? {
-                let why = "another fact of it stays, which says something only of what it was";
+                let why = Says::StillOfIt.of(&frame.label(p)?);
                 out.push(broken(Source::Code(code), why, &f.entity, &h.fact.valid, p));
             }
         }
@@ -192,7 +193,7 @@ fn types_gone(
             let was = frame.types(&f.entity, at, None)?;
             let is = frame.types(&f.entity, at, Some(action))?;
             if frame.is_a(&was, &to)? && !frame.is_a(&is, &to)? {
-                let why = "something still refers to it as what it was";
+                let why = Says::StillPointed.of(&frame.label(p)?);
                 out.push(broken(Source::Code(code), why, &h.fact.entity, at, p));
             }
         }

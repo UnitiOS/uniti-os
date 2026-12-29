@@ -11,6 +11,7 @@ use model_store::{ModelStore, door_6, door_7, door_13};
 
 use crate::answer::{Checked, Reason, Source, Stop};
 use crate::state::{Frame, TYPE, concept, written};
+use crate::words::{self, Says};
 
 fn broken(rule: &'static str, why: impl Into<String>) -> Reason {
     Reason::new(Source::Rule(rule.to_owned()), 2, why)
@@ -58,6 +59,7 @@ pub fn check(
             let reason = broken(rule, why).at(&f.entity, &f.valid);
             out.push(reason.part(&f.property));
         };
+        let of = |says: Says| Ok::<_, Stop>(says.of(&frame.label(&f.property)?));
         match (&f.value, f.kind.has_value()) {
             (Some(v), true) => {
                 // One not recorded at all was told with its version.
@@ -65,10 +67,10 @@ pub fn check(
                 match (v.check(), written(v)) {
                     (Err(why), _) => say("VALUE-1", why),
                     (Ok(()), _) if !known => {}
-                    (Ok(()), None) => say("VALUE-5", "not a unit of the list, as it is shown"),
+                    (Ok(()), None) => say("VALUE-5", &of(Says::Value("VALUE-5"))?),
                     (Ok(()), Some(v)) => {
                         if let Err(m) = door_7::fits(frame.graph, &frame.set, &f.property, &v)? {
-                            say(m.rule, &m.why);
+                            say(m.rule, &of(Says::Value(m.rule))?);
                         }
                     }
                 }
@@ -102,7 +104,7 @@ pub fn check(
         if matches!(f.kind, Replacement | Ending)
             && frame.seconds(&f.valid) <= frame.seconds(&t.valid)
         {
-            say("FACT-10", "it is not later than what it replaces or ends");
+            say("FACT-10", &of(Says::TooEarly)?);
         }
         if f.kind == Correction && !t.kind.has_value() {
             say("FACT-11", "only a fact with a value is corrected");
@@ -254,8 +256,7 @@ fn provenance(
     let repairs = |k: FactKind| matches!(k, Correction | Retraction | Redaction);
     let reason = action.reason.as_deref().unwrap_or("").trim();
     if reason.is_empty() && action.facts.iter().any(|f| repairs(f.kind)) {
-        let why = "to correct, retract, or redact, a reason is given";
-        out.push(broken("FACT-21", why).part("reason"));
+        out.push(broken("FACT-21", words::REASON).part("reason"));
     }
     // At the birth alone, the actor is created in the same action (D-41) —
     // and after a wrong action, nothing is defined.

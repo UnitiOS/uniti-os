@@ -20,6 +20,7 @@ use crate::call::misfit;
 use crate::fences::{APPROVE, CONFIRMED, FOUND, may_repair};
 use crate::sent::{Call, Content, Part, Proposes, Sent};
 use crate::state::{Frame, TYPE};
+use crate::words;
 
 pub const PROPOSE: &str = "uniti-base/approvals/propose";
 const AGENT: &str = "uniti-base/system/agent";
@@ -196,7 +197,7 @@ fn there(frame: &Frame<'_>, agent: &Id, standing: &Standing, all: BTreeSet<Id>) 
     let found = door_9::there(at, from, whom, now, &all).map_err(fault)?;
     let not = all.iter().zip(found).filter(|(_, there)| !there);
     let not = not.map(|(id, _)| {
-        let reason = Reason::new(Source::Code(Code::NotThere), 3, "there is no such entity");
+        let reason = Reason::new(Source::Code(Code::NotThere), 3, words::NOT_THERE);
         reason.at(id, &frame.recorded)
     });
     match not.collect::<Vec<_>>() {

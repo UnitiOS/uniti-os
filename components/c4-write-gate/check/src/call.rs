@@ -20,6 +20,7 @@ use crate::answer::{Checked, Code, Reason, Source, Stop, fault};
 use crate::ids::Ids;
 use crate::sent::{Call, One, Part};
 use crate::state::{Frame, TYPE, held};
+use crate::words::{self, Says};
 
 /// Who a fixed fact may speak of.
 pub struct Who<'a> {
@@ -100,7 +101,7 @@ fn expanded(
         whole,
     };
     if kind.reason_required && !who.reason {
-        x.wrong.push(misfit("reason", "a reason is required"));
+        x.wrong.push(misfit("reason", words::REASON));
     }
     for name in call.entities.keys() {
         if !kind.entities.contains_key(name) {
@@ -112,7 +113,7 @@ fn expanded(
         x.one(kind, i, &instances, who)?;
     }
     if whole && x.wrong.is_empty() && x.facts.is_empty() {
-        x.wrong.push(misfit(&call.kind, "it records nothing"));
+        x.wrong.push(misfit(&call.kind, words::NOTHING_GIVEN));
     }
     if !x.wrong.is_empty() {
         return Err(Stop::Rejected(x.wrong));
@@ -129,13 +130,32 @@ impl Expansion<'_> {
         self.wrong.push(misfit(part, why));
     }
 
+    /// `about`: the address of the property, or the concept, it is about.
+    fn says(&mut self, part: &str, says: Says, about: &str) -> Checked<()> {
+        let label = self.frame.label(about)?;
+        self.wrong(part, says.of(&label));
+        Ok(())
+    }
+
+    /// That it does not say whom it is about: by the concept it must be of,
+    /// where its kind names one.
+    fn which(&mut self, i: &LinkedEntity, role: &str) -> Checked<()> {
+        match &i.concept {
+            Some(concept) => self.says(role, Says::Needed, concept),
+            None => {
+                self.wrong(role, Says::Needed.of("what this is about"));
+                Ok(())
+            }
+        }
+    }
+
     /// **A setting has one way to change, "change a setting"** (C2, settings,
     /// point 5; F-13, point 9): never a part, or a fixed fact, of another
     /// kind that names it on its card. Whether it is refused.
     fn setting(&mut self, part: &str, property: &str) -> Checked<bool> {
         let setting = door_10::is_setting(self.frame.graph, &self.frame.set, property)?;
         if setting {
-            self.wrong(part, "a setting is changed by \"change a setting\" only");
+            self.says(part, Says::Setting, property)?;
         }
         Ok(setting)
     }
@@ -169,7 +189,9 @@ impl Expansion<'_> {
                 None => Vec::new(),
             };
             let lacking = given.is_empty() && !self.whole;
-            if !declared.repeats && given.len() != 1 && !lacking {
+            if !declared.repeats && given.is_empty() && !lacking {
+                self.which(declared, role)?;
+            } else if !declared.repeats && given.len() > 1 {
                 let why = format!("given {} times, not once", given.len());
                 self.wrong(role, why);
             }
@@ -182,12 +204,12 @@ impl Expansion<'_> {
                     Some(id) => id.clone(),
                     None if new => self.fresh()?,
                     None => {
-                        self.wrong(role, "it does not say which one");
+                        self.which(declared, role)?;
                         continue;
                     }
                 };
                 if !seen.insert(id.clone()) {
-                    self.wrong(role, "one entity is given twice");
+                    self.wrong(role, words::TWICE);
                 }
                 out.push(Instance {
                     role,
@@ -253,11 +275,11 @@ impl Expansion<'_> {
                     let setting = door_10::is_setting(self.frame.graph, &self.frame.set, property)?;
                     // A setting has one way to change (F-13, point 9).
                     if setting != (which == Which::Setting) {
-                        let why = match setting {
-                            true => "a setting is changed by \"change a setting\" only",
-                            false => "not a setting",
+                        let says = match setting {
+                            true => Says::Setting,
+                            false => Says::NoSetting,
                         };
-                        self.wrong(name, why);
+                        self.says(name, says, property)?;
                         continue;
                     }
                     let values: Vec<Value> = value.iter().cloned().collect();
@@ -281,7 +303,10 @@ impl Expansion<'_> {
         for (name, g) in &kind.given {
             let asked = self.whole && g.required && (!g.when_new || i.new);
             if g.entity.as_deref() == Some(i.role) && asked && !i.one.given.contains_key(name) {
-                self.wrong(name, "required");
+                match &g.property {
+                    Some(property) => self.says(name, Says::Needed, property)?,
+                    None => self.wrong(name, Says::Needed.of("the value")),
+                }
             }
         }
         for (property, f) in kind.fixed.get(i.role).into_iter().flatten() {
@@ -326,7 +351,7 @@ impl Expansion<'_> {
                 && !types.is_empty()
                 && !self.frame.is_a(&types, of)?
             {
-                self.wrong(i.role, format!("it is not of {of}"));
+                self.says(i.role, Says::OfAnother, of)?;
             }
             return Ok(());
         }
@@ -395,9 +420,7 @@ impl Expansion<'_> {
     ) -> Checked<()> {
         let e = &i.id;
         let Some(many) = self.many(property)? else {
-            let why = format!("{property} is not recorded: it is computed, or not known");
-            self.wrong(part, why);
-            return Ok(());
+            return self.says(part, Says::NotRecorded, property);
         };
         // A new entity has nothing in force, unless its identifier is used
         // already, which stage 2 refuses (FACT-5).
@@ -413,8 +436,7 @@ impl Expansion<'_> {
             let value = values.first().cloned();
             return match (mode, value, current.first()) {
                 (_, None, _) if matches!(mode, None | Some(Mode::Correct)) => {
-                    self.wrong(part, "no value");
-                    Ok(())
+                    self.says(part, Says::Needed, property)
                 }
                 (None, v, None) => self.store(e, property, v, FactKind::Statement, None),
                 (None, v, now) => self.store(e, property, v, FactKind::Replacement, now),
@@ -422,17 +444,13 @@ impl Expansion<'_> {
                     self.wrong(part, "a value is added only to a property with many");
                     Ok(())
                 }
-                (Some(_), _, None) => {
-                    self.wrong(part, "no value is in force");
-                    Ok(())
-                }
+                (Some(_), _, None) => self.says(part, Says::Nothing, property),
                 (Some(Mode::Correct), v, now) => {
                     self.store(e, property, v, FactKind::Correction, now)
                 }
                 // The value in force is the one meant; named, it is that one.
                 (Some(_), Some(v), Some(_)) if has(&v).is_none() => {
-                    self.wrong(part, "this value is not in force");
-                    Ok(())
+                    self.says(part, Says::NotNow, property)
                 }
                 (Some(Mode::End), _, now) => self.store(e, property, None, FactKind::Ending, now),
                 (Some(Mode::Retract), _, now) => {
@@ -458,20 +476,17 @@ impl Expansion<'_> {
             Some(Mode::Add) => {
                 for v in values {
                     if has(v).is_some() {
-                        self.wrong(part, "this value is in force already");
+                        self.says(part, Says::Already, property)?;
                     } else {
                         self.store(e, property, Some(v.clone()), FactKind::Statement, None)?;
                     }
                 }
                 if values.is_empty() {
-                    self.wrong(part, "no value");
+                    self.says(part, Says::Needed, property)?;
                 }
             }
             Some(Mode::Correct) => {
-                self.wrong(
-                    part,
-                    "a value of many is retracted, and the right one added",
-                );
+                self.says(part, Says::OneOfMany, property)?;
             }
             Some(mode) => {
                 let kind = match mode {
@@ -484,7 +499,7 @@ impl Expansion<'_> {
                 };
                 let targets: Vec<&Holding> = current.iter().filter(of).collect();
                 if targets.is_empty() || values.iter().any(|v| has(v).is_none()) {
-                    self.wrong(part, "no such value is in force");
+                    self.says(part, Says::NotNow, property)?;
                 }
                 for h in targets {
                     self.store(e, property, None, kind, Some(h))?;

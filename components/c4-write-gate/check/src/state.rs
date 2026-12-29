@@ -4,10 +4,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use evaluator::door_4;
-use kernel::{Action, AsOf, FactKind, Holding, Id, Kernel, Time, Value, door_2, door_5, door_13};
+use kernel::{
+    Action, AsOf, FactKind, Holding, Id, Kernel, Time, Value, door_2 as kernel_2, door_5, door_13,
+};
 use model_store::door_1::SetFingerprint;
 use model_store::door_7::LinkedType;
-use model_store::{ModelStore, door_6, door_7};
+use model_store::{ModelStore, door_2, door_6, door_7};
 use reactions_and_clock::Clock;
 
 use crate::answer::{Checked, fault};
@@ -58,6 +60,19 @@ impl<'a> Frame<'a> {
         })
     }
 
+    /// What a property, or a concept, is called by its card, for a person to
+    /// read: in English, as the write gate's own words are; its name where it
+    /// has no card.
+    pub fn label(&self, address: &str) -> Checked<String> {
+        let words = door_2::words(self.graph, &self.set, address)?;
+        let label = words.and_then(|w| {
+            let of = w.label.get("en").or_else(|| w.label.values().next());
+            of.cloned()
+        });
+        let name = || address.rsplit('/').next().unwrap_or(address).to_owned();
+        Ok(label.unwrap_or_else(name))
+    }
+
     pub fn seconds(&self, t: &Time) -> i64 {
         t.seconds(self.zone).unwrap_or(i64::MIN)
     }
@@ -70,13 +85,13 @@ impl<'a> Frame<'a> {
         t: &Time,
         plus: Option<&Action>,
     ) -> Checked<Vec<Holding>> {
-        let ask = door_2::Ask {
+        let ask = kernel_2::Ask {
             entity: entity.clone(),
             property: property.to_owned(),
             t: t.clone(),
             r: self.known(plus),
         };
-        let mut found = door_2::holds(self.kernel, &[ask], plus)?;
+        let mut found = kernel_2::holds(self.kernel, &[ask], plus)?;
         Ok(found.pop().unwrap_or_default())
     }
 
