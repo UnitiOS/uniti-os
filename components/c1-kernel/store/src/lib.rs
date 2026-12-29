@@ -130,6 +130,13 @@ const ROOM: usize = 1 << 20;
 /// The indexes take this many actions in one transaction when catching up.
 const BATCH: usize = 1000;
 
+/// For whom an action was done, as it names them (F-72).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DoneFor {
+    pub person: Option<Id>,
+    pub task: Option<Id>,
+}
+
 /// The kernel's state (door 13).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State {
@@ -730,6 +737,24 @@ impl Kernel {
             self.writable()?;
         }
         Ok(found)
+    }
+
+    /// For whom an action was done (F-72): the person it names, and the task.
+    /// `None` — no such action — is answered only while writing is open: past
+    /// a break, or while it is not known whether a group was stored, it may
+    /// be there (F-30). Read from the indexes, which hold neither a value nor
+    /// a word: nothing redacted changes the answer.
+    pub fn done_for(&self, action: &Id) -> Result<Option<DoneFor>, Error> {
+        self.ready()?;
+        let Some(at) = self.index.position(action).map_err(Error::Index)? else {
+            self.writable()?;
+            return Ok(None);
+        };
+        let frame = self.index.frame(at).map_err(Error::Index)?;
+        Ok(frame.map(|a| DoneFor {
+            person: a.on_behalf_of,
+            task: a.task,
+        }))
     }
 
     /// The fingerprint of what the writer of an action sent (F-38); `None`
