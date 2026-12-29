@@ -473,7 +473,7 @@ impl People {
                 "identity: the key of a registering was used for something else",
             )),
             // Not recorded this time: the person may begin again.
-            Answer::Fault(_) | Answer::NotTried | Answer::Door(_) => {
+            Answer::Fault(_) | Answer::NotTried | Answer::Door(_) | Answer::AsWritten => {
                 if !again {
                     self.logins.forget(&of.handle).map_err(fault(LOGINS))?;
                 }

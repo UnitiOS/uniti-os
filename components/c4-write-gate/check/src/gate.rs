@@ -202,6 +202,7 @@ fn outcome(kernel: &mut Kernel, judged: Checked<Judged>) -> Result<Answer, Fault
         }
         Err(Stop::Fault(f)) => return Err(f),
         Err(Stop::Door(why)) => return Ok(Answer::Door(why)),
+        Err(Stop::AsWritten) => return Ok(Answer::AsWritten),
         Err(Stop::Rejected(_)) => {
             return Err(Fault::System("rejected, and nothing was tried".into()));
         }
@@ -234,6 +235,13 @@ fn judged<R: SetResolver<Kernel>>(
     let now = the_clock::instant(clock);
     let frame = Frame::new(kernel, graph, clock, set(kernel, sets, by)?, now)?;
     let birth = matches!(by, By::Birth { .. });
+    if let By::Example {
+        kind: Some(kind), ..
+    } = by
+        && door_8::kind(graph, &frame.set, kind)?.is_some_and(|k| k.as_written)
+    {
+        return Err(Stop::AsWritten);
+    }
     may_enter(&frame, birth, sent)?;
     let mut ids = Ids::open().map_err(fault)?;
     let mut tried = head(&frame, &mut ids, by, sent)?;
@@ -629,21 +637,21 @@ fn as_facts(
             Stop::Rejected(vec![reason.part(of)])
         })
     };
+    let who = Who {
+        actor: &sent.actor,
+        approver: sent.approver.as_ref(),
+        reason: !reason.is_empty(),
+    };
     match &sent.content {
         // A proposal is two calls, each checked by itself.
         Content::Propose(_) => {}
         Content::Facts(_) => {
             if let Some(of) = called(by, sent) {
-                fitting::check(frame, action, &kind(of)?)?;
+                fitting::check(frame, ids, action, &kind(of)?, &who)?;
             }
         }
         Content::Call(call) => {
             let kind = kind(&call.kind)?;
-            let who = Who {
-                actor: &sent.actor,
-                approver: sent.approver.as_ref(),
-                reason: !reason.is_empty(),
-            };
             let x = expand(frame, ids, &kind, call, &who)?;
             action.facts = x.facts;
             *made = x.new;

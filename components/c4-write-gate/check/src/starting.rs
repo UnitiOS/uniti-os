@@ -13,8 +13,13 @@
 //! touches only what an earlier action recorded (FACT-9). All or nothing.
 //!
 //! **Not checked:** constraints, required properties, change rules, and
-//! fences. What the kernel guards holds, and a property or a concept that is
-//! not in the set is refused, since a fact names the version it uses.
+//! fences (PROOF-30, D-95); nor what the standard asks of a fact by itself or
+//! beside others: that a replacement or an ending is later than its target
+//! (FACT-10), that a correction has a value to correct (FACT-11), that no
+//! retraction is retracted (FACT-13), that one value holds at a time
+//! (FACT-14), that a redaction stays (FACT-24), and that a value fits its
+//! type (VALUE-2). What the kernel guards holds, and a property or a concept
+//! that is not in the set is refused, since a fact names the version it uses.
 
 use std::collections::BTreeMap;
 

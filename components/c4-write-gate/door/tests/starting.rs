@@ -1,7 +1,7 @@
 //! **What an example may do that nothing else may**, in its own kernel and in
 //! no other, whoever asks: its starting facts enter unchecked while that is
-//! empty (F-67); and facts written out name the kind of action they are of,
-//! each held against it (F-69).
+//! empty (F-67); and facts written out name the kind of action they are of
+//! (F-69) — how they are held against it: `written.rs`.
 
 #[allow(dead_code)]
 #[path = "../../../c3-evaluator/door/tests/example/mod.rs"]
@@ -18,14 +18,13 @@ use kernel::door_9::{self, Kind};
 use kernel::{FactKind, Id, Kernel, Time, Value, door_6, door_8, door_13};
 use model_store::ModelStore;
 use model_store::door_1::SetFingerprint;
-use model_store::door_14;
-use model_store::door_16::{Example, ExampleFact};
+use model_store::door_16::Example;
 use module_lifecycle::Sets;
 use module_lifecycle::door_2::{Born, Founding, found, trial};
 use reactions_and_clock::door_1 as the_clock;
 use started::{Of, Started};
 use write_gate::door_1::{
-    After, By, Call, Content, Given, NotStarted, One, Sent, Starting, identifier, start, submit,
+    After, By, Call, Content, Given, NotStarted, One, Sent, Starting, start, submit,
 };
 use write_gate::{Answer, Source};
 
@@ -34,19 +33,10 @@ const STATUS: &str = "demo/approval/status";
 /// 1 December 2026, 09:00 in Jakarta.
 const NINE: i64 = 1_796_090_400;
 
-/// `demo/approval`, and its example of an order approved.
-fn with(name: &str, one: impl FnMut(&ModelStore, &SetFingerprint, &Example, &Path)) {
-    let of = ("rules/demo.approval", "approved_through_its_kind");
-    example_of(name, of, one);
-}
-
-/// One example of a module of the system's corpus, with its set and a folder
-/// for its kernel.
-fn example_of(
-    name: &str,
-    (module, its): (&str, &str),
-    mut one: impl FnMut(&ModelStore, &SetFingerprint, &Example, &Path),
-) {
+/// `demo/approval`, and its example of an order approved, with its set and a
+/// folder for its kernel.
+fn with(name: &str, mut one: impl FnMut(&ModelStore, &SetFingerprint, &Example, &Path)) {
+    let (module, its) = ("rules/demo.approval", "approved_through_its_kind");
     let Some(corpus) = std::env::var_os("UNITI_CORPUS") else {
         assert!(std::env::var_os("CI").is_none(), "UNITI_CORPUS is not set");
         eprintln!("starting: UNITI_CORPUS not set; skipped (run scripts/ci/check.sh)");
@@ -423,131 +413,6 @@ fn why(told: &Answer) -> Vec<String> {
         Source::Constraint { address, .. } => address.clone(),
     };
     r.reasons.iter().map(|r| word(&r.by)).collect()
-}
-
-/// Each of these facts, under the kind named, is one that it could record;
-/// or the one named is not, and nothing is recorded.
-#[test]
-fn facts_a_kind_could_not_record_do_not_fit_it() {
-    let of = ("system/demo.registry", "toko_maju_recorded_twice");
-    example_of("fits", of, |graph, set, e, at| {
-        // Two persons more, who act.
-        let mut e = e.clone();
-        for who in ["eva", "sari"] {
-            e.facts.push(ExampleFact {
-                label: String::new(),
-                entity: who.into(),
-                value: Some(door_14::Value::Concept("demo/registry/Person".into())),
-                ..e.facts[0].clone()
-            });
-        }
-        let e = &e;
-        let mut n = 0;
-        let mut tried = |kind: &str, approver: Option<&str>, facts: &[(&str, &str, Value)]| {
-            n += 1;
-            let mut of = Started::new(graph, set, e, &at.join(n.to_string())).expect("started");
-            // One that the example does not name is new.
-            let new = identifier().expect("one");
-            let named = |n: &str| of.run.names.get(n).unwrap_or(&new).clone();
-            let given = |(e, p, v): &(&str, &str, Value)| {
-                let property = match *p {
-                    "type" => TYPE.to_owned(),
-                    p => format!("demo/registry/{p}"),
-                };
-                let value = match v {
-                    // A reference, by its name in the example.
-                    Value::Text {
-                        text,
-                        lang: Some(_),
-                    } => Value::Reference(named(text)),
-                    v => v.clone(),
-                };
-                Given::statement(&named(e), &property, value)
-            };
-            let sent = Sent {
-                approver: approver.map(named),
-                reason: Some("a test".into()),
-                ..sent(&named("eva"), facts.iter().map(given).collect())
-            };
-            let by = By::Example {
-                kind: Some(format!("demo/registry/{kind}")),
-                on_behalf_of: None,
-            };
-            let before = door_13::state(&of.kernel).last;
-            let told = one(&mut of.kernel, (graph, set), &by, &sent);
-            let recorded = matches!(told, Answer::Recorded(_));
-            let after = before + u64::from(recorded);
-            assert_eq!(door_13::state(&of.kernel).last, after);
-            match &told {
-                Answer::Recorded(_) => None,
-                Answer::Rejected(r) => {
-                    let parts: Vec<_> = r.reasons.iter().map(|r| r.part.clone()).collect();
-                    let short = |p: &Option<String>| {
-                        let p = p.as_deref().unwrap_or("");
-                        p.rsplit_once('/').map_or(p, |p| p.1).to_owned()
-                    };
-                    let word = why(&told).join(", ");
-                    let parts: Vec<String> = parts.iter().map(short).collect();
-                    Some(format!("{word}: {}", parts.join(", ")))
-                }
-                other => Some(format!("{other:?}")),
-            }
-        };
-        let is = |s: &str| Value::Choice(format!("demo/registry/{s}"));
-        let to = |s: &str| Value::Text {
-            text: s.into(),
-            lang: Some("name".into()),
-        };
-        let name = || ("new", "name", package::text("Toko Maju"));
-        let misfit = |p: &str| Some(format!("action_not_fitting_kind: {p}"));
-
-        // A concept below the declared one, where the kind allows it.
-        let company = ("new", "type", is("Organization"));
-        let kind = "register_party";
-        assert_eq!(tried(kind, None, &[company.clone(), name()]), None);
-        let purchase = ("new", "type", is("Purchase"));
-        let told = tried(kind, None, &[name(), purchase.clone()]);
-        assert_eq!(told, misfit("type"));
-        let both = [company.clone(), ("new", "type", is("Person"))];
-        assert_eq!(tried(kind, None, &both), misfit("type"));
-        // One that is there already is not registered; a part it has not.
-        let there = [("a", "name", package::text("Toko Maju"))];
-        assert_eq!(tried(kind, None, &there), misfit("name"));
-        let supplier = ("new", "supplier", to("a"));
-        let told = tried(kind, None, &[company, supplier.clone()]);
-        assert_eq!(told, misfit("supplier"));
-
-        // Fixed values, the actor among them; whether all are there is not
-        // asked.
-        let kind = "request_purchase";
-        let draft = ("new", "status", is("draft"));
-        let by = |who| ("new", "requested_by", to(who));
-        let all = [purchase.clone(), supplier, draft.clone(), by("eva")];
-        assert_eq!(tried(kind, None, &all), None);
-        assert_eq!(tried(kind, None, &[purchase.clone(), draft]), None);
-        let told = tried(kind, None, &[purchase.clone(), by("a")]);
-        assert_eq!(told, misfit("requested_by"));
-        let approved = ("new", "status", is("approved"));
-        let told = tried(kind, None, &[purchase, approved]);
-        assert_eq!(told, misfit("status"));
-
-        // The one responsible: the approver where one is named.
-        let kind = "approve_purchase";
-        let by = |who| [("po1", "approved_by", to(who))];
-        assert_eq!(tried(kind, None, &by("eva")), None);
-        assert_eq!(tried(kind, Some("sari"), &by("sari")), None);
-        let told = tried(kind, Some("sari"), &by("eva"));
-        assert_eq!(told, misfit("approved_by"));
-        // What is there is of another concept.
-        let of_a = [("a", "approved_by", to("eva"))];
-        assert_eq!(tried(kind, None, &of_a), misfit("approved_by"));
-
-        let told = tried("no_such_kind", None, &[name()]);
-        assert_eq!(told.as_deref(), Some("unknown_action_kind: no_such_kind"));
-        // Not told as rejected: an example of it is not run yet.
-        let told = tried("merge_entities", None, &[name()]).expect("refused");
-        assert!(told.starts_with("Door("), "{told}");
-    });
 }
 
 #[test]

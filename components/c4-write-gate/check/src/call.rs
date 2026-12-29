@@ -54,6 +54,8 @@ struct Expansion<'a> {
     t: Time,
     facts: Vec<Fact>,
     wrong: Vec<Reason>,
+    /// Everything it gives is known, so that what is not given is lacking.
+    whole: bool,
 }
 
 pub fn expand(
@@ -61,6 +63,28 @@ pub fn expand(
     ids: &mut Ids,
     kind: &ActionKind,
     call: &Call,
+    who: &Who<'_>,
+) -> Checked<Expanded> {
+    expanded(frame, ids, kind, (call, true), who)
+}
+
+/// The same of a call of which only a part is known, made of the facts of an
+/// example (F-69): what the kind requires and is not given is left open.
+pub(crate) fn expand_some(
+    frame: &Frame<'_>,
+    ids: &mut Ids,
+    kind: &ActionKind,
+    call: &Call,
+    who: &Who<'_>,
+) -> Checked<Expanded> {
+    expanded(frame, ids, kind, (call, false), who)
+}
+
+fn expanded(
+    frame: &Frame<'_>,
+    ids: &mut Ids,
+    kind: &ActionKind,
+    (call, whole): (&Call, bool),
     who: &Who<'_>,
 ) -> Checked<Expanded> {
     if kind.as_written {
@@ -73,6 +97,7 @@ pub fn expand(
         t: call.valid.clone().unwrap_or_else(|| frame.recorded.clone()),
         facts: Vec::new(),
         wrong: Vec::new(),
+        whole,
     };
     if kind.reason_required && !who.reason {
         x.wrong.push(misfit("reason", "a reason is required"));
@@ -86,7 +111,7 @@ pub fn expand(
     for i in &instances {
         x.one(kind, i, &instances, who)?;
     }
-    if x.wrong.is_empty() && x.facts.is_empty() {
+    if whole && x.wrong.is_empty() && x.facts.is_empty() {
         x.wrong.push(misfit(&call.kind, "it records nothing"));
     }
     if !x.wrong.is_empty() {
@@ -143,7 +168,8 @@ impl Expansion<'_> {
                 None if always => vec![&NOTHING],
                 None => Vec::new(),
             };
-            if !declared.repeats && given.len() != 1 {
+            let lacking = given.is_empty() && !self.whole;
+            if !declared.repeats && given.len() != 1 && !lacking {
                 let why = format!("given {} times, not once", given.len());
                 self.wrong(role, why);
             }
@@ -183,6 +209,7 @@ impl Expansion<'_> {
             let repeats = outer.is_some_and(|o| kind.entities.get(o).is_some_and(|e| e.repeats));
             match (outer, &i.one.within) {
                 (Some(outer), Some(id)) if repeats && is(outer, id) => i.parent = Some(id.clone()),
+                (Some(_), None) if repeats && !self.whole => {}
                 (Some(outer), _) if repeats => {
                     self.wrong(
                         i.role,
@@ -252,7 +279,7 @@ impl Expansion<'_> {
             }
         }
         for (name, g) in &kind.given {
-            let asked = g.required && (!g.when_new || i.new);
+            let asked = self.whole && g.required && (!g.when_new || i.new);
             if g.entity.as_deref() == Some(i.role) && asked && !i.one.given.contains_key(name) {
                 self.wrong(name, "required");
             }
