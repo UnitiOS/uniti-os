@@ -37,10 +37,10 @@ fn refuse(code: Code, why: &str) -> Stop {
     Stop::Rejected(vec![Reason::new(Source::Code(code), 3, why)])
 }
 
-/// For whom the sender works, by the task it names, ended or not; `None`
+/// For whom an actor works, by the task named with it, ended or not; `None`
 /// where that is not its own.
-pub fn works_for(kernel: &Kernel, sent: &Sent) -> Checked<Option<Id>> {
-    let Some(task) = &sent.task else {
+pub fn works_for(kernel: &Kernel, actor: &Id, task: Option<&Id>) -> Checked<Option<Id>> {
+    let Some(task) = task else {
         return Ok(None);
     };
     // As of the last action: a task named was made by then.
@@ -60,7 +60,7 @@ pub fn works_for(kernel: &Kernel, sent: &Sent) -> Checked<Option<Id>> {
         value.as_ref().and_then(reference)
     });
     let (agent, person) = (held.next().flatten(), held.next().flatten());
-    Ok(person.filter(|_| agent.as_ref() == Some(&sent.actor)))
+    Ok(person.filter(|_| agent.as_ref() == Some(actor)))
 }
 
 /// `None` for whoever is no agent. **An agent acts under a task that lives,

@@ -340,7 +340,8 @@ pub enum Answer {
     /// is not run.
     TooManyWays,
     /// Not one either: this actor sent other content under this request key
-    /// before (D-97, rule c). What became of that is not touched.
+    /// before (D-97, rule c), or used it for another person (F-72). What
+    /// became of that is not touched, nor told.
     KeyReused,
     Fault(Fault),
 }

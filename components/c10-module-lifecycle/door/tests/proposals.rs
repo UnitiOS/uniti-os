@@ -6,13 +6,16 @@
 mod nusantara;
 mod package;
 
-use kernel::{Action, Id, Time, Value, door_2, door_6 as stream, door_13};
+use kernel::{Action, Fact, FactKind, Id, Time, Value, door_2, door_6 as stream, door_9, door_13};
 use reactions_and_clock::door_1 as the_clock;
 use read_gate::door_6::{self, How, Leaves, Put};
 use shared::json::Json;
-use write_gate::door_1::{After, By, Call, Content, Given, One, Part, Proposes, Sent, submit};
+use write_gate::door_1::{
+    After, By, Call, Content, Given, One, Part, Proposes, Sent, identifier, submit,
+};
+use write_gate::door_2 as results;
 use write_gate::door_3::{self, Waiting};
-use write_gate::{Answer, Recorded, Source};
+use write_gate::{Answer, Fault, Recorded, Source};
 
 use nusantara::{EMAIL, NAME, NINE, Nusantara, PERSON};
 use package::text;
@@ -789,6 +792,204 @@ fn a_request_key_sent_again_proposes_and_approves_once() {
     let (_, kept) = kept.expect("read").expect("kept");
     assert_eq!((kept.tried.approver, kept.tried.approval), (None, None));
     assert_eq!(kept.tried.on_behalf_of.as_ref(), Some(&w.sari));
+    w.end();
+}
+
+/// F-72: one agent works for several people, and what it sent for one is told
+/// for that one alone, whichever door is asked.
+#[test]
+fn a_request_key_answers_for_one_person() {
+    let Some(mut w) = Work::begun("one-person") else {
+        return;
+    };
+    let (claude, sari, rina) = (w.claude.clone(), w.sari.clone(), w.rina.clone());
+    let (for_sari, for_rina) = (w.for_sari.clone(), w.for_rina.clone());
+    let asked = |w: &Work, person: Option<&Id>, key: &str| {
+        results::by_key(&w.n.kernel, &claude, person, key).expect("read")
+    };
+
+    // Recorded, for Sari.
+    w.n.key = Some("one".into());
+    let done = w.recorded(
+        &claude,
+        Some(&for_sari),
+        &By::Doors,
+        proposes(record("Budi")),
+    );
+    let Some(Answer::First {
+        action, position, ..
+    }) = asked(&w, Some(&sari), "one")
+    else {
+        panic!("her own result")
+    };
+    assert_eq!((&action, position), (&done.action, done.position));
+    // To another, and to one who is said to be nobody's agent, one bit.
+    for other in [Some(&rina), Some(&claude), None] {
+        assert_eq!(asked(&w, other, "one"), Some(Answer::KeyReused));
+    }
+    // A key never used is nobody's.
+    for person in [Some(&sari), Some(&rina), None] {
+        assert_eq!(asked(&w, person, "never"), None);
+    }
+
+    // Rejected, for Rina.
+    w.n.key = Some("two".into());
+    let first = w.send(
+        &claude,
+        Some(&for_rina),
+        &By::Doors,
+        Content::Call(record("Budi")),
+    );
+    assert_eq!(by(&first), ["proposal_only"]);
+    let told = asked(&w, Some(&rina), "two").expect("her own result");
+    assert_eq!(by(&told), ["proposal_only"]);
+    for other in [Some(&sari), None] {
+        assert_eq!(asked(&w, other, "two"), Some(Answer::KeyReused));
+    }
+
+    // Kept without a person, for its task had ended: the task tells whose
+    // it was, at both doors.
+    w.n.key = Some("three".into());
+    w.n.now += 9 * HOUR;
+    let late = || Content::Call(record("Budi"));
+    let first = w.send(&claude, Some(&for_sari), &By::Doors, late());
+    assert_eq!(by(&first), ["task_life"]);
+    let kept = kernel::door_8::by_request_key(&w.n.kernel, &claude, "three");
+    let kept = kept.expect("read").expect("kept").1.tried;
+    assert_eq!(
+        (kept.on_behalf_of, kept.task),
+        (None, Some(for_sari.clone()))
+    );
+    let told = asked(&w, Some(&sari), "three").expect("her own result");
+    assert_eq!(by(&told), ["task_life"]);
+    assert_eq!(asked(&w, Some(&rina), "three"), Some(Answer::KeyReused));
+    let again = w.send(&claude, Some(&for_sari), &By::Doors, late());
+    assert_eq!(by(&again), ["task_life"]);
+    let other = w.send(&claude, Some(&for_rina), &By::Doors, late());
+    assert!(matches!(other, Answer::KeyReused), "{other:?}");
+
+    // Kept under a task that is not its own, which does not tell for whom:
+    // told to nobody, not even as it was sent.
+    w.n.key = None;
+    let bot = w.allows(&rina, "Bot", None).1;
+    w.n.key = Some("four".into());
+    let first = w.send(&bot, Some(&for_sari), &By::Doors, late());
+    assert_eq!(by(&first), ["task_life"]);
+    for person in [Some(&sari), Some(&rina), None] {
+        let told = results::by_key(&w.n.kernel, &bot, person, "four").expect("read");
+        assert_eq!(told, Some(Answer::KeyReused));
+    }
+    let again = w.send(&bot, Some(&for_sari), &By::Doors, late());
+    assert!(matches!(again, Answer::KeyReused), "{again:?}");
+
+    // Sent with no task at all, it was for no person, and no person's is it.
+    w.n.key = Some("five".into());
+    let first = w.send(&claude, None, &By::Doors, late());
+    assert_eq!(by(&first), ["task_life"]);
+    assert_eq!(asked(&w, Some(&sari), "five"), Some(Answer::KeyReused));
+    let told = asked(&w, None, "five").expect("its own result");
+    assert_eq!(by(&told), ["task_life"]);
+    w.end();
+}
+
+/// F-72: also where what was sent is destroyed, and while writing is closed;
+/// then a key not found may have been used, and nobody is told it was not.
+#[test]
+fn whose_a_request_key_is_stays_known() {
+    let Some(mut w) = Work::begun("stays") else {
+        return;
+    };
+    let (claude, sari, rina) = (w.claude.clone(), w.sari.clone(), w.rina.clone());
+    let (for_sari, for_rina) = (w.for_sari.clone(), w.for_rina.clone());
+    w.n.key = Some("one".into());
+    let done = w.recorded(
+        &claude,
+        Some(&for_sari),
+        &By::Doors,
+        proposes(record("Budi")),
+    );
+
+    // No gate redacts yet: the kernel is told itself.
+    let proposed = w.all().pop().expect("the proposal");
+    assert!(proposed.sent.is_some());
+    let target = proposed.facts.iter().find(|f| f.property != TYPE);
+    let target = target.expect("one more than its type").clone();
+    w.n.now += 60;
+    let redacts = Action {
+        id: identifier().expect("one"),
+        recorded: shared::written::write_instant(w.n.now, 7 * HOUR).expect("an instant"),
+        actor: sari.clone(),
+        on_behalf_of: None,
+        approver: None,
+        approval: None,
+        task: None,
+        request_key: None,
+        sent: None,
+        kind: None,
+        proposed: None,
+        facts: vec![Fact {
+            id: identifier().expect("one"),
+            value: None,
+            kind: FactKind::Redaction,
+            target: Some(target.id.clone()),
+            ..target
+        }],
+        ..proposed
+    };
+    let last = door_13::state(&w.n.kernel).last;
+    kernel::door_1::add(&mut w.n.kernel, last, &[redacts]).expect("redacted");
+    let sent = kernel::door_1::sent(&w.n.kernel, &done.action).expect("read");
+    assert_eq!(sent, None, "destroyed with the value");
+
+    let budi = || proposes(record("Budi"));
+    let hers = w.send(&claude, Some(&for_sari), &By::Doors, budi());
+    assert!(matches!(hers, Answer::First { .. }), "{hers:?}");
+    for task in [Some(&for_rina), None] {
+        let other = w.send(&claude, task, &By::Doors, budi());
+        assert!(matches!(other, Answer::KeyReused), "{other:?}");
+    }
+
+    // The chain broken after it: writing closes.
+    w.n.key = None;
+    w.recorded(
+        &claude,
+        Some(&for_sari),
+        &By::Doors,
+        proposes(record("Eko")),
+    );
+    w.recorded(
+        &claude,
+        Some(&for_sari),
+        &By::Doors,
+        proposes(record("Joko")),
+    );
+    let folder = door_13::state(&w.n.kernel).folder;
+    let away = door_9::birth(&w.n.at.join("away"), door_9::Kind::Main, "+00:00");
+    drop(std::mem::replace(&mut w.n.kernel, away.expect("a kernel")));
+    let segment = folder.join("journal/000000000001.journal");
+    let whole = std::fs::read_to_string(&segment).expect("the journal");
+    let mut lines: Vec<String> = whole.split_inclusive('\n').map(str::to_owned).collect();
+    let before_last = lines.len() - 2;
+    let changed = lines[before_last].replace("\"source\":\"test\"", "\"source\":\"text\"");
+    assert_ne!(changed, lines[before_last]);
+    lines[before_last] = changed;
+    std::fs::write(&segment, lines.concat()).expect("written");
+    w.n.kernel = kernel::start::open(&folder).expect("open");
+    assert!(door_13::state(&w.n.kernel).writing_closed.is_some());
+
+    let asked = |person: Option<&Id>, key: &str| results::by_key(&w.n.kernel, &claude, person, key);
+    let hers = asked(Some(&sari), "one");
+    assert!(matches!(hers, Ok(Some(Answer::First { .. }))), "{hers:?}");
+    assert_eq!(asked(Some(&rina), "one"), Ok(Some(Answer::KeyReused)));
+    for person in [&sari, &rina] {
+        assert_eq!(asked(Some(person), "never"), Err(Fault::WritingClosed));
+    }
+    w.n.key = Some("one".into());
+    let other = w.send(&claude, Some(&for_rina), &By::Doors, budi());
+    assert!(matches!(other, Answer::KeyReused), "{other:?}");
+    w.n.key = Some("never".into());
+    let new = w.send(&claude, Some(&for_sari), &By::Doors, budi());
+    assert_eq!(new, Answer::Fault(Fault::WritingClosed));
     w.end();
 }
 

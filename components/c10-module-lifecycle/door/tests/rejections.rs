@@ -110,7 +110,7 @@ fn a_key_rejected_gives_the_same_rejection_whatever_has_changed_since() {
     n.key = Some("k1".into());
     let again = rejected(n.send(&budi, None, person(RECORD, "Joko")));
     assert_eq!(again, told_again);
-    let asked = results::by_key(&n.kernel, &budi, "k1").expect("read");
+    let asked = results::by_key(&n.kernel, &budi, None, "k1").expect("read");
     assert_eq!(asked, Some(Answer::Rejected(told_again)));
     assert_eq!(last(&n), before);
     // Tried again under a new key, it is judged anew; and his key is not hers.
@@ -425,7 +425,7 @@ fn only_an_action_judged_is_kept() {
     n.key = Some("nothing".into());
     let answer = n.facts(&sari, Vec::new());
     assert!(matches!(answer, Answer::Door(_)), "{answer:?}");
-    let none = results::by_key(&n.kernel, &sari, "nothing").expect("read");
+    let none = results::by_key(&n.kernel, &sari, None, "nothing").expect("read");
     assert_eq!(none, None);
     assert_eq!(for_ever(&n), "");
     let _ = std::fs::remove_dir_all(&n.at);

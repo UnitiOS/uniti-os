@@ -72,14 +72,24 @@ pub mod door_1 {
 }
 
 /// **Door 2 — the result by request key** (D-28, D-97), recorded or rejected;
-/// `None` for a key never used.
+/// `None` for a key never used. **It answers for one person** (F-72): a key
+/// that this agent used for another is [`Answer::KeyReused`], as at door 1,
+/// with nothing of the other's.
 pub mod door_2 {
     use kernel::{Id, Kernel};
 
     use crate::{Answer, Fault};
 
-    pub fn by_key(kernel: &Kernel, actor: &Id, key: &str) -> Result<Option<Answer>, Fault> {
-        write_gate_check::by_key(kernel, actor, key)
+    /// `person`: for whom an agent works, by the task of its login; `None`
+    /// for whoever acts for themselves. While writing is closed, that a key
+    /// was never used is not known, and refused.
+    pub fn by_key(
+        kernel: &Kernel,
+        actor: &Id,
+        person: Option<&Id>,
+        key: &str,
+    ) -> Result<Option<Answer>, Fault> {
+        write_gate_check::by_key(kernel, actor, person, key)
     }
 }
 
