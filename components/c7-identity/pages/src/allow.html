@@ -10,7 +10,7 @@
     <script type="module" src="/authorize/allow.js"></script>
   </head>
   <body>
-    <main>
+    <main class="brief">
       <p class="whose" id="organisation">Uniti OS</p>
       <section id="asks" hidden>
         <h1 id="what" tabindex="-1">Let an agent work for you?</h1>
@@ -19,18 +19,18 @@
         <div id="warned" hidden></div>
         <h2>If you allow it</h2>
         <ul class="says">
-          <li>It never sees more than you may see here, and nothing personal: it sees that a colleague is there, but not their name.</li>
-          <li>It records nothing by itself. What it proposes waits until you approve it with your passkey.</li>
+          <li>It sees no more than you may see here, and nothing marked as personal: that a colleague is there, but not their name. A name that somebody wrote in an ordinary note, it can read.</li>
+          <li>It records nothing by itself: what it proposes waits until you approve it with your passkey.</li>
           <li id="stands" hidden></li>
-          <li>To end it sooner, revoke one of your passkeys: every agent you allowed is then disconnected, and you are logged out everywhere. If you have only one passkey, add another first.</li>
+          <li>To end it sooner, revoke a passkey of yours: that disconnects every agent you allowed, and logs you out everywhere. If it is your only one, add another first.</li>
         </ul>
         <div id="ends-when" hidden>
           <label for="until">It may work for you for</label>
           <select id="until" aria-describedby="end"></select>
           <p id="end" aria-live="polite"></p>
         </div>
-        <p class="soft">Nothing is done until you allow it. If you did not start this, do not allow it.</p>
-        <button type="button" id="allow">Allow with your passkey</button>
+        <p id="not-yours" class="soft">If you did not start this, do not allow it.</p>
+        <button type="button" id="allow" aria-disabled="true">Allow with your passkey</button>
         <button type="button" id="deny" class="plain">Do not allow</button>
       </section>
       <section id="nothing" hidden>
