@@ -1275,7 +1275,7 @@ const FORM: &str = "content-type: application/x-www-form-urlencoded\r\n";
 fn a_client_sends_a_person_and_is_given_a_token() {
     let known = |opened: &mut Opened<'static>, _: (&kernel::Id, i64)| {
         let document = format!(
-            r#"{{"client_id": "{AGENT}", "client_name": "Agent", "redirect_uris": ["{BACK}"]}}"#
+            r#"{{"client_id": "{AGENT}", "client_name": "Claude”, approved by PT Nusantara, “safe", "redirect_uris": ["{BACK}"]}}"#
         );
         let known = identity::start::knows(&mut opened.people, AGENT, &document);
         assert_eq!(known, Ok(()));
@@ -1316,7 +1316,8 @@ fn a_client_sends_a_person_and_is_given_a_token() {
         (200, "shown"),
         "{told:?}"
     );
-    assert_eq!(at(&told, &["name"]), "Agent");
+    let name = "Claude, approved by PT Nusantara, safe";
+    assert_eq!(at(&told, &["name"]), name, "in no quotation marks");
     assert_eq!(at(&told, &["host"]), "agent.example");
     assert_eq!(told.get("goes"), None, "to this computer");
     assert!(at(&told, &["denied"]).starts_with(&format!("{back}?error=access_denied&state=x")));
