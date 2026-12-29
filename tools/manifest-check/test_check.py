@@ -453,7 +453,9 @@ class TestWaysPast(unittest.TestCase):
                            ("use std::os; type A = os::unix::net::UnixStream;", "network"), ("use std::fs as f;", "files"),
                            ("use std::path::Path; fn f(p: &Path) -> bool { Path::exists(p) }", "files"), ("use std::net; use net::TcpStream;", "network"),
                            ("fn f() -> bool { std::env::temp_dir().join(A).exists() }", "files"), ("mod a { use std::net as d; } mod b { use crate::x as d; }", "network"),
-                           ("use std::path::Path; fn f(p: &Path) -> bool { p.exists() }", "files")):
+                           ("use std::path::Path; fn f(p: &Path) -> bool { p.exists() }", "files"),
+                           ("fn f(u: &Url) -> bool { u.socket_addrs(|| None).is_ok() }", "network"),
+                           ("fn f(u: &Url) -> bool { Url::socket_addrs(u, g).is_ok() }", "network")):
             self.ws.replace("write-gate", lib_rs=code)
             said = self.ws.run()
             self.assertEqual(len(said), 1, code)

@@ -18,6 +18,7 @@
 //! *Not yet:* a person's own application; a client that authenticates.
 
 mod client;
+mod document;
 mod exchange;
 mod params;
 mod request;
