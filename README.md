@@ -91,8 +91,8 @@ On purpose, each closed until it is built: refused, or answered as a fault, neve
 |---|---|
 | An agent that reads, at the read gate | Slice 4 |
 | An agent is told no value worked out of personal ones, not even a total of many people's ([F-66](docs/findings.md), 4) | Stage 2, with traces |
-| A closing that asks what only a person has, as a role, closes to every agent, whoever it works for ([F-66](docs/findings.md), 1) | Asked of the system's owner before stage 5, when organisations write closings |
-| **An agent can test a guessed value, also a personal one closed to it, by a kind its person may call that adds, ends, or retracts one**: today, the repair of a value; **and the gate's door 2 gives the result of a request key by the agent alone**, whomever it worked for ([F-62](docs/findings.md)): no door for agents is open yet | Settled before the first is, slice 4 |
+| A closing that asks what only a person has, as a role, closes to every agent, whoever it works for, unless it first asks whether the reader has it ([F-66](docs/findings.md), 1) | Asked of the system's owner before stage 5, when organisations write closings |
+| **An agent can test a guessed value, also a personal one closed to it, by a kind its person may call that adds, ends, or retracts one**: today, the repair of a value; **it may propose a change of a property closed to it, of an entity that is not** ([F-66](docs/findings.md), 1); **and the gate's door 2 gives the result of a request key by the agent alone**, whomever it worked for ([F-62](docs/findings.md)): no door for agents is open yet | Settled before the first is, slice 4 |
 | **A list set as a whole by a proposal, and changed by another meanwhile, ends as neither list** ([F-62](docs/findings.md), 6) | Before a kind that sets a whole list is installed |
 | Approval by another than the agent's person, later, or in advance; a person who proposes; workflows | Stage 3 |
 | Outside systems, at the write gate. *An outside system that reads is judged by the read rules, as anyone* | Stages 3 and 4 |
