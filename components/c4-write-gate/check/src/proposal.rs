@@ -28,6 +28,7 @@ use crate::gate::{Beside, rest, stages};
 use crate::ids::Ids;
 use crate::sent::{By, Call, Content, One, Part, Proposes, Sent};
 use crate::state::{Frame, TYPE};
+use crate::words::{self, Says};
 
 const APPROVER: &str = "uniti-base/approvals/approver";
 const APPROVES: &str = "uniti-base/approvals/approves";
@@ -224,8 +225,8 @@ pub(crate) fn proved(frame: &Frame<'_>, action: &Action) -> Checked<Option<Reaso
             return Ok(None);
         }
     }
-    let why = "no approval by the one named is recorded";
-    let missing = Reason::new(Source::Code(Code::ApprovalMissing), 6, why);
+    let by = Source::Code(Code::ApprovalMissing);
+    let missing = Reason::new(by, 6, words::NOT_APPROVED);
     Ok(Some(missing.part("approver")))
 }
 
@@ -260,15 +261,16 @@ fn still_fits(frame: &Frame<'_>, facts: &[Fact], since: &Since) -> Checked<()> {
         let then = meant(then.into_iter().flatten().collect());
         let now = at(&frame.recorded)?;
         // One value over another at its own date, stage 2 asks (FACT-14).
-        let why = match f.kind {
+        let says = match f.kind {
             FactKind::Ending | FactKind::Retraction | FactKind::Correction if !at(&f.valid)? => {
-                "no such value is in force"
+                Says::NotNow
             }
-            FactKind::Statement if many && at(&f.valid)? => "this value is in force already",
-            _ if f.target.is_some() && then && !now => "it has changed since it was proposed",
-            _ if f.target.is_none() && now && !then => "it has changed since it was proposed",
+            FactKind::Statement if many && at(&f.valid)? => Says::Already,
+            _ if f.target.is_some() && then && !now => Says::Changed,
+            _ if f.target.is_none() && now && !then => Says::Changed,
             _ => continue,
         };
+        let why = says.of(&frame.label(&f.property)?);
         out.push(misfit(&f.property, why).at(&f.entity, &f.valid));
     }
     match out.is_empty() {
@@ -377,7 +379,7 @@ pub(crate) fn check_again(
     if door_8::kind(frame.graph, &frame.set, &kind)?.is_none() {
         action.kind = None;
         let by = Source::Code(Code::UnknownActionKind);
-        let reason = Reason::new(by, 3, "no such kind of action is installed");
+        let reason = Reason::new(by, 3, words::NO_KIND);
         return Err(Stop::Rejected(vec![reason.part(&kind)]));
     }
     let (Some(task), Some(person)) = (action.task.clone(), action.approver.clone()) else {

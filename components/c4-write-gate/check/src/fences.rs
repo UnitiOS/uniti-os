@@ -19,6 +19,7 @@ use crate::answer::{Checked, Code, Reason, Source, Stop};
 use crate::call::misfit;
 use crate::sent::{By, Call, Content, Given, One, Part, Sent};
 use crate::state::{Frame, TYPE, concept, touched};
+use crate::words::{self, Says};
 
 const MAY_ADD_FACTS: &str = "uniti-base/permissions/may_add_facts_directly";
 const MAY_REPAIR: &str = "uniti-base/permissions/may_repair";
@@ -70,18 +71,15 @@ pub fn may_try(frame: &Frame<'_>, by: &By, sent: &Sent) -> Checked<()> {
             "facts are added directly only by one who has the right",
         ),
         Content::Facts(facts) if let Some(p) = setting(frame, facts)? => {
-            misfit(&p, "a setting is changed by \"change a setting\" only")
+            misfit(&p, Says::Setting.of(&frame.label(&p)?))
         }
-        Content::Call(c) if c.kind == FOUND => misfit(FOUND, "only at the birth of a kernel"),
+        Content::Call(c) if c.kind == FOUND => misfit(FOUND, words::FOUNDED),
         Content::Call(c) if CONFIRMED.contains(&c.kind.as_str()) && !matches!(by, By::Identity) => {
-            refuse(
-                Code::NotConfirmed,
-                "confirmed only on the system's own page",
-            )
+            refuse(Code::NotConfirmed, words::CONFIRM)
         }
-        Content::Call(c) if c.kind == PROPOSE => misfit(PROPOSE, "it proposes an action"),
+        Content::Call(c) if c.kind == PROPOSE => misfit(PROPOSE, words::PROPOSING),
         // Handing a person's own act to another comes with "my list".
-        Content::Propose(_) => misfit(PROPOSE, "only an agent proposes yet"),
+        Content::Propose(_) => misfit(PROPOSE, words::PROPOSING),
         Content::Call(c) => match may_repair(frame, &c.kind, responsible)? {
             Some(reason) => reason,
             None => return Ok(()),
@@ -97,8 +95,7 @@ pub fn may_repair(frame: &Frame<'_>, kind: &str, responsible: &Id) -> Checked<Op
     if !REPAIRS.contains(&kind) || frame.may(MAY_REPAIR, responsible)? {
         return Ok(None);
     }
-    let why = "a value is repaired by an administrator";
-    Ok(Some(refuse(Code::NoRightRepair, why)))
+    Ok(Some(refuse(Code::NoRightRepair, words::REPAIR)))
 }
 
 /// **A setting has one way to change, "change a setting"** (C2, settings,
@@ -192,7 +189,7 @@ pub fn check(
     let mut out = Vec::new();
     for f in &action.facts {
         if INSTALLED.contains(&f.property.as_str()) && !matches!(by, By::Birth { .. }) {
-            let why = "which modules are installed is changed only by installing";
+            let why = Says::Installed.of(&frame.label(&f.property)?);
             out.push(misfit(&f.property, why).at(&f.entity, &f.valid));
         }
     }
@@ -273,8 +270,7 @@ fn what_it_is(
             !a.unwrap_or(&none).is_subset(b.unwrap_or(&none))
         };
         if itself || before.iter().chain(&after).any(|p| less(&p.0)) {
-            let why = "what this is stays as it was said: the system rests on it";
-            out.push(misfit(TYPE, why).at(entity, t));
+            out.push(misfit(TYPE, words::WHAT_IT_IS).at(entity, t));
             break;
         }
     }
@@ -291,8 +287,8 @@ fn what_it_is(
         let then = at(frame, &after, t);
         if is.iter().any(|c| !then.is_some_and(|s| s.contains(*c))) {
             told.push(t);
-            let why = "nothing is recorded of it at a time when it is not yet what it is";
-            let reason = Reason::new(Source::Code(Code::BeforeItsConcept), 3, why);
+            let by = Source::Code(Code::BeforeItsConcept);
+            let reason = Reason::new(by, 3, words::NOT_YET);
             out.push(reason.at(entity, t).part(&f.property));
         }
     }

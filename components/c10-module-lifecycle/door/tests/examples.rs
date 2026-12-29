@@ -468,11 +468,15 @@ fn waits(example: &str, differs: &[Differs]) -> bool {
     let refused = match example {
         // "`add` of a value already in force is refused" (from a call to
         // facts, 9; D-159).
-        "demo/team/ana_added_twice" => ("members", "this value is in force already"),
+        "demo/team/ana_added_twice" => (
+            "members",
+            "This is recorded already: Members. Nothing was changed.",
+        ),
         // A setting has one way to change (D-79; F-13, 9).
-        "demo/config/limit_restored" => {
-            ("value", "a setting is changed by \"change a setting\" only")
-        }
+        "demo/config/limit_restored" => (
+            "value",
+            "This is a setting. It is changed only with \"Change a setting\": Purchase approval limit.",
+        ),
         _ => return false,
     };
     let [Differs::Rejected(reasons)] = differs else {

@@ -18,7 +18,7 @@ use crate::ids::Ids;
 use crate::proposal::Proof;
 use crate::sent::{By, Content, Given, Sent};
 use crate::state::Frame;
-use crate::{fences, fitting, form, proposal, record, structure};
+use crate::{fences, fitting, form, proposal, record, structure, words};
 
 /// What the correction of the time zone does beside recording it is not
 /// built yet (D-54; slice 5 of stage 1).
@@ -557,8 +557,7 @@ pub(crate) fn rest(
         }
     }
     if !birth && !frame.example && zone {
-        let why = "the time zone cannot be corrected yet";
-        return Err(Stop::Rejected(vec![misfit(TIME_ZONE, why)]));
+        return Err(Stop::Rejected(vec![misfit(TIME_ZONE, words::TIME_ZONE)]));
     }
     Ok(())
 }
@@ -674,7 +673,7 @@ fn as_facts(
         let kind = door_8::kind(frame.graph, &frame.set, of)?;
         kind.ok_or_else(|| {
             let by = Source::Code(Code::UnknownActionKind);
-            let reason = Reason::new(by, 3, "no such kind of action is installed");
+            let reason = Reason::new(by, 3, words::NO_KIND);
             Stop::Rejected(vec![reason.part(of)])
         })
     };
