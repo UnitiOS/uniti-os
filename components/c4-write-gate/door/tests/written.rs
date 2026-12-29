@@ -862,3 +862,73 @@ fn a_line_is_of_the_order_it_names() {
     let three = told(40, &["o1", "o2", "o3"]);
     assert_eq!(three, Some("order".into()));
 }
+
+const LEAVE: &str = r#"
+  "leave": {"form",
+    "entities": {"team": {"concept": "Team", "is": "existing"}, "who": {"concept": "Person", "is": "existing"}},
+    "fixed": {"team": {"members": {"mode": "end", "value": {"entity": "who"}}}}},
+  "strike": {"form",
+    "entities": {"team": {"concept": "Team", "is": "existing"}, "who": {"concept": "Person", "is": "existing"}},
+    "fixed": {"team": {"members": {"mode": "retract", "value": {"entity": "who"}}}}},
+  "promote": {"form",
+    "entities": {"team": {"concept": "Team", "is": "existing"}, "who": {"concept": "Person", "is": "existing"}},
+    "given": {"also": {"entity": "team", "property": "members", "mode": "add"}},
+    "fixed": {"team": {"members": {"mode": "add", "value": {"entity": "who"}}, "lead": {"value": {"entity": "who"}}}}}"#;
+
+/// Of an ending or a retraction, who it names is the value it touches.
+#[test]
+fn one_that_leaves_is_the_one_whose_fact_ends() {
+    use FactKind::{Ending, Retraction};
+    let Some(mut w) = world("leave", "demo/team", with_kinds(LEAVE)) else {
+        return;
+    };
+    let person = |of| row(of, "type", w.is("Person"));
+    w.began = vec![
+        row("team", "type", w.is("Team")),
+        person("ana"),
+        person("budi"),
+        row("team", "members", to("ana")),
+        row("team", "members", to("budi")),
+    ];
+    let member = |n| row("team", "members", None).touches(Ending, n);
+    let told = |kind: &str, rows: &[Row]| w.told(kind, Some("a test"), rows);
+    assert_eq!(told("leave", &[member(3)]), None);
+    assert_eq!(told("leave", &[member(4)]), None);
+    // One leaves, in one call.
+    let two = told("leave", &[member(3), member(4)]);
+    assert_eq!(two, Some("members".into()));
+    let struck = row("team", "members", None).touches(Retraction, 3);
+    assert_eq!(told("strike", &[struck.from(BEGAN)]), None);
+}
+
+/// One adds `who`, and by its part another: which of the two `who` is, the
+/// lead says, wherever it is written.
+#[test]
+fn the_order_facts_are_written_in_says_nothing() {
+    let Some(mut w) = world("order-of-facts", "demo/team", with_kinds(LEAVE)) else {
+        return;
+    };
+    let person = |of| row(of, "type", w.is("Person"));
+    w.began = vec![
+        row("team", "type", w.is("Team")),
+        person("ana"),
+        person("budi"),
+        person("citra"),
+    ];
+    let joins = |of| row("team", "members", to(of));
+    let lead = || row("team", "lead", to("budi"));
+    let (a, b) = (joins("ana"), joins("budi"));
+    for rows in [
+        [a.clone(), b.clone(), lead()],
+        [a.clone(), lead(), b.clone()],
+        [b.clone(), a.clone(), lead()],
+        [b.clone(), lead(), a.clone()],
+        [lead(), a.clone(), b.clone()],
+        [lead(), b.clone(), a.clone()],
+    ] {
+        assert_eq!(w.told("promote", None, &rows), None);
+    }
+    // Two beside the one who leads: the part gives one.
+    let three = [a, joins("citra"), lead()];
+    assert_eq!(w.told("promote", None, &three), Some("members".into()));
+}
