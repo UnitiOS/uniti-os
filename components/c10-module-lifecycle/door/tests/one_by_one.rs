@@ -65,6 +65,11 @@ fn acted(kind: &str, recorded: &str, limit: &str, result: &str) -> String {
 
 /// What becomes of each of these examples, run as one module.
 fn all(name: &str, examples: &[(&str, String)]) -> BTreeMap<String, Outcome> {
+    with(name, "", examples)
+}
+
+/// The same, with these cards beside them.
+fn with(name: &str, more: &str, examples: &[(&str, String)]) -> BTreeMap<String, Outcome> {
     let at = std::env::temp_dir().join(format!("uniti-one-by-one-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&at);
     let graph = start::open(&at.join("models")).expect("a store");
@@ -79,7 +84,7 @@ fn all(name: &str, examples: &[(&str, String)]) -> BTreeMap<String, Outcome> {
     };
     let text = TEAM
         .replace("CITES", clauses)
-        .replace("EXAMPLES", &cards.join(","));
+        .replace("EXAMPLES", &format!("{more}{}", cards.join(",")));
     let compiled = door_44::compile(&graph, &[("u/team", "v1")], &[&text]).expect("compiled");
     assert!(
         compiled.findings.is_empty(),
@@ -163,6 +168,31 @@ fn one_badly_written_fails_alone() {
     // With its arguments right, it passes.
     let right = all("right", &[("e", asked("times", three, &number("15")))]);
     assert!(matches!(right["e"], Outcome::Passed { .. }), "{right:?}");
+}
+
+/// Of a draft: a computed property or a constraint whose operation lacks an
+/// argument keeps no example from being run that does not need it.
+#[test]
+fn an_operation_that_lacks_an_argument_stops_no_other_example() {
+    let limit = r#"{"op":"get","from":{"op":"this"},"name":"limit"}"#;
+    for (op, args) in [("power", limit), ("count", ""), ("single", "")] {
+        let half = format!(
+            r#""half":{{"form":"computed","concept":"Team","personal":false,"result":{{"type":"number","direction":"increase"}},
+              "formula":{{"op":"call","name":"{op}","args":[{args}]}}}},"#
+        );
+        let examples = [("e", asked("half", "", &number("1"))), good()];
+        let found = with(&format!("lacks-{op}"), &half, &examples);
+        assert!(
+            matches!(&found["e"], Outcome::NotRun(NotRun::Lacks(what)) if what.contains(op)),
+            "{op}: {:?}",
+            found["e"]
+        );
+        assert!(
+            matches!(found["good"], Outcome::Passed { .. }),
+            "{op}: {:?}",
+            found["good"]
+        );
+    }
 }
 
 /// What a source gave cannot be held against anything yet.
