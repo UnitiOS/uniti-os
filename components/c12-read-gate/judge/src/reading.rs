@@ -369,9 +369,8 @@ impl<'a> Request<'a> {
 
     /// Whether some rule may open a property of an entity of this concept to
     /// this reader: what an agent is never told of is told of none.
-    pub(crate) fn may_tell(&self, concept: &String, property: &str) -> bool {
-        let of = std::slice::from_ref(concept);
-        !self.passes.contains(property) && self.judge.may_open(of, property)
+    pub(crate) fn may_tell(&self, concept: &String, property: &str) -> Result<bool, Error> {
+        Ok(!self.passes.contains(property) && self.judge.may_open_to_them(concept, property)?)
     }
 
     /// Whether an entity a value refers to is there for the reader.

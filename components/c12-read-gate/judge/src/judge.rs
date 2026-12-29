@@ -137,14 +137,62 @@ impl Judge<'_> {
         r.properties.contains(property) && concepts.iter().any(of)
     }
 
-    /// Whether some rule may open an entity of this concept to some reader.
-    pub fn may_be_there(&self, concept: &String) -> bool {
-        let mut rules = self.rules(std::slice::from_ref(concept));
-        rules.any(|(_, r)| r.whole && !r.closes)
+    /// Whether a rule may hold of some entity for this reader: one that asks
+    /// only of the reader is worked out, once for the request; one that asks
+    /// of each entity may, and says so (F-91, 1).
+    fn may_hold(&self, n: usize, r: &ReadRule) -> Result<bool, Error> {
+        Ok(r.asks_of_each || self.holds(n, &self.reader)? == Some(true))
+    }
+
+    /// Whether one of these closings closes whatever entity it is asked of:
+    /// one that asks only of the reader, and holds, or cannot tell, of them
+    /// or of the agent that reads for them (F-66, 1).
+    fn closes_all<'r>(
+        &self,
+        rules: impl Iterator<Item = (usize, &'r ReadRule)>,
+    ) -> Result<bool, Error> {
+        for (n, _) in rules.filter(|(_, r)| r.closes && !r.asks_of_each) {
+            let open = self.holds(n, &self.reader)? == Some(false);
+            if !open || self.closes_to_agent(n, &self.reader)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether an entity of this concept may be there for this reader.
+    pub fn may_be_there(&self, concept: &String) -> Result<bool, Error> {
+        let whole = || {
+            let rules = self.rules(std::slice::from_ref(concept));
+            rules.filter(|(_, r)| r.whole)
+        };
+        for (n, r) in whole().filter(|(_, r)| !r.closes) {
+            if self.may_hold(n, r)? {
+                return Ok(!self.closes_all(whole())?);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether a property may be open to this reader, of an entity of this
+    /// concept that may be there for them.
+    pub fn may_open_to_them(&self, concept: &String, property: &str) -> Result<bool, Error> {
+        if self.never.contains(property) {
+            return Ok(false);
+        }
+        let of = std::slice::from_ref(concept);
+        for (n, r) in self.rules(of).filter(|(_, r)| !r.closes) {
+            if self.reaches(r, of, property) && self.may_hold(n, r)? {
+                let named = |r: &ReadRule| !r.whole && r.properties.contains(property);
+                return Ok(!self.closes_all(self.rules(of).filter(|(_, r)| named(r)))?);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether some rule may open the property to some reader: if none may,
-    /// nothing says that there is one.
+    /// nothing says that there is one (F-45, 3). Wider than the schema, which
+    /// is of one reader: here a member is told that it is closed to them.
     pub fn may_open(&self, concepts: &[String], property: &str) -> bool {
         if self.never.contains(property) {
             return false;
