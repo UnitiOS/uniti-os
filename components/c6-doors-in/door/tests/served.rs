@@ -666,6 +666,23 @@ fn comes_in(to: SocketAddr, mut phone: Device, invitation: &str, name: &str) -> 
     Desk { to, phone, session }
 }
 
+/// Budi, a member whom Sari invited, on a phone of his own.
+fn budi_too(sari: &Desk) -> Desk {
+    let budi = sari.records(41, "Budi");
+    let all = r#"{"page": {"model": "uniti-base/system/Organisation"}}"#;
+    let (_, page) = sari.say("/api/page", all);
+    let organisation = at(&page, &["regions", "rows", "0", "entity"]);
+    let member = format!(
+        r#"{{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c42", "entities": {{
+            "organisation": [{{"id": "{organisation}"}}], "person": [{{"id": "{budi}"}}]}}}}"#
+    );
+    let (_, told) = sari.say("/api/action/uniti-base/permissions/add_member", &member);
+    assert_eq!(at(&told, &["outcome"]), "recorded", "{told:?}");
+    let (_, told) = sari.confirms(&sari.to_invite(43, &budi));
+    let secret = at(&told, &["invitation"]);
+    comes_in(sari.to, Device::new(9, &sari.phone.origin), secret, "Budi")
+}
+
 fn invite(key: u8, person: &str, more: &str) -> String {
     format!(
         r#"{{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c{key:02}"{more},
@@ -1317,6 +1334,13 @@ fn a_client_sends_a_person_and_is_given_a_token() {
         (status, at(&changed, &["code"])),
         (409, "confirmation_changed")
     );
+    // The passkey of a colleague, at her browser, allows nothing for her.
+    let budi = budi_too(&sari);
+    let (_, question) = asked(shown);
+    let touch = answered(&question, &budi.phone.show(at(&question, &["ask"])));
+    let not_hers = (401, "not_recognised".to_owned());
+    assert_eq!(sari.code("/authorize/answer", &touch), not_hers);
+
     let (status, question) = asked(shown);
     assert_eq!(status, 200, "{question:?}");
     let touch = answered(&question, &sari.phone.show(at(&question, &["ask"])));

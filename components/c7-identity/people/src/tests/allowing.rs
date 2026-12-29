@@ -105,7 +105,12 @@ fn a_client_allowed_with_a_passkey_comes_in_for_its_person() {
     );
     assert_eq!(t.last(), last, "nothing is recorded by looking");
 
+    // Asked in another tab too, for longer: only one end is allowed.
+    let month = Some(now + 30 * 24 * HOUR);
+    let longer = t.asked(&sari, &wants.fingerprint, month).expect("asked");
     let code = t.allows(&sari, &phone);
+    let changed = t.touched(&sari, &longer, &phone);
+    assert_eq!(changed, Err(Refused::Changed));
     assert_eq!(t.last(), last + 1);
     let first = token(&mut t, &code);
     let who = t.people.agent(&first, Address::Organisation, now);
@@ -177,6 +182,9 @@ fn the_touch_is_for_what_was_shown_and_the_end_chosen() {
     }
     // It calls itself otherwise now.
     t.known("Another", &[BACK]);
+    assert_eq!(t.asked(&sari, &shown, Some(month)), Err(Refused::Changed));
+    // Or may return elsewhere too, which one who never allowed it is not told.
+    t.known("Agent", &[BACK, "https://agent.example/other"]);
     assert_eq!(t.asked(&sari, &shown, Some(month)), Err(Refused::Changed));
     t.known("Agent", &[BACK]);
 
