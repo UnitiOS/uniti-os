@@ -47,14 +47,27 @@ impl Plans {
     /// Every recorded property a rule may read, through every rule it uses.
     /// The type of an entity, which any rule may read, is not among them.
     pub fn may_read<'a>(&'a self, rule: &'a Rule) -> BTreeSet<&'a str> {
-        let mut seen = self.may_use(rule);
+        let mut seen = self.through(vec![rule]);
         seen.retain(|a| self.properties.contains_key(*a));
         seen
     }
 
-    /// The same, with every computed property and helper on the way.
-    pub fn may_use<'a>(&'a self, rule: &'a Rule) -> BTreeSet<&'a str> {
-        let (mut seen, mut todo) = (BTreeSet::new(), vec![rule]);
+    /// Everything the value of the rule at an address may be made of: the
+    /// recorded properties, the computed ones, and the helpers used by it and
+    /// by what is contributed to it.
+    pub fn made_of(&self, address: &str) -> BTreeSet<&str> {
+        let adds = self.contributions.get(address).into_iter().flatten();
+        let own = self.rules.get(address);
+        self.through(
+            own.into_iter()
+                .chain(adds.filter_map(|c| self.rules.get(c)))
+                .collect(),
+        )
+    }
+
+    /// What these rules name, and what is named on the way.
+    fn through<'a>(&'a self, mut todo: Vec<&'a Rule>) -> BTreeSet<&'a str> {
+        let mut seen = BTreeSet::new();
         while let Some(rule) = todo.pop() {
             for address in &rule.reads {
                 if !seen.insert(address.as_str()) {

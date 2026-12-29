@@ -8,6 +8,8 @@
 #[path = "../../../c3-evaluator/door/tests/example/mod.rs"]
 mod example;
 
+use std::collections::BTreeSet;
+
 use kernel::{AsOf, Id, Kernel, Time};
 use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::door_16::{Closed, ClosedWhy};
@@ -29,6 +31,7 @@ impl SetResolver<Kernel> for Of<'_> {
 #[test]
 fn every_reader_sees_what_the_example_says() {
     let (mut examples, mut questions, mut kept) = (0, 0, 0);
+    let mut of_agents = BTreeSet::new();
     let problems = example::each("sees", "system/read", |graph, set, _, e, at| {
         let Some(sees) = &e.sees else {
             return Vec::new();
@@ -76,19 +79,28 @@ fn every_reader_sees_what_the_example_says() {
             } else {
                 expected.clone()
             };
-            match agents {
-                Ok(got) if got == to_an_agent => {}
-                other => problems.push(format!(
-                    "question {}, of an agent: expected {to_an_agent:?}, got {other:?}",
-                    n + 1
-                )),
-            }
             match got {
                 Ok(got) if got == expected => {}
                 other => problems.push(format!(
                     "question {} ({} {property:?}): expected {expected:?}, got {other:?}",
                     n + 1,
                     q.entity
+                )),
+            }
+            // A closing is asked of the agent too, and closes where it cannot
+            // tell: these ask what only a person has.
+            let to_an_agent = match &agents {
+                Ok(Some(Why::ClosedBy(rule))) if expected.is_none() => {
+                    of_agents.insert(rule.clone());
+                    continue;
+                }
+                _ => to_an_agent,
+            };
+            match agents {
+                Ok(got) if got == to_an_agent => {}
+                other => problems.push(format!(
+                    "question {}, of an agent: expected {to_an_agent:?}, got {other:?}",
+                    n + 1
                 )),
             }
         }
@@ -98,5 +110,12 @@ fn every_reader_sees_what_the_example_says() {
     eprintln!("sees: {examples} examples, {questions} questions");
     assert!(problems.is_empty(), "{}", problems.join("\n"));
     assert_eq!((examples, questions), (28, 126));
+    let of_agents: Vec<&str> = of_agents.iter().map(String::as_str).collect();
+    let closed = [
+        "nusantara/app/directors_salaries_are_closed_to_finance",
+        "nusantara/app/restricted_records_are_closed",
+        "nusantara/pricing/cost_is_for_purchasing",
+    ];
+    assert_eq!(of_agents, closed, "closed to an agent, open to its person");
     assert!(kept > 0, "something personal is visible to a person");
 }
