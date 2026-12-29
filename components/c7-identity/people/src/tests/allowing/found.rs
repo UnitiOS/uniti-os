@@ -101,7 +101,7 @@ impl Trial {
     }
 
     /// Another member, with a passkey of their own.
-    fn member(&mut self, sari: &Id, name: &str, phone: &mut Device) -> Id {
+    pub(in crate::tests) fn member(&mut self, sari: &Id, name: &str, phone: &mut Device) -> Id {
         let new = || super::super::identifier().expect("one");
         let act = |kind: &str, entities: Vec<(&str, One)>| {
             let entities = entities

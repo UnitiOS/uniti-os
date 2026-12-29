@@ -1,6 +1,7 @@
 //! The page on which a person approves what an agent proposes (door 12), and
 //! the name the agent gave itself (F-74).
 
+use read_gate::door_1::{Asked, Cell, OnBehalf, one as read};
 use shared::json::Json;
 use write_gate::door_1::{APPROVE, After, By, Proposes, submit};
 
@@ -25,17 +26,19 @@ fn one(id: Option<&Id>, given: Vec<(&str, Part)>) -> Vec<One> {
     }]
 }
 
+fn new() -> String {
+    identifier().expect("one").as_str().to_owned()
+}
+
 fn at<'j>(of: &'j Json, path: &[&str]) -> Option<&'j Json> {
     path.iter().try_fold(of, |of, key| of.get(key))
 }
 
 impl Trial {
-    /// A client by that name allowed by who reads, whose agent proposes to
-    /// record a person; what the page shows of it.
-    fn proposed(&mut self, sari: &Id, name: &str, identifier: &str) -> Shown {
-        let new = || super::identifier().expect("one").as_str().to_owned();
-        let now = self.now;
-        let until = shared::written::write_instant(now + 8 * HOUR, 0).expect("a time");
+    /// A client by that name allowed by this person, for eight hours: its
+    /// agent, and the task.
+    fn lets_in(&mut self, person: &Id, name: &str, identifier: &str) -> (Id, Id) {
+        let until = shared::written::write_instant(self.now + 8 * HOUR, 0).expect("a time");
         let made = |given| {
             let mut of = one(None, given);
             of[0].new = true;
@@ -52,8 +55,8 @@ impl Trial {
             ("task".to_owned(), one(None, vec![("lives_until", until)])),
         ];
         let kind = ("uniti-base/system/allow_client", entities.into());
-        let allowing = own_act(sari.clone(), &new(), None, kind);
-        let (people, mut with) = self.with();
+        let allowing = own_act(person.clone(), &new(), None, kind);
+        let (_, mut with) = self.with();
         let Answer::Recorded(done) = submitted(&mut with, allowing) else {
             panic!("allowed")
         };
@@ -61,8 +64,17 @@ impl Trial {
             let found = done.new.iter().find(|(name, _)| name == role);
             found.expect("made").1.clone()
         };
-        let mut sent = own_act(of("agent"), &new(), None, ("", BTreeMap::new()));
-        sent.task = Some(of("task"));
+        (of("agent"), of("task"))
+    }
+
+    /// What the page shows of a person to be recorded, as such an agent
+    /// proposes it.
+    fn proposed(&mut self, sari: &Id, name: &str, identifier: &str) -> Shown {
+        let (agent, task) = self.lets_in(sari, name, identifier);
+        let now = self.now;
+        let (people, mut with) = self.with();
+        let mut sent = own_act(agent, &new(), None, ("", BTreeMap::new()));
+        sent.task = Some(task);
         let person = one(None, vec![("name", text("Dewi"))]);
         sent.content = Content::Propose(Box::new(Proposes {
             call: Call {
@@ -112,4 +124,48 @@ fn the_name_an_agent_gave_itself_is_told_as_its_own_claim() {
         at(&other, &from).and_then(Json::as_text),
         Some("agent.example")
     );
+}
+
+/// Its own task is there for an agent, by its person's right to see the tasks
+/// that are for them (`own_tasks`) — and so is each of that person's, but
+/// none of another person's.
+#[test]
+fn an_agent_reads_its_own_task_by_its_persons_right() {
+    let Some(mut t) = Trial::new("own-task") else {
+        return;
+    };
+    let (_, sari) = t.in_with(&mut Device::new(1, HERE));
+    // No administrator, who would see every task.
+    let budi = t.member(&sari, "Budi", &mut Device::new(2, HERE));
+    let (agent, own) = t.lets_in(&budi, "Claude", "https://claude.example/client");
+    let (_, of_budi) = t.lets_in(&budi, "Other", "https://other.example/client");
+    let (_, of_sari) = t.lets_in(&sari, "Third", "https://third.example/client");
+    let (_, with) = t.with();
+    let mut reads = |task: &Id| {
+        let asked = Asked {
+            reader: &agent,
+            on_behalf: OnBehalf::Task(&own),
+            now: None,
+            t: None,
+            r: None,
+        };
+        let (at, from) = ((&*with.kernel, with.graph), (with.sets, with.clock));
+        read(at, from, with.releases, &asked, task, None)
+            .expect("read")
+            .of
+    };
+    let mine = reads(&own).expect("there");
+    let told: Vec<&str> = mine.properties.keys().map(String::as_str).collect();
+    assert_eq!(
+        told,
+        ["agent", "for_person", "lives_until", "workflow"]
+            .map(|p| format!("uniti-base/system/{p}"))
+    );
+    assert!(
+        mine.properties
+            .values()
+            .all(|c| matches!(c, Cell::Shown(_)))
+    );
+    assert!(reads(&of_budi).is_some());
+    assert!(reads(&of_sari).is_none());
 }
