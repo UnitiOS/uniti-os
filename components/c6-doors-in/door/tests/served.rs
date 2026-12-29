@@ -125,6 +125,10 @@ struct Faults {
     fails: AtomicU32,
     /// How many times it was opened again.
     opened: AtomicU32,
+    /// How many requests were done behind the doors; and which of them waits
+    /// there, done, before its answer goes.
+    done: AtomicU32,
+    holds: AtomicU32,
 }
 
 impl Faults {
@@ -137,6 +141,8 @@ impl Faults {
             full: AtomicBool::new(false),
             fails: AtomicU32::new(0),
             opened: AtomicU32::new(0),
+            done: AtomicU32::new(0),
+            holds: AtomicU32::new(0),
         }
     }
 }
@@ -144,6 +150,10 @@ impl Faults {
 impl Again for Faults {
     fn stuck(&self, kernel: &kernel::Kernel) -> bool {
         assert!(!self.breaks.swap(false, SeqCst), "broken off by the test");
+        let this = self.done.fetch_add(1, SeqCst) + 1;
+        while self.holds.load(SeqCst) == this {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         self.stuck.load(SeqCst) || kernel::start::stuck(kernel)
     }
 
@@ -1245,8 +1255,8 @@ fn a_new_value_of_a_session_is_given_with_a_refusal_too() {
     assert_eq!(browser(to, ("/api/page", "{}"), Some(new), "").0, 200);
 }
 
-/// A request to act, sent and not waited for.
-fn hung_up(to: SocketAddr, path: &str, body: &str, cookie: &str) {
+/// A request to act, sent whole.
+fn sent(to: SocketAddr, path: &str, body: &str, cookie: &str) -> TcpStream {
     let port = to.port();
     let request = format!(
         "POST {path} HTTP/1.1\r\nhost: localhost:{port}\r\norigin: http://localhost:{port}\r\n\
@@ -1255,7 +1265,13 @@ fn hung_up(to: SocketAddr, path: &str, body: &str, cookie: &str) {
     );
     let mut s = TcpStream::connect(to).expect("connected");
     s.write_all(request.as_bytes()).expect("sent");
-    drop(s);
+    s
+}
+
+/// And not waited for. One whose sender left before the server came to it is
+/// not taken: nothing is done of it, nor counted.
+fn hung_up(to: SocketAddr, path: &str, body: &str, cookie: &str) {
+    drop(sent(to, path, body, cookie));
     // Ten a second may be sent.
     std::thread::sleep(std::time::Duration::from_millis(120));
 }
@@ -1448,35 +1464,60 @@ fn too_much_is_refused_and_told_how_long_to_wait() {
     assert!(refused.contains(&401) && refused.contains(&429));
 }
 
+/// The next guess is slowed, so many seconds from the last, which was sent
+/// after `last`: how many. On a busy machine that wait may be over already;
+/// what is judged then fails, and is waited for twice as long.
+fn slowed(mut last: Instant, mut wait: u64, guess: impl Fn() -> (u16, String)) -> u64 {
+    loop {
+        let sent = Instant::now();
+        let told = guess();
+        if told == (429, "slowed".into()) {
+            return wait;
+        }
+        assert!(last.elapsed().as_secs() >= wait, "{told:?} within {wait} s");
+        (last, wait) = (sent, 2 * wait);
+    }
+}
+
 #[test]
 fn guessing_is_slowed_where_it_comes_from_and_never_locked() {
-    let Some((to, invitation)) = served("guess") else {
+    let Some((to, invitation, faults)) = faulty("guess") else {
         return;
     };
+    let body = r#"{"invitation": "guessed"}"#;
+    let not_recognised = (401, "not_recognised".to_owned());
     let guess = || {
-        let body = r#"{"invitation": "guessed"}"#;
         let (status, told, _) = browser(to, ("/login/invited", body), None, "");
         (status, at(&told, &["code"]).to_owned())
     };
-    // Who does not wait for the answer is counted too.
-    let body = r#"{"invitation": "guessed"}"#;
-    (0..5).for_each(|_| hung_up(to, "/login/invited", body, ""));
-    let all: Vec<_> = (0..6).map(|_| guess()).collect();
-    assert!(
-        all[..5]
-            .iter()
-            .all(|a| *a == (401, "not_recognised".into()))
-    );
-    assert_eq!(all[5], (429, "slowed".into()));
+    // Who does not wait for the answer is counted too: they leave once it is
+    // judged, and before they are answered.
+    for n in 1..=5 {
+        faults.holds.store(n, SeqCst);
+        let waits = sent(to, "/login/invited", body, "");
+        let since = Instant::now();
+        while faults.done.load(SeqCst) < n {
+            assert!(since.elapsed().as_secs() < 10, "never judged");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(waits);
+        std::thread::sleep(Duration::from_millis(100));
+        faults.holds.store(0, SeqCst);
+    }
+    (0..4).for_each(|_| assert_eq!(guess(), not_recognised));
+    let tenth = Instant::now();
+    assert_eq!(guess(), not_recognised);
+    let wait = slowed(tenth, 1, guess);
     // After the wait, whoever holds the right one comes in.
-    std::thread::sleep(std::time::Duration::from_millis(1100));
+    std::thread::sleep(Duration::from_secs(wait) + Duration::from_millis(100));
     let (phone, session) = joined(to, &invitation);
     let sari = Desk { to, phone, session };
     assert!(!sari.is().is_empty());
     // Being logged in is no way to guess on, nor to log in anew for it.
     let guess = || sari.code("/login/invited", body);
-    assert_eq!(guess(), (401, "not_recognised".into()));
-    assert_eq!(guess(), (429, "slowed".into()));
+    let again = Instant::now();
+    assert_eq!(guess(), not_recognised);
+    slowed(again, 2 * wait, guess);
     // Who is logged in there goes on, with their passkey too.
     let shown = sari.code(
         "/passkeys/shown",
