@@ -23,4 +23,6 @@ pub use names::Names;
 pub use run::{Differs, Outcome, run};
 
 #[cfg(test)]
+mod fits;
+#[cfg(test)]
 mod tests;
