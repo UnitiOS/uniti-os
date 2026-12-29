@@ -22,7 +22,7 @@ From [its doors](../../../specification/spec/3-components/c4-write-gate.md#its-d
 
 | # | Door | First built in stage |
 |---|---|---|
-| 1 | **Submit** | **1** — persons through the doors in, identity's acts, the birth action, and the examples of an example kernel (D-350), whose starting facts enter by a function of their own, in an empty example kernel alone (F-67); from the other callers with their stage: reactions and the doors out, **4**; the cut of an installation with its reports, **5**; presentation's result of an issue, **7** (D-354) |
+| 1 | **Submit** | **1** — persons through the doors in, identity's acts, the birth action, and the examples of an example kernel (D-350), whose starting facts enter by a function of their own, in an empty example kernel alone (F-67), and whose written facts are held against the kind they name (F-69); from the other callers with their stage: reactions and the doors out, **4**; the cut of an installation with its reports, **5**; presentation's result of an issue, **7** (D-354) |
 | 2 | **The result by request key** | **1** — request keys (D-28) |
 | 3 | **Check only** | **1** — "would be rejected now" on identity's confirmation page, for one proposal (D-375, F-65); **3** — for a list, and for presentation (D-368); with the next set, **5**; a form before saving: not stated |
 

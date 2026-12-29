@@ -281,4 +281,14 @@ pub enum By {
         set: SetFingerprint,
         beside: Vec<Given>,
     },
+    /// The module lifecycle's runner of examples, for the action of an
+    /// example as it is written (F-69): **only in an example kernel**, by the
+    /// kernel's own state. What it states here is what a rule reads of the
+    /// action; the task is in [`Sent`].
+    Example {
+        /// The kind that facts written out are recorded under, each held
+        /// against it. A call names its own.
+        kind: Option<String>,
+        on_behalf_of: Option<Id>,
+    },
 }

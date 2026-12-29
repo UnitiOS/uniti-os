@@ -22,6 +22,8 @@ pub use write_gate_check::{
 /// **The starting facts of an example** ([`start`](door_1::start); F-67) are
 /// recorded unchecked, in a kernel of the kind *example* that is empty, and in
 /// no other, whoever asks: for the module lifecycle (C10), which prepares it.
+/// There alone, facts written out may name the kind of action they are of,
+/// and on whose behalf ([`By::Example`](door_1::By::Example); F-69).
 pub mod door_1 {
     /// The kinds no door to the outside is made for: identity's own acts
     /// (F-26), and the founding, at a birth alone.
