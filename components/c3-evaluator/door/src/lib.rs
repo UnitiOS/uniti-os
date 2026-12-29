@@ -286,7 +286,8 @@ pub mod door_6 {
 
     /// Where the facts of the action at `position` are not exactly those an
     /// example `call` expects (D-365). An entity the action created has its
-    /// identifier in `names` too.
+    /// identifier in `names` too. **It does not see** a wrong valid time, nor a
+    /// wrong target that holds the same value: an example writes neither.
     pub fn recorded(
         kernel: &Kernel,
         graph: &ModelStore,
