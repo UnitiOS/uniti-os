@@ -64,6 +64,10 @@ door = 16
 name = "A module's examples"
 
 [[offers]]
+door = 22
+name = "The schema per concept"
+
+[[offers]]
 door = 33
 name = "Effective read rules"
 

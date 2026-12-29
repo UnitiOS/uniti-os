@@ -346,10 +346,147 @@ pub mod door_16 {
     }
 }
 
+/// **Door 22 — the schema per concept**, whole, per set (D-70, D-82, D-110):
+/// what there is to read of an entity of each concept, and with what words,
+/// for the doors generated from the modules. Called by the doors in (C6),
+/// which hand it to the read gate (C12, door 2): **which part a reader sees
+/// is the read gate's**, and nothing of it is told to anyone before.
+///
+/// *Not yet:* what a marker says, as a door marked deprecated.
+pub mod door_22 {
+    pub use model_store_ir::{Direction, Powers, TypeKind};
+    pub use model_store_link::{Address, LinkedType};
+    pub use model_store_versions::CardWords;
+
+    use std::collections::BTreeMap;
+
+    use crate::door_1::SetFingerprint;
+    use crate::{Error, ModelStore};
+
+    /// The same for the same set, always.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Schema {
+        pub set: SetFingerprint,
+        pub concepts: BTreeMap<Address, Concept>,
+        /// Every property one of the concepts, or what refers to it, names.
+        pub properties: BTreeMap<Address, Property>,
+        /// Of the concepts, the properties, the lists of choices, and the
+        /// choices. One that has no card, as a choice written in its list
+        /// alone, is not in it.
+        pub words: BTreeMap<Address, CardWords>,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Concept {
+        /// Itself and those above it, nearest first (CONCEPT-12).
+        pub above: Vec<Address>,
+        /// The property that names an entity of it: its own card's, or its
+        /// nearest parent's (D-289).
+        pub title: Option<Address>,
+        /// What an entity of it is read with, its parents' included, and
+        /// whether it is required (CONCEPT-11): recorded, and computed with
+        /// no parameter — one with a parameter is no part of a reading.
+        pub properties: BTreeMap<Address, bool>,
+        /// The recorded properties that may refer to an entity of it: to the
+        /// concept itself, or to one above it (VALUE-16).
+        pub referring: Vec<Address>,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Property {
+        /// Its kind, what it refers to or chooses from, its quantity, and
+        /// whether it holds many. `None` for one whose type is not known.
+        pub of: Option<LinkedType>,
+        pub computed: bool,
+        /// Whether its text is searched (D-198).
+        pub searchable: bool,
+        /// Whether its value is personal, where its card says (CONCEPT-20).
+        pub personal: Option<bool>,
+        /// The effective choices of its list, in order, for a choice.
+        pub choices: Vec<Address>,
+    }
+
+    pub fn schema(graph: &ModelStore, set: &SetFingerprint) -> Result<Schema, Error> {
+        let compiled = graph.0.compiled(set.as_str())?;
+        let s = &compiled.set;
+        let read = |p: &Address| s.properties.get(p).is_some_and(|p| p.parameters == 0);
+        // By what each may point to.
+        let mut to: BTreeMap<&Address, Vec<&Address>> = BTreeMap::new();
+        for (address, p) in s.properties.iter().filter(|(_, p)| !p.computed) {
+            let of = p.value_type.as_ref();
+            let of = of.filter(|t| t.kind == TypeKind::Reference);
+            if let Some(concept) = of.and_then(|t| t.to.as_ref()) {
+                to.entry(concept).or_default().push(address);
+            }
+        }
+        let mut concepts = BTreeMap::new();
+        for address in s.concepts.keys() {
+            let above = s.ancestors(address);
+            let mut properties = s.applies_to(address);
+            let computed = s.computed_of(address).into_iter();
+            properties.extend(computed.map(|p| (p, false)));
+            properties.retain(|p, _| read(p));
+            let mut referring: Vec<Address> = above
+                .iter()
+                .flat_map(|c| to.get(c).into_iter().flatten())
+                .map(|p| (*p).clone())
+                .collect();
+            referring.sort();
+            let concept = Concept {
+                title: s.title_of(address),
+                above,
+                properties,
+                referring,
+            };
+            concepts.insert(address.clone(), concept);
+        }
+        let named = concepts
+            .values()
+            .flat_map(|c| c.properties.keys().chain(&c.referring).chain(&c.title));
+        let properties: BTreeMap<Address, Property> = named
+            .filter_map(|address| Some((address.clone(), s.properties.get(address)?)))
+            .map(|(address, p)| {
+                let of = Property {
+                    of: p.value_type.clone(),
+                    computed: p.computed,
+                    searchable: p.searchable,
+                    personal: p.personal,
+                    choices: crate::choices(s, p.value_type.as_ref()),
+                };
+                (address, of)
+            })
+            .collect();
+        // What a reference points to is a concept, and there already.
+        let lists = properties
+            .values()
+            .filter_map(|p| p.of.as_ref()?.to.as_ref());
+        let choices = properties.values().flat_map(|p| &p.choices);
+        let words = concepts.keys().chain(properties.keys());
+        let words = words.chain(lists).chain(choices);
+        let words = words.filter_map(|a| Some((a.clone(), compiled.words(a)?)));
+        Ok(Schema {
+            set: set.clone(),
+            words: words.collect(),
+            concepts,
+            properties,
+        })
+    }
+}
+
+/// The effective choices of the list a type chooses from, in order.
+fn choices(set: &model_store_link::Set, of: Option<&model_store_link::LinkedType>) -> Vec<String> {
+    let list = of.filter(|t| t.kind == model_store_ir::TypeKind::Choice);
+    let list = list.and_then(|t| set.choice_lists.get(t.to.as_ref()?));
+    list.map(|l| l.choices.clone()).unwrap_or_default()
+}
+
 /// **Door 33 — the effective read rules** of a set, and what there is to read
 /// of an entity of each concept (D-82, D-110, D-181). Called by the read
 /// gate (C12). *Not yet:* those of the model itself, through the meta view.
 pub mod door_33 {
+    /// The whole schema, as the doors in hand it on to be cut for a reader:
+    /// its form only, for the read gate never asks for it.
+    pub use crate::door_22::{Concept, Property, Schema};
     pub use model_store_link::{ReadRule, Readable};
 
     use std::collections::BTreeSet;
@@ -590,8 +727,6 @@ pub mod door_48 {
         let property = |address: &Address, required: bool| {
             let p = s.properties.get(address);
             let of = p.and_then(|p| p.value_type.clone());
-            let list = of.as_ref().filter(|t| t.kind == TypeKind::Choice);
-            let list = list.and_then(|t| s.choice_lists.get(t.to.as_ref()?));
             Property {
                 address: address.clone(),
                 module: p.map(|p| p.module.clone()).unwrap_or_default(),
@@ -600,7 +735,7 @@ pub mod door_48 {
                 searchable: p.is_some_and(|p| p.searchable),
                 personal: p.and_then(|p| p.personal),
                 required,
-                choices: list.map(|l| l.choices.clone()).unwrap_or_default(),
+                choices: crate::choices(s, of.as_ref()),
                 of,
             }
         };
