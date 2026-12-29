@@ -362,9 +362,10 @@ fn a_limit_of_the_system_is_no_failure_of_an_example() {
         why.contains("u/team/e") && why.contains("too large"),
         "{why}"
     );
-    // On a thread with little room it goes no deeper; with room, it passes.
+    // On a thread with the least room the evaluator is promised, two
+    // megabytes, it goes no deeper; with room, it passes.
     let small = std::thread::scope(|s| {
-        let thread = std::thread::Builder::new().stack_size(1 << 20);
+        let thread = std::thread::Builder::new().stack_size(2 << 20);
         let ran = thread
             .spawn_scoped(s, || told(chain.clone()))
             .expect("a thread");

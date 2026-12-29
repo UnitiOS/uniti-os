@@ -16,6 +16,9 @@ python3 -B tools/corpus/translate.py "$UNITI_CORPUS"
 python3 -B tools/corpus/values.py "$UNITI_CORPUS/values.tsv"
 # The stories of the base modules' rules, for the gates (C10).
 python3 -B tools/base-rules/export.py "$UNITI_CORPUS/stories.json"
+# No thread is given the stack another left, which may be larger than it asked
+# for: a test that needs more than it says fails here, and not only elsewhere.
+export GLIBC_TUNABLES=glibc.pthread.stack_cache_size=0
 echo "== tests";        cargo test --workspace --features uniti/trial --locked
 echo "== libraries";    "$BIN/cargo-deny" --locked check
 echo "== manifests";    python3 -m unittest discover -q -s tools/manifest-check
