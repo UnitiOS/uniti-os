@@ -6,7 +6,8 @@
 use std::collections::{BTreeMap, HashSet};
 
 use kernel::{Action, Fact, FactKind, Holding, Id, door_2};
-use model_store::{door_6, door_7, door_13};
+use model_store::door_1::SetFingerprint;
+use model_store::{ModelStore, door_6, door_7, door_13};
 
 use crate::answer::{Checked, Reason, Source, Stop};
 use crate::state::{Frame, TYPE, concept, written};
@@ -140,6 +141,31 @@ fn target<'t>(f: &Fact, targets: &'t BTreeMap<Id, Holding>) -> Option<&'t Fact> 
     target.map(|h| &h.fact).filter(same)
 }
 
+/// The version of the module of a property; of a type, that of the concept it
+/// states. `None`: it is not installed.
+pub(crate) fn version(
+    (graph, set): (&ModelStore, &SetFingerprint),
+    property: &str,
+    stated: Option<&str>,
+) -> Checked<Option<String>> {
+    if property != TYPE {
+        return Ok(door_7::recorded(graph, set, property)?.map(|p| p.1));
+    }
+    let of = |c| door_6::version(graph, set, c);
+    Ok(stated.map(of).transpose()?.flatten())
+}
+
+/// The rule that one of no version breaks, and why.
+pub(crate) fn not_installed(property: &str) -> (&'static str, &'static str) {
+    match property == TYPE {
+        true => ("FACT-7", "a type states a concept that is installed"),
+        false => (
+            "CONCEPT-6",
+            "no recorded property of this address is installed",
+        ),
+    }
+}
+
 /// The version of the module of each property; of a type, that of its
 /// concept. A fact that states no value is of the version of its target,
 /// where the model has the property no more.
@@ -151,30 +177,18 @@ fn versions(
 ) -> Checked<()> {
     for f in &mut action.facts {
         let target = f.target.as_ref().and_then(|t| targets.get(t));
-        let version = if f.property == TYPE {
-            // One that states a value states a concept of its own.
-            let target = target.filter(|_| !f.kind.has_value());
-            let of_target = target.and_then(|h| concept(&h.fact.value));
-            match concept(&f.value).or(of_target) {
-                Some(c) => door_6::version(frame.graph, &frame.set, &c)?,
-                None => None,
-            }
-        } else {
-            frame.property(&f.property)?.map(|p| p.1)
-        };
+        // One that states a value states a concept of its own.
+        let touched = target.filter(|_| f.property == TYPE && !f.kind.has_value());
+        let of_target = touched.and_then(|h| concept(&h.fact.value));
+        let stated = concept(&f.value).or(of_target);
+        let version = version((frame.graph, &frame.set), &f.property, stated.as_deref())?;
         let of_target = target.map(|h| h.fact.version.clone());
         match version.or(of_target.filter(|_| !f.kind.has_value())) {
             Some(v) => f.version = v,
             // It touches nothing recorded, which is told below.
             None if !f.kind.has_value() => {}
             None => {
-                let (rule, why) = match f.property == TYPE {
-                    true => ("FACT-7", "a type states a concept that is installed"),
-                    false => (
-                        "CONCEPT-6",
-                        "no recorded property of this address is installed",
-                    ),
-                };
+                let (rule, why) = not_installed(&f.property);
                 let reason = broken(rule, why).at(&f.entity, &f.valid);
                 out.push(reason.part(&f.property));
             }

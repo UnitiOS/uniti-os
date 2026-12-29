@@ -2755,6 +2755,7 @@ dependencies = [
  "evaluator",
  "kernel",
  "model-store",
+ "module-lifecycle",
  "reactions-and-clock",
  "shared",
  "write-gate-check",

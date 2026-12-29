@@ -18,11 +18,16 @@ pub use write_gate_check::{
 /// identity's acts, the birth of a kernel, and an agent that proposes under
 /// its task; **an approval recorded, what it approves is recorded after it**
 /// ([`Recorded::carried_out`]).
+///
+/// **The starting facts of an example** ([`start`](door_1::start); F-67) are
+/// recorded unchecked, in a kernel of the kind *example* that is empty, and in
+/// no other, whoever asks: for the module lifecycle (C10), which prepares it.
 pub mod door_1 {
     /// The kinds no door to the outside is made for: identity's own acts
     /// (F-26), and the founding, at a birth alone.
     pub use write_gate_check::{APPROVE, CONFIRMED, FOUND};
     pub use write_gate_check::{After, By, Call, Content, Given, One, Part, Proposes, Sent};
+    pub use write_gate_check::{NotStarted, Starting};
 
     use kernel::{Id, Kernel};
     use model_store::ModelStore;
@@ -50,6 +55,17 @@ pub mod door_1 {
         after: After,
     ) -> Vec<Answer> {
         write_gate_check::submit(kernel, graph, sets, clock, by, sent, after)
+    }
+
+    /// The starting facts of an example, all or none, each at the recorded
+    /// time it states. Gives the identifier of each, in the order given.
+    pub fn start<R: SetResolver<Kernel>>(
+        kernel: &mut Kernel,
+        graph: &ModelStore,
+        sets: &R,
+        facts: &[Starting],
+    ) -> Result<Vec<Id>, NotStarted> {
+        write_gate_check::start(kernel, graph, sets, facts)
     }
 }
 
