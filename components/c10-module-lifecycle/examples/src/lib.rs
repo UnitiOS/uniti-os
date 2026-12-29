@@ -8,16 +8,19 @@
 //! | Part | Holds |
 //! |---|---|
 //! | `made` | The kernel of one example, with its clock and the set it uses, which never leave it |
+//! | `run` | Every example of a module, by the route of its kind, and what came of it |
 //! | `names` | The identifier of each entity of an example, and a value as a fact holds it |
 //!
-//! **Not yet:** the starting facts, which enter through the write gate (F-67);
-//! running.
+//! **Not yet:** an example of the version before, run against the new one
+//! (F-70); the kinds of later stages.
 
 mod made;
 mod names;
+mod run;
 
 pub use made::{Error, Made};
 pub use names::Names;
+pub use run::{Differs, Outcome, run};
 
 #[cfg(test)]
 mod tests;
