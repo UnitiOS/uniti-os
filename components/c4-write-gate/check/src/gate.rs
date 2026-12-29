@@ -69,7 +69,7 @@ pub fn submit<R: SetResolver<Kernel>>(
 /// before the action is sent: the founder, who is the actor of the birth.
 pub fn identifier() -> Result<Id, Fault> {
     let made = Ids::open().and_then(|mut ids| ids.fresh());
-    made.map_err(|e| Fault::System(e.to_string()))
+    made.map_err(|e| Fault::System(e.to_string().into()))
 }
 
 /// The result of an action sent before, by its request key (door 2), for
@@ -412,7 +412,7 @@ fn not_told(kernel: &Kernel, e: &kernel::Error) -> Fault {
 fn not_found(e: &kernel::Error) -> Fault {
     match e {
         kernel::Error::Behind => Fault::RecordingUnknown,
-        e => Fault::System(e.to_string()),
+        e => Fault::System(e.to_string().into()),
     }
 }
 
@@ -435,8 +435,8 @@ pub(crate) fn not_added(e: door_1::AddError) -> Fault {
         AddError::WritingClosed(c) => why_closed(&c),
         // What the kernel guards was checked before, each as a rejection of
         // its own: one that reaches it is missing here.
-        AddError::Refused(e) => Fault::System(format!("the kernel refuses it: {e}")),
-        AddError::Disk(why) => Fault::System(format!("the disk refused: {why}")),
+        AddError::Refused(e) => Fault::System(format!("the kernel refuses it: {e}").into()),
+        AddError::Disk(why) => Fault::System(format!("the disk refused: {why}").into()),
     }
 }
 

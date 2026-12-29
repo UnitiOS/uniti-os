@@ -63,6 +63,16 @@ fn acted(kind: &str, recorded: &str, limit: &str, result: &str) -> String {
     )
 }
 
+/// The other number is given, which the constraint reads with this limit.
+fn other_given(limit: &str) -> String {
+    acted("accept", "2026-01-06", limit, r#"{"accepted":true}"#)
+        .replace(
+            r#""property":"limit","value":{"number":"6"}"#,
+            r#""property":"other","value":{"number":"6"}"#,
+        )
+        .replace(r#","kind":"replacement","target":"l""#, "")
+}
+
 /// What becomes of each of these examples, run as one module.
 fn all(name: &str, examples: &[(&str, String)]) -> BTreeMap<String, Outcome> {
     with(name, "", examples)
@@ -128,19 +138,14 @@ fn one_badly_written_fails_alone() {
             "by-zero",
             asked("double", "", &one_and("divide", r#"{"number":"0"}"#)),
         ),
+        ("acts-on-text", other_given(r#"{"text":"five"}"#)),
+        // Two values of one day, which no rule of the standard's was asked of.
         (
-            "acts-on-text",
-            acted(
-                "accept",
-                "2026-01-06",
-                r#"{"text":"five"}"#,
-                r#"{"accepted":true}"#,
-            )
-            .replace(
-                r#""property":"limit","value":{"number":"6"}"#,
-                r#""property":"other","value":{"number":"6"}"#,
-            )
-            .replace(r#","kind":"replacement","target":"l""#, ""),
+            "acts-on-two",
+            other_given(r#"{"number":"5"}"#).replace(
+                "]}",
+                r#",{"label":"l2","entity":"support","property":"limit","value":{"number":"7"},"valid":"2026-01-01"}]}"#,
+            ),
         ),
         (
             "starts-with-text",
@@ -159,7 +164,10 @@ fn one_badly_written_fails_alone() {
             panic!("{name}: {bad:?}");
         };
         let told = match (name, &differs[..]) {
-            ("acts-on-text", [Differs::Start { label, .. }]) => label == "l",
+            ("acts-on-text", [Differs::Values { starting, .. }]) => starting.keys().eq(["l"]),
+            ("acts-on-two", [Differs::Values { why, starting }]) => {
+                why.contains("FACT-14") && starting.is_empty()
+            }
             (_, [Differs::NotAsked { which: 0, .. }]) => true,
             _ => false,
         };
@@ -299,7 +307,12 @@ fn a_limit_of_the_system_is_no_failure_of_an_example() {
             "then":{{"op":"add","a":{{"op":"value","value":{{"number":"1"}}}},"b":{{"op":"get","from":{next},"name":"steps"}}}},
             "else":{{"op":"value","value":{{"number":"1"}}}}}}}},
         "huge":{{"form":"computed","concept":"Team","personal":false,"result":{{"type":"number","direction":"increase"}},
-          "formula":{{"op":"multiply","a":{large},"b":{large}}}}},"#,
+          "formula":{{"op":"multiply","a":{large},"b":{large}}}}},
+        "bound":{{"form":"constraint","concept":"Team","message":{{"en":"x"}},"formula":{{"op":"or",
+          "a":{{"op":"not","x":{{"op":"call","name":"exists","args":[{other}]}}}},
+          "b":{{"op":"at_most","a":{huge},"b":{{"op":"value","value":{{"number":"1"}}}}}}}}}},"#,
+        other = get("other"),
+        huge = get("huge"),
         next = get("next")
     );
     let teams = 400;
@@ -337,6 +350,14 @@ fn a_limit_of_the_system_is_no_failure_of_an_example() {
     };
     let huge = told(asked("huge", "", &number("1")));
     let why = huge.expect_err("a number too large");
+    assert!(
+        why.contains("u/team/e") && why.contains("too large"),
+        "{why}"
+    );
+    // By a constraint too; and no starting fact is blamed for it, though one
+    // is not of its card.
+    let acted = told(other_given(r#"{"text":"five"}"#));
+    let why = acted.expect_err("a number too large");
     assert!(
         why.contains("u/team/e") && why.contains("too large"),
         "{why}"

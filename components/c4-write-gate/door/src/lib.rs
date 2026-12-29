@@ -8,7 +8,8 @@
 //! and listed in `component.toml` (D-324, D-394).
 
 pub use write_gate_check::{
-    Again, Answer, Code, Fault, NotComputable, Place, Reason, Recorded, Rejection, Source, Warning,
+    Again, Answer, Cause, Code, Fault, NotComputable, Place, Reason, Recorded, Rejection, Source,
+    Warning,
 };
 
 /// **Door 1 — submit**: one or several actions, each with its request key →

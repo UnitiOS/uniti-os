@@ -128,7 +128,7 @@ pub fn start<R: SetResolver<Kernel>>(
 }
 
 fn system(why: impl Into<String>) -> NotStarted {
-    NotStarted::Fault(Fault::System(why.into()))
+    NotStarted::Fault(Fault::System(why.into().into()))
 }
 
 fn wrong(which: usize, rule: &'static str, why: &str) -> NotStarted {

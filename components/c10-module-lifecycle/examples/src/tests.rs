@@ -7,7 +7,7 @@ use kernel::{Kernel, Value as Held, door_13};
 use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::door_42::{Example, ExampleAction, NotRun, Value, examples};
 use model_store::{ModelStore, door_44, start};
-use write_gate::{Code, Fault};
+use write_gate::{Cause, Code, Fault};
 
 use crate::run::{faulted, one};
 use crate::{Differs, Error, Made, Names, Outcome};
@@ -194,11 +194,11 @@ fn a_kind_given_as_written_is_not_run() {
     let _ = std::fs::remove_dir_all(&at);
 }
 
-/// A starting fact that is not of its card explains a fault met in computing,
-/// and no other: that writing is closed, or that it is not known whether it
-/// was recorded, is told as it is.
+/// Only a fault in the values is the example's own, with each starting fact
+/// that is not of its card; a limit, or a fault of the kernel, is told as it
+/// is, though such a fact be there (F-67).
 #[test]
-fn only_a_fault_in_computing_is_laid_to_a_starting_fact() {
+fn only_a_fault_in_the_values_is_of_the_example() {
     let at = folder("faults");
     let (graph, set) = team(&at);
     let mut e = example(&graph, &set);
@@ -212,9 +212,22 @@ fn only_a_fault_in_computing_is_laid_to_a_starting_fact() {
     e.facts.push(share);
     let names = Names::of(&e).expect("its names");
     let told = |e: &Example, fault| faulted((&graph, &set), e, &names, fault);
-    let system = || Fault::System("add takes a number".into());
-    assert!(matches!(told(&e, system()), Ok(Differs::Start { label, .. }) if label == "s"));
-    for fault in [Fault::WritingClosed, Fault::RecordingUnknown] {
+    let in_the_values = || {
+        Fault::System(Cause {
+            why: "add takes a number".into(),
+            in_the_values: true,
+        })
+    };
+    let of = |e: &Example| match told(e, in_the_values()) {
+        Ok(Differs::Values { why, starting }) => {
+            assert_eq!(why, "add takes a number");
+            starting.into_keys().collect::<Vec<_>>()
+        }
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(of(&e), ["s"]);
+    let system = Fault::System("a number too large to compute with".into());
+    for fault in [system, Fault::WritingClosed, Fault::RecordingUnknown] {
         let told = told(&e, fault.clone());
         assert!(
             matches!(&told, Err(Error::Gate(f)) if *f == fault),
@@ -222,9 +235,6 @@ fn only_a_fault_in_computing_is_laid_to_a_starting_fact() {
         );
     }
     e.facts.pop();
-    assert!(matches!(
-        told(&e, system()),
-        Err(Error::Gate(Fault::System(_)))
-    ));
+    assert!(of(&e).is_empty());
     let _ = std::fs::remove_dir_all(&at);
 }
