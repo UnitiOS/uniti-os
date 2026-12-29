@@ -1,0 +1,989 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Samples of the base modules' pages</title>
+<link rel="icon" href="data:,">
+<style>
+/* The style of the shell as it is, copied from components/c14-web-shell/src/shell.css. */
+:root {
+  --page: #f3f6f4;
+  --sheet: #fff;
+  --ink: #14241d;
+  --soft: #4a5b53;
+  --line: #cfd9d3;
+  --edge: #74867c;
+  --hover: #e9efeb;
+  --accent: #1e6b4f;
+  --on-accent: #fff;
+  --here: #dcebe3;
+  --stop: #a8201a;
+  --stop-wash: #fbe9e7;
+  --focus: #2c3e94;
+  color-scheme: light dark;
+  font: 100%/1.5 system-ui, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0f1713;
+    --sheet: #17211c;
+    --ink: #e5ede8;
+    --soft: #a9b8b0;
+    --line: #2f3d36;
+    --edge: #7d9086;
+    --hover: #1f2b25;
+    --accent: #74cfa8;
+    --on-accent: #0f1713;
+    --here: #20392f;
+    --stop: #ff9d94;
+    --stop-wash: #40211e;
+    --focus: #a9b8ff;
+  }
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+}
+h1,
+h2,
+p,
+dl,
+dd,
+ul {
+  margin: 0;
+  padding: 0;
+}
+h1 {
+  font-size: 1.75rem;
+  line-height: 1.25;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+h2 {
+  font-size: 1.05rem;
+}
+ul {
+  list-style: none;
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+main:focus,
+.told:focus {
+  outline: none;
+}
+.hide {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.skip {
+  position: absolute;
+  left: -99rem;
+  z-index: 2;
+}
+.skip:focus {
+  left: 1rem;
+  top: 0.5rem;
+  background: var(--sheet);
+  padding: 0.5rem 1rem;
+}
+
+/* The frame */
+.frame {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  min-height: 100vh;
+}
+.navigation {
+  border-right: 1px solid var(--line);
+  padding: 1.25rem 0.75rem;
+}
+.navigation summary {
+  display: none;
+}
+.navigation h2 {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--soft);
+  padding: 0 0.75rem;
+  margin: 1.25rem 0 0.25rem;
+}
+.navigation summary + h2 {
+  margin-top: 0;
+}
+.navigation a {
+  display: block;
+  padding: 0.35rem 0.75rem;
+  border-radius: 4px;
+  color: inherit;
+  text-decoration: none;
+}
+.reader {
+  margin-top: 1.5rem;
+  padding: 1rem 0.75rem 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+.reader p {
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+.reader a {
+  display: inline;
+  padding: 0;
+  color: var(--ink);
+}
+.navigation a:hover {
+  background: var(--hover);
+}
+.navigation a[aria-current] {
+  background: var(--here);
+  font-weight: 600;
+  box-shadow: inset 3px 0 var(--accent);
+}
+main {
+  padding: 1.5rem 2rem 4rem;
+  display: grid;
+  gap: 1.25rem;
+  align-content: start;
+  grid-template-columns: minmax(0, 64rem);
+}
+.as,
+.other,
+.id,
+.none,
+.need,
+.nothing,
+.waiting {
+  color: var(--soft);
+}
+.as {
+  font-size: 0.9375rem;
+}
+.id {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.9em;
+}
+.said a {
+  color: inherit;
+}
+.said:empty {
+  display: none;
+}
+.said {
+  background: var(--here);
+  border-left: 4px solid var(--accent);
+  padding: 0.6rem 1rem;
+  font-weight: 600;
+}
+.waiting,
+.not-shown {
+  padding: 3rem 2rem;
+}
+.not-shown .button {
+  justify-self: start;
+}
+
+/* What can be done */
+.actions,
+.send,
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+.pages {
+  gap: 1.5rem;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.5rem;
+  padding: 0.35rem 1rem;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--sheet);
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.button:hover {
+  background: var(--hover);
+}
+.button.main {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.button.main:hover {
+  filter: brightness(0.92);
+}
+.button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.about {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  font-weight: 600;
+  cursor: pointer;
+}
+.actions li {
+  display: flex;
+}
+
+/* A list */
+.scroll {
+  overflow-x: auto;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+th,
+td {
+  text-align: left;
+  vertical-align: baseline;
+  padding: 0.6rem 1rem;
+}
+th {
+  font-weight: 500;
+  color: var(--soft);
+  border-bottom: 1px solid var(--edge);
+  white-space: nowrap;
+}
+tbody tr + tr td {
+  border-top: 1px solid var(--line);
+}
+tbody tr:hover {
+  background: var(--hover);
+}
+td:first-child a {
+  font-weight: 600;
+}
+.values {
+  display: grid;
+  gap: 0.2rem;
+}
+.text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* Its search */
+search {
+  display: grid;
+  gap: 0.5rem;
+}
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: end;
+}
+.search label {
+  flex: 0 1 24rem;
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 600;
+}
+.search input {
+  font-weight: 400;
+}
+.search > a {
+  line-height: 2.5rem;
+}
+
+/* One entity */
+h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 500;
+}
+dd .actions {
+  margin-top: 0.4rem;
+}
+section {
+  display: grid;
+  gap: 0.5rem;
+}
+dl {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+dl > div {
+  display: grid;
+  grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr);
+  gap: 0.25rem 1rem;
+  padding: 0.6rem 1rem;
+}
+dl > div + div {
+  border-top: 1px solid var(--line);
+}
+dt {
+  color: var(--soft);
+}
+
+/* A label that opens its card, and a locked signal that opens its reason */
+.term,
+.signal {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-height: 1.5rem;
+}
+.term {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline dotted var(--edge);
+  text-underline-offset: 0.25em;
+}
+.term:hover,
+.signal:hover {
+  text-decoration: underline;
+}
+.signal {
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  padding: 0 0.5rem;
+  background: repeating-linear-gradient(135deg, var(--hover) 0 4px, var(--sheet) 4px 8px);
+}
+.note {
+  max-width: min(24rem, calc(100vw - 2rem));
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  padding: 0.75rem 1rem;
+  font-weight: 400;
+  white-space: normal;
+  box-shadow: 0 8px 24px rgb(10 25 18 / 0.22);
+}
+.note strong {
+  display: block;
+}
+@supports (position-area: bottom) {
+  .note {
+    inset: auto;
+    margin: 0.35rem 0;
+    position-area: bottom span-right;
+    position-try-fallbacks: flip-block, flip-inline;
+  }
+}
+
+/* A form */
+form,
+.whole {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: minmax(0, 40rem);
+}
+fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.whole > fieldset {
+  display: grid;
+  gap: 1.1rem;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.75rem 1.25rem 1.25rem;
+}
+legend {
+  font-weight: 600;
+  padding: 0 0.35rem;
+  margin-left: -0.35rem;
+}
+.whom {
+  font-size: 1.125rem;
+}
+.asked {
+  display: grid;
+  gap: 0.25rem;
+}
+.asked label,
+.asked .label {
+  font-weight: 600;
+}
+.asked p,
+.need {
+  font-size: 0.9375rem;
+  font-weight: 400;
+}
+.asked p:not(.label) {
+  color: var(--soft);
+}
+.asked .fault {
+  color: var(--stop);
+  font-weight: 600;
+}
+/* Another to choose, found by its words */
+.choose {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+.find {
+  display: grid;
+  gap: 0.25rem;
+  border-left: 3px solid var(--line);
+  padding: 0 0 0.25rem 0.75rem;
+}
+.find [role="status"]:empty {
+  display: none;
+}
+.one {
+  display: flex;
+  gap: 0.5rem;
+}
+input,
+select,
+textarea {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.7rem;
+  background: var(--sheet);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+}
+[aria-invalid] {
+  border: 2px solid var(--stop);
+}
+.whole:disabled {
+  opacity: 0.7;
+}
+.told:empty {
+  display: none;
+}
+.refused {
+  background: var(--stop-wash);
+  border-left: 4px solid var(--stop);
+  padding: 0.75rem 1rem;
+}
+.refused a {
+  color: inherit;
+  font-weight: 600;
+}
+
+/* Where the menu has no button, it is never closed. */
+.navigation details:not([open]) > summary {
+  display: list-item;
+}
+
+/* A phone */
+@media (max-width: 48rem) {
+  .frame {
+    display: block;
+    min-height: 0;
+  }
+  .navigation {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 0.5rem 1rem;
+  }
+  .navigation summary {
+    display: list-item;
+    padding: 0.5rem 0;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .navigation a {
+    padding-block: 0.6rem;
+  }
+  main {
+    padding: 1.25rem 1rem 3rem;
+  }
+  dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+@media (forced-colors: active) {
+  .navigation a[aria-current] {
+    border: 1px solid;
+  }
+}
+
+/* Of this example, not of Uniti: the strip, and the marks of what is missing. */
+:root{--prop:#4a3c9a;--prop-wash:#eceafb;--demo:#23303a}
+@media(prefers-color-scheme:dark){:root{--prop:#c0b6ff;--prop-wash:#2a2547;--demo:#070b09}}
+.demo{background:var(--demo);color:#e8eef0;padding:.7rem 1.25rem;display:flex;flex-wrap:wrap;gap:.6rem 1.25rem;align-items:end;font-size:.875rem;border-bottom:1px solid var(--edge)}
+.demo strong{align-self:center;max-width:9rem;line-height:1.3}
+.demo label{display:grid;gap:.15rem}
+.demo select,.demo button{background:#fff;color:#14241d;border:1px solid #74867c;border-radius:4px;padding:.3rem .5rem;min-height:2.25rem;width:auto;max-width:100%}
+.demo button{cursor:pointer}
+.demo :focus-visible{outline-color:#fff}
+.mark{display:inline-block;font:600 .75rem/1.35 system-ui,"Segoe UI",sans-serif;border:1px dashed var(--prop);color:var(--prop);background:var(--prop-wash);border-radius:3px;padding:0 .3rem;margin-left:.35rem;vertical-align:.1em;white-space:nowrap}
+.actions .mark{align-self:center}
+.extra{outline:2px dashed var(--prop);outline-offset:-2px;background:var(--prop-wash)}
+.missing{border:2px dashed var(--prop);border-radius:6px;padding:.75rem 1rem;display:grid;gap:.4rem;font-size:.9375rem}
+.missing li{display:grid;grid-template-columns:2.6rem minmax(0,1fr);gap:.25rem}
+.missing .mark{margin:0;justify-self:start;align-self:start}
+/* What the shell has no style for yet: actions in a row, fields beside a form,
+   help of a page. Made of its own colours and measures. */
+td .actions{gap:.4rem;flex-wrap:nowrap}
+td .actions li{align-items:center}
+/* A name is broken between its words, never inside one, as the shell does now. */
+td .text{overflow-wrap:break-word}
+/* Words hidden from the eye stay inside the table that scrolls. */
+.scroll{position:relative}
+td .button{min-height:2rem;padding:.15rem .7rem;white-space:nowrap}
+.with-side{display:grid;grid-template-columns:minmax(0,40rem) minmax(0,1fr);gap:1.25rem;align-items:start}
+.with-side dl>div{grid-template-columns:minmax(0,1fr);gap:0}
+@media(max-width:48rem){.with-side{grid-template-columns:minmax(0,1fr)}.with-side aside{order:-1}.demo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:.6rem 1rem;gap:.5rem 1rem}.demo strong{max-width:none;grid-column:1/-1}.demo select{width:100%}.demo button{justify-self:start}}
+</style>
+</head>
+<body>
+<div class="demo" role="region" aria-label="Controls of this example">
+  <strong>Controls of this example, not part of Uniti</strong>
+  <label>Read as<select id="reader"><option value="sari">Sari, an administrator</option><option value="rina">Rina, a member</option></select></label>
+  <label>Show<select id="show"><option value="0">The pages</option><option value="1">What each part still needs</option><option value="2">Also what cannot be said yet</option></select></label>
+  <label>Lists of people<select id="lists"><option value="two">Two: people, and members</option><option value="one">One list</option></select></label>
+  <label>What is closed to the reader<select id="closed"><option value="out">Is left out</option><option value="said">Is said to be closed</option></select></label>
+  <button type="button" id="again">Begin again</button>
+</div>
+<div class="frame"><nav class="navigation" id="nav" aria-label="Main"></nav><main id="main" tabindex="-1"></main></div>
+<script>
+"use strict";
+/* What a page still needs. The numbers are those of README.md beside this file.
+   a: a view can say it, this build does not draw it yet.
+   b: it needs a card more in the base modules.
+   c: no form of a view can say it. */
+const NEEDS = {
+  a2: "An action on each row of a list.",
+  a3: "A part shown only when something holds: here, only to administrators, or only where it fits.",
+  a4: "A value reached through another: the agent of the task of this proposal.",
+  a5: "Fields to read beside a form.",
+  a6: "A computed value as a column: whether one is a member, is an administrator, can log in.",
+  a7: "A line of help under the title of a page.",
+  a8: "The menu chosen for each role, in an order of its own.",
+  a9: "A link from one view to another.",
+  b1: "A named list, “members, with their roles, by name”.",
+  b2: "A named list, “tasks that have not ended”.",
+  b3: "A named list, “proposals that wait”.",
+  b4: "A kind of action that changes the organisation's name. There is none.",
+  b5: "A kind of action that stops an agent before its time ends. There is none.",
+  b6: "A kind of action that says no to a proposal. There is none: it waits for ever.",
+  b7: "A way to take an e-mail away. It can be changed, not removed.",
+  c1: "A button above a list that acts on none of its rows, as “Record a person”.",
+  c2: "The order of a list of a concept. Drawn here by name; today, by identifier.",
+  c3: "“What refers to it” in a page of one thing: named, with no way to write which, nor its columns.",
+  c4: "A button beside one field, and which setting it changes.",
+  c5: "The second thing an action is about. The organisation is asked for, though there is only one.",
+  c6: "A menu entry that opens one thing. Today it opens a list of one row.",
+  c7: "That this page takes the place of the system's own page of the same thing.",
+  c8: "What a proposal proposes.",
+  c9: "Since when a value holds, and when a thing was recorded.",
+  c10: "The day from which an act holds. Without it no role can be planned ahead from a form.",
+  c11: "A code by its name, chosen from a list: “en” for English, “+07:00” for western Indonesia.",
+};
+/* The words of the cards of the base modules. */
+const CARD = {
+  Name: ["Name", "A person's name."],
+  "E-mail": ["E-mail", "A person's e-mail address."],
+  "Own language": ["Own language", "The person's own choice of language, as a language code (BCP 47); read by the system only to choose the language of what they are shown."],
+  Member: ["Is a member", "The members; a module may add more."],
+  Administrator: ["Is an administrator", "The administrators; a module may add more."],
+  "Can log in": ["Can log in", "Holds a passkey not revoked, or an invitation not yet used."],
+  "Allow a client": ["May allow a client", "Every member, for themselves."],
+  "Invite people": ["May invite", "Administrators; a module may add more."],
+  "Correct any value": ["May repair", "May correct or retract any value, of any module: the organisation's administrators."],
+  "Install modules": ["May install", "Administrators; a module may add more."],
+  "Draft modules": ["May draft the organisation's modules", "Administrators; a module may add more."],
+  "Freeze modules": ["May freeze the organisation's modules", "Administrators; a module may add more."],
+  "Add facts directly": ["May add facts directly", "Those granted it — no one at birth."],
+  Language: ["Language", "The organisation's language, as a language code (BCP 47)."],
+  "Time zone": ["Time zone", "The organisation's default time zone, an offset such as +07:00. Corrected only while no fact has a date as its valid time."],
+  Application: ["Installed application", "The application in force, owner/module@version. Changed only by installing."],
+  "Its fingerprint": ["Installed set", "The fingerprint of the module set installed with it."],
+  "Own application": ["Is a person's own application", "Marked so by an administrator; otherwise an agent platform."],
+  Identifier: ["Identifier", "The client's identifier: the address of its document, or the one an administrator gave it."],
+  "Allowed until": ["Lives until", "When the task ends: at most 30 days after it starts, 8 hours by default."],
+  For: ["For", "On whose behalf: the agent's rights are that person's."],
+  Workflow: ["Workflow", "The address of the agent workflow, if any; none in a chat with no workflow."],
+  Status: ["Status", "Waiting; done, once its action is recorded; or failed to record, approved with no action."],
+  "Waits for": ["Approver", "The person who must approve."],
+  "Kind of client": ["Kind of client", "Set by an administrator. With none, the client is an agent platform."],
+  Invited: ["Invited", "The person the invitation is for."],
+  "Record a person": ["Record a person", "Records a person, before they are invited."],
+  "Change details": ["Change a person's details", "Changes a person's name, e-mail, or own language."],
+  "Make a member": ["Make a person a member", "The person becomes a member of this organisation."],
+  "Invite to log in": ["Invite a person", "Makes an invitation for a member, used once."],
+  "Appoint as administrator": ["Appoint an administrator", "A member becomes an administrator."],
+  "Remove as administrator": ["Remove an administrator", "The person stops being an administrator."],
+  "End membership": ["End a person's membership", "The person stops being a member."],
+  "Change the language": ["Change a setting", "A setting changes from now on."],
+  "Correct the time zone": ["Correct the time zone", "Corrects the organisation's time zone, while no fact has a date as its valid time."],
+  "Mark its kind": ["Mark a client's kind", "An administrator marks a client as a person's own application, or an agent platform."],
+  Approve: ["Approve", "The approver approves one proposal on the confirmation page; the write gate then records the proposed action, checked again."],
+};
+
+const NOW = "2026-12-29T09:00:00+07:00";
+const birth = () => ({
+  people: {
+    sari: { name: "Sari Wulandari", email: "sari@nusantara.example", language: "", member: "2026-12-14", admin: "2026-12-14" },
+    budi: { name: "Budi Santoso", email: "budi@nusantara.example", language: "en", member: "2026-12-15" },
+    rina: { name: "Rina Hartono", email: "rina@nusantara.example", language: "", member: "2026-12-15" },
+    joko: { name: "Joko Prasetyo", email: "joko@customer.example", language: "" },
+  },
+  passkeys: [{ id: "8c1f2e0a", of: "sari" }, { id: "41d7b3c9", of: "sari" }, { id: "e05a9912", of: "rina" }],
+  invitations: [{ id: "2b90c4de", of: "sari", used: "8c1f2e0a" }, { id: "77af10b2", of: "rina", used: "e05a9912" }, { id: "c3e8d516", of: "budi" }],
+  organisation: { name: "PT Nusantara Sejahtera", language: "en", zone: "+07:00" },
+  clients: { shell: { name: "Uniti", own: true, id: "uniti-shell" }, claude: { name: "Claude", own: false, id: "https://claude.example/client.json" }, till: { name: "Shop till", own: false, id: "https://till.example/client.json" } },
+  tasks: { t1: { until: "2026-12-29T17:00:00+07:00", for: "sari" }, t2: { until: "2027-01-12T09:00:00+07:00", for: "rina" } },
+  proposals: {
+    p1: { task: "t1", by: "sari", status: "waiting", what: "Change a person's details", on: "Budi Santoso: own language, id", at: "2026-12-29T08:41:00+07:00" },
+    p2: { task: "t1", by: "sari", status: "waiting", what: "Appoint an administrator", on: "Budi Santoso", at: "2026-12-29T08:52:00+07:00" },
+    p3: { task: "t2", by: "rina", status: "waiting", what: "Change a person's details", on: "Rina Hartono: e-mail", at: "2026-12-28T16:20:00+07:00" },
+  },
+});
+let D = birth();
+const S = { reader: "sari", show: 0, lists: "two", closed: "out", said: "", confirm: null, found: "" };
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+/* ---- Who may see and do, as the base modules say ---- */
+const admin = () => Boolean(D.people[S.reader].admin);
+const loginOf = (p) => D.passkeys.some((k) => k.of === p) || D.invitations.some((i) => i.of === p && !i.used);
+const there = (p) => admin() || p === S.reader || Boolean(D.people[p].member);
+const people = () => Object.keys(D.people).filter(there).sort((a, b) => D.people[a].name.localeCompare(D.people[b].name));
+
+/* ---- What stands in a place of a page (F-35) ---- */
+const text = (t) => (t ? { text: t } : { empty: true });
+const yes = (b) => ({ yes_no: Boolean(b) });
+const at = (t) => ({ at: t });
+const person = (p) => ({ to: `person/${p}`, text: D.people[p].name });
+const CLOSED = { closed: true };
+/* A column, a field, or a button that only administrators have: left out for
+   the others, or said to be closed, as the strip chooses. */
+const guarded = (open, parts) => (open ? parts : S.closed === "said" ? parts.map((p) => ({ ...p, cell: CLOSED, shut: true })) : []);
+const field = (label, cell, more = {}) => ({ label, cell, ...more });
+const act = (label, form, more = {}) => ({ label, to: `form/${form}`, ...more });
+const extra = (part) => (S.show === 2 ? [{ ...part, extra: true }] : []);
+
+/* ---- The acts on a person, in the order of what comes first ---- */
+function acts(p) {
+  const of = D.people[p], out = [], keys = D.passkeys.some((k) => k.of === p);
+  if (admin() && !of.member) out.push(act("Make a member", `add_member/${p}`, { needs: ["a3"] }));
+  if (admin() && of.member && !keys) out.push(act("Invite to log in", `invite/${p}`, { needs: ["a3"] }));
+  if (admin() || p === S.reader) out.push(act("Change details", `change_person/${p}`, { needs: ["a3"] }));
+  if (admin() && of.member) out.push(of.admin ? act("Remove as administrator", `remove_administrator/${p}`, { needs: ["a3"] }) : act("Appoint as administrator", `appoint_administrator/${p}`, { needs: ["a3"] }));
+  if (admin() && of.member && !of.admin) out.push(act("End membership", `end_membership/${p}`, { needs: ["a3"] }));
+  return out;
+}
+const role = (p) => acts(p).filter((a) => /administrator|membership/.test(a.label));
+
+/* ---- The pages ---- */
+const PAGES = {
+  people() {
+    const one = S.lists === "one", all = people().filter((p) => D.people[p].name.toLowerCase().includes(S.found.toLowerCase()));
+    const cols = (p) => [
+      field("Name", person(p)),
+      ...(one ? [] : guarded(admin(), [field("E-mail", text(D.people[p].email), { needs: ["a3"] })])),
+      ...guarded(admin(), [field("Member", yes(D.people[p].member), { needs: ["a3", "a6"] })]),
+      ...(one ? [field("Administrator", yes(D.people[p].admin), { needs: ["a6"] }), ...guarded(admin(), [field("Can log in", yes(loginOf(p)), { needs: ["a3", "a6"] })])] : []),
+    ];
+    return { title: "People", needs: ["c2"], pattern: "list", search: true,
+      actions: admin() ? [act("Record a person", "record_person", { needs: ["c1", "a3"] })] : [],
+      rows: all.map((p) => ({ name: D.people[p].name, cells: cols(p), actions: one ? [...acts(p).filter((a) => a.label === "Make a member"), ...role(p)] : null })) };
+  },
+  members() {
+    const all = people().filter((p) => D.people[p].member);
+    return { title: "Members and roles", needs: ["b1"], pattern: "list",
+      actions: admin() ? [act("Make a member", "add_member", { needs: ["c1", "a3"] })] : [],
+      rows: all.map((p) => ({ name: D.people[p].name, actions: role(p), cells: [
+        field("Name", person(p)),
+        field("Administrator", yes(D.people[p].admin)),
+        ...guarded(admin(), [field("Can log in", yes(loginOf(p)), { needs: ["a3"] })]),
+        ...extra(field("Member since", at(D.people[p].member), { needs: ["c9"] })),
+      ] })) };
+  },
+  person(p) {
+    if (!D.people[p] || !there(p)) return null;
+    const of = D.people[p], own = admin() || p === S.reader, a = of.admin, w = own ? {} : { needs: ["a3"] };
+    const keys = D.passkeys.filter((k) => k.of === p), sent = D.invitations.filter((i) => i.of === p), tasks = Object.entries(D.tasks).filter(([, t]) => t.for === p);
+    const wide = (items) => guarded(own, items.map((i) => ({ ...i, ...w })));
+    return { title: of.name, needs: ["c7"], pattern: "detail", actions: acts(p),
+      head: [field("Name", text(of.name)), ...wide([field("E-mail", text(of.email), { needs: ["b7"] }), field("Own language", text(of.language), { needs: ["c11"] })])],
+      sections: [
+        ["In the organisation", [...wide([field("Member", yes(of.member)), field("Administrator", yes(a)), field("Can log in", yes(loginOf(p)))]),
+          ...(own && of.member ? extra(field("Member since", at(of.member), { needs: ["c9"] })) : [])]],
+        ["What they may do", wide([field("Allow a client", yes(of.member)), field("Invite people", yes(a)), field("Correct any value", yes(a)), field("Install modules", yes(a)), field("Draft modules", yes(a)), field("Freeze modules", yes(a)), field("Add facts directly", yes(false))])],
+      ],
+      related: own ? [
+        ["Passkeys", keys.map((k) => ({ name: k.id, cells: [field("Passkey", { to: "own/passkey", id: k.id }), field("Revoked", yes(false))] }))],
+        ["Invitations", sent.map((i) => ({ name: i.id, cells: [field("Invitation", { to: "own/invitation", id: i.id }), field("Used by", i.used ? { to: "own/passkey", id: i.used, concept: "Passkey" } : { empty: true })] }))],
+        ["Agents allowed", tasks.map(([t, of]) => ({ name: t, cells: [field("Allowed until", { ...at(of.until), to: `task/${t}` }), field("Agent", { to: "own/agent", text: "Claude" })] }))],
+      ].filter(([, rows]) => rows.length) : [] };
+  },
+  organisations: () => ({ title: "This organisation", needs: ["c6"], pattern: "list", actions: [],
+    rows: [{ name: D.organisation.name, cells: [field("Name", { to: "organisation", text: D.organisation.name }), field("Language", text(D.organisation.language)), field("Time zone", text(D.organisation.zone))] }] }),
+  organisation() {
+    const o = D.organisation, by = Object.keys(D.people).filter((p) => D.people[p].admin);
+    return { title: o.name, needs: ["c7"], pattern: "detail",
+      actions: [...(admin() ? [act("Correct the time zone", "correct_time_zone", { needs: ["a3"] })] : []), ...(admin() ? extra({ label: "Change the name", needs: ["b4"] }) : []), { label: "Members and roles", to: S.lists === "one" ? "people" : "members", link: true, needs: ["a9"] }],
+      head: [field("Name", text(o.name))],
+      sections: [
+        ["Language and time", [field("Language", text(o.language), { needs: ["c11"], actions: admin() ? [act("Change the language", "change_language", { needs: ["c4"] })] : [] }), field("Time zone", text(o.zone), { needs: ["c11"] })]],
+        ["Who runs it", [field("Administrators", { many: by.map(person) })]],
+        ["What is installed", [field("Application", text("uniti-base/birth@v1")), field("Its fingerprint", text("sha256:4e1b9c07…"))]],
+      ], related: [] };
+  },
+  clients() {
+    return { title: "Clients", pattern: "list", actions: [], search: true, help: "An application or an agent platform through which people or agents reach the organisation. Each person allows one for themselves, from the client itself; nothing is allowed from here.",
+      rows: Object.entries(D.clients).filter(([, c]) => c.name.toLowerCase().includes(S.found.toLowerCase())).map(([k, c]) => ({ name: c.name, cells: [field("Name", { to: `client/${k}`, text: c.name }), field("Own application", yes(c.own), { needs: ["a6"] }), field("Identifier", text(c.id))] })), needs: ["c2"] };
+  },
+  client(k) {
+    const c = D.clients[k];
+    return c && { title: c.name, needs: ["c7"], pattern: "detail", actions: admin() ? [act("Mark its kind", `mark_client_kind/${k}`, { needs: ["a3"] })] : [],
+      head: [field("Name", text(c.name)), field("Own application", yes(c.own)), field("Identifier", text(c.id))], sections: [],
+      related: k === "claude" ? [["Its agent", [{ name: "Claude", cells: [field("Name", { to: "own/agent", text: "Claude" })] }]]] : [] };
+  },
+  tasks() {
+    const all = Object.entries(D.tasks).filter(([, t]) => admin() || t.for === S.reader);
+    return { title: "Allowed agents", needs: ["b2"], pattern: "list", actions: [], help: "Who lets an agent work for them, and until when. An agent may do no more than its person may, and a person approves what it proposes.",
+      rows: all.map(([t, of]) => ({ name: `Claude, for ${D.people[of.for].name}`, actions: S.show === 2 ? extra({ label: "Stop now", needs: ["b5"] }) : null, cells: [field("Allowed until", { ...at(of.until), to: `task/${t}` }), field("Agent", { to: "own/agent", text: "Claude" }), field("For", person(of.for))] })) };
+  },
+  task(t) {
+    const of = D.tasks[t];
+    if (!of || !(admin() || of.for === S.reader)) return null;
+    const made = Object.entries(D.proposals).filter(([, p]) => p.task === t);
+    return { title: `Task ${t === "t1" ? "5b1c77e2" : "90d2a6f4"}`, needs: ["c7"], pattern: "detail", actions: extra({ label: "Stop now", needs: ["b5"] }),
+      head: [field("Allowed until", at(of.until)), field("Agent", { to: "own/agent", text: "Claude" }), field("For", person(of.for)), field("Workflow", text(""))], sections: [],
+      related: made.length ? [["Proposals made in it", made.map(([k, p]) => ({ name: k, cells: [field("Status", { text: p.status, to: `proposal/${k}` }), field("Waits for", person(p.by))] }))]] : [] };
+  },
+  proposals() {
+    const all = Object.entries(D.proposals).filter(([, p]) => p.status === "waiting" && (admin() || p.by === S.reader));
+    return { title: "Proposals waiting", needs: ["b3"], pattern: "list", actions: [],
+      rows: all.map(([k, p]) => ({ name: `the proposal for ${D.people[p.by].name}`, actions: [...(p.by === S.reader ? [act("Approve", `approve/${k}`, { needs: ["a3"] })] : []), ...(p.by === S.reader ? extra({ label: "Say no", needs: ["b6"] }) : [])], cells: [
+        field("Status", { text: p.status, to: `proposal/${k}` }),
+        ...extra(field("What it proposes", text(`${p.what}: ${p.on}`), { needs: ["c8"] })),
+        field("Proposed by", { to: "own/agent", text: "Claude" }, { needs: ["a4"] }),
+        field("Waits for", person(p.by)),
+        ...extra(field("Proposed", at(p.at), { needs: ["c9"] })),
+      ] })) };
+  },
+  proposal(k) {
+    const p = D.proposals[k];
+    if (!p || !(admin() || p.by === S.reader)) return null;
+    const mine = p.status === "waiting" && p.by === S.reader;
+    return { title: `Proposal ${{ p1: "a7c20e18", p2: "d4419bf3", p3: "1f86e5a0" }[k]}`, needs: ["c7"], pattern: "detail", actions: [...(mine ? [act("Approve", `approve/${k}`, { needs: ["a3"] }), ...extra({ label: "Say no", needs: ["b6"] })] : [])],
+      head: [field("Status", text(p.status)), ...extra(field("What it proposes", text(`${p.what}: ${p.on}`), { needs: ["c8"] })), field("Waits for", person(p.by))],
+      sections: [["Where it comes from", [field("Proposed by", { to: "own/agent", text: "Claude" }, { needs: ["a4"] }), field("Allowed until", { ...at(D.tasks[p.task].until), to: `task/${p.task}` }, { needs: ["a4"] }), ...extra(field("Proposed", at(p.at), { needs: ["c9"] }))]]], related: [] };
+  },
+  own: (what) => ({ title: { passkey: "Passkey", invitation: "Invitation", agent: "Agent" }[what] ?? "Page", pattern: "note", note: "The system's own page of this thing, as it is today. It is not one of these samples." }),
+};
+
+/* ---- The forms: one kind of action each ---- */
+const whom = (label, words) => ({ whom: [label, words] });
+const ask = (k, label, more = {}) => ({ k, label, type: "text", ...more });
+const choice = (all) => all.map((p) => [p, D.people[p].name]);
+const ORG = () => ask("organisation", "This organisation", { type: "pick", of: [["o", D.organisation.name]], first: "o", required: true, needs: ["c5"], def: "The organisation that owns this kernel: one entity per main kernel, recorded at founding." });
+const FROM = () => extra(ask("from", "From when", { type: "date", first: NOW.slice(0, 10), needs: ["c10"], def: "The day from which this holds." }));
+const roleForm = (title, group, change, check) => (p) => ({ title, form: true,
+  above: p ? [whom("Person", D.people[p].name)] : [],
+  groups: [[group, [...(p ? [] : [ask("person", "Person", { type: "pick", of: choice(people().filter((x) => !D.people[x].member)), required: true, def: "A human being." })]), ORG(), ...FROM()]]],
+  send(v) { const who = p ?? v.person, no = check?.(who); if (no) return no; change(D.people[who]); return { to: `person/${who}` }; } });
+const FORMS = {
+  record_person: () => ({ title: "Record a person", form: true, above: [], groups: [["Person", [ask("name", "Name", { required: true, def: CARD.Name[1] }), ask("email", "E-mail", { def: CARD["E-mail"][1] })]]],
+    send(v) { const id = "n" + Date.now(); D.people[id] = { name: v.name, email: v.email, language: "" }; return { to: `person/${id}` }; } }),
+  change_person: (p) => ({ title: "Change a person's details", form: true, above: [whom("Person", D.people[p].name)],
+    groups: [["What changes", [ask("name", "Name", { help: "Fill in only what changes. What is left empty stays as it is.", needs: ["a7"] }), ask("email", "E-mail", { def: CARD["E-mail"][1] }), ask("language", "Own language", { def: "A language code: “en” is English.", needs: ["c11"] })]]],
+    side: [field("Name", text(D.people[p].name)), field("E-mail", text(D.people[p].email)), field("Own language", text(D.people[p].language))],
+    send(v) { if (!v.name && !v.email && !v.language) return "Nothing is filled in, so nothing changes."; for (const k of ["name", "email", "language"]) if (v[k]) D.people[p][k] = v[k]; return { to: `person/${p}` }; } }),
+  add_member: roleForm("Make a person a member", "Membership", (p) => { p.member = "2026-12-29"; }, (p) => D.people[p].member && "This person already has this role, or it is planned for them."),
+  end_membership: roleForm("End a person's membership", "Membership", (p) => { delete p.member; }, (p) => D.people[p].admin && "An administrator must be a member."),
+  appoint_administrator: roleForm("Appoint an administrator", "Administrators", (p) => { p.admin = "2026-12-29"; }),
+  remove_administrator: roleForm("Remove an administrator", "Administrators", (p) => { delete p.admin; },
+    (p) => !Object.keys(D.people).some((x) => x !== p && D.people[x].admin && D.passkeys.some((k) => k.of === x)) && "There must always be at least one administrator who has a passkey."),
+  change_language: () => ({ title: "Change the language", form: true, above: [whom("This organisation", D.organisation.name)], reason: true,
+    groups: [["Setting", [ask("value", "Language", { required: true, def: "A language code: “en” is English, the only one the system has texts for.", needs: ["c11"] })]]],
+    send(v) { return v.value === "en" ? { to: "organisation" } : { at: "value", words: "The system has no texts in this language yet." }; } }),
+  correct_time_zone: () => ({ title: "Correct the time zone", form: true, above: [whom("This organisation", D.organisation.name)], reason: true,
+    groups: [["Time zone", [ask("value", "Time zone", { required: true, def: CARD["Time zone"][1], needs: ["c11"] })]]],
+    send(v) { if (!/^[+-]\d\d:\d\d$/.test(v.value)) return { at: "value", words: "This is not an offset, such as +07:00." }; D.organisation.zone = v.value; return { to: "organisation" }; } }),
+  invite: (p) => ({ title: "Invite a person", form: true, confirm: true, above: [], groups: [["Invitation", [ask("person", "Invited", { type: "pick", of: choice([p]), first: p, required: true, def: "The person the invitation is for." })]]],
+    send: () => ({ confirm: `Invite ${D.people[p].name}`, then() { D.invitations.push({ id: "f10b62ac", of: p }); return `person/${p}`; } }) }),
+  mark_client_kind: (k) => ({ title: "Mark a client's kind", form: true, confirm: true, above: [whom("Client", D.clients[k].name)],
+    groups: [["Client", [ask("kind", "Kind of client", { type: "pick", of: [["platform", "agent platform"], ["own", "own application"]], required: true, def: "An agent platform, whose agents act for a person and need an approver; or the organisation's own application, in which a person acts directly." })]]],
+    send: (v) => ({ confirm: `Mark ${D.clients[k].name} as ${v.kind === "own" ? "an own application" : "an agent platform"}`, then() { D.clients[k].own = v.kind === "own"; return `client/${k}`; } }) }),
+  approve: (k) => ({ go: { confirm: "Approve what Claude proposes", then() { D.proposals[k].status = "done"; if (k === "p2") D.people.budi.admin = "2026-12-29"; if (k === "p1") D.people.budi.language = "id"; return "proposals"; } } }),
+};
+
+/* ---- Drawing, as the shell draws (components/c14-web-shell/src) ---- */
+let used, notes;
+const mark = (needs = []) => { needs.forEach((n) => used.add(n)); return S.show ? needs.map((n) => `<span class="mark">${n}</span>`).join("") : ""; };
+const local = (t) => new Date(t.includes("T") ? t.slice(0, 19) + "Z" : t + "T00:00:00Z");
+const time = (t) => `<time datetime="${t}">${new Intl.DateTimeFormat("en", { dateStyle: "medium", ...(t.includes("T") ? { timeStyle: "short" } : {}), timeZone: "UTC" }).format(local(t))}</time>`;
+const opens = (cls, label, title, body) => { const id = `note-${++notes}`; return `<button type="button" class="${cls}" popovertarget="${id}">${label}</button><span id="${id}" popover="auto" class="note"><strong>${esc(title)}</strong>${esc(body)}</span>`; };
+const term = (label) => (CARD[label] ? opens("term", esc(label), ...CARD[label]) : esc(label));
+function shown(c, first) {
+  if (c.closed) return opens("signal closed", "Closed to you.", "Closed to you.", "You are not among those who may see this. An administrator of the organisation can say who is.");
+  if (c.empty) return '<span class="none">None</span>';
+  if (c.many) return `<ul class="values">${c.many.map((v) => `<li>${shown(v)}</li>`).join("")}</ul>`;
+  const words = c.at ? time(c.at) : c.id ? `${esc(c.concept ?? first ?? "")} <span class="id">${c.id}</span>` : "yes_no" in c ? (c.yes_no ? "Yes" : "No") : `<span class="text">${esc(c.text)}</span>`;
+  return c.to ? `<a href="#${c.to}">${words}</a>` : words;
+}
+function actions(all, on) {
+  if (!all?.length) return "";
+  return `<ul class="actions" aria-label="What can be done">${all.map((a) => {
+    const hidden = on ? `<span class="hide">: ${esc(on)}</span>` : "", about = CARD[a.label];
+    const button = a.to ? `<a class="button" href="#${a.to}">${esc(a.label)}${hidden}</a>` : `<button type="button" class="button extra" aria-disabled="true">${esc(a.label)}${hidden}</button>`;
+    return `<li>${button}${about && !on ? opens("about", `?<span class="hide"> About: ${esc(a.label)}</span>`, ...about) : ""}${mark(a.needs)}</li>`;
+  }).join("")}</ul>`;
+}
+function table(rows, title) {
+  if (!rows.length) return '<p class="nothing">There is nothing here that you may see.</p>';
+  const acting = rows.some((r) => r.actions?.length);
+  return `<div class="scroll"><table><thead><tr>${rows[0].cells.map((c) => `<th scope="col"${c.extra ? ' class="extra"' : ""}>${term(c.label)}${mark(c.needs)}</th>`).join("")}${acting ? `<th scope="col">What can be done${mark(["a2"])}</th>` : ""}</tr></thead><tbody>${rows.map((r) =>
+    `<tr>${r.cells.map((c, n) => `<td${c.extra ? ' class="extra"' : ""}>${shown(c.cell, n === 0 ? c.label : "")}</td>`).join("")}${acting ? `<td>${actions(r.actions, r.name)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
+}
+const fields = (all) => `<dl>${all.map((f) => `<div${f.extra ? ' class="extra"' : ""}><dt>${term(f.label)}${mark(f.needs)}</dt><dd>${shown(f.cell)}${actions(f.actions, f.label)}</dd></div>`).join("")}</dl>`;
+function list(p) {
+  return `${actions(p.actions)}${p.search ? `<search><form class="search" data-search><label><span>Search this list</span><input name="words" type="search" value="${esc(S.found)}" autocomplete="off"></label><button type="submit" class="button">Search</button>${S.found ? '<a href="#" data-whole>The whole list</a>' : ""}</form>${S.found ? `<p class="none">What you may see with “${esc(S.found)}” in it.</p>` : ""}</search>` : ""}${table(p.rows, p.title)}`;
+}
+function detail(p) {
+  const part = ([label, items], n) => (items.length ? `<section aria-labelledby="s${n}"><h2 id="s${n}">${esc(label)}</h2>${fields(items)}</section>` : "");
+  const about = ([label, rows], n) => `<section aria-labelledby="r${n}"><h3 id="r${n}">${esc(label)}</h3>${table(rows, label)}</section>`;
+  return `${actions(p.actions)}${fields(p.head)}${p.sections.map(part).join("")}${p.related.length ? `<section aria-labelledby="rel"><h2 id="rel">What refers to it${mark(["c3"])}</h2>${p.related.map(about).join("")}</section>` : ""}`;
+}
+const need = (r) => `<span class="need">${r ? "(required)" : "(optional)"}</span>`;
+function input(f, v, no) {
+  const id = `f-${f.k}`, says = [f.help, f.def].filter(Boolean), by = [says.length && `${id}-help`, no && `${id}-no`].filter(Boolean).join(" ");
+  const common = `id="${id}" name="${f.k}"${by ? ` aria-describedby="${by}"` : ""}${f.required ? ' aria-required="true"' : ""}${no ? ' aria-invalid="true"' : ""}`;
+  return `<div class="asked${f.extra ? " extra" : ""}"><label for="${id}">${esc(f.label)} ${need(f.required)}${mark(f.needs)}</label>${says.length ? `<p id="${id}-help">${says.map(esc).join(" ")}</p>` : ""}${no ? `<p id="${id}-no" class="fault">${esc(no)}</p>` : ""}${
+    f.type === "pick" ? `<select ${common}><option value="">Not given</option>${f.of.map(([k, w]) => `<option value="${k}"${k === v ? " selected" : ""}>${esc(w)}</option>`).join("")}</select>` : `<input ${common} type="${f.type}" value="${esc(v ?? "")}" autocomplete="off">`}</div>`;
+}
+let now = null; // the form on the page: what it is, what is typed, what was refused
+function form(p) {
+  now ??= { values: {}, refused: [] };
+  const all = p.groups.flatMap(([, items]) => items), v = (f) => now.values[f.k] ?? f.first, no = (k) => now.refused.find((r) => r.at === k)?.words;
+  const told = now.refused.length ? `<div class="refused"><h2>Nothing was recorded</h2><ul>${now.refused.map((r) => { const f = r.at === "reason" ? { label: "Reason" } : all.find((x) => x.k === r.at); return `<li>${f ? `<a href="#" data-field="f-${r.at}">${esc(f.label)}</a>: ` : ""}${esc(r.words)}</li>`; }).join("")}</ul></div>` : "";
+  const body = `<form novalidate data-form><div class="told" role="alert" tabindex="-1" id="told">${told}</div>${p.above.map(({ whom: [l, w] }) => `<p class="whom">${esc(l)}: ${esc(w)}</p>`).join("")}
+  <fieldset class="whole">${p.groups.map(([label, items]) => `<fieldset><legend>${esc(label)}</legend>${items.map((f) => input(f, v(f), no(f.k))).join("")}</fieldset>`).join("")}
+  ${p.confirm ? "<p>You confirm this on the next page, with your passkey. Nothing is recorded before that.</p>" : ""}
+  <div class="asked"><label for="f-reason">Reason ${need(p.reason)}</label><p id="f-reason-help">Kept with what is recorded, for whoever asks why.</p>${no("reason") ? `<p class="fault" id="f-reason-no">${no("reason")}</p>` : ""}<textarea id="f-reason" name="reason" rows="2" aria-describedby="f-reason-help"${p.reason ? ' aria-required="true"' : ""}>${esc(now.values.reason ?? "")}</textarea></div></fieldset>
+  <div class="send"><button type="submit" class="button main">${p.confirm ? "Go on, to confirm" : "Record"}</button><a href="#" class="button" data-back>Cancel</a></div></form>`;
+  return p.side ? `<div class="with-side">${body}<aside aria-labelledby="side"><section><h2 id="side">As it is now${mark(["a5"])}</h2>${fields(p.side)}</section></aside></div>` : body;
+}
+
+/* ---- The frame, and going from page to page ---- */
+const nav = () => [...(admin() || S.lists === "one" ? [["people", "People"]] : []), ...(S.lists === "one" ? [] : [["members", "Members and roles"]]), [S.show === 2 ? "organisation" : "organisations", "This organisation"], ["clients", "Clients"], ["tasks", "Allowed agents"], ["proposals", "Proposals waiting"]];
+const home = () => nav()[0][0];
+const here = () => { const [page, ...on] = (location.hash.slice(1) || home()).split("/"); return { page, on }; };
+function find() {
+  const { page, on } = here();
+  if (S.confirm) return { title: "Confirm", pattern: "confirm" };
+  if (page === "form") return Object.hasOwn(FORMS, on[0]) ? FORMS[on[0]](on[1]) : null;
+  return Object.hasOwn(PAGES, page) ? PAGES[page](on[0]) : null;
+}
+let last = "";
+function draw(focus) {
+  used = new Set(); notes = 0;
+  let p = find();
+  if (p?.go) { S.confirm = p.go; p = find(); }
+  const o = location.hash.slice(1) || home(), phone = matchMedia("(max-width: 48rem)").matches;
+  const body = !p ? '<p class="not-shown">There is no such page, or it is closed to you.</p>' : p.pattern === "list" ? list(p) : p.pattern === "detail" ? detail(p) : p.form ? form(p) : p.pattern === "confirm"
+    ? `<p>${esc(S.confirm.confirm)}</p><p class="soft">Here stands the system's own page, on which you confirm with your passkey. It exists already, and is not one of these samples.</p><div class="send"><button type="button" class="button main" data-confirmed>Go on, as if confirmed</button><button type="button" class="button" data-not>Cancel</button></div>` : `<p>${esc(p.note)}</p><div class="send"><a href="#" class="button" data-back>Back</a></div>`;
+  const title = p?.title ?? "Not shown", marks = mark(["a8"]), top = mark(p?.needs), help = p?.help ? `<p>${esc(p.help)}${mark(["a7"])}</p>` : "";
+  $("nav").innerHTML = `<details${phone ? "" : " open"}><summary>Menu</summary>${marks ? `<p>${marks}</p>` : ""}<ul>${nav().map(([to, label]) => `<li><a href="#${to}"${to === o ? ' aria-current="page"' : ""}>${label}</a></li>`).join("")}</ul><div class="reader"><p>Logged in as <a href="#person/${S.reader}">${esc(D.people[S.reader].name)}</a></p><p>Your passkeys</p></div></details>`;
+  const order = (n) => n[0].charCodeAt(0) * 100 + Number(n.slice(1));
+  $("main").innerHTML = `<header><h1>${esc(title)}${top}</h1><p class="as">Now, ${time(NOW)}. As far as you may see.</p></header><div role="status" class="said">${S.said ? `<p>${esc(S.said)}</p>` : ""}</div>${help}${body}${
+    S.show ? `<aside class="missing" aria-labelledby="miss"><h2 id="miss">Of this example: what this page still needs</h2><ul>${[...used].sort((a, b) => order(a) - order(b)).map((n) => `<li><span class="mark">${n}</span><span>${esc(NEEDS[n])}</span></li>`).join("")}</ul></aside>` : ""}`;
+  document.title = `${title} — samples of the base modules' pages`;
+  S.said = "";
+  if (focus) (focus === true ? $("main") : document.querySelector(focus))?.focus();
+}
+const go = (to, said = "") => { S.said = said; S.confirm = null; now = null; if (location.hash.slice(1) === to) draw(true); else location.hash = to; };
+addEventListener("hashchange", () => { if (S.confirm) S.confirm = null; now = null; if (here().page !== last) S.found = ""; last = here().page; draw(true); scrollTo(0, 0); });
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-back],[data-confirmed],[data-not],[data-field],[data-whole],a[href='#']");
+  if (!t) return;
+  e.preventDefault();
+  if ("confirmed" in t.dataset) { const to = S.confirm.then(); go(to, "Recorded."); }
+  else if ("not" in t.dataset || "back" in t.dataset) { S.confirm = null; now = null; if (history.length > 1) history.back(); else go(home()); }
+  else if (t.dataset.field) $(t.dataset.field)?.focus();
+  else if ("whole" in t.dataset) { S.found = ""; draw("input[type=search]"); }
+});
+document.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const data = Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, v.trim()]));
+  if ("search" in e.target.dataset) { S.found = data.words; draw("input[type=search]"); return; }
+  const p = find(), asked = p.groups.flatMap(([, items]) => items);
+  const refused = asked.filter((f) => f.required && !data[f.k]).map((f) => ({ at: f.k, words: "This is required." }));
+  if (p.reason && !data.reason) refused.push({ at: "reason", words: "A reason is required." });
+  let got = refused.length ? null : p.send(data);
+  if (typeof got === "string") { refused.push({ words: got }); got = null; }
+  if (got?.words) { refused.push(got); got = null; }
+  if (!got) { now = { values: data, refused }; draw("#told"); return; }
+  if (got.confirm) { S.confirm = got; now = null; draw(true); scrollTo(0, 0); return; }
+  go(got.to, "Recorded.");
+});
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (!t.closest(".demo")) return;
+  if (t.id === "show") S.show = +t.value; else S[t.id] = t.value;
+  S.confirm = null; now = null;
+  // A page the new reader does not have gives way to their first.
+  if (!find() || !nav().some(([to]) => to === here().page) && ["people", "members"].includes(here().page)) { history.replaceState(null, "", `#${home()}`); }
+  draw();
+});
+$("again").onclick = () => { D = birth(); go(home(), "The example begins again."); };
+for (const k of ["reader", "show", "lists", "closed"]) { const v = new URLSearchParams(location.search).get(k); if (v) S[k] = k === "show" ? +v : v; $(k).value = String(S[k]); }
+last = here().page;
+draw();
+</script>
+</body>
+</html>
