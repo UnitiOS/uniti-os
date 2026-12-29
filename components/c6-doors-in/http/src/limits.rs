@@ -2,7 +2,8 @@
 //! doors keep the machine safe from too much, without judging meaning.
 //!
 //! Counted per person once they are known, per address of origin before, and
-//! for the whole organisation. **Nothing here is kept**: a restart sets every
+//! for the whole organisation. **A person's agents are counted together and
+//! apart from the person** (F-83). **Nothing here is kept**: a restart sets every
 //! count to zero, and one that counts nothing any more is forgotten (D-230).
 //!
 //! *Not yet:* the load of questions, counted in the evaluator's work, with
@@ -47,12 +48,21 @@ const ORGANISATION: Rate = Rate {
     a_second: 100,
     at_once: 500,
 };
+/// All agents of the organisation together: half, so that people always come
+/// in (F-83).
+const AGENTS: Rate = Rate {
+    a_second: 50,
+    at_once: 250,
+};
 /// Requests of one caller not answered yet, and of all, behind the doors,
 /// which take one at a time.
 const WAITING: usize = 8;
 const WAITING_IN_ALL: usize = 64;
 /// Of these, at most so many of those not known.
 const WAITING_UNKNOWN: usize = 32;
+/// Of agents as many; and of both together, so that what is left is people's.
+const WAITING_AGENTS: usize = 32;
+const WAITING_NO_PERSON: usize = 48;
 /// Connections open at once; a server is given 1,024 files by default.
 const CONNECTIONS: usize = 100;
 const CONNECTIONS_IN_ALL: usize = 500;
@@ -75,6 +85,10 @@ pub enum Caller {
     /// session**: so whoever guesses in one of a person's sessions does not
     /// slow their others.
     Person(String, u64),
+    /// Known by a token: the person an agent acts for. The count of a task's
+    /// client and person has the limits of that of all agents of the person,
+    /// which is always full first: so one count is kept, of these (F-83).
+    Agent(String),
     /// Not known: where they come from.
     Origin(IpAddr),
 }
@@ -197,19 +211,25 @@ pub struct Asks {
 pub struct Limits {
     /// Never one with another, however many addresses are counted.
     persons: HashMap<String, Count>,
+    /// All agents of one person, by the person.
+    agents: HashMap<String, Count>,
     origins: HashMap<IpAddr, Count>,
     /// What failed in a session, by its hash.
     sessions: HashMap<u64, Failed>,
     /// Every address beyond those remembered.
     others: Count,
     organisation: Filled,
+    of_agents: Filled,
     waiting: usize,
     waiting_unknown: usize,
+    waiting_agents: usize,
     connections: usize,
     /// Whose a session is, by its hash: so that a person is counted as
     /// themselves before anything behind the doors is asked. The session
     /// itself is not kept, and opens nothing here.
     known: HashMap<u64, String>,
+    /// The same of a token: whom its agent acts for.
+    tokens: HashMap<u64, String>,
     hashed: RandomState,
     /// When the log was told of each limit, and how often it was met since.
     told: HashMap<&'static str, (Option<Duration>, u64)>,
@@ -224,15 +244,34 @@ fn over(code: fn(i64) -> Code, wait: Duration, why: &str) -> Refusal {
     }
 }
 
+/// The count of a person, or of their agents.
+fn named<'c>(all: &'c mut HashMap<String, Count>, person: &str, now: Duration) -> &'c mut Count {
+    if !all.contains_key(person) && all.len() >= REMEMBERED {
+        all.retain(|_, c| c.counts(now));
+    }
+    all.entry(person.to_owned()).or_default()
+}
+
+/// What is shown is whose, as far as is remembered.
+fn learn(known: &mut HashMap<u64, String>, shown: u64, of: Option<&str>) {
+    match of {
+        Some(person) => {
+            if known.len() >= REMEMBERED {
+                known.clear();
+            }
+            known.insert(shown, person.to_owned());
+        }
+        None => {
+            known.remove(&shown);
+        }
+    }
+}
+
 impl Limits {
     fn of(&mut self, caller: &Caller, now: Duration) -> &mut Count {
         match caller {
-            Caller::Person(person, _) => {
-                if !self.persons.contains_key(person) && self.persons.len() >= REMEMBERED {
-                    self.persons.retain(|_, c| c.counts(now));
-                }
-                self.persons.entry(person.clone()).or_default()
-            }
+            Caller::Person(person, _) => named(&mut self.persons, person, now),
+            Caller::Agent(person) => named(&mut self.agents, person, now),
             Caller::Origin(from) => {
                 if !self.origins.contains_key(from) && self.origins.len() >= REMEMBERED {
                     self.origins.retain(|_, c| c.counts(now));
@@ -250,6 +289,7 @@ impl Limits {
     fn taken(&mut self, caller: &Caller, has: fn(&Count) -> bool) -> Option<&mut Count> {
         let own = match caller {
             Caller::Person(person, _) => self.persons.get_mut(person),
+            Caller::Agent(person) => self.agents.get_mut(person),
             Caller::Origin(from) => self.origins.get_mut(from),
         };
         own.filter(|c| has(c))
@@ -296,19 +336,20 @@ impl Limits {
     /// These sessions are this person's; or nobody's, any more.
     pub fn learn<'s>(&mut self, sessions: impl Iterator<Item = &'s String>, of: Option<&str>) {
         for session in sessions {
-            let session = self.hashed.hash_one(session);
-            match of {
-                Some(person) => {
-                    if self.known.len() >= REMEMBERED {
-                        self.known.clear();
-                    }
-                    self.known.insert(session, person.to_owned());
-                }
-                None => {
-                    self.known.remove(&session);
-                }
-            }
+            learn(&mut self.known, self.hashed.hash_one(session), of);
         }
+    }
+
+    /// Who comes with this token, as far as it is known here: a stranger
+    /// until identity has said whose it is.
+    pub fn agent(&self, token: Option<&String>, from: IpAddr) -> Caller {
+        let person = token.and_then(|t| self.tokens.get(&self.hashed.hash_one(t)));
+        person.map_or(Caller::Origin(from), |p| Caller::Agent(p.clone()))
+    }
+
+    /// This token is of an agent of this person; or of nobody's, any more.
+    pub fn learn_token(&mut self, token: &String, of: Option<&str>) {
+        learn(&mut self.tokens, self.hashed.hash_one(token), of);
     }
 
     /// A session has a new value: what failed in it stays counted.
@@ -323,12 +364,17 @@ impl Limits {
     /// nothing of the organisation's share**: a flood would close it to those
     /// who are.
     pub fn asked(&mut self, caller: &Caller, now: Duration) -> Result<(), Refusal> {
-        let person = matches!(caller, Caller::Person(..));
-        let rate = if person { PERSON } else { ORIGIN };
+        let known = !matches!(caller, Caller::Origin(_));
+        let rate = if known { PERSON } else { ORIGIN };
         let why = "too many requests in a short time";
         let taken = self.of(caller, now).requests.take(rate, now);
         taken.map_err(|wait| over(Code::RateLimit, wait, why))?;
-        if person {
+        if matches!(caller, Caller::Agent(_)) {
+            let taken = self.of_agents.take(AGENTS, now);
+            let why = "too many requests from the agents of this organisation in a short time";
+            taken.map_err(|wait| over(Code::RateLimit, wait, why))?;
+        }
+        if known {
             let taken = self.organisation.take(ORGANISATION, now);
             let why = "too many requests from this organisation in a short time";
             taken.map_err(|wait| over(Code::RateLimit, wait, why))?;
@@ -383,22 +429,29 @@ impl Limits {
         }
     }
 
-    /// One more in the line of those behind the doors. Strangers never fill
-    /// it whole.
+    /// One more in the line of those behind the doors. Strangers and agents
+    /// never fill it whole, nor both together.
     pub fn queues(&mut self, caller: &Caller) -> Result<(), Refusal> {
         let unknown = matches!(caller, Caller::Origin(_));
-        if self.waiting >= WAITING_IN_ALL || unknown && self.waiting_unknown >= WAITING_UNKNOWN {
+        let agent = matches!(caller, Caller::Agent(_));
+        let no_person = self.waiting_unknown + self.waiting_agents >= WAITING_NO_PERSON;
+        if self.waiting >= WAITING_IN_ALL
+            || unknown && (no_person || self.waiting_unknown >= WAITING_UNKNOWN)
+            || agent && (no_person || self.waiting_agents >= WAITING_AGENTS)
+        {
             let why = "too many wait to be answered";
             return Err(over(Code::RateLimit, Duration::ZERO, why));
         }
         self.waiting += 1;
         self.waiting_unknown += usize::from(unknown);
+        self.waiting_agents += usize::from(agent);
         Ok(())
     }
 
     pub fn answered(&mut self, caller: &Caller) {
         self.waiting -= 1;
         self.waiting_unknown -= usize::from(matches!(caller, Caller::Origin(_)));
+        self.waiting_agents -= usize::from(matches!(caller, Caller::Agent(_)));
     }
 
     /// The write gate rejected an action of theirs.
@@ -546,6 +599,58 @@ mod tests {
         assert_eq!(l.held("budi", s(711)), Ok(()));
         assert_eq!(l.enters((&sari(), HERE), Asks::default(), s(711)), Ok(()));
         assert_eq!(writes(&mut l, &sari(), s(1301)), Ok(()));
+    }
+
+    #[test]
+    fn the_agents_of_a_person_are_counted_together_and_apart_from_them() {
+        let mut l = Limits::default();
+        let agent = |of: &str| Caller::Agent(of.to_owned());
+        // Two tokens of hers, of two clients, are one count; hers is another.
+        let tokens = ["a".to_owned(), "b".to_owned()];
+        assert_eq!(l.agent(Some(&tokens[0]), HERE), Caller::Origin(HERE));
+        assert_eq!(l.agent(None, HERE), Caller::Origin(HERE));
+        tokens.iter().for_each(|t| l.learn_token(t, Some("sari")));
+        let both = [0, 1].map(|n| l.agent(Some(&tokens[n]), HERE));
+        assert_eq!(both, [agent("sari"), agent("sari")]);
+        // A session is no token, nor a token a session.
+        assert_eq!(l.who(&tokens[..1], HERE), Caller::Origin(HERE));
+        let all: usize = (both.iter()).map(|c| passed(80, || l.asked(c, s(1)))).sum();
+        assert_eq!(all, 100);
+        assert_eq!(l.asked(&sari(), s(1)), Ok(()));
+        l.learn_token(&tokens[0], None);
+        assert_eq!(l.agent(Some(&tokens[0]), HERE), Caller::Origin(HERE));
+
+        // Held back together after a hundred rejections, and she is not; nor
+        // is another person's agent, though of the same client.
+        (0..100).for_each(|_| l.rejected(&both[0], s(1)));
+        let told = writes(&mut l, &both[1], s(1)).expect_err("held back");
+        assert_eq!(told.code, Code::HeldBack(601));
+        assert_eq!(writes(&mut l, &sari(), s(1)), Ok(()));
+        assert_eq!(l.held("sari", s(1)), Ok(()));
+        assert_eq!(writes(&mut l, &agent("budi"), s(1)), Ok(()));
+        assert_eq!(passed(15, || writes(&mut l, &agent("budi"), s(1))), 9);
+        let mut enter = |of: &Caller| l.enters((of, HERE), Asks::default(), s(1));
+        assert_eq!(passed(20, || enter(&both[1])), 8);
+        assert_eq!(enter(&sari()), Ok(()));
+    }
+
+    #[test]
+    fn agents_take_at_most_half_and_people_always_come_in() {
+        let mut l = Limits::default();
+        let agents = (0..20).map(|n| Caller::Agent(n.to_string()));
+        let all: usize = agents.map(|a| passed(100, || l.asked(&a, s(1)))).sum();
+        assert_eq!(all, 250);
+        let people = (0..20).map(|n| Caller::Person(n.to_string(), n));
+        let all: usize = people.map(|p| passed(100, || l.asked(&p, s(1)))).sum();
+        assert_eq!(all, 250);
+
+        let (agent, here) = (Caller::Agent("sari".into()), Caller::Origin(HERE));
+        assert_eq!(passed(100, || l.queues(&agent)), 32);
+        assert_eq!(passed(100, || l.queues(&here)), 16);
+        assert_eq!(passed(100, || l.queues(&sari())), 16);
+        l.answered(&agent);
+        assert_eq!(l.queues(&here), Ok(()));
+        assert!(l.queues(&agent).is_err());
     }
 
     #[test]

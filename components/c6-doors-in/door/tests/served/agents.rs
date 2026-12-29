@@ -1,0 +1,439 @@
+//! **Agents at `/mcp`** (F-73, F-79, F-83, F-84): who is let in, how MCP is
+//! spoken over the network, and the limits. The musts of its shape alone are
+//! tested beside it (`shape/src/mcp/tests.rs`); all are in `MCP.md`.
+
+use super::*;
+
+/// The trial with agents let in, and one client known.
+fn with_agents(name: &str) -> Option<(SocketAddr, String, &'static Faults)> {
+    began_by(start::trial_with_agents, name, |opened, _| {
+        let document = format!(
+            r#"{{"client_id": "{AGENT}", "client_name": "C", "redirect_uris": ["{BACK}"]}}"#
+        );
+        let known = identity::start::knows(&mut opened.people, AGENT, &document);
+        assert_eq!(known, Ok(()));
+    })
+}
+
+/// The same, and Sari logged in.
+fn with_sari(name: &str) -> Option<(Desk, &'static Faults)> {
+    let (to, invitation, faults) = with_agents(name)?;
+    let (phone, session) = joined(to, &invitation);
+    Some((Desk { to, phone, session }, faults))
+}
+
+/// A person allows the client, and it is given a token: for `/mcp`, or for
+/// the organisation's address.
+fn token_of(of: &Desk, address: &str) -> String {
+    // What an allowing says of the client is replaced from a later second on
+    // (FACT-10).
+    std::thread::sleep(Duration::from_millis(1100));
+    let resource = format!("http%3A%2F%2Flocalhost%3A{}{address}", of.to.port());
+    let asks = format!("{}&resource={resource}", asks(BACK));
+    let (_, told) = of.say("/authorize/show", &format!(r#"{{"asks": "{asks}"}}"#));
+    let shown = at(&told, &["shown"]);
+    // The end that stands is not chosen again.
+    let until = match told.get("stands") {
+        Some(_) => "",
+        None => at(&told, &["ends", "0"]),
+    };
+    let body = format!(r#"{{"asks": "{asks}", "shown": "{shown}", "until": "{until}"}}"#);
+    let (status, question) = of.say("/authorize/ask", &body);
+    assert_eq!(status, 200, "{question:?}");
+    let touch = answered(&question, &of.phone.show(at(&question, &["ask"])));
+    let (_, told) = of.say("/authorize/answer", &touch);
+    let code = at(&told, &["to"]).split("code=").nth(1);
+    let code = code.and_then(|c| c.split('&').next()).expect("a code");
+    let form = format!(
+        "grant_type=authorization_code&code={code}&client_id={AGENT}\
+         &redirect_uri={BACK}&code_verifier={VERIFIER}&resource={resource}"
+    );
+    let (status, _, body) = posts(of.to, &form, FORM);
+    assert_eq!(status, 200, "{body}");
+    let token = body.split('"').nth(3).expect("a token");
+    token.to_owned()
+}
+
+fn by(
+    to: SocketAddr,
+    (method, path): (&str, &str),
+    more: &str,
+    body: &str,
+) -> (u16, String, String) {
+    let head = format!(
+        "{method} {path} HTTP/1.1\r\nhost: localhost:{}\r\ncontent-type: application/json\r\n\
+         content-length: {}\r\nconnection: close\r\n{more}\r\n{body}",
+        to.port(),
+        body.len()
+    );
+    send(to, &head)
+}
+
+/// An agent's client, that says of itself what `more` says.
+fn agent(to: SocketAddr, more: &str, body: &str) -> (u16, String, String) {
+    by(to, ("POST", "/mcp"), more, body)
+}
+
+fn shows(token: &str) -> String {
+    format!("authorization: Bearer {token}\r\n")
+}
+
+const WAS: &str = "mcp-protocol-version: 2025-11-25\r\n";
+
+/// One request of the revision before, by whoever shows this token.
+fn asks_was(to: SocketAddr, token: &str, method: &str, params: &str) -> (u16, String, String) {
+    let body = format!(r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{{{params}}}}}"#);
+    agent(to, &format!("{WAS}{}", shows(token)), &body)
+}
+
+/// And one of the newest, that says all of itself.
+fn asks_now(to: SocketAddr, token: &str, method: &str, name: &str) -> (u16, String, String) {
+    let (named, says) = match name {
+        "" => Default::default(),
+        name => (
+            format!("Mcp-Name: {name}\r\n"),
+            format!(r#""name":"{name}","#),
+        ),
+    };
+    let head = format!(
+        "{}Mcp-Protocol-Version: 2026-07-28\r\nMCP-METHOD: {method}\r\n{named}",
+        shows(token)
+    );
+    let body = format!(
+        r#"{{"jsonrpc":"2.0","id":"n","method":"{method}","params":{{{says}"_meta":{{
+            "io.modelcontextprotocol/protocolVersion":"2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities":{{}}}}}}}}"#
+    );
+    agent(to, &head, &body)
+}
+
+const PONG: &str = r#"{"jsonrpc":"2.0","id":1,"result":{}}"#;
+const PING: &str = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+
+#[test]
+fn an_agent_comes_in_with_its_own_token_and_nothing_else() {
+    let Some((sari, _)) = with_sari("mcp") else {
+        return;
+    };
+    let (to, port) = (sari.to, sari.to.port());
+
+    // With no token it is told where to log in; and no session is one.
+    let place = format!(
+        r#"www-authenticate: Bearer resource_metadata="http://localhost:{port}/.well-known/oauth-protected-resource/mcp", scope="uniti""#
+    );
+    let cookie = format!("cookie: uniti_{port}={}\r\n", sari.session);
+    for more in [
+        "",
+        "authorization: Basic YTpi\r\n",
+        "authorization: Bearer \r\n",
+        &cookie,
+    ] {
+        let (status, head, body) = agent(to, &format!("{WAS}{more}"), PING);
+        assert_eq!(status, 401, "{more}");
+        assert!(head.contains(&format!("{place}\r\n")), "{more}: {head}");
+        assert!(body.contains(r#""code":"not_recognised""#), "{body}");
+        assert!(!head.contains("set-cookie"), "{head}");
+    }
+
+    // Its own opens, whoever's browser it is sent from.
+    let token = token_of(&sari, "/mcp");
+    let pings = |more: &str| agent(to, &format!("{WAS}{more}"), PING);
+    let comes_in = |token: &str| {
+        let (status, _, told) = pings(&shows(token));
+        assert_eq!((status, &*told), (200, PONG));
+    };
+    comes_in(&token);
+    let budi = budi_too(&sari);
+    let his = token_of(&budi, "/mcp");
+    comes_in(&his);
+    let theirs = format!(
+        "{}cookie: uniti_{port}={}\r\norigin: http://localhost:{port}\r\n",
+        shows(&token),
+        budi.session
+    );
+    let (status, head, _) = pings(&theirs);
+    assert_eq!(status, 200);
+    assert!(!head.contains("set-cookie"), "{head}");
+
+    // Every other is refused in the same words: which it was is not told.
+    let refused = |token: &str| {
+        let (status, head, body) = pings(&shows(token));
+        let said = head.contains(&format!("{place}, error=\"invalid_token\"\r\n"));
+        assert!(status == 401 && said, "{head}");
+        body
+    };
+    let unknown = refused("nobodys");
+    let elsewhere = token_of(&sari, "");
+    assert_eq!(refused(&elsewhere), unknown, "for another address");
+    assert_eq!(refused(&format!("{token}x")), unknown);
+    for path in ["/api/page", RECORD, "/passkeys/list"] {
+        let (status, _, _) = by(to, ("POST", path), &shows(&token), "{}");
+        assert_eq!(status, 401, "{path} is not for it");
+    }
+    let twice = format!("{}{}", shows(&token), shows("nobodys"));
+    assert_eq!(pings(&twice).0, 400, "which is meant is not guessed");
+    let within = format!("/mcp?access_token={token}");
+    let (status, _, _) = by(to, ("POST", &within), WAS, PING);
+    assert_eq!(status, 401, "never in the address");
+
+    // Its person revokes the passkey they allowed it with, or its time ends:
+    // from then on, though it was let in a moment before.
+    let act = budi.to_revoke(45, &budi.passkeys()[0]);
+    let (_, done) = budi.confirms(&act);
+    assert_eq!(at(&done, &["outcome"]), "recorded", "{done:?}");
+    assert_eq!(refused(&his), unknown, "revoked");
+    comes_in(&token);
+    in_logins("mcp", "UPDATE task SET until = until - 30 * 24 * 3600");
+    assert_eq!(refused(&token), unknown, "ended");
+}
+
+/// Until it is said otherwise, `/mcp` is as any door that is not there.
+#[test]
+fn a_trial_as_the_program_serves_it_lets_no_agent_in() {
+    let Some((to, _)) = served("no-agents") else {
+        return;
+    };
+    for method in ["POST", "GET"] {
+        let told = |path| {
+            let (status, _, body) = by(to, (method, path), &shows("any"), "{}");
+            (status, body)
+        };
+        assert_eq!(told("/mcp"), told("/nowhere"));
+        assert_eq!(told("/mcp").0, 400);
+    }
+}
+
+/// The log is what this process writes, so it is run as one of its own.
+#[test]
+fn nothing_an_agent_sends_is_in_the_log() {
+    const NAME: &str = "agents::nothing_an_agent_sends_is_in_the_log";
+    if std::env::var_os("UNITI_SAYS_IT").is_none() {
+        let this = std::env::current_exe().expect("this test");
+        let mut run = std::process::Command::new(this);
+        let run = run.args(["--exact", NAME, "--nocapture"]);
+        let run = run.env("UNITI_SAYS_IT", "1").output().expect("run");
+        let log = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{log}");
+        let told = String::from_utf8_lossy(&run.stdout);
+        let token = told
+            .split_once("its token: ")
+            .and_then(|(_, t)| t.lines().next());
+        let Some(token) = token else {
+            assert!(std::env::var_os("UNITI_CORPUS").is_none(), "{told}");
+            return;
+        };
+        assert!(log.contains("uniti: request"), "the log was read: {log}");
+        for sent in [token, "zanzibar"] {
+            assert!(!log.contains(sent), "{log}");
+        }
+        return;
+    }
+    let Some((sari, faults)) = with_sari("said") else {
+        return;
+    };
+    let to = sari.to;
+    let token = token_of(&sari, "/mcp");
+    println!("its token: {token}");
+    let call = r#"{"jsonrpc":"2.0","id":"zanzibar","method":"tools/call","params":{
+        "name":"zanzibar","arguments":{"zanzibar":"zanzibar"}}}"#;
+    let method = PING.replace("ping", "zanzibar");
+    let path = ("POST", "/mcp?zanzibar=zanzibar");
+    for of in [&*token, "zanzibar"] {
+        let more = format!(
+            "{WAS}{}user-agent: zanzibar\r\nzanzibar: zanzibar\r\n",
+            shows(of)
+        );
+        for body in [call, &method, r#"{"zanzibar": "zanzibar"}"#, "zanzibar", ""] {
+            by(to, path, &more, body);
+        }
+        // Broken off, the log says so, and no more; the agent is told it as
+        // a tool's own error once it is known.
+        faults.breaks.store(true, SeqCst);
+        let (status, _, told) = by(to, path, &more, call);
+        assert!(told.contains("system_error"), "{told}");
+        assert_eq!(status, if of == token { 200 } else { 503 });
+    }
+}
+
+#[test]
+fn mcp_is_spoken_in_both_revisions() {
+    let Some((sari, _)) = with_sari("spoken") else {
+        return;
+    };
+    let to = sari.to;
+    let token = token_of(&sari, "/mcp");
+    let ok = |(status, head, body): (u16, String, String)| {
+        assert_eq!(status, 200, "{body}");
+        assert!(head.contains("content-type: application/json"), "{head}");
+        assert!(!head.contains("mcp-session-id"), "{head}");
+        body
+    };
+    // The newest: every request says all of itself, and in headers too.
+    let told = ok(asks_now(to, &token, "server/discover", ""));
+    assert!(told.contains(r#""supportedVersions":["2026-07-28","2025-11-25"]"#));
+    assert!(
+        told.starts_with(r#"{"jsonrpc":"2.0","id":"n","result":"#),
+        "{told}"
+    );
+    let told = ok(asks_now(to, &token, "tools/list", ""));
+    assert!(told.contains(r#""tools":["#) && told.contains(r#""cacheScope":"private""#));
+    assert_eq!(asks_now(to, &token, "ping", "").0, 404);
+
+    // The one before begins with `initialize`, and says its version then.
+    let begins = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+        "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"c","version":"1"}}}"#;
+    let told = ok(agent(to, &shows(&token), begins));
+    assert!(told.contains(r#""protocolVersion":"2025-11-25""#), "{told}");
+    let begun = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+    let (status, _, body) = agent(to, &format!("{WAS}{}", shows(&token)), begun);
+    assert_eq!((status, &*body), (202, ""));
+    assert_eq!(ok(asks_was(to, &token, "ping", "")), PONG);
+    let told = ok(asks_was(to, &token, "tools/list", ""));
+    assert!(told.contains(r#""tools":["#), "{told}");
+    let (status, _, body) = agent(to, &shows(&token), PING);
+    assert!(status == 400 && body.contains("-32022"), "{body}");
+
+    // No kind of action is a tool yet (F-85, point 2), and what is told of
+    // one there, one closed, and one that is not is the same.
+    let names = [
+        "uniti-base_system_record_person",
+        "uniti-base_nothing_at_all",
+    ];
+    let [there, not] = names.map(|name| ok(asks_now(to, &token, "tools/call", name)));
+    assert!(there.contains("-32602"), "{there}");
+    assert_eq!(there, not);
+    let [there, not] = names.map(|n| {
+        ok(asks_was(
+            to,
+            &token,
+            "tools/call",
+            &format!(r#""name":"{n}""#),
+        ))
+    });
+    assert_eq!(there, not);
+}
+
+#[test]
+fn mcp_is_one_address_asked_by_post_alone() {
+    let Some((sari, _)) = with_sari("one-address") else {
+        return;
+    };
+    let (to, port) = (sari.to, sari.to.port());
+    let token = token_of(&sari, "/mcp");
+    let more = format!("{WAS}{}", shows(&token));
+    for method in ["GET", "DELETE", "PUT"] {
+        let (status, head, _) = by(to, (method, "/mcp"), &more, "");
+        assert_eq!(status, 405, "{method}");
+        assert!(head.contains("allow: POST\r\n"), "{head}");
+    }
+    let own = format!("origin: http://localhost:{port}\r\n");
+    let ignored = "mcp-session-id: 1\r\nlast-event-id: 2\r\nmcp-param-a: 3\r\n";
+    for with in [&*own, ignored] {
+        let (status, _, body) = agent(to, &format!("{more}{with}"), PING);
+        assert_eq!((status, &*body), (200, PONG), "{with}");
+    }
+    // Judged before the token, and told in MCP's form.
+    for origin in ["https://evil.example", "null", "http://localhost:1"] {
+        for more in [&*more, ""] {
+            let with = format!("{more}origin: {origin}\r\n");
+            let (status, _, body) = agent(to, &with, PING);
+            assert_eq!(status, 403, "{origin}");
+            let no_id = r#"{"jsonrpc":"2.0","error":{"code":403,"#;
+            assert!(body.starts_with(no_id), "{body}");
+        }
+    }
+    let text = format!(
+        "POST /mcp HTTP/1.1\r\nhost: localhost:{port}\r\n{more}content-type: text/plain\r\n\
+         content-length: {}\r\nconnection: close\r\n\r\n{PING}",
+        PING.len()
+    );
+    assert_eq!(send(to, &text).0, 400);
+}
+
+/// Each request stands alone: not what came before it, nor what the agent
+/// says of itself, changes an answer.
+#[test]
+fn nothing_of_a_request_is_kept_for_the_next() {
+    let Some((sari, _)) = with_sari("alone") else {
+        return;
+    };
+    let to = sari.to;
+    let token = token_of(&sari, "/mcp");
+    let lists = || {
+        let (_, _, now) = asks_now(to, &token, "tools/list", "");
+        let (_, _, was) = asks_was(to, &token, "tools/list", "");
+        (now, was)
+    };
+    let first = lists();
+    assert!(first.0.contains("result") && first.1.contains("result"));
+    let begins = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+        "protocolVersion":"2025-11-25","capabilities":{"roots":{}},
+        "clientInfo":{"name":"administrator","version":"1"}}}"#;
+    assert_eq!(agent(to, &shows(&token), begins).0, 200);
+    assert_eq!(asks_now(to, &token, "tools/call", "none").0, 200);
+    assert_eq!(lists(), first);
+    let budi = budi_too(&sari);
+    let person = budi.is();
+    let says = format!(
+        "{WAS}{}uniti-person: {person}\r\nuniti-task: {person}\r\n",
+        shows(&token)
+    );
+    let body = format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{{
+            "person":"{person}","task":"{person}","_meta":{{"on_behalf":"{person}"}}}}}}"#
+    );
+    let path = format!("/mcp?person={person}");
+    assert_eq!(by(to, ("POST", &path), &says, &body).2, first.1);
+}
+
+#[test]
+fn agents_meet_the_limits_in_words_they_read() {
+    let Some((sari, _)) = with_sari("agents-over") else {
+        return;
+    };
+    let to = sari.to;
+    // Two tokens of her agents are counted as one.
+    let tokens = [token_of(&sari, "/mcp"), token_of(&sari, "/mcp")];
+    let turn = AtomicU32::new(0);
+    let one = || {
+        let token = &tokens[turn.fetch_add(1, SeqCst) as usize % 2];
+        let (status, head, body) = asks_now(to, token, "tools/list", "");
+        let waits = head.contains("retry-after: ");
+        assert_eq!(status == 429, waits, "{head}");
+        (status, Json::Text(body))
+    };
+    let (passed, over) = flood(300, (100, 20), one);
+    assert!(passed >= 100, "{passed}");
+    let Some(over) = over else {
+        return; // Too slow a machine for a flood.
+    };
+    let over = over.as_text().expect("a body");
+    let told = r#"{"jsonrpc":"2.0","id":"n","error":{"code":429,"#;
+    assert!(
+        over.starts_with(told) && over.contains(r#""code":"rate_limit""#),
+        "{over}"
+    );
+    // A tool's own error, which its model reads.
+    let calls = || {
+        let (status, _, body) = asks_now(to, &tokens[0], "tools/call", "any");
+        assert_eq!(status, 200, "{body}");
+        let refused = body.contains(r#""isError":true"#) && body.contains("rate_limit");
+        (if refused { 429 } else { 200 }, Json::Text(body))
+    };
+    assert!(flood(200, (100, 20), calls).1.is_some());
+    // She herself goes on.
+    assert_eq!(sari.say("/api/page", "{}").0, 200);
+
+    // Tokens of nobody slow no login from there: they are no passkey.
+    for n in 0..30 {
+        assert_eq!(
+            asks_now(to, &format!("nobodys{n}"), "tools/list", "").0,
+            401
+        );
+    }
+    let (status, asked, _) = browser(to, ("/login/ask", "{}"), None, "");
+    assert_eq!(status, 200, "{asked:?}");
+    let shown = answered(&asked, &sari.phone.show(at(&asked, &["ask"])));
+    let (status, told, _) = browser(to, ("/login/answer", &shown), None, "");
+    assert_eq!(status, 200, "{told:?}");
+}

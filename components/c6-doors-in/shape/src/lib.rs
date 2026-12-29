@@ -13,7 +13,9 @@
 pub mod agents;
 mod answer;
 mod call;
+mod envelope;
 mod login;
+pub mod mcp;
 mod value;
 
 pub use answer::{answer, closed, mentions, refused, rejected, warned, warnings_told};

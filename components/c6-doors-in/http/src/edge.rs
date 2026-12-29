@@ -16,9 +16,10 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{MethodRouter, get, post};
+use doors_in_shape::mcp::{self, Heard, Said, Told};
 use doors_in_shape::{Code, Refusal, refused};
-use identity::Pages;
 use identity::door_7::{OAuthError, Published, SCOPE};
+use identity::{Pages, Refused};
 use shared::canonical::canonical;
 use shared::json::Json;
 use tokio::sync::oneshot;
@@ -49,7 +50,8 @@ pub struct Edge {
     /// What the limits count their time from: no clock set back moves it.
     began: Instant,
     /// Where an agent is given its token, as one that has none is told.
-    challenge: String,
+    /// `None`: agents are not let in.
+    challenge: Option<String>,
 }
 
 impl Edge {
@@ -78,11 +80,22 @@ impl Edge {
         self.met(of.code.word());
         respond(refused(of, request))
     }
+
+    /// Whether this is asked at the door of agents: what is refused there is
+    /// told in MCP's words.
+    fn is_mcp(&self, request: &Request) -> bool {
+        self.challenge.is_some() && request.uri().path() == MCP
+    }
 }
 
 /// Who sent a request, as it is counted, and where from.
 #[derive(Clone)]
 struct Sender(Caller, IpAddr);
+
+/// An agent over a limit: it is told so once its message is read, for the
+/// answer says which it answers.
+#[derive(Clone)]
+struct Over(Refusal);
 
 /// One of a caller's that is not answered yet.
 struct Inside(Arc<Edge>, Caller);
@@ -130,11 +143,11 @@ pub fn serve(
         requests: AtomicU64::new(0),
         limits: Mutex::new(Limits::default()),
         began: Instant::now(),
-        challenge: challenge(&published.mcp),
+        challenge: (agents == Agents::AtMcp).then(|| challenge(&published.mcp)),
     });
     let doors = match agents {
         Agents::NoDoor => Router::new(),
-        Agents::AtMcp => Router::new().route(MCP, post(mcp)),
+        Agents::AtMcp => Router::new().route(MCP, post(agent).fallback(post_alone)),
     };
     let doors = doors
         .route("/health", get(health))
@@ -206,7 +219,7 @@ pub fn serve(
         .fallback(no_door)
         .method_not_allowed_fallback(no_door)
         .layer(DefaultBodyLimit::max(MOST))
-        .layer(middleware::from_fn(guard))
+        .layer(middleware::from_fn_with_state(edge.clone(), guard))
         .layer(middleware::from_fn(move |r, n| one_name(port, r, n)))
         .layer(middleware::from_fn_with_state(edge.clone(), counted))
         .layer(middleware::from_fn(dressed))
@@ -265,9 +278,15 @@ async fn one_name(port: u16, request: Request, next: Next) -> Response {
 
 /// Before any door: the caller is on this machine, and is no page of another
 /// site.
-async fn guard(request: Request, next: Next) -> Response {
+async fn guard(State(edge): Asked, request: Request, next: Next) -> Response {
     let form = request.uri().path() == TOKEN;
     match refusal(request.method(), request.headers(), form) {
+        // MCP's own status for a page of another site (F-84, point 2).
+        Some(r) if edge.is_mcp(&request) => {
+            let (status, told) = refused(&r, 0);
+            let status = if status == 401 { 403 } else { status };
+            spoken(mcp::unread(status, &told))
+        }
         Some(r) => respond(refused(&r, 0)),
         None => next.run(request).await,
     }
@@ -296,21 +315,34 @@ async fn dressed(request: Request, next: Next) -> Response {
 async fn counted(State(edge): Asked, mut request: Request, next: Next) -> Response {
     let nowhere = Origin(std::net::Ipv4Addr::UNSPECIFIED.into());
     let Origin(from) = *request.extensions().get().unwrap_or(&nowhere);
-    // An agent shows a token and nothing else: a person's session opens
-    // nothing there, nor is anything counted as theirs.
-    if request.uri().path() == MCP {
-        request.headers_mut().remove(header::COOKIE);
-    }
-    let shown = session::shown(&edge.cookie, request.headers());
+    let is_mcp = edge.is_mcp(&request);
     let now = edge.now();
-    let (caller, asked) = {
+    let (caller, asked) = if is_mcp {
+        // An agent shows a token and nothing else: a person's session opens
+        // nothing there, nor is anything counted as theirs.
+        request.headers_mut().remove(header::COOKIE);
+        let token = bearer(request.headers()).ok().flatten();
+        let mut limits = edge.limits();
+        let caller = limits.agent(token.as_ref(), from);
+        let asked = limits.asked(&caller, now);
+        (caller, asked)
+    } else {
+        let shown = session::shown(&edge.cookie, request.headers());
         let mut limits = edge.limits();
         let caller = limits.who(&shown.sessions, from);
         let asked = limits.asked(&caller, now);
         (caller, asked)
     };
-    if let Err(over) = asked {
-        return edge.over(&over, 0);
+    match asked {
+        Ok(()) => {}
+        Err(over) if matches!(caller, Caller::Agent(_)) => {
+            request.extensions_mut().insert(Over(over));
+        }
+        Err(over) if is_mcp => {
+            edge.met(over.code.word());
+            return unread(&over, 0);
+        }
+        Err(over) => return edge.over(&over, 0),
     }
     request.extensions_mut().insert(Sender(caller, from));
     next.run(request).await
@@ -573,38 +605,186 @@ fn bearer(headers: &HeaderMap) -> Result<Option<String>, Refusal> {
     Ok(token.filter(|t| !t.is_empty()))
 }
 
-/// An agent, with its token.
-async fn mcp(State(edge): Asked, request: Request) -> Response {
-    let token = match bearer(request.headers()) {
-        Ok(token) => token,
-        Err(r) => return respond(refused(&r, 0)),
+/// In MCP's words, before its message is read.
+fn unread(of: &Refusal, request: u64) -> Response {
+    let (status, told) = refused(of, request);
+    spoken(mcp::unread(status, &told))
+}
+
+fn spoken(told: Told) -> Response {
+    let Some(body) = told.body else {
+        let mut response = Response::new(Body::empty());
+        *response.status_mut() = StatusCode::ACCEPTED;
+        return response;
     };
-    let mut challenge = edge.challenge.clone();
-    let mut response = match token {
-        None => {
-            let r = Refusal {
-                code: Code::NotRecognised,
-                why: "an agent shows its token here".into(),
-            };
-            respond(refused(&r, 0))
-        }
-        Some(token) => {
-            // One that shows none is told of no error (RFC 6750, 3.1).
-            challenge.push_str(r#", error="invalid_token""#);
-            let broken = |n| crate::fault("an agent: broken off, or not open, behind the doors", n);
-            let ask = move |b: &mut Behind<'_>, _: &Shown, _: &[u8], n| {
-                b.agent(&token, n, |_, agent| crate::agents::who(agent))
-            };
-            behind(edge, Asks::default(), request, ask, broken).await
+    let wait = told.wait.map(|w| ("wait".to_owned(), Json::Text(w)));
+    let wait = Json::Object(wait.into_iter().collect());
+    respond_as((told.status, wait), Some(body))
+}
+
+/// No stream is given, and no session is ended.
+async fn post_alone() -> Response {
+    let r = Refusal {
+        code: Code::NotReadable,
+        why: "this address is asked by POST alone".into(),
+    };
+    let (_, told) = refused(&r, 0);
+    let mut response = spoken(mcp::unread(405, &told));
+    let allow = HeaderValue::from_static("POST");
+    response.headers_mut().insert(header::ALLOW, allow);
+    response
+}
+
+/// The headers MCP asks for.
+fn heard(headers: &HeaderMap) -> Heard {
+    let said = |name| {
+        let mut all = headers.get_all(name).iter();
+        match (all.next().map(HeaderValue::to_str), all.next()) {
+            (None, _) => Said::Nothing,
+            (Some(Ok(said)), None) => Said::Once(said.to_owned()),
+            _ => Said::Wrong,
         }
     };
-    if response.status() == StatusCode::UNAUTHORIZED
-        && let Ok(challenge) = HeaderValue::from_str(&challenge)
-    {
+    Heard {
+        version: said("mcp-protocol-version"),
+        method: said("mcp-method"),
+        name: said("mcp-name"),
+    }
+}
+
+/// An agent that is not let in is told where to log in; `shown`: it showed a
+/// token, and one that shows none is told of no error (RFC 6750, 3.1).
+fn not_let_in(edge: &Edge, shown: bool, request: u64) -> Response {
+    let why = if shown {
+        "this is not recognised, or no longer"
+    } else {
+        "an agent shows its token here"
+    };
+    let r = Refusal {
+        code: Code::NotRecognised,
+        why: why.into(),
+    };
+    let mut response = unread(&r, request);
+    let error = if shown {
+        r#", error="invalid_token""#
+    } else {
+        ""
+    };
+    let challenge = edge.challenge.as_deref().unwrap_or_default();
+    if let Ok(challenge) = HeaderValue::from_str(&format!("{challenge}{error}")) {
         let headers = response.headers_mut();
         headers.insert(header::WWW_AUTHENTICATE, challenge);
     }
     response
+}
+
+/// Whose agent shows a token that is not known here yet: asked of identity
+/// first, so that it is counted as theirs, and what it sends is not read
+/// before. `Ok(None)`: it was broken off; `Ok(Some(false))`: nobody's.
+async fn known_agent(
+    edge: &Arc<Edge>,
+    (caller, from): (&mut Caller, IpAddr),
+    token: &String,
+) -> Result<Option<bool>, Refusal> {
+    let inside = Inside::new(edge, (caller, from), Asks::default())?;
+    let of = token.clone();
+    let found = in_line(edge, inside, move |_, b| b.acts_for(&of)).await?;
+    let person = match found {
+        Some(Ok(Some(person))) => person,
+        Some(Ok(None)) => return Ok(Some(false)),
+        Some(Err(_)) | None => return Ok(None),
+    };
+    let mut limits = edge.limits();
+    limits.learn_token(token, Some(&person));
+    *caller = Caller::Agent(person);
+    Ok(Some(true))
+}
+
+/// An agent, with its token, in MCP's words (F-84). Who comes, the limits,
+/// and what is behind the doors are those of every other door.
+async fn agent(State(edge): Asked, mut request: Request) -> Response {
+    let n = edge.requests.fetch_add(1, Ordering::Relaxed) + 1;
+    let broken = || {
+        let (told, failed) = crate::fault("an agent: broken off, or not open, behind the doors", n);
+        failed
+            .iter()
+            .for_each(|f| eprintln!("uniti: request {n}: {f}"));
+        told
+    };
+    let token = match bearer(request.headers()) {
+        Ok(Some(token)) => token,
+        Ok(None) => return not_let_in(&edge, false, n),
+        Err(r) => return unread(&r, n),
+    };
+    // Every request passes [`counted`] first.
+    let Some(Sender(mut caller, from)) = request.extensions().get().cloned() else {
+        let (status, told) = broken();
+        return spoken(mcp::unread(status, &told));
+    };
+    let mut let_by = match request.extensions_mut().remove() {
+        Some(Over(over)) => Err(over),
+        None => Ok(()),
+    };
+    if matches!(caller, Caller::Origin(_)) {
+        match known_agent(&edge, (&mut caller, from), &token).await {
+            Ok(Some(true)) => let_by = edge.limits().asked(&caller, edge.now()),
+            Ok(Some(false)) => return not_let_in(&edge, true, n),
+            Ok(None) => {
+                let (status, told) = broken();
+                return spoken(mcp::unread(status, &told));
+            }
+            Err(over) => {
+                edge.met(over.code.word());
+                return unread(&over, n);
+            }
+        }
+    }
+    let inside = let_by.and_then(|()| Inside::new(&edge, (&caller, from), Asks::default()));
+    if inside.is_err() {
+        DefaultBodyLimit::max(MOST_UNKNOWN).apply(&mut request);
+    }
+    let heard = heard(request.headers());
+    let body = match whole(request, connection::BODY).await {
+        Ok(body) => body,
+        Err(r) => return unread(&r, n),
+    };
+    let asked = match inside {
+        Ok(inside) => {
+            let (heard, body) = (heard.clone(), body.clone());
+            let ask = move |edge: &Edge, b: &mut Behind<'_>| {
+                let message = (&heard, &body[..]);
+                let told = b.agent(&token, |b, agent| b.mcp(agent, message, edge.build, n));
+                let (told, failed) = match told {
+                    Ok((told, failed)) => (Some(told), failed),
+                    Err(Refused::NotRecognised) => {
+                        edge.limits().learn_token(&token, None);
+                        (None, None)
+                    }
+                    Err(why) => {
+                        let (told, failed) = crate::stranger(why, n);
+                        let told = mcp::refused(message.0, message.1, &told, edge.build);
+                        (Some(told), failed)
+                    }
+                };
+                failed
+                    .iter()
+                    .for_each(|f| eprintln!("uniti: request {n}: {f}"));
+                told
+            };
+            in_line(&edge, inside, ask).await
+        }
+        Err(over) => Err(over),
+    };
+    let told = match asked {
+        Ok(Some(Some(told))) => return spoken(told),
+        Ok(Some(None)) => return not_let_in(&edge, true, n),
+        Ok(None) => broken(),
+        Err(over) => {
+            edge.met(over.code.word());
+            refused(&over, n)
+        }
+    };
+    spoken(mcp::refused(&heard, &body, &told, edge.build))
 }
 
 async fn login_door(State(edge): Asked, door: Login, request: Request) -> Response {

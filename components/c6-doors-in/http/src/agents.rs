@@ -4,15 +4,20 @@
 //! at `/mcp`** (door 1): who it is, for whom, and under which task are the
 //! token's alone, and nothing the agent sends says so (F-72).
 
+use doors_in_shape::mcp::{self, Heard, Told, Tool, What};
 use doors_in_shape::{Refusal, agents as shape};
 use identity::Refused;
 use identity::door_1::{self, Address, Agent};
 use identity::door_7::{self, NotGiven, OAuthError};
 use identity::door_9::{self, Allowed};
 use kernel::Id;
+use shared::json::Json;
 
 use crate::session::Reply;
 use crate::{Answered, Behind, fault, stranger};
+
+/// What carries out one tool, with what it is given.
+type Ask = fn(&mut Behind<'_>, &Agent, &Json, u64) -> Answered;
 
 /// What the page asks.
 #[derive(Clone, Copy)]
@@ -27,26 +32,72 @@ pub(crate) fn no_token(why: OAuthError) -> Answered {
     (shape::no_token(why), None)
 }
 
-/// *Until MCP is spoken here*, all that is told: whom the token is of.
-pub(crate) fn who(of: &Agent) -> Answered {
-    (shape::who(of), None)
-}
-
 impl Behind<'_> {
     /// One door for an agent: whose its token is, then what it asks. Why one
     /// is refused is never told: unknown, ended, revoked, and one for
     /// another address are the same.
-    pub fn agent<R: Into<Reply>>(
+    pub fn agent<R>(
         &mut self,
         token: &str,
-        request: u64,
         ask: impl FnOnce(&mut Behind<'_>, &Agent) -> R,
-    ) -> Reply {
+    ) -> Result<R, Refused> {
         let now = self.now();
-        match door_1::agent(&self.opened.people, token, Address::Mcp, now) {
-            Ok(agent) => ask(self, &agent).into(),
-            Err(why) => stranger(why, request).into(),
+        let agent = door_1::agent(&self.opened.people, token, Address::Mcp, now)?;
+        Ok(ask(self, &agent))
+    }
+
+    /// Whom the agent of this token acts for, if anybody: for the limits.
+    pub fn acts_for(&mut self, token: &str) -> Result<Option<String>, Refused> {
+        match self.agent(token, |_, agent| agent.person.as_str().to_owned()) {
+            Ok(person) => Ok(Some(person)),
+            Err(Refused::NotRecognised) => Ok(None),
+            Err(why) => Err(why),
         }
+    }
+
+    /// What an agent asks in MCP's words, and what the log says of it.
+    pub fn mcp(
+        &mut self,
+        agent: &Agent,
+        (heard, body): (&Heard, &[u8]),
+        build: &str,
+        request: u64,
+    ) -> (Told, Option<&'static str>) {
+        let asked = match mcp::read(heard, body) {
+            Ok(Some(asked)) => asked,
+            Ok(None) => return (mcp::nothing(), None),
+            Err(told) => return (told, None),
+        };
+        let told = match &asked.what {
+            What::Speaks => asked.speaks(build),
+            What::Ping => asked.pong(build),
+            What::List => asked.listed(&self.tools(agent), build),
+            What::Call { name, arguments } => {
+                let Some(tool) = self.tool(agent, name) else {
+                    return (asked.no_tool(), None);
+                };
+                let (answer, failed) = match arguments {
+                    Ok(given) => tool(self, agent, given, request),
+                    Err(r) => (doors_in_shape::refused(r, request), None),
+                };
+                return (asked.told((answer.0, &answer.1), build), failed);
+            }
+        };
+        (told, None)
+    }
+
+    /// The tools of this agent. *Not yet:* those that read (step 3 of slice
+    /// 4). **No kind of action is one until F-71 is decided** (F-85, point
+    /// 2): it would be added here and in [`Behind::tool`], judged by the
+    /// write gate, and counted by the limits as writing.
+    fn tools(&mut self, _: &Agent) -> Vec<Tool> {
+        Vec::new()
+    }
+
+    /// The tool of this name, whether the list held it or not (F-82). `None`:
+    /// not there, or closed; which of the two is told to nobody.
+    fn tool(&mut self, _: &Agent, _: &str) -> Option<Ask> {
+        None
     }
 
     /// The page "allow this client", for the person logged in.
@@ -110,7 +161,7 @@ impl Behind<'_> {
         match door_7::exchange(&mut self.opened.people, form, now) {
             Ok(token) => Reply {
                 written: Some(shape::token(&token)),
-                ..Reply::from(((200, shared::json::Json::Object(Vec::new())), None))
+                ..Reply::from(((200, Json::Object(Vec::new())), None))
             },
             Err(NotGiven::Told(why)) => no_token(why).into(),
             Err(NotGiven::Fault(what)) => fault(what, request).into(),
