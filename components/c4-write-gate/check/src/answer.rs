@@ -284,11 +284,37 @@ pub struct Recorded {
     pub carried_out: Option<Box<Answer>>,
 }
 
+/// What failed: for the operator, and the runner of examples; **never told to
+/// the writer**, for whom it is one and the same fault.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cause {
+    pub why: String,
+    /// Met in computing over values that are not as the form of their card
+    /// says: of a starting fact of an example, which nothing checked (F-67).
+    /// A limit of computing is not of this sort, nor a fault of the kernel.
+    pub in_the_values: bool,
+}
+
+impl From<String> for Cause {
+    fn from(why: String) -> Cause {
+        Cause {
+            why,
+            in_the_values: false,
+        }
+    }
+}
+
+impl From<&str> for Cause {
+    fn from(why: &str) -> Cause {
+        why.to_owned().into()
+    }
+}
+
 /// A fault of the system; nothing the writer did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fault {
     /// `system_error`: not recorded; the same key may be sent again (D-102).
-    System(String),
+    System(Cause),
     /// `writing_closed`: not recorded (D-240).
     WritingClosed,
     /// `recording_unknown`: **it is not known whether this was recorded**;
@@ -386,7 +412,7 @@ pub(crate) enum Stop {
 pub(crate) type Checked<T> = Result<T, Stop>;
 
 pub(crate) fn fault(e: impl std::fmt::Display) -> Stop {
-    Stop::Fault(Fault::System(e.to_string()))
+    Stop::Fault(Fault::System(e.to_string().into()))
 }
 
 impl From<kernel::Error> for Stop {
@@ -403,6 +429,38 @@ impl From<model_store::Error> for Stop {
 
 impl From<evaluator::Error> for Stop {
     fn from(e: evaluator::Error) -> Stop {
-        fault(e)
+        use evaluator::{Error, Fault as Computing};
+        let in_the_values = matches!(e, Error::Computing(Computing::Wrong(_)));
+        let why = e.to_string();
+        Stop::Fault(Fault::System(Cause { why, in_the_values }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Told apart inside alone: to a writer, a fault in the values and a
+    /// limit of the system are the same, in word and in whether to try again.
+    #[test]
+    fn a_fault_in_the_values_is_told_to_a_writer_as_any_other() {
+        use evaluator::{Error, Fault as Computing};
+        let told = |e: Computing| match Stop::from(Error::Computing(e)) {
+            Stop::Fault(Fault::System(cause)) => cause,
+            other => panic!("{other:?}"),
+        };
+        let values = told(Computing::Wrong("add takes a number".into()));
+        assert!(values.in_the_values && values.why == "add takes a number");
+        let system = [
+            told(Computing::TooLarge),
+            told(Computing::TooDeep),
+            told(Computing::NotBuilt("history".into())),
+        ];
+        assert!(system.iter().all(|c| !c.in_the_values));
+        for cause in system.into_iter().chain([values]) {
+            let answer = Answer::Fault(Fault::System(cause));
+            assert_eq!(answer.word(), Some("system_error"));
+            assert_eq!(answer.again(), Some(Again::AsIs));
+        }
     }
 }

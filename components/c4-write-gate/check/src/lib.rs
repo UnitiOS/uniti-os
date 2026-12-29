@@ -48,7 +48,8 @@ mod state;
 mod structure;
 
 pub use answer::{
-    Again, Answer, Code, Fault, NotComputable, Place, Reason, Recorded, Rejection, Source, Warning,
+    Again, Answer, Cause, Code, Fault, NotComputable, Place, Reason, Recorded, Rejection, Source,
+    Warning,
 };
 pub use fences::{APPROVE, CONFIRMED, FOUND};
 pub use gate::{After, Waiting, by_key, check_only, identifier, submit};

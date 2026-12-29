@@ -58,6 +58,13 @@ pub enum Differs {
     /// recorded before what is recorded (FACT-15), so that it would be tried
     /// at this time instead, in seconds.
     Earlier { written: i64, last: i64 },
+    /// Its action could not be checked, for what a rule read is not as its
+    /// form says (F-67): why; and the starting facts, by their label, whose
+    /// value is not of its card.
+    Values {
+        why: String,
+        starting: BTreeMap<String, String>,
+    },
     /// No attempt at all: what is wrong with what it sends (D-92).
     NotTaken(String),
     /// Rejected, where it expects it recorded, or for other reasons than the
@@ -149,30 +156,28 @@ pub(crate) fn one(
     })
 }
 
-/// A fault of the write gate: of the system, unless it was met in computing
-/// and a starting fact is not of its card. They enter unchecked (F-67), and a
-/// rule that then reads one ends in a fault that is the example's own.
+/// A fault of the write gate: the example's own where it lies in the values
+/// a rule read, for starting facts enter unchecked (F-67); else the system's.
 pub(crate) fn faulted(
     (graph, set): (&ModelStore, &SetFingerprint),
     e: &Example,
     names: &Names,
     fault: Fault,
 ) -> Result<Differs, Error> {
-    let computing = matches!(fault, Fault::System(_));
-    let facts = e.facts.iter().filter(|f| computing && f.property != TYPE);
-    for f in facts {
+    let why = match fault {
+        Fault::System(cause) if cause.in_the_values => cause.why,
+        fault => return Err(fault.into()),
+    };
+    let mut starting = BTreeMap::new();
+    for f in e.facts.iter().filter(|f| f.property != TYPE) {
         let Some(value) = f.value.as_ref().and_then(|v| names.held(v)) else {
             continue;
         };
         if let Some(why) = door_6::misfit(graph, set, &f.property, &value)? {
-            return Ok(Differs::Start {
-                label: f.label.clone(),
-                rule: "form",
-                why,
-            });
+            starting.insert(f.label.clone(), why);
         }
     }
-    Err(fault.into())
+    Ok(Differs::Values { why, starting })
 }
 
 /// Why it goes no further: a fault, or something that differs, and is told;
@@ -259,7 +264,7 @@ impl<'a> Running<'a> {
     /// Every name the example writes is among its names.
     fn id(&self, name: &str) -> Step<Id> {
         let found = self.names.id(name).cloned();
-        found.ok_or_else(|| Fault::System(format!("no identifier for {name:?}")).into())
+        found.ok_or_else(|| Fault::System(format!("no identifier for {name:?}").into()).into())
     }
 
     fn who(&self, name: &Option<String>) -> Step<Option<Id>> {
@@ -297,7 +302,7 @@ impl<'a> Running<'a> {
                 })
             }
             Err(NotStarted::Fault(f)) => Err(f.into()),
-            Err(why) => Err(Fault::System(format!("not started: {why:?}")).into()),
+            Err(why) => Err(Fault::System(format!("not started: {why:?}").into()).into()),
         }
     }
 
@@ -497,7 +502,7 @@ impl<'a> Running<'a> {
             (
                 other @ (None | Some(Answer::First { .. } | Answer::NotTried | Answer::KeyReused)),
                 _,
-            ) => Err(Fault::System(format!("no outcome: {other:?}")).into()),
+            ) => Err(Fault::System(format!("no outcome: {other:?}").into()).into()),
         }
     }
 }
