@@ -605,7 +605,7 @@ where
     Ok(out)
 }
 
-fn is_a(readable: &Readable, c: &str, concept: &str) -> bool {
+pub(crate) fn is_a(readable: &Readable, c: &str, concept: &str) -> bool {
     let above = readable.above.get(c);
     above.is_some_and(|a| a.iter().any(|a| a == concept))
 }

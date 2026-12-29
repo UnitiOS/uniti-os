@@ -183,6 +183,16 @@ impl Logins {
         found.optional()
     }
 
+    /// A client the kernel knows, and this store does not: set back, or not
+    /// told of what was recorded (F-86). An error where either of its entities
+    /// is another's here.
+    pub fn learns(&mut self, kernel: &str, identifier: &str, of: &Client) -> Result<()> {
+        let keep = "INSERT INTO client (kernel, identifier, entity, agent)
+                    VALUES (?1, ?2, ?3, ?4)";
+        let kept = [kernel, identifier, &of.client, &of.agent];
+        self.0.execute(keep, kept).map(drop)
+    }
+
     /// Where a client returned to when this person last allowed it; `None`:
     /// they never did.
     pub fn returned(

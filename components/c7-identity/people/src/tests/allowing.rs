@@ -7,6 +7,7 @@ use super::*;
 use crate::allowing::{Allowed, Comes, Until, Wants, sent};
 
 mod faulty;
+mod found;
 
 const HOUR: i64 = 60 * 60;
 const BACK: &str = "https://agent.example/back";
@@ -308,39 +309,6 @@ fn an_allowing_that_cannot_be_recorded_is_let_go() {
     assert_eq!(t.last(), last, "nor is it recorded");
     t.allows(&sari, &phone);
     assert_eq!(t.last(), last + 1);
-}
-
-/// The store of logins set back to before a client was allowed: the kernel
-/// knows it, and refuses it a second time, in the words of its rule.
-#[test]
-fn what_the_write_gate_refuses_is_told_and_forgotten() {
-    let Some(mut t) = Trial::new("allowing-refused") else {
-        return;
-    };
-    let mut phone = Device::new(1, HERE);
-    let (_, sari) = t.in_with(&mut phone);
-    let (elsewhere, file) = (t.at.join("elsewhere"), t.at.join("logins.sqlite"));
-    std::fs::create_dir(&elsewhere).expect("a folder");
-    let kept = elsewhere.join("kept");
-    t.people = people_at(&elsewhere);
-    std::fs::copy(&file, &kept).expect("copied");
-    t.people = people_at(&t.at);
-    t.known("Agent", &[BACK]);
-    t.allows(&sari, &phone);
-    t.people = people_at(&elsewhere);
-    std::fs::copy(&kept, &file).expect("set back");
-    t.people = people_at(&t.at);
-    t.known("Agent", &[BACK]);
-
-    let wants = t.wants(&sari);
-    let until = Some(t.now + HOUR);
-    let asked = t.asked(&sari, &wants.fingerprint, until).expect("asked");
-    let refused = t.touched(&sari, &asked, &phone);
-    let Ok(Allowed::Refused(Answer::Rejected(why))) = &refused else {
-        panic!("{refused:?}")
-    };
-    assert!(format!("{why:?}").contains("client_known_once"), "{why:?}");
-    assert_eq!(t.people.logins.allowing(), Ok(vec![]));
 }
 
 #[test]

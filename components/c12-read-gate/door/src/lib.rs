@@ -215,6 +215,23 @@ pub mod door_6 {
         read_gate_judge::proposal(at, from, &mut releases.0, asked, of)
     }
 
+    /// For the page "allow this client" (F-86): the client with exactly this
+    /// identifier and its one agent, the person who allows as reader. `None`
+    /// where there is none, and where it is closed to them.
+    pub fn client<S>(
+        at: (&Kernel, &ModelStore),
+        from: (&S, &Clock),
+        releases: &mut Releases,
+        asked: &Asked<'_>,
+        identifier: &str,
+    ) -> Result<Option<(Id, Id)>, Error>
+    where
+        S: SetResolver<Kernel>,
+        S::Error: Display,
+    {
+        read_gate_judge::client(at, from, &mut releases.0, asked, identifier)
+    }
+
     /// `parts`: the properties the act gives, each with the entity there.
     /// `also`: properties the page would tell of an entity, where each is open.
     pub fn confirmation<S>(
