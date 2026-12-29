@@ -108,6 +108,21 @@ struct Placed<'a> {
 /// it is new.
 type Written<'a> = (&'a Id, Vec<&'a Fact>, Vec<(&'a str, bool)>);
 
+/// An entity known to be this one of the kind, by a fact.
+type Named<'a> = (&'a str, Id, &'a Fact);
+
+/// What a kind fixes, beside a fact of the same property.
+enum Fixes {
+    /// Nothing of this sort.
+    Nothing,
+    /// This fact.
+    This,
+    /// Another value.
+    Another,
+    /// This one or another: the call says.
+    MayBe,
+}
+
 struct Search<'a, 'i> {
     frame: &'a Frame<'a>,
     ids: &'i mut Ids,
@@ -191,6 +206,8 @@ impl<'a> Search<'a, '_> {
     }
 
     /// Whether one taken so could have each of these facts recorded of it.
+    /// **Only what is certain says no**: what cannot be told of one fact
+    /// alone is left to the call.
     fn could(
         &self,
         role: &str,
@@ -208,11 +225,13 @@ impl<'a> Search<'a, '_> {
                     _ => false,
                 }
             } else {
+                let many = self.many(&f.property)?;
                 let mut given = self.kind.given.values();
-                match self.records_fixed(role, f)? {
-                    Some(could) => could,
-                    None => given
-                        .any(|g| g.entity.as_deref() == Some(role) && self.gives(g, new, f, &[])),
+                match self.fixes(role, f, many) {
+                    Fixes::This | Fixes::MayBe => true,
+                    Fixes::Another | Fixes::Nothing => given.any(|g| {
+                        g.entity.as_deref() == Some(role) && self.gives(g, new, f, (&[], many))
+                    }),
                 }
             };
             if !could {
@@ -227,30 +246,54 @@ impl<'a> Search<'a, '_> {
         of.get(property).map(|f| &f.value)
     }
 
-    /// Whether what the kind fixes records this fact. `None`: a part may
-    /// have given it. Of a property with one value none may, beside a fact
-    /// the kind fixes of the same sort: the call would state two (FACT-14).
-    fn records_fixed(&self, role: &str, f: &Fact) -> Checked<Option<bool>> {
+    fn many(&self, property: &str) -> Checked<bool> {
+        Ok(self.frame.property(property)?.is_some_and(|p| p.0.many))
+    }
+
+    /// What the kind fixes of this fact's property, beside the fact.
+    fn fixes(&self, role: &str, f: &Fact, many: bool) -> Fixes {
         let of = self.kind.fixed.get(role).and_then(|of| of.get(&f.property));
-        let Some(fixed) = of.filter(|of| by_mode(of.mode, f.kind)) else {
-            return Ok(None);
+        let Some(fixed) = of.filter(|of| by_mode(of.mode, f.kind, many)) else {
+            return Fixes::Nothing;
         };
         let is = |id: &Id| f.value == Some(Value::Reference(id.clone()));
-        let its = match (&f.value, &fixed.value) {
+        let this = match (&f.value, &fixed.value) {
             // Which one it touches, or names, is asked of the call.
-            (None, _) | (_, None | Some(FixedValue::Entity(_))) => None,
-            (Some(v), Some(FixedValue::Value(of))) => Some(held(of).as_ref() == Some(v)),
-            (_, Some(FixedValue::Actor)) => Some(is(self.who.actor)),
-            (_, Some(FixedValue::Responsible)) => {
-                Some(is(self.who.approver.unwrap_or(self.who.actor)))
-            }
+            (None, _) | (_, None | Some(FixedValue::Entity(_))) => return Fixes::MayBe,
+            (Some(v), Some(FixedValue::Value(of))) => held(of).as_ref() == Some(v),
+            (_, Some(FixedValue::Actor)) => is(self.who.actor),
+            (_, Some(FixedValue::Responsible)) => is(self.who.approver.unwrap_or(self.who.actor)),
         };
-        let many = self.frame.property(&f.property)?.is_some_and(|p| p.0.many);
-        Ok(match its {
-            Some(true) => Some(true),
-            _ if many => None,
-            its => Some(its.unwrap_or(true)),
-        })
+        if this { Fixes::This } else { Fixes::Another }
+    }
+
+    /// One taken as this, and those that it names so for certain: by the
+    /// reference the kind fixes, where its property has one value. Each with
+    /// the fact that says so.
+    fn names(&self, role: &'a str, id: &Id, facts: &[&'a Fact]) -> Checked<Vec<Named<'a>>> {
+        let mut out = vec![(role, id.clone(), facts[0])];
+        for f in facts {
+            if let (Some(Some(FixedValue::Entity(of))), Some(Value::Reference(id))) =
+                (self.fixed(role, &f.property), &f.value)
+                && !self.many(&f.property)?
+                && matches!(self.fixes(role, f, false), Fixes::MayBe)
+            {
+                out.push((of, id.clone(), f));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The first of these that says otherwise than those before: that
+    /// another is the only one of its sort, or that one is of two.
+    fn clash(&self, of: &[Named<'a>], before: &[Named<'a>]) -> Option<&'a Fact> {
+        let only = |role: &str| self.kind.entities.get(role).is_some_and(|e| !e.repeats);
+        let otherwise = |a: &Named<'_>, b: &Named<'_>| match a.0 == b.0 {
+            true => a.1 != b.1 && only(a.0),
+            false => a.1 == b.1,
+        };
+        let one = |n: &&Named<'a>| before.iter().any(|b| otherwise(n, b));
+        of.iter().find(one).map(|n| n.2)
     }
 
     /// Whether one of the calls does: each entity taken as each of what it
@@ -258,22 +301,27 @@ impl<'a> Search<'a, '_> {
     /// more entities than a thread has room.
     fn place(&mut self, all: &[Written<'a>], t: &Time) -> Checked<bool> {
         let mut placed: Vec<Placed<'a>> = Vec::new();
-        // Which of its roles each was taken as, and the next to try.
+        // Which of its roles each was taken as, and the next to try; what is
+        // known by then of who is what, and how much of it before each.
         let (mut taken, mut next) = (Vec::new(), 0);
+        let mut known: Vec<Named<'a>> = Vec::new();
         loop {
             if let Some((id, facts, roles)) = all.get(placed.len()) {
-                let free = |role: &str, of: &LinkedEntity| {
-                    of.repeats || !placed.iter().any(|p| p.role == role)
-                };
-                let role = roles
-                    .iter()
-                    .enumerate()
-                    .skip(next)
-                    .find_map(|(n, (role, new))| {
-                        let of = self.kind.entities.get(*role)?;
-                        free(role, of).then_some((n, *role, of, *new))
-                    });
-                if let Some((n, role, declared, new)) = role {
+                let mut wrong = None;
+                let mut found = None;
+                for (n, (role, new)) in roles.iter().enumerate().skip(next) {
+                    let names = self.names(role, id, facts)?;
+                    match self.clash(&names, &known) {
+                        Some(f) => wrong = wrong.or(Some(f)),
+                        None => {
+                            found = Some((n, *role, *new, names));
+                            break;
+                        }
+                    }
+                }
+                if let Some((n, role, new, names)) = found
+                    && let Some(declared) = self.kind.entities.get(role)
+                {
                     self.steps(1)?;
                     placed.push(Placed {
                         role,
@@ -283,13 +331,17 @@ impl<'a> Search<'a, '_> {
                         new,
                         within: None,
                     });
-                    taken.push(n);
+                    taken.push((n, known.len()));
+                    for (role, id, f) in names {
+                        if !known.iter().any(|k| k.0 == role && k.1 == id) {
+                            known.push((role, id, f));
+                        }
+                    }
                     next = 0;
                     continue;
                 }
                 if next == 0 {
-                    // One too many.
-                    self.keep(vec![misplaced(facts[0])]);
+                    self.keep(vec![misplaced(wrong.unwrap_or(facts[0]))]);
                 }
             } else {
                 let mut call = placed.clone();
@@ -298,10 +350,11 @@ impl<'a> Search<'a, '_> {
                     return Ok(true);
                 }
             }
-            let Some(last) = taken.pop() else {
+            let Some((last, before)) = taken.pop() else {
                 return Ok(false);
             };
             placed.pop();
+            known.truncate(before);
             next = last + 1;
         }
     }
@@ -406,7 +459,7 @@ impl<'a> Search<'a, '_> {
             entities: BTreeMap::new(),
         };
         for p in all {
-            let one = self.one(p, t)?;
+            let one = self.one(p, all, t)?;
             let of = call.entities.entry(p.role.to_owned()).or_default();
             of.push(one);
         }
@@ -453,18 +506,33 @@ impl<'a> Search<'a, '_> {
     }
 
     /// An entity of the call, with what its facts say each part gave.
-    fn one(&self, p: &Placed<'a>, t: &Time) -> Checked<One> {
+    fn one(&self, p: &Placed<'a>, all: &[Placed<'a>], t: &Time) -> Checked<One> {
         let mut parts: BTreeMap<&'a String, Vec<&'a Fact>> = BTreeMap::new();
         for f in &p.facts {
-            if self.records_fixed(p.role, f)?.is_some() {
-                continue;
+            let many = self.many(&f.property)?;
+            let theirs = match (self.fixed(p.role, &f.property), &f.value) {
+                (Some(Some(FixedValue::Entity(role))), Some(Value::Reference(id))) => {
+                    all.iter().any(|x| x.role == role && x.id == *id)
+                }
+                _ => false,
+            };
+            // The kind records it by itself.
+            match self.fixes(p.role, f, many) {
+                Fixes::This => continue,
+                Fixes::MayBe if theirs || !many => continue,
+                _ => {}
             }
             // One that may name any property is left to what no other names.
             for any in [false, true] {
                 let part = self.kind.given.iter().find(|(name, g)| {
                     g.entity.as_deref() == Some(p.role)
                         && g.which_property.is_some() == any
-                        && self.gives(g, p.new, f, parts.get(name).map_or(&[], Vec::as_slice))
+                        && self.gives(
+                            g,
+                            p.new,
+                            f,
+                            (parts.get(name).map_or(&[], Vec::as_slice), many),
+                        )
                 });
                 if let Some((name, _)) = part {
                     parts.entry(name).or_default().push(f);
@@ -501,7 +569,7 @@ impl<'a> Search<'a, '_> {
 
     /// Whether a part may have given this fact, beside those it has: what
     /// [`expand_some`] makes of it is asked after.
-    fn gives(&self, g: &LinkedGiven, new: bool, f: &Fact, has: &[&Fact]) -> bool {
+    fn gives(&self, g: &LinkedGiven, new: bool, f: &Fact, (has, many): (&[&Fact], bool)) -> bool {
         // One value, or one for each fact.
         let room = g.many || g.which_property.is_some() || has.is_empty();
         let property = match (&g.property, g.which_property) {
@@ -514,7 +582,7 @@ impl<'a> Search<'a, '_> {
             }
             (None, None) => false,
         };
-        by_mode(g.mode, f.kind) && room && property && (new || !g.when_new)
+        by_mode(g.mode, f.kind, many) && room && property && (new || !g.when_new)
     }
 
     /// What a part gave, for these facts of one property.
@@ -553,11 +621,13 @@ impl<'a> Search<'a, '_> {
     }
 }
 
-/// The kinds of fact that a part, or a fixed fact, of this mode records.
-fn by_mode(mode: Option<Mode>, kind: FactKind) -> bool {
+/// Whether a part, or a fixed fact, of this mode may record a fact of this
+/// kind, of a property with `many` values or one.
+fn by_mode(mode: Option<Mode>, kind: FactKind, many: bool) -> bool {
     use FactKind::{Correction, Ending, Replacement, Retraction, Statement};
     match mode {
-        None => matches!(kind, Statement | Replacement | Ending),
+        None if many => matches!(kind, Statement | Ending),
+        None => matches!(kind, Statement | Replacement),
         Some(Mode::Add) => kind == Statement,
         Some(Mode::End) => kind == Ending,
         Some(Mode::Retract) => kind == Retraction,
