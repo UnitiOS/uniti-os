@@ -335,6 +335,10 @@ pub enum Answer {
     /// written (D-96), whose fence is not built yet; such an example is not
     /// run (F-69, point 3).
     AsWritten,
+    /// Not one either: an example's facts could be of its kind in more ways
+    /// than are tried, so whether they fit it is not known; such an example
+    /// is not run.
+    TooManyWays,
     /// Not one either: this actor sent other content under this request key
     /// before (D-97, rule c). What became of that is not touched.
     KeyReused,
@@ -348,7 +352,7 @@ impl Answer {
         match self {
             Answer::Recorded(_) | Answer::Rejected(_) | Answer::First { .. } => None,
             Answer::NotTried => Some("not_tried"),
-            Answer::Door(_) | Answer::AsWritten => Some("not_readable"),
+            Answer::Door(_) | Answer::AsWritten | Answer::TooManyWays => Some("not_readable"),
             Answer::KeyReused => Some("key_reused"),
             Answer::Fault(f) => Some(f.word()),
         }
@@ -360,7 +364,9 @@ impl Answer {
             Answer::Recorded(_) | Answer::First { .. } => return None,
             Answer::Rejected(r) => r.again(),
             Answer::NotTried => Again::AsIs,
-            Answer::Door(_) | Answer::AsWritten | Answer::KeyReused => Again::AfterChange,
+            Answer::Door(_) | Answer::AsWritten | Answer::TooManyWays | Answer::KeyReused => {
+                Again::AfterChange
+            }
             Answer::Fault(f) => f.again(),
         })
     }
@@ -372,6 +378,7 @@ pub(crate) enum Stop {
     Rejected(Vec<Reason>),
     Door(String),
     AsWritten,
+    TooManyWays,
     Fault(Fault),
 }
 

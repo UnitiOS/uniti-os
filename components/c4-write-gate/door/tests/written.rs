@@ -6,6 +6,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use kernel::door_9::{self, Kind};
 use kernel::{FactKind, Id, Kernel, Time, Value, door_6, door_13};
@@ -644,4 +645,129 @@ fn size(at: &Path) -> u64 {
     }
     let inside = std::fs::read_dir(at).expect("a folder");
     inside.map(|f| size(&f.expect("a file").path())).sum()
+}
+
+/// Kinds of a test's own, before those of the module.
+fn with_kinds(kinds: &'static str) -> impl Fn(String) -> String {
+    let words = r#""form": "action_kind", "label": {"en": "x"}, "definition": {"en": "x"}"#;
+    move |d| {
+        let kinds = kinds.replace("\"form\"", words);
+        d.replacen(r#""content": {"#, &format!(r#""content": {{{kinds},"#), 1)
+    }
+}
+
+const ALIKE: &str = r#"
+  "two_sides": {"form",
+    "entities": {"a": {"concept": "OrderLine", "is": "new", "repeats": true},
+                 "b": {"concept": "OrderLine", "is": "new", "repeats": true}},
+    "given": {"ai": {"entity": "a", "property": "item"}, "ao": {"entity": "a", "property": "order"},
+              "bi": {"entity": "b", "property": "item"}, "bo": {"entity": "b", "property": "order"}},
+    "fixed": {"a": {"quantity": {"value": {"number": "1"}}},
+              "b": {"quantity": {"value": {"number": "2"}}}}},
+  "alike": {"form",
+    "entities": {"a": {"concept": "OrderLine", "is": "new", "repeats": true},
+                 "b": {"concept": "OrderLine", "is": "new", "repeats": true},
+                 "order": {"concept": "SalesOrder", "is": "existing"}},
+    "given": {"ai": {"entity": "a", "property": "item"}, "ao": {"entity": "a", "property": "order"},
+              "bi": {"entity": "b", "property": "item"}, "bo": {"entity": "b", "property": "order"},
+              "aq": {"entity": "a", "property": "quantity"}, "bq": {"entity": "b", "property": "quantity"},
+              "status": {"entity": "order", "property": "status"}}},
+  "given_too": {"form",
+    "entities": {"order": {"concept": "SalesOrder", "is": "existing"}},
+    "given": {"status": {"entity": "order", "property": "status"}},
+    "fixed": {"order": {"status": {"value": {"choice": "approved"}}}}}"#;
+
+/// Lines of two sorts, told apart by a fixed value alone, are placed at
+/// once, however many; and where nothing tells them apart, it is not looked
+/// for without end.
+#[test]
+fn a_call_is_looked_for_as_far_as_it_is_worth() {
+    let Some(mut w) = world("alike", "demo/sales", with_kinds(ALIKE)) else {
+        return;
+    };
+    w.began = vec![
+        row("tent", "type", w.is("Item")),
+        row("old", "type", w.is("SalesOrder")),
+        row("old", "status", w.is("draft")),
+        row("old", "status", w.is("approved")).from("2026-10-05"),
+    ];
+    w.began[3] = w.began[3].clone().touches(FactKind::Replacement, 2);
+    let names: Vec<&'static str> = (0..2000)
+        .map(|n| &*Box::leak(format!("line {n}").into_boxed_str()))
+        .collect();
+    let line = |of, quantity: &str| {
+        let quantity = Some(number(quantity, None));
+        vec![
+            row(of, "type", w.is("OrderLine")),
+            row(of, "item", to("tent")),
+            row(of, "order", to("old")),
+            row(of, "quantity", quantity),
+        ]
+    };
+    let since = Instant::now();
+    let second: Vec<Row> = names[..200].iter().flat_map(|n| line(n, "2")).collect();
+    assert_eq!(w.told("two_sides", None, &second), None);
+    // Of both sorts; one of neither.
+    let mut both = [line("one", "1"), second.clone(), line("last", "1")].concat();
+    assert_eq!(w.told("two_sides", None, &both), None);
+    both.extend(line("three", "3"));
+    assert_eq!(w.told("two_sides", None, &both), Some("quantity".into()));
+    assert!(since.elapsed().as_secs() < 30, "{:?}", since.elapsed());
+
+    // Nothing tells them apart: any will do, and the first does.
+    let many: Vec<Row> = names.iter().flat_map(|n| line(n, "2")).collect();
+    assert_eq!(w.told("alike", None, &many[..4 * 200]), None);
+    // What fits in none of those ways: a status replaced long ago.
+    let stale = row("old", "status", w.is("cancelled")).touches(FactKind::Replacement, 2);
+    let of = |n: usize| [many[..4 * n].to_vec(), vec![stale.clone()]].concat();
+    assert_eq!(w.told("alike", None, &of(3)), Some("status".into()));
+    // However many there are: a thread has little room.
+    for n in [20, 2000] {
+        let since = Instant::now();
+        let told = w.told("alike", None, &of(n));
+        assert_eq!(told, Some("TooManyWays".into()));
+        assert!(since.elapsed().as_secs() < 30, "{:?}", since.elapsed());
+    }
+}
+
+/// What the kind fixes is what it records; a part beside it gives no other.
+#[test]
+fn a_value_the_kind_fixes_is_no_other() {
+    let Some(mut w) = world("given-too", "demo/sales", with_kinds(ALIKE)) else {
+        return;
+    };
+    w.began = vec![
+        row("old", "type", w.is("SalesOrder")),
+        row("old", "status", w.is("draft")),
+    ];
+    let status = |s| [row("old", "status", w.is(s)).touches(FactKind::Replacement, 1)];
+    assert_eq!(w.told("given_too", None, &status("approved")), None);
+    let other = w.told("given_too", None, &status("cancelled"));
+    assert_eq!(other, Some("status".into()));
+}
+
+const TWO_JOIN: &str = r#"
+  "two_join": {"form",
+    "entities": {"team": {"concept": "Team", "is": "existing"}},
+    "given": {"first": {"entity": "team", "property": "members", "mode": "add"},
+              "second": {"entity": "team", "property": "members", "mode": "add"}}}"#;
+
+/// Two parts of one property give a value each.
+#[test]
+fn two_parts_of_one_property_give_one_value_each() {
+    let Some(mut w) = world("two-join", "demo/team", with_kinds(TWO_JOIN)) else {
+        return;
+    };
+    let person = |of| row(of, "type", w.is("Person"));
+    w.began = vec![
+        row("team", "type", w.is("Team")),
+        person("ana"),
+        person("budi"),
+        person("citra"),
+    ];
+    let joins = |of| row("team", "members", to(of));
+    let all = [joins("ana"), joins("budi"), joins("citra")];
+    assert_eq!(w.told("two_join", None, &all[..1]), None);
+    assert_eq!(w.told("two_join", None, &all[..2]), None);
+    assert_eq!(w.told("two_join", None, &all), Some("members".into()));
 }
