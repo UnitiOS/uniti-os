@@ -52,6 +52,10 @@ impl Differs {
 /// The facts of the action at `position`, compared exactly with those
 /// expected: no more and no fewer, whatever their order. What an action only
 /// proposes, it does not record.
+///
+/// **What it cannot see**, since an example does not write it: a fact recorded
+/// at another valid time than the call's; and one that touches another fact
+/// than it should, where both hold the same value.
 pub fn recorded(
     kernel: &Kernel,
     plans: &Plans,
