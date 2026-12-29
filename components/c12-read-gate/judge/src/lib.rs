@@ -21,6 +21,7 @@ mod judge;
 mod proposal;
 mod reading;
 mod releases;
+mod schema;
 mod task;
 
 pub use client::client;
@@ -33,6 +34,7 @@ pub use reading::{
     referring, search, there_for_agent, told, why,
 };
 pub use releases::Releases;
+pub use schema::schema;
 
 /// Why nothing is shown at all. Never told as "not there", nor as empty.
 #[derive(Debug)]

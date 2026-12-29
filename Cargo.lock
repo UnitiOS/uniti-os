@@ -1891,9 +1891,11 @@ dependencies = [
  "evaluator",
  "kernel",
  "model-store",
+ "module-lifecycle",
  "reactions-and-clock",
  "read-gate-judge",
  "shared",
+ "write-gate",
 ]
 
 [[package]]
