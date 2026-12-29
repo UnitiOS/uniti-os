@@ -9,6 +9,9 @@
   "Item": {
    "cost": {},
    "margin": {}
+  },
+  "Team": {
+   "lead": {}
   }
  },
  "content": {
@@ -24,6 +27,52 @@
   },
   "Team": {
    "form": "concept"
+  },
+  "bonus": {
+   "concept": "Team",
+   "form": "computed",
+   "formula": {
+    "args": [
+     {
+      "op": "contributions"
+     }
+    ],
+    "name": "sum",
+    "op": "call"
+   },
+   "open": true,
+   "personal": false,
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "bonus_of_the_lead": {
+   "form": "contribution",
+   "formula": {
+    "a": {
+     "from": {
+      "from": {
+       "op": "this"
+      },
+      "name": "lead",
+      "op": "get"
+     },
+     "name": "salary",
+     "op": "get"
+    },
+    "b": {
+     "op": "value",
+     "value": {
+      "number": "2"
+     }
+    },
+    "op": "multiply"
+   },
+   "to": {
+    "concept": "Team",
+    "property": "bonus"
+   }
   },
   "cost": {
    "form": "property",
@@ -147,6 +196,14 @@
     }
    },
    "form": "read_rule"
+  },
+  "lead": {
+   "form": "property",
+   "personal": false,
+   "type": {
+    "to": "Employee",
+    "type": "reference"
+   }
   },
   "margin": {
    "form": "property",
@@ -400,6 +457,7 @@
   "applies_to": "1",
   "computed": "1",
   "concept": "1",
+  "contribution": "1",
   "formula": "1",
   "module": "1",
   "property": "1",

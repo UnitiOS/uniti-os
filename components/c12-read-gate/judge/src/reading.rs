@@ -15,10 +15,8 @@ use model_store::door_33::{Readable, readable, using};
 use model_store::{ModelStore, door_13 as actors};
 use reactions_and_clock::{Clock, door_1 as clock};
 
-use crate::judge::{ForAgent, Judge, Why};
+use crate::judge::{Judge, Why};
 use crate::{Error, Releases, task};
-
-const AGENT: &str = "uniti-base/system/Agent";
 
 /// For whom a reader reads (D-180).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -252,7 +250,9 @@ impl<'a> Request<'a> {
         let is: Vec<&str> = is.iter().map(String::as_str).collect();
         let agent = actors::actor(graph, &set, &is)? == Some(actors::Actor::Agent);
         let person = match asked.on_behalf {
-            _ if person.is_some() && agent => person.cloned(),
+            // None but an agent works for another: nothing is there for it.
+            _ if person.is_some() && !agent => return Ok(None),
+            _ if person.is_some() => person.cloned(),
             OnBehalf::Themselves if agent => return Err(Error::TaskLife),
             OnBehalf::Themselves => None,
             OnBehalf::Task(_) if !agent => {
@@ -300,13 +300,7 @@ impl<'a> Request<'a> {
         let asking = begins(&reader)?;
         let closes = readable.rules.iter().any(|r| r.closes);
         let for_agent = match for_agent && closes {
-            true => Some(ForAgent {
-                asking: begins(asked.reader)?,
-                own: match readable.of.get(AGENT) {
-                    Some(of) => using(graph, &set, of)?,
-                    None => BTreeSet::new(),
-                },
-            }),
+            true => Some(begins(asked.reader)?),
             false => None,
         };
         Ok(Some(Request {

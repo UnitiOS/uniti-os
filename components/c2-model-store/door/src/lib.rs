@@ -358,22 +358,22 @@ pub mod door_33 {
         Ok(graph.0.compiled(set.as_str())?.readable())
     }
 
-    /// The rules of a set that may use one of these properties, themselves
-    /// or through others: whatever they come to give, no value of any other
-    /// rule was made of one.
+    /// The rules of a set whose value may be made of one of these properties,
+    /// by its formula, by what is contributed to it, or through others: no
+    /// value of any other rule is.
     pub fn using(
         graph: &ModelStore,
         set: &SetFingerprint,
         properties: &BTreeSet<Address>,
     ) -> Result<BTreeSet<Address>, Error> {
         let plans = &graph.0.compiled(set.as_str())?.plans;
-        let uses = |rule| {
+        let of = |address: &str| {
             plans
-                .may_use(rule)
+                .made_of(address)
                 .into_iter()
                 .any(|p| properties.contains(p))
         };
-        let of = plans.rules.iter().filter(|(_, rule)| uses(rule));
+        let of = plans.rules.iter().filter(|(address, _)| of(address));
         Ok(of.map(|(address, _)| address.clone()).collect())
     }
 }

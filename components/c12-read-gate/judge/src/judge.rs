@@ -30,13 +30,6 @@ pub enum Why {
     Floor,
 }
 
-/// How the closings are asked of the agent that reads for a person.
-pub struct ForAgent<'a> {
-    pub asking: door_4::Asking<'a>,
-    /// The rules that ask for something an agent has: its client, its name.
-    pub own: BTreeSet<String>,
-}
-
 /// One reader at one time, with the read rules installed now.
 pub struct Judge<'a> {
     pub kernel: &'a Kernel,
@@ -52,7 +45,7 @@ pub struct Judge<'a> {
     /// about, by the latest there is to know: for this request only (D-185).
     pub asking: door_4::Asking<'a>,
     /// The same, asked for the agent that reads for that person.
-    pub for_agent: Option<ForAgent<'a>>,
+    pub for_agent: Option<door_4::Asking<'a>>,
     /// The time of reading.
     pub now: Time,
     /// The valid time asked about: a condition may read it (rule 7).
@@ -111,23 +104,17 @@ impl Judge<'_> {
         })
     }
 
-    /// Whether a closing holds of the agent itself, beside its person. One
-    /// that cannot tell closes, as of any reader; but one that asks for
-    /// nothing an agent ever has — only for a department, or a role — is
-    /// about persons, and is left to the judgement of the person (F-66, 1).
+    /// Whether a closing holds of the agent itself, beside its person: one
+    /// that cannot tell closes, as of any reader (F-66, 1).
     fn closes_to_agent(&self, n: usize, entity: &Id) -> Result<bool, Error> {
-        let Some(agent) = &self.for_agent else {
+        let Some(asking) = &self.for_agent else {
             return Ok(false);
         };
         let key = (n, entity.clone());
         if let Some(known) = self.kept_of_agent.borrow().get(&key) {
             return Ok(*known);
         }
-        let closes = match self.computed(&agent.asking, n, entity)? {
-            Some(Some(closes)) => closes,
-            Some(None) => agent.own.contains(&self.readable.rules[n].address),
-            None => true,
-        };
+        let closes = self.computed(asking, n, entity)?.flatten() != Some(false);
         self.kept_of_agent.borrow_mut().insert(key, closes);
         Ok(closes)
     }

@@ -62,6 +62,7 @@ fn kernel(at: &std::path::Path) -> Kernel {
     let system = |c: &str| Value::Choice(format!("uniti-base/system/{c}"));
     let mut rows = vec![
         (LARGE, "type", is("Team")),
+        (LARGE, "lead", Value::Reference(id(FIRST))),
         (SMALL, "type", is("Team")),
         (ITEM, "type", is("Item")),
         (ITEM, "cost", number("40")),
@@ -90,6 +91,7 @@ fn kernel(at: &std::path::Path) -> Kernel {
         "cost",
         "margin",
         "client",
+        "lead",
         "client_kind",
     ];
     let known = known.map(|p| door_9::Property {
@@ -179,7 +181,9 @@ fn an_agent_is_told_nothing_made_of_what_is_personal_or_closed_to_agents() {
     // values made it is not known, be they one person's or a whole team's.
     let floor = Some(Why::Floor);
     assert_eq!(closed(buyer, LARGE, "total"), [None, floor.clone()]);
-    assert_eq!(closed(buyer, buyer, "yearly"), [None, floor]);
+    assert_eq!(closed(buyer, buyer, "yearly"), [None, floor.clone()]);
+    // Nor where only what is added to it by another card is.
+    assert_eq!(closed(buyer, LARGE, "bonus"), [None, floor]);
     // What is made of nothing personal is.
     assert_eq!(closed(buyer, LARGE, "size"), [None, None]);
     assert_eq!(closed(buyer, ITEM, "doubled"), [None, None]);
@@ -188,10 +192,9 @@ fn an_agent_is_told_nothing_made_of_what_is_personal_or_closed_to_agents() {
     // what client it is, nobody has said yet.
     let platforms = by("margin_is_not_for_platforms");
     assert_eq!(closed(buyer, ITEM, "margin"), [None, platforms]);
-    // One about the role of a person is judged by the person: an agent has
-    // none, ever.
-    assert_eq!(closed(buyer, ITEM, "cost"), [None, None]);
+    // Nor can one tell that asks for a role, which no agent has.
     let role = "cost_is_for_purchasing";
+    assert_eq!(closed(buyer, ITEM, "cost"), [None, by(role)]);
     assert_eq!(closed(seller, ITEM, "cost"), [by(role), by(role)]);
 
     // The write gate is told the same of what an agent may touch at all.
@@ -207,5 +210,8 @@ fn an_agent_is_told_nothing_made_of_what_is_personal_or_closed_to_agents() {
     assert_eq!(why(kept, from, &asked, &secret, None).expect("told"), None);
     let touches = touching::there(kept, from, (&agent, &person), NOW, &[&secret, &item]);
     assert_eq!(touches.expect("told"), [false, true]);
+    // For one that is no agent, nothing is.
+    let none = touching::there(kept, from, (&person, &person), NOW, &[&secret, &item]);
+    assert_eq!(none.expect("told"), [false, false]);
     let _ = std::fs::remove_dir_all(&at);
 }
