@@ -40,7 +40,7 @@ doors = [2, 9, 13]
 
 [[uses]]
 component = "c2-model-store"
-doors = [1, 36, 40, 44, 49]
+doors = [1, 36, 40, 42, 44, 49]
 
 [[uses]]
 component = "c4-write-gate"
@@ -48,7 +48,7 @@ doors = [1]
 
 [[uses]]
 component = "c5-reactions-and-clock"
-doors = []
+doors = [1]
 
 # Its reach outside the process; an empty list means none.
 [reach]
