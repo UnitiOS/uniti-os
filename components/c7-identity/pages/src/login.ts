@@ -28,10 +28,12 @@ function why(told: Told): string {
   }
 }
 
-/** Where a person was going: a page of the shell's, their own passkeys, or an
- *  act to confirm. */
+/** Where a person was going: a page of the shell's, their own passkeys, an
+ *  act to confirm, or an agent to allow, with what it asks. */
 function onward(): string {
   if (said.has("passkeys")) return "/passkeys";
+  const asks = said.get("allow");
+  if (asks !== null) return `/authorize?${asks}`;
   const act = said.get("confirm");
   return act !== null && /^[0-9a-f]{32}$/.test(act) ? `/confirm#act=${act}` : `/#${said.get("to") ?? ""}`;
 }

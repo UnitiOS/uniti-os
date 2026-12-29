@@ -132,6 +132,9 @@ pub struct Pages {
     /// The page of a person's own passkeys; its style is the same.
     pub passkeys_page: Vec<u8>,
     pub passkeys_script: Vec<u8>,
+    /// The page "allow this client"; its style is the same.
+    pub allow_page: Vec<u8>,
+    pub allow_script: Vec<u8>,
 }
 
 /// What identity needs of the others to record and to read.

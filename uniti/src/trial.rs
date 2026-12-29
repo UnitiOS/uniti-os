@@ -199,6 +199,8 @@ fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         confirm_script: file(login, "confirm.js")?,
         passkeys_page: file(login, "passkeys.html")?,
         passkeys_script: file(login, "passkeys.js")?,
+        allow_page: file(login, "allow.html")?,
+        allow_script: file(login, "allow.js")?,
     };
     let mut documents = Vec::new();
     for from in modules {
