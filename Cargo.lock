@@ -663,7 +663,6 @@ dependencies = [
  "evaluator-value",
  "kernel",
  "model-store",
- "shared",
 ]
 
 [[package]]

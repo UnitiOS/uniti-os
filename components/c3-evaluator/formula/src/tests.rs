@@ -1,6 +1,6 @@
 //! What no example of the standard says: where computing ends without a
-//! result. The rest is held against the standard's examples, in the door
-//! crate's `tests/corpus.rs`.
+//! result. The rest is held against the standard's examples, which the
+//! module lifecycle runs (its `door/tests/examples.rs`).
 
 use std::path::PathBuf;
 

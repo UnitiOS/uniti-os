@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use model_store::door_42::NotRun;
 use model_store::{ModelStore, door_44, start};
@@ -43,6 +44,11 @@ fn count(
     let mut drafts = others.to_vec();
     drafts.push(text);
     let compiled = door_44::compile(graph, &[(module, version)], &drafts).expect("compiled");
+    assert!(
+        compiled.findings.is_empty(),
+        "{module}: {:?}",
+        compiled.findings
+    );
     let found = run(graph, &compiled.set, module, folder).expect("run");
     let mut failed = Vec::new();
     let cards = json.get("content").and_then(Json::as_object);
@@ -309,10 +315,7 @@ fn every_example_of_the_corpus_that_can_be_run_passes() {
         .iter()
         .filter_map(|l| cases.get(&format!("standard/{l}")));
     let library: Vec<&str> = library.flatten().map(String::as_str).collect();
-    let at = folder("corpus");
-    let kernels = at.join("kernels");
-    let graph = start::open(&at.join("models")).expect("a store");
-    let (mut found, mut failed) = (Counted::new(), Vec::new());
+    let mut each: Vec<(&str, &str, Vec<&str>)> = Vec::new();
     for (case, texts) in &cases {
         let standard = case.starts_with("standard/");
         let group = if standard { "standard" } else { case.as_str() };
@@ -320,10 +323,36 @@ fn every_example_of_the_corpus_that_can_be_run_passes() {
             // The document asked of is the last, and so the one taken.
             let beside = texts.iter().map(String::as_str).filter(|t| t != text);
             let library = library.iter().copied().filter(|_| standard);
-            let others: Vec<&str> = library.chain(beside).collect();
-            failed.extend(count(&graph, group, (text, &others), &kernels, &mut found));
+            each.push((group, text, library.chain(beside).collect()));
         }
     }
+    // Side by side, each part with a store of its own, and counted as one.
+    let next = AtomicUsize::new(0);
+    let part = &|n: usize| {
+        let at = folder(&format!("corpus-{n}"));
+        let kernels = at.join("kernels");
+        let graph = start::open(&at.join("models")).expect("a store");
+        let (mut found, mut failed) = (Counted::new(), Vec::new());
+        while let Some((group, text, others)) = each.get(next.fetch_add(1, Ordering::Relaxed)) {
+            failed.extend(count(&graph, group, (text, others), &kernels, &mut found));
+        }
+        // None is made where a part met no example to run.
+        let left = std::fs::read_dir(&kernels).map_or(0, Iterator::count);
+        assert_eq!(left, 0, "kernels left behind");
+        let _ = std::fs::remove_dir_all(&at);
+        (found, failed)
+    };
+    let (mut found, mut failed) = (Counted::new(), Vec::new());
+    std::thread::scope(|s| {
+        let parts: Vec<_> = (0..PARTS).map(|n| s.spawn(move || part(n))).collect();
+        for part in parts {
+            let (counted, otherwise) = part.join().expect("a part");
+            for (what, n) in counted {
+                *found.entry(what).or_default() += n;
+            }
+            failed.extend(otherwise);
+        }
+    });
     let table: Vec<String> = found
         .iter()
         .map(|(what, n)| format!("{n:4} {what}"))
@@ -331,11 +360,33 @@ fn every_example_of_the_corpus_that_can_be_run_passes() {
     eprintln!("examples:\n{}", table.join("\n"));
     assert!(failed.is_empty(), "{}", failed.join("\n"));
     assert_eq!(table, EXPECTED);
-    let left = std::fs::read_dir(&kernels)
-        .expect("where they stood")
-        .count();
-    assert_eq!(left, 0, "kernels left behind");
+}
+
+/// How many parts of the corpus run side by side.
+const PARTS: usize = 4;
+
+/// What the standard's examples do not hold: a rate of exchange given by a
+/// computed property, and reasons that hang on no order (CALC-52).
+const REASONS: &str = include_str!("../../../c3-evaluator/door/tests/own/test.reasons@v1.json");
+/// And answers that hang on no order of members that have none, nor on one
+/// of them having no type yet; and what is no rate of exchange (F-40).
+const ORDER: &str = include_str!("../../../c3-evaluator/door/tests/own/test.order@v1.json");
+const UNITS: &str =
+    r#"{"content":{},"forms":{"module":"1"},"module":"uniti/unit","uses":{},"version":"v1"}"#;
+
+#[test]
+fn the_examples_of_our_own() {
+    let at = folder("own");
+    let graph = start::open(&at.join("models")).expect("a store");
+    let mut found = Counted::new();
+    for text in [REASONS, ORDER] {
+        let others = (text, &[UNITS][..]);
+        let failed = count(&graph, "own", others, &at.join("kernels"), &mut found);
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
     let _ = std::fs::remove_dir_all(&at);
+    let all = Counted::from([("own compute: passed".to_owned(), 6)]);
+    assert_eq!(found, all);
 }
 
 /// Two samples of the system's own expect what approved rules refuse, and
