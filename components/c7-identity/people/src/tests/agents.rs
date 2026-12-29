@@ -1,9 +1,10 @@
 //! Who comes with a token, for a client made up here.
 
-use identity_logins::{Allowing, Bound};
+use identity_clients::Error;
+use identity_logins::{Allowing, Allows, Bound};
 
 use super::*;
-use crate::agents::Agent;
+use crate::agents::{Agent, NotGiven};
 
 const HOUR: i64 = 60 * 60;
 const CLIENT: &str = "https://agent.example/client";
@@ -42,11 +43,15 @@ impl Trial {
             challenge: String::new(),
         };
         let logins = &mut self.people.logins;
-        logins.allow(&of).expect("kept");
+        assert_eq!(logins.allow(&of, now), Ok(Allows::Waits));
         logins.allowed(&of.request_key, now).expect("allowed");
         let code = logins.give(KERNEL, &of.task, &bound, now);
-        let token = logins.exchange(&code.expect("a code"), now).expect("read");
-        (of, token.expect("a token").token)
+        let may = |_: &_| Ok::<(), ()>(());
+        let shown = logins.exchange(&code.expect("a code"), now, may);
+        let Ok(identity_logins::Shown::Token(token)) = shown else {
+            panic!("a token")
+        };
+        (of, token.token)
     }
 }
 
@@ -81,6 +86,77 @@ fn a_token_says_whose_agent_comes_and_for_which_task() {
     // Opened again: known as before.
     t.people = people_at(&t.at);
     assert_eq!(t.people.agent(&token, Address::Mcp, now), Ok(who));
+}
+
+/// RFC 7636's own values, of its appendix B.
+const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+/// F-79, point 6: whoever may not have it ends nothing, before it is used
+/// and after; who may, and shows it again, ends the token of the first time.
+#[test]
+fn a_code_is_exchanged_once_by_the_client_it_was_given_for() {
+    let Some(mut t) = Trial::new("exchanged") else {
+        return;
+    };
+    let (login, _) = t.in_with(&mut Device::new(1, HERE));
+    let (of, _) = t.allowed(&login, Address::Mcp);
+    let (now, back) = (t.now, format!("{CLIENT}/back"));
+    let bound = Bound {
+        address: t.people.server.address(Address::Mcp),
+        back: back.clone(),
+        challenge: CHALLENGE.into(),
+    };
+    let code = t.people.logins.give(KERNEL, &of.task, &bound, now);
+    let code = code.expect("a code");
+    let form = |client: &str, verifier: &str| {
+        format!(
+            "grant_type=authorization_code&code={code}&client_id={client}\
+             &redirect_uri={back}&code_verifier={verifier}"
+        )
+    };
+    let good = form(CLIENT, VERIFIER);
+    let may_not = NotGiven::Told(Error::InvalidGrant);
+    let others = [
+        form("https://evil.example/client", VERIFIER),
+        form(CLIENT, CHALLENGE),
+        good.replace(&code, "another"),
+    ];
+    let tried = |t: &mut Trial| {
+        for other in &others {
+            assert_eq!(t.people.exchange(other, now), Err(may_not), "{other}");
+        }
+    };
+    tried(&mut t);
+    let wrong = t.people.exchange("grant_type=password", now);
+    assert_eq!(wrong, Err(NotGiven::Told(Error::UnsupportedGrantType)));
+    let token = t.people.exchange(&good, now).expect("a token");
+    assert_eq!(token.lives, 8 * HOUR);
+    tried(&mut t);
+    let comes = |t: &Trial| t.people.agent(&token.token, Address::Mcp, now).is_ok();
+    assert!(comes(&t));
+    assert_eq!(t.people.exchange(&good, now), Err(may_not));
+    assert!(!comes(&t));
+}
+
+#[test]
+fn what_lets_one_in_is_not_printed() {
+    let Some(mut t) = Trial::new("printed") else {
+        return;
+    };
+    let mut phone = Device::new(1, HERE);
+    t.in_with(&mut phone);
+    let session = t.logs_in(&phone).expect("in");
+    let later = t.now + 20 * 60;
+    let known = t.people.recognise(&session, later).expect("known");
+    let value = known.renewed.clone().expect("a new value");
+    assert!(!format!("{known:?}").contains(&value));
+    let done = Done {
+        answer: Answer::NotTried,
+        invitation: Some(value.clone()),
+        partly: false,
+    };
+    assert!(!format!("{done:?}").contains(&value));
 }
 
 /// The organisation's own address, and a session, which is no token.
