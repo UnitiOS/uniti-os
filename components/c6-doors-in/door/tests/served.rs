@@ -55,6 +55,8 @@ fn pages() -> Pages {
         confirm_script: b"2".into(),
         passkeys_page: b"<!doctype html>passkeys".into(),
         passkeys_script: b"3".into(),
+        allow_page: b"<!doctype html>allow".into(),
+        allow_script: b"4".into(),
     }
 }
 
@@ -1221,6 +1223,149 @@ fn an_agent_is_told_where_to_log_in() {
         let by = told.get("authorization_servers");
         assert_eq!(by, Some(&Json::List(vec![Json::Text(here.clone())])));
     }
+}
+
+const AGENT: &str = "https://agent.example/client";
+const BACK: &str = "http://127.0.0.1/back";
+/// RFC 7636's own values, of its appendix B.
+const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+/// What a client asks, as it sends a person with it.
+fn asks(back: &str) -> String {
+    format!(
+        "client_id={AGENT}&redirect_uri={back}&response_type=code&state=x\
+         &code_challenge={CHALLENGE}&code_challenge_method=S256"
+    )
+}
+
+/// A client posts a form, as no browser does: with no session, from nowhere.
+fn posts(to: SocketAddr, form: &str, more: &str) -> (u16, String, String) {
+    let head = format!(
+        "POST /token HTTP/1.1\r\nhost: localhost:{}\r\ncontent-length: {}\r\n\
+         connection: close\r\n{more}\r\n{form}",
+        to.port(),
+        form.len()
+    );
+    send(to, &head)
+}
+
+const FORM: &str = "content-type: application/x-www-form-urlencoded\r\n";
+
+/// The whole way of a client: a person sent to its page, their yes, a code,
+/// and a token (F-73, F-74).
+#[test]
+fn a_client_sends_a_person_and_is_given_a_token() {
+    let known = |opened: &mut Opened<'static>, _: (&kernel::Id, i64)| {
+        let document = format!(
+            r#"{{"client_id": "{AGENT}", "client_name": "Agent", "redirect_uris": ["{BACK}"]}}"#
+        );
+        let known = identity::start::knows(&mut opened.people, AGENT, &document);
+        assert_eq!(known, Ok(()));
+    };
+    let Some((to, invitation, _)) = began("client", known) else {
+        return;
+    };
+    let port = to.port();
+    // The page keeps what the client asks, also where it is given its name.
+    let query = asks(BACK);
+    let get = |host: &str| {
+        let head = format!("GET /authorize?{query} HTTP/1.1\r\nhost: {host}:{port}\r\n");
+        send(to, &format!("{head}connection: close\r\n\r\n"))
+    };
+    let (status, head, _) = get("127.0.0.1");
+    let named = format!("location: http://localhost:{port}/authorize?{query}\r\n");
+    assert!(status == 307 && head.contains(&named), "{head}");
+    let (status, head, body) = get("localhost");
+    assert_eq!((status, body.as_str()), (200, "<!doctype html>allow"));
+    assert!(head.contains("frame-ancestors 'none'") && head.contains("no-referrer"));
+
+    // Nothing of it is told to nobody.
+    let show = |back: &str| format!(r#"{{"asks": "{}"}}"#, asks(back));
+    let (status, told, _) = browser(to, ("/authorize/show", &show(BACK)), None, "");
+    assert_eq!((status, at(&told, &["code"])), (401, "not_recognised"));
+    let (phone, session) = joined(to, &invitation);
+    let sari = Desk { to, phone, session };
+    let (_, told) = sari.say("/authorize/show", &show("https://evil.example/back"));
+    assert_eq!(at(&told, &["outcome"]), "nowhere");
+    assert_eq!(at(&told, &["wrong"]), "return");
+    assert!(told.get("denied").is_none() && told.get("to").is_none());
+
+    // This time it listens on a port of its own.
+    let back = "http://127.0.0.1:4711/back";
+    let (status, told) = sari.say("/authorize/show", &show(back));
+    assert_eq!(
+        (status, at(&told, &["outcome"])),
+        (200, "shown"),
+        "{told:?}"
+    );
+    assert_eq!(at(&told, &["name"]), "Agent");
+    assert_eq!(at(&told, &["host"]), "agent.example");
+    assert_eq!(told.get("goes"), None, "to this computer");
+    assert!(at(&told, &["denied"]).starts_with(&format!("{back}?error=access_denied&state=x")));
+    let ends = at(&told, &["ends", "0"]);
+    let shown = at(&told, &["shown"]);
+    let asked = |shown: &str| {
+        let body = format!(
+            r#"{{"asks": "{}", "shown": "{shown}", "until": "{ends}"}}"#,
+            asks(back)
+        );
+        sari.say("/authorize/ask", &body)
+    };
+    let (status, changed) = asked("another");
+    assert_eq!(
+        (status, at(&changed, &["code"])),
+        (409, "confirmation_changed")
+    );
+    let (status, question) = asked(shown);
+    assert_eq!(status, 200, "{question:?}");
+    let touch = answered(&question, &sari.phone.show(at(&question, &["ask"])));
+    let (status, told) = sari.say("/authorize/answer", &touch);
+    assert_eq!(
+        (status, at(&told, &["outcome"])),
+        (200, "allowed"),
+        "{told:?}"
+    );
+    let to_client = at(&told, &["to"]);
+    assert!(to_client.starts_with(&format!("{back}?code=")) && to_client.contains("&state=x&iss="));
+    let code = to_client
+        .split("code=")
+        .nth(1)
+        .and_then(|c| c.split('&').next());
+    let code = code.expect("a code");
+
+    // At `/token` in OAuth's words; what is wrong with a client uses no code.
+    let form = format!(
+        "grant_type=authorization_code&code={code}&client_id={AGENT}\
+         &redirect_uri={back}&code_verifier={VERIFIER}"
+    );
+    let (status, head, body) = posts(to, &form, &format!("{FORM}authorization: Basic YTpi\r\n"));
+    assert_eq!(
+        (status, body.as_str()),
+        (401, r#"{"error":"invalid_client"}"#)
+    );
+    assert!(head.contains("www-authenticate: Basic\r\n"), "{head}");
+    let refused = |form: &str, more: &str| {
+        let (status, head, body) = posts(to, form, more);
+        assert!(head.contains("cache-control: no-store\r\n"), "{head}");
+        (status, body)
+    };
+    let as_json = refused(&form, "content-type: application/json\r\n");
+    assert_eq!(as_json, (400, r#"{"error":"invalid_request"}"#.into()));
+    let grant = (400, r#"{"error":"invalid_grant"}"#.to_owned());
+    assert_eq!(refused(&form.replace(VERIFIER, CHALLENGE), FORM), grant);
+
+    let (status, head, body) = posts(to, &form, FORM);
+    assert_eq!(status, 200, "{body}");
+    assert!(head.contains("content-type: application/json\r\n"));
+    assert!(head.contains("cache-control: no-store\r\n"));
+    assert!(body.starts_with(r#"{"access_token":""#), "{body}");
+    assert!(body.contains(r#""token_type":"Bearer","expires_in":28"#));
+    assert!(body.ends_with(r#","scope":"uniti"}"#), "{body}");
+    assert_eq!(refused(&form, FORM), grant, "used once");
+    // No page of another site asks here, nor does it act for a person.
+    let from = format!("{FORM}origin: https://evil.example\r\n");
+    assert_eq!(posts(to, &form, &from).0, 401);
 }
 
 #[test]

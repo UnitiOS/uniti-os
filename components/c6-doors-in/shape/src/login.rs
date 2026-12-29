@@ -17,7 +17,7 @@ pub struct Answered {
 }
 
 /// The parts of a body, each a text, and no other.
-fn texts<const N: usize>(body: &[u8], names: [&str; N]) -> Result<[String; N], Refusal> {
+pub(crate) fn texts<const N: usize>(body: &[u8], names: [&str; N]) -> Result<[String; N], Refusal> {
     let why = || unread(format!("the body holds the texts {}", names.join(", ")));
     let body = std::str::from_utf8(body).map_err(|_| why())?;
     let body = shared::json::read(body).map_err(|_| why())?;
@@ -74,11 +74,11 @@ pub fn asks(body: &[u8]) -> Result<(String, String), Refusal> {
     texts(body, ["act", "shown"]).map(|[act, shown]| (act, shown))
 }
 
-fn text(of: &str) -> Json {
+pub(crate) fn text(of: &str) -> Json {
     Json::Text(of.to_owned())
 }
 
-fn object(parts: Vec<(&str, Json)>) -> Json {
+pub(crate) fn object(parts: Vec<(&str, Json)>) -> Json {
     let parts = parts.into_iter();
     Json::Object(parts.map(|(k, v)| (k.to_owned(), v)).collect())
 }
@@ -153,7 +153,7 @@ pub fn done((status, mut body): (u16, Json), of: &Done, carried: Option<Json>) -
 }
 
 /// In UTC; the page says it in the time of its reader.
-fn instant(of: i64) -> Json {
+pub(crate) fn instant(of: i64) -> Json {
     text(&write_instant(of, 0).unwrap_or_default())
 }
 

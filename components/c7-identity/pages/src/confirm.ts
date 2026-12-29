@@ -126,14 +126,14 @@ function ending(of: Shown): string {
       const then = of.passkey.last
         ? "It is your only passkey: you can log in again only if an administrator invites you again."
         : "You log in again with another passkey.";
-      return `This passkey stops working, and you are logged out everywhere, here too. ${then}`;
+      return `This passkey stops working, and you are logged out everywhere, here too. Every agent you allowed is disconnected. ${then}`;
     }
     const then = of.passkey.last ? ` It is the only passkey ${whom} has: to let them in again, invite them again.` : "";
-    return `This passkey stops working, and ${whom} is logged out everywhere.${then}`;
+    return `This passkey stops working, and ${whom} is logged out everywhere. Every agent they allowed is disconnected.${then}`;
   }
   if (!of.revokes || of.revokes === "0") return "";
   const all = of.revokes === "1" ? "a passkey, which stops" : `${of.revokes} passkeys, which stop`;
-  return `${whom} has ${all} working when you confirm: they are logged out everywhere, and come in only with the new link. Do this if ${whom} lost their passkeys.`;
+  return `${whom} has ${all} working when you confirm: they are logged out everywhere, every agent they allowed is disconnected, and they come in only with the new link. Do this if ${whom} lost their passkeys.`;
 }
 
 /** Shows what stands there now: whether it can be confirmed, and what to say
@@ -244,7 +244,7 @@ function refused(told: Done): void {
   } else if (told.partly) {
     still = "The invitation is recorded, but it has no link, and nobody can use it: the passkeys this person has could not be revoked.";
   } else if (seen.passkey) {
-    still = "The passkey still works, and nobody was logged out.";
+    still = "The passkey still works. Nobody was logged out, and no agent disconnected.";
     if (seen.own && seen.passkey.last) still += " To revoke it, add another passkey first.";
   }
   part("still").textContent = still;
@@ -270,7 +270,9 @@ function finish(told: Done, word = "Done"): void {
   part("is-done").textContent = `${word}: ${seen.act?.text ?? ""}`;
   document.title = `${word}: ${seen.act?.text ?? ""} — Uniti OS`;
   if (seen.passkey) {
-    part("after").textContent = seen.own ? "The passkey is revoked. You are logged out everywhere." : "The passkey is revoked, and its holder is logged out everywhere.";
+    part("after").textContent = seen.own
+      ? "The passkey is revoked. You are logged out everywhere, and every agent you allowed is disconnected."
+      : "The passkey is revoked. Its holder is logged out everywhere, and every agent they allowed is disconnected.";
   }
   if (told.invitation !== undefined) {
     part("hand-over").hidden = false;

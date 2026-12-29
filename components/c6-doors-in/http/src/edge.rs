@@ -18,12 +18,13 @@ use axum::response::Response;
 use axum::routing::{MethodRouter, get, post};
 use doors_in_shape::{Code, Refusal, refused};
 use identity::Pages;
-use identity::door_7::Published;
+use identity::door_7::{OAuthError, Published};
 use shared::canonical::canonical;
 use shared::json::Json;
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
+use crate::agents::{Allow, no_token};
 use crate::connection::{self, Origin};
 use crate::limits::{Asks, Caller, Limits};
 use crate::line::Job;
@@ -117,6 +118,7 @@ pub fn serve(
     let ask = |door| post(move |s, r| login_door(s, door, r));
     let confirm = |door| post(move |s, r| confirm_door(s, door, r));
     let own = |door| post(move |s, r| own_door(s, door, r));
+    let allow = |door| post(move |s, r| allow_door(s, door, r));
     let told = |of| file("application/json", &canonical(of));
     let edge = Arc::new(Edge {
         build,
@@ -166,6 +168,18 @@ pub fn serve(
         .route("/confirm/ask", confirm(Confirm::Ask))
         .route("/confirm/answer", confirm(Confirm::Answer))
         .route(
+            "/authorize",
+            file("text/html; charset=utf-8", &login.allow_page),
+        )
+        .route(
+            "/authorize/allow.js",
+            file("text/javascript", &login.allow_script),
+        )
+        .route("/authorize/show", allow(Allow::Show))
+        .route("/authorize/ask", allow(Allow::Ask))
+        .route("/authorize/answer", allow(Allow::Answer))
+        .route(TOKEN, post(token))
+        .route(
             "/passkeys",
             file("text/html; charset=utf-8", &login.passkeys_page),
         )
@@ -201,18 +215,26 @@ pub fn serve(
     })
 }
 
+/// The one door that is asked by a form, and answers in OAuth's words.
+const TOKEN: &str = "/token";
+
 /// A passkey is bound to a name, and `127.0.0.1` is none: a page asked for
-/// by the machine's number is given by its name.
+/// by the machine's number is given by its name, with what a client asks.
 async fn one_name(port: u16, request: Request, next: Next) -> Response {
     let host = request.headers().get(header::HOST);
     let host = host.and_then(|h| h.to_str().ok()).unwrap_or_default();
-    let page = ["/", "/login", "/confirm", "/passkeys"].contains(&request.uri().path());
+    let path = request.uri().path();
+    let page = ["/", "/login", "/confirm", "/passkeys", "/authorize"].contains(&path);
     if request.method() != Method::GET || !page || !this_machine(host) || named(host) {
         return next.run(request).await;
     }
     let mut response = Response::new(Body::empty());
     *response.status_mut() = StatusCode::TEMPORARY_REDIRECT;
-    let to = format!("http://localhost:{port}{}", request.uri().path());
+    let asks = match request.uri().query() {
+        Some(query) if path == "/authorize" => format!("?{query}"),
+        _ => String::new(),
+    };
+    let to = format!("http://localhost:{port}{path}{asks}");
     if let Ok(to) = HeaderValue::from_str(&to) {
         response.headers_mut().insert(header::LOCATION, to);
     }
@@ -222,7 +244,8 @@ async fn one_name(port: u16, request: Request, next: Next) -> Response {
 /// Before any door: the caller is on this machine, and is no page of another
 /// site.
 async fn guard(request: Request, next: Next) -> Response {
-    match refusal(request.method(), request.headers()) {
+    let form = request.uri().path() == TOKEN;
+    match refusal(request.method(), request.headers(), form) {
         Some(r) => respond(refused(&r, 0)),
         None => next.run(request).await,
     }
@@ -266,7 +289,8 @@ async fn counted(State(edge): Asked, mut request: Request, next: Next) -> Respon
     next.run(request).await
 }
 
-fn refusal(method: &Method, headers: &HeaderMap) -> Option<Refusal> {
+/// `form`: the door says itself what it is sent.
+fn refusal(method: &Method, headers: &HeaderMap, form: bool) -> Option<Refusal> {
     let said = |name| headers.get(name).map(|v: &HeaderValue| v.to_str().ok());
     let stranger = |why: &str| {
         Some(Refusal {
@@ -304,7 +328,7 @@ fn refusal(method: &Method, headers: &HeaderMap) -> Option<Refusal> {
     // A form of another site can send text, and never says it is JSON.
     let kind = said(header::CONTENT_TYPE).flatten().unwrap_or_default();
     let kind = kind.split(';').next().unwrap_or_default().trim();
-    if method == Method::POST && !kind.eq_ignore_ascii_case("application/json") {
+    if method == Method::POST && !form && !kind.eq_ignore_ascii_case("application/json") {
         return Some(Refusal {
             code: Code::NotReadable,
             why: "the body is sent as application/json".into(),
@@ -329,10 +353,16 @@ fn named(host: &str) -> bool {
     host_name(host) == "localhost"
 }
 
-fn respond((status, body): (u16, Json)) -> Response {
+fn respond(answer: (u16, Json)) -> Response {
+    respond_as(answer, None)
+}
+
+/// `written`: the body in its place, where it is in no writing of ours.
+fn respond_as((status, body): (u16, Json), written: Option<String>) -> Response {
     let wait = body.get("wait").and_then(Json::as_text);
     let wait = wait.and_then(|s| HeaderValue::from_str(s).ok());
-    let mut response = Response::new(Body::from(canonical(&body)));
+    let written = written.map_or_else(|| canonical(&body), String::into_bytes);
+    let mut response = Response::new(Body::from(written));
     if let Some(wait) = wait {
         response.headers_mut().insert(header::RETRY_AFTER, wait);
     }
@@ -456,6 +486,46 @@ async fn own_door(State(edge): Asked, door: Own, request: Request) -> Response {
         _ => |n| crate::fault("passkeys: broken off, or not open, behind the doors", n),
     };
     behind(edge, asks, request, ask, broken).await
+}
+
+async fn allow_door(State(edge): Asked, door: Allow, request: Request) -> Response {
+    let answers = matches!(door, Allow::Answer);
+    let ask = move |b: &mut Behind<'_>, shown: &Shown, body: &[u8], n| {
+        b.person(shown, n, |b, who| b.allow(who, door, body, n))
+    };
+    let asks = Asks {
+        writes: answers,
+        proves: answers,
+        ..Asks::default()
+    };
+    let broken = match door {
+        Allow::Answer => crate::unknown_act,
+        _ => |n| crate::fault("allowing: broken off, or not open, behind the doors", n),
+    };
+    behind(edge, asks, request, ask, broken).await
+}
+
+/// A client shows no secret, for it has none: one shown is refused before
+/// its code is looked at (F-79, point 6).
+async fn token(State(edge): Asked, request: Request) -> Response {
+    let headers = request.headers();
+    if let Some(shown) = headers.get(header::AUTHORIZATION) {
+        let bearer = shown.as_bytes().to_ascii_lowercase().starts_with(b"bearer");
+        let mut response = respond(no_token(OAuthError::InvalidClient).0);
+        let ask = HeaderValue::from_static(if bearer { "Bearer" } else { "Basic" });
+        let headers = response.headers_mut();
+        headers.insert(header::WWW_AUTHENTICATE, ask);
+        return response;
+    }
+    let kind = headers.get(header::CONTENT_TYPE);
+    let kind = kind.and_then(|k| k.to_str().ok()).unwrap_or_default();
+    let kind = kind.split(';').next().unwrap_or_default().trim();
+    if !kind.eq_ignore_ascii_case("application/x-www-form-urlencoded") {
+        return respond(no_token(OAuthError::InvalidRequest).0);
+    }
+    let broken = |n| crate::fault("a token: broken off, or not open, behind the doors", n);
+    let ask = |b: &mut Behind<'_>, _: &Shown, body: &[u8], n| b.token(body, n);
+    behind(edge, Asks::default(), request, ask, broken).await
 }
 
 async fn login_door(State(edge): Asked, door: Login, request: Request) -> Response {
@@ -582,7 +652,7 @@ where
             if reply.who == Who::Nobody {
                 renewed = None;
             }
-            (respond(reply.answered.0), reply.session)
+            (respond_as(reply.answered.0, reply.written), reply.session)
         }
         Ok(None) => {
             let (told, failed) = broken(n);
@@ -699,7 +769,7 @@ mod tests {
                 (name, HeaderValue::from_static(v))
             })
             .collect();
-        refusal(&method, &headers).map(|r| r.code)
+        refusal(&method, &headers, false).map(|r| r.code)
     }
 
     #[test]

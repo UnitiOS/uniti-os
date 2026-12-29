@@ -66,6 +66,8 @@ pub struct Reply {
     pub who: Who,
     /// It leaves no sooner than then.
     pub held: Option<Instant>,
+    /// The body itself, where it is in no writing of the system's.
+    pub written: Option<String>,
 }
 
 impl From<Answered> for Reply {
@@ -75,6 +77,7 @@ impl From<Answered> for Reply {
             session: None,
             who: Who::NotAsked,
             held: None,
+            written: None,
         }
     }
 }

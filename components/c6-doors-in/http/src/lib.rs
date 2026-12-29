@@ -15,6 +15,9 @@
 //! | `POST /login/out` | Logging out |
 //! | `GET /.well-known/oauth-authorization-server` | Who gives agents their tokens here (F-73), of identity (C7) |
 //! | `GET /.well-known/oauth-protected-resource`, also with `/mcp` | For each address a token may be for, the same |
+//! | `GET /authorize`, `GET /authorize/allow.js` | Identity's page "allow this client", to which a client sends a person (F-74) |
+//! | `POST /authorize/show`, `/authorize/ask`, `/authorize/answer` | What it asks, a passkey asked for, and shown |
+//! | `POST /token` | A client's code → its agent's token, in OAuth's own words |
 //! | `GET /passkeys`, `GET /passkeys/passkeys.js` | Identity's page of a person's own passkeys |
 //! | `POST /passkeys/list`, `/passkeys/ask`, `/passkeys/shown`, `/passkeys/add` | Those they have; one asked for, and shown; another made |
 //! | `POST /passkeys/link`; `/login/linked`, `/login/added` | In its place, a link for another device; opened there, and a passkey made |
@@ -37,6 +40,7 @@
 //! asked** (D-199): [`limits`], [`connection`]. **After a fault, what is
 //! behind the doors is opened again by itself**: [`line`].
 
+mod agents;
 mod connection;
 mod edge;
 mod limits;
@@ -430,6 +434,7 @@ impl Behind<'_> {
                     }),
                     session: Some(Session::Is(value)),
                     held: None,
+                    written: None,
                 }
             }
             Err(why) => {
@@ -460,6 +465,7 @@ impl Behind<'_> {
                 session: Some(Session::Ended),
                 who: Who::Nobody,
                 held: None,
+                written: None,
             },
             Err(why) => stranger(why, request).into(),
         }

@@ -28,8 +28,9 @@ pub mod start {
     }
 
     /// A client known in advance, by its identifier and its document, each
-    /// time the people are opened. *The program gives none yet* (F-75,
-    /// proposed); without one, no agent can be allowed.
+    /// time the people are opened. *A trial gives its own stand-in, and no
+    /// program a real one yet* (F-75, proposed); without one, no agent can be
+    /// allowed.
     pub fn knows(people: &mut People, identifier: &str, document: &str) -> Result<(), NotFit> {
         people.0.knows(identifier, document)
     }
@@ -59,13 +60,19 @@ pub mod door_1 {
     }
 }
 
-/// **Door 7 — the authorisation server** (D-200, D-343; F-73), as far as
-/// what it publishes: the metadata OAuth requires, the same for whoever asks.
-/// Carried by the doors in (C6).
+/// **Door 7 — the authorisation server** (D-200, D-343; F-73): the metadata
+/// OAuth requires, the same for whoever asks; and a client's code → a token
+/// for its agent. *Not yet:* a person's own application. Carried by the doors
+/// in (C6).
 pub mod door_7 {
-    pub use identity_people::Published;
+    pub use identity_people::{NotGiven, OAuthError, Published, SCOPE, Token};
 
     use crate::People;
+
+    /// `form`: what the client posts.
+    pub fn exchange(people: &mut People, form: &str, now: i64) -> Result<Token, NotGiven> {
+        people.0.exchange(form, now)
+    }
 
     pub fn published(people: &People) -> Published {
         people.0.published()
@@ -98,6 +105,52 @@ pub mod door_8 {
 
     pub fn out(people: &mut People, session: &str) -> Result<(), Refused> {
         people.0.out(session)
+    }
+}
+
+/// **Door 9 — the page "allow this client"** (D-175, D-178; F-74): what a
+/// client asks a person, shown with them as reader; then the touch of their
+/// passkey, bound to what was shown and to the end they chose → the client
+/// allowed, and an address to go to, with a code. *Not yet:* a workflow, an
+/// advance approval. Carried by the doors in (C6).
+pub mod door_9 {
+    pub use identity_people::{Allowed, Comes, Goes, OAuthError, Until, Wants, Wrong};
+
+    use kernel::Id;
+
+    use crate::{People, Question, Refused, With};
+
+    /// `of`: who is logged in, and the query the client sent them with.
+    pub fn shown(
+        people: &mut People,
+        with: &mut With<'_>,
+        of: (&Id, &str),
+        now: i64,
+    ) -> Result<Comes, Refused> {
+        people.0.to_allow(with, of, now)
+    }
+
+    /// `shown`: the fingerprint of what the page showed, and the end chosen,
+    /// where none stands.
+    pub fn ask(
+        people: &mut People,
+        with: &mut With<'_>,
+        of: (&Id, &str),
+        shown: (&str, Option<i64>),
+        now: i64,
+    ) -> Result<Question, Refused> {
+        people.0.ask_to_allow(with, of, shown, now)
+    }
+
+    /// `answered`: the question's number, and what the browser gave.
+    pub fn allow(
+        people: &mut People,
+        with: &mut With<'_>,
+        person: &Id,
+        answered: (&str, &str),
+        now: i64,
+    ) -> Result<Allowed, Refused> {
+        people.0.allow(with, person, answered, now)
     }
 }
 

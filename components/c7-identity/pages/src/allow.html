@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Allow an agent — Uniti OS</title>
+    <link rel="icon" href="/shell/icon.svg" />
+    <link rel="stylesheet" href="/login/login.css" />
+    <script type="module" src="/authorize/allow.js"></script>
+  </head>
+  <body>
+    <main>
+      <p class="whose" id="organisation">Uniti OS</p>
+      <section id="asks" hidden>
+        <h1 id="what" tabindex="-1">Let an agent work for you?</h1>
+        <p id="who"></p>
+        <dl id="parts"></dl>
+        <div id="warned" hidden></div>
+        <h2>If you allow it</h2>
+        <ul class="says">
+          <li>It never sees more than you may see here, and nothing personal: it sees that a colleague is there, but not their name.</li>
+          <li>It records nothing by itself. What it proposes waits until you approve it with your passkey.</li>
+          <li id="stands" hidden></li>
+          <li>To end it sooner, revoke one of your passkeys: every agent you allowed is then disconnected, and you are logged out everywhere. If you have only one passkey, add another first.</li>
+        </ul>
+        <div id="ends-when" hidden>
+          <label for="until">It may work for you for</label>
+          <select id="until" aria-describedby="end"></select>
+          <p id="end" aria-live="polite"></p>
+        </div>
+        <p class="soft">Nothing is done until you allow it. If you did not start this, do not allow it.</p>
+        <button type="button" id="allow">Allow with your passkey</button>
+        <button type="button" id="deny" class="plain">Do not allow</button>
+      </section>
+      <section id="nothing" hidden>
+        <h1 id="none" tabindex="-1" aria-describedby="why reasons"></h1>
+        <p id="why"></p>
+        <div id="reasons"></div>
+        <button type="button" id="back" hidden>Go back to the agent</button>
+        <button type="button" id="again" hidden>Try again</button>
+        <a href="/">To the system</a>
+      </section>
+      <p id="said" role="status"></p>
+      <noscript><p>This page needs JavaScript.</p></noscript>
+    </main>
+  </body>
+</html>

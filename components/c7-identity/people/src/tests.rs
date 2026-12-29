@@ -60,6 +60,8 @@ fn people_at(at: &Path) -> People {
         confirm_script: Vec::new(),
         passkeys_page: Vec::new(),
         passkeys_script: Vec::new(),
+        allow_page: Vec::new(),
+        allow_script: Vec::new(),
     };
     People::open(at, HERE, pages).expect("the logins")
 }
