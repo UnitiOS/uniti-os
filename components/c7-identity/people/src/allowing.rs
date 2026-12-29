@@ -285,8 +285,9 @@ impl People {
             agent: agent.as_str().to_owned(),
         };
         let learnt = self.logins.learns(KERNEL, identifier, &of);
-        learnt.map_err(fault(LOGINS))?;
-        Ok(Some(of))
+        // Known here by another identifier, it is not taken for this one: it
+        // goes on as a new client would, and the write gate says why not.
+        Ok(learnt.map_err(fault(LOGINS))?.then_some(of))
     }
 
     /// Recorded, it is allowed. **Whatever else the write gate answers, it

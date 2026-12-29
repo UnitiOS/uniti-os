@@ -271,6 +271,29 @@ fn a_client_closed_or_with_no_agent_is_not_taken() {
     assert_eq!(t.refused(&sari, &phone), closed);
 }
 
+/// The store holds the same client by another identifier: refused in the
+/// same words, never told as a fault, and what the store holds stays.
+#[test]
+fn a_client_known_by_another_identifier_is_refused() {
+    let Some(mut t) = Trial::new("renamed") else {
+        return;
+    };
+    let mut phone = Device::new(1, HERE);
+    let (_, sari) = t.in_with(&mut phone);
+    let kept = t.kept();
+    t.known("Agent", &[BACK]);
+    t.allows(&sari, &phone);
+    let was = t.stored().expect("known");
+    t.set_back(&kept);
+    let other = "https://other.example/client";
+    assert_eq!(t.people.logins.learns(KERNEL, other, &was), Ok(true));
+    for _ in 0..2 {
+        let refused = t.refused(&sari, &phone);
+        assert!(refused.contains("client_known_once"), "{refused}");
+    }
+    assert_eq!(t.people.logins.client(KERNEL, other), Ok(Some(was)));
+}
+
 /// Found by the whole of its identifier alone, by who may see it.
 #[test]
 fn a_client_is_found_by_exactly_its_identifier() {
