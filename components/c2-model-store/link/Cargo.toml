@@ -10,10 +10,10 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+model-store-check = { path = "../check" }
 model-store-text = { path = "../text" }
 model-store-ir = { path = "../ir" }
 shared = { path = "../../../shared" }
 
 [dev-dependencies]
-model-store-check = { path = "../check" }
 model-store-read = { path = "../read" }

@@ -6,6 +6,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
+use model_store_check::whole;
 use model_store_ir::{Argument, Body, Module, Node as Written, Value};
 
 use crate::plan::{Combine, Node, NotRun, Operation, Plans, Read, Rule, RuleKind, Type, Unbuilt};
@@ -99,11 +100,9 @@ fn of_type(t: &LinkedType) -> Type {
 pub(crate) struct Emitter<'a> {
     pub(crate) l: &'a Linker<'a>,
     pub(crate) m: &'a Module,
-    /// What the rule being emitted reads.
-    reads: RefCell<BTreeSet<Address>>,
     /// The entities of the example being emitted, by their local names.
     pub(crate) entities: RefCell<BTreeSet<String>>,
-    /// The first thing for which the rule or formula being emitted computes
+    /// Why (see [`Self::why`]) the rule or formula being emitted computes
     /// nothing.
     pub(crate) unbuilt: RefCell<Option<NotRun>>,
 }
@@ -113,7 +112,6 @@ impl<'a> Emitter<'a> {
         Emitter {
             l,
             m,
-            reads: RefCell::default(),
             entities: RefCell::default(),
             unbuilt: RefCell::default(),
         }
@@ -140,7 +138,6 @@ impl Emitter<'_> {
     /// rule lacks is kept in `unbuilt`: without its formula there is no rule,
     /// and one that applies to nothing would be asked of nothing.
     fn rule(&self, set: &Set, address: &str, body: &Body) -> Option<(RuleKind, Option<Rule>)> {
-        self.reads.take();
         self.unbuilt.take();
         let (kind, concept, parameters, result, formula, message) = match body {
             Body::Computed(c) => (
@@ -260,7 +257,7 @@ impl Emitter<'_> {
             parameters: names.len(),
             result: result.map(of_type),
             formula: self.node(&mut names, formula),
-            reads: self.reads.take(),
+            reads: self.reads(formula),
             message: message.unwrap_or_default(),
         };
         Some((kind, Some(rule)))
@@ -274,9 +271,15 @@ impl Emitter<'_> {
         of.iter().map(|n| self.node(names, n)).collect()
     }
 
-    /// Why nothing is computed; the first reason stands.
+    /// Why nothing is computed: the first reason stands, but what is lacking
+    /// goes before what is built later. So a rule whose reason is of a later
+    /// stage lacks nothing, and all it reads is known.
     fn why(&self, why: NotRun) {
-        self.unbuilt.borrow_mut().get_or_insert(why);
+        let mut known = self.unbuilt.borrow_mut();
+        let later = |why: &NotRun| matches!(why, NotRun::Later(_));
+        if known.as_ref().is_none_or(|k| later(k) && !later(&why)) {
+            *known = Some(why);
+        }
     }
 
     fn not_built(&self, what: &str, why: NotRun) -> Node {
@@ -288,39 +291,70 @@ impl Emitter<'_> {
         self.not_built(name, NotRun::NotFound(name.to_owned()))
     }
 
-    /// An operation that gives no plan: known, and built in a later stage; or
-    /// written as no checked formula is.
+    /// An operation that gives no plan, written as no checked formula is.
     fn no_operation(&self, name: &str) -> Node {
-        let why = match LATER.contains(&name) {
-            true => NotRun::Later(format!("the operation `{name}`")),
-            false => NotRun::Lacks(format!("a part of the operation `{name}`")),
-        };
-        self.not_built(name, why)
+        let lacks = format!("a part of the operation `{name}`");
+        self.not_built(name, NotRun::Lacks(lacks))
     }
 
-    /// Goes through the parts of an operation that gives no plan, for what
-    /// they read: a rule still reads it, whether or not it can be computed
-    /// (CALC-39), and its value is still made of it (F-66).
-    fn parts(
+    /// Whether it is an operation built in a later stage. Written `descending`
+    /// a `fold` is one too: without it, it would be gone through in the other
+    /// order.
+    fn later(name: &str, named: Option<&BTreeMap<String, Argument>>) -> Option<String> {
+        let descending = named.is_some_and(|n| n.contains_key("descending"));
+        match name {
+            "fold" if descending => Some("`descending` of the operation `fold`".into()),
+            name if LATER.contains(&name) => Some(format!("the operation `{name}`")),
+            _ => None,
+        }
+    }
+
+    /// A call of an operation built in a later stage: its parts are gone
+    /// through all the same, for what they lack.
+    fn call_later(
         &self,
         names: &mut Names,
+        (name, what): (&str, String),
         args: &[Argument],
         named: Option<&BTreeMap<String, Argument>>,
-    ) {
+    ) -> Node {
+        let node = self.not_built(name, NotRun::Later(what));
+        if !whole(name, args, named) {
+            self.no_operation(name);
+        }
         for a in args
             .iter()
             .chain(named.into_iter().flat_map(|n| n.values()))
         {
             match a {
-                Argument::Node(n) => {
-                    self.node(names, n);
-                }
-                Argument::Bind { .. } => {
-                    self.bound(names, Some(a));
-                }
+                Argument::Node(n) => drop(self.node(names, n)),
+                Argument::Bind { .. } => drop(self.bound(names, Some(a))),
                 Argument::Unit(_) => {}
             }
         }
+        node
+    }
+
+    /// The properties, computed properties, and helpers a formula names, in
+    /// one walk over it as it is written: also what stands in a part that
+    /// gives no plan. The rule reads it, whether or not it can be computed
+    /// (CALC-39), and its value is made of it (F-66).
+    fn reads(&self, formula: &Written) -> BTreeSet<Address> {
+        let mut reads = BTreeSet::new();
+        formula.each(&mut |n| match n {
+            Written::Get { name, .. } => {
+                if let Read::Property(a) | Read::Rule(a) = self.read(name) {
+                    reads.insert(a);
+                }
+            }
+            Written::Helper { name, .. } => {
+                if let Found::One(rule, _) = self.l.lookup(self.m, name, Kind::Helper) {
+                    reads.insert(rule);
+                }
+            }
+            _ => {}
+        });
+        reads
     }
 
     pub(crate) fn node(&self, names: &mut Names, n: &Written) -> Node {
@@ -350,26 +384,18 @@ impl Emitter<'_> {
                 name,
                 args,
                 named: by_name,
-            } => self
-                .call(names, name, args, by_name.as_ref())
-                .unwrap_or_else(|| {
-                    let node = self.no_operation(name);
-                    self.parts(names, args, by_name.as_ref());
-                    node
-                }),
+            } => match Self::later(name, by_name.as_ref()) {
+                Some(what) => self.call_later(names, (name, what), args, by_name.as_ref()),
+                None => self
+                    .call(names, name, args, by_name.as_ref())
+                    .unwrap_or_else(|| self.no_operation(name)),
+            },
             Written::Helper { name, args } => match self.l.lookup(self.m, name, Kind::Helper) {
-                Found::One(rule, _) => {
-                    self.reads.borrow_mut().insert(rule.clone());
-                    Node::Helper {
-                        rule,
-                        args: self.several(names, args),
-                    }
-                }
-                _ => {
-                    let node = self.not_found(name);
-                    self.several(names, args);
-                    node
-                }
+                Found::One(rule, _) => Node::Helper {
+                    rule,
+                    args: self.several(names, args),
+                },
+                _ => self.not_found(name),
             },
             Written::Negate(x) => Node::Negate(self.boxed(names, x)),
             Written::Not(x) => Node::Not(self.boxed(names, x)),
@@ -440,19 +466,14 @@ impl Emitter<'_> {
     }
 
     pub(crate) fn read(&self, name: &str) -> Read {
-        let read = match self.l.lookup(self.m, name, Kind::AnyProperty) {
+        match self.l.lookup(self.m, name, Kind::AnyProperty) {
             Found::One(a, Kind::Property) => Read::Property(a),
             Found::One(a, _) | Found::Other(a, Kind::Helper) => Read::Rule(a),
             _ => Read::Part,
-        };
-        if let Read::Property(a) | Read::Rule(a) = &read {
-            self.reads.borrow_mut().insert(a.clone());
         }
-        read
     }
 
-    /// `None`: an operation not built yet, or written as no checked formula
-    /// is.
+    /// `None`: written as no checked formula is.
     fn call(
         &self,
         names: &mut Names,
@@ -534,11 +555,6 @@ impl Emitter<'_> {
                 _ if op == "max" => combine(names, Combine::Max),
                 _ => combine(names, Combine::Min),
             },
-            // Left out, it would be gone through in the other order.
-            "fold" if by_name("descending").is_some() => {
-                self.why(NotRun::Later("`descending` of the operation `fold`".into()));
-                None
-            }
             "fold" => Some(Node::Fold {
                 of: value(names, 0)?,
                 order_by: match by_name("order_by") {
