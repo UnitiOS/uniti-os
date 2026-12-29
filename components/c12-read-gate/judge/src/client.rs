@@ -8,6 +8,7 @@
 
 use std::fmt::Display;
 
+use evaluator::door_4::Answer;
 use evaluator::{Value, door_1 as ask};
 use kernel::{Id, Kernel, door_10};
 use model_store::ModelStore;
@@ -19,6 +20,8 @@ use crate::{Asked, Error, Releases};
 
 const CLIENT: &str = "uniti-base/system/Client";
 const IDENTIFIER: &str = "uniti-base/system/identifier";
+const KIND: &str = "uniti-base/system/client_kind";
+const OWN: &str = "uniti-base/system/own_application";
 const AGENT: &str = "uniti-base/system/Agent";
 /// Of an agent: the client it works through.
 const THROUGH: &str = "uniti-base/system/client";
@@ -66,30 +69,47 @@ impl Request<'_> {
         let [client] = &found[..] else {
             return Ok(None);
         };
-        // Counted whether they are there for the person or not.
-        let by = [THROUGH.to_owned()];
-        let to = std::slice::from_ref(client);
-        let all = door_10::referring(
-            self.judge.kernel,
-            to,
-            &self.judge.t,
-            self.r,
-            Some(&by),
-            None,
-        )?;
-        let mut agents = Vec::new();
-        for h in all.into_iter().flatten() {
-            let concepts = self.concepts(&h.fact.entity)?;
-            if of(&concepts, AGENT) {
-                agents.push((h.fact.entity, concepts));
-            }
-        }
+        let agents = self.agents(client)?;
         let [(agent, concepts)] = &agents[..] else {
             return Ok(None);
         };
         let through = self.tells_one(agent, concepts, THROUGH)?;
         let theirs = matches!(through, Some(Value::Entity(of)) if of == *client);
         Ok(theirs.then(|| (client.clone(), agent.clone())))
+    }
+
+    /// The agents that work through a client, each with its concepts:
+    /// whether they are there for the reader or not.
+    fn agents(&self, client: &Id) -> Result<Vec<(Id, Vec<String>)>, Error> {
+        let Some((_, readable)) = &self.then else {
+            return Ok(Vec::new());
+        };
+        let (by, to) = ([THROUGH.to_owned()], std::slice::from_ref(client));
+        let (kernel, t) = (self.judge.kernel, &self.judge.t);
+        let all = door_10::referring(kernel, to, t, self.r, Some(&by), None)?;
+        let mut agents = Vec::new();
+        for h in all.into_iter().flatten() {
+            let concepts = self.concepts(&h.fact.entity)?;
+            if concepts.iter().any(|c| is_a(readable, c, AGENT)) {
+                agents.push((h.fact.entity, concepts));
+            }
+        }
+        Ok(agents)
+    }
+
+    /// Whether a client is the organisation's own application, such as its
+    /// shell, **named by the founding and not by itself** (F-90, 3): of that
+    /// kind, and with no agent, for one that a person allowed has one,
+    /// whatever an administrator marked it as.
+    fn own_application(&self, client: &Id) -> Result<bool, Error> {
+        let Some((set, _)) = &self.then else {
+            return Ok(false);
+        };
+        let at = (&self.judge.t, self.r);
+        let (kernel, graph) = (self.judge.kernel, self.judge.graph);
+        let is = ask::values(kernel, graph, set, client, &[KIND], at)?;
+        let own = matches!(&is[..], [Answer::Value(Value::Choice(c))] if **c == *OWN);
+        Ok(own && self.agents(client)?.is_empty())
     }
 
     /// Whether the name told of an entity is its own claim, and from where:
@@ -103,6 +123,9 @@ impl Request<'_> {
         let client = if !named {
             return Ok(None);
         } else if of(CLIENT) {
+            if self.own_application(&e.id)? {
+                return Ok(None);
+            }
             Some((e.id.clone(), concepts.to_vec()))
         } else if of(AGENT) {
             match self.tells_one(&e.id, concepts, THROUGH)? {

@@ -19,8 +19,10 @@ addresses = [
     "uniti-base/system/Agent",
     "uniti-base/system/Client",
     "uniti-base/system/client",
+    "uniti-base/system/client_kind",
     "uniti-base/system/identifier",
     "uniti-base/system/name",
+    "uniti-base/system/own_application",
     # For whom an agent reads, by its task (door 1, F-66).
     "uniti-base/system/agent",
     "uniti-base/system/for_person",

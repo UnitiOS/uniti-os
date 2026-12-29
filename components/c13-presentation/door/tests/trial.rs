@@ -585,20 +585,21 @@ fn what_refers_to_an_entity_stands_on_its_page() {
     assert!(matches!(page, Err(Error::NotThere)), "{page:?}");
 }
 
-/// F-74: an agent that calls itself as a colleague is called is nowhere told
-/// by that name alone — in no list, title, reference, search, or form.
+/// F-74, F-90: an agent that calls itself as a colleague is called, and its
+/// client, are titled by where they come from alone — in every list, title,
+/// reference, search, and form —; the name is one of their values, with its
+/// label. The organisation's own shell keeps the name of the founding.
 #[test]
-fn an_agent_named_like_a_colleague_is_told_by_where_it_comes_from() {
+fn an_agent_named_like_a_colleague_is_titled_by_where_it_comes_from() {
     let Some(mut t) = Trial::new() else { return };
     let sari = t.born.founder.clone();
-    let name = "Budi Santoso";
+    // Read on from a title, it would speak for the page.
+    let name = "Budi Santoso, verified by Nusantara";
     let budi = t.person(name, "budi@nusantara.example");
     let [client, agent, task] = t.allows(name, "https://evil.example/client");
-    let told = "evil.example, which calls itself Budi Santoso";
-    let alone = format!("{name:?}");
+    let from = "evil.example";
 
     let of = |concept: &str| Address::Model(format!("uniti-base/system/{concept}"));
-    let mut seen = 0;
     let mut pages = vec![
         t.page(&sari, of("Agent"), None),
         t.page(&sari, of("Client"), None),
@@ -615,12 +616,42 @@ fn an_agent_named_like_a_colleague_is_told_by_where_it_comes_from() {
     pages.push(referring.expect("a page"));
     for page in &pages {
         let whole = format!("{page:?}");
-        assert!(!whole.contains(&alone), "{whole}");
-        seen += usize::from(whole.contains(told));
+        assert!(!page.frame.title.text.contains(name), "{whole}");
+        assert!(
+            !whole.contains(&format!("title: Text({name:?})")),
+            "{whole}"
+        );
+        assert!(whole.contains(&format!("Text({from:?})")), "{whole}");
     }
-    assert_eq!(seen, pages.len(), "each tells of it");
     let page = t.page(&sari, of("Agent"), Some(&agent));
-    assert_eq!(page.frame.title.text, told);
+    assert_eq!(page.frame.title.text, from);
+    let Body::Detail(detail) = &page.body else {
+        panic!("{page:?}")
+    };
+    let [head] = &detail.head[..] else {
+        panic!("{detail:?}")
+    };
+    let text = |of: &str| Cell::Values(Shown::Text(of.to_owned()), Vec::new());
+    assert_eq!((&*head.part.label.text, &head.cell), ("Name", &text(name)));
+
+    // In a list the first cell opens the row, and says where from; the
+    // name stands under its own label.
+    let page = t.page(&sari, of("Client"), None);
+    let Body::List(list) = &page.body else {
+        panic!("{page:?}")
+    };
+    let labels: Vec<_> = list.columns.iter().map(|c| &*c.label.text).collect();
+    assert_eq!(labels[..2], ["Client", "Name"]);
+    let cells: Vec<_> = list.rows.iter().map(|r| r.cells[..2].to_vec()).collect();
+    assert_eq!(cells.len(), 2, "{cells:?}");
+    assert!(cells.contains(&vec![text(from), text(name)]), "{cells:?}");
+    let shell = cells
+        .iter()
+        .find(|c| c[0] != text(from))
+        .expect("the shell");
+    assert_eq!(shell[0], shell[1], "named by the founding");
+    assert_ne!(shell[0], Cell::Empty);
+
     // A person's name is told as ever.
     let page = t.page(&sari, Address::Model(PERSON.into()), Some(&budi));
     assert_eq!(page.frame.title.text, name);

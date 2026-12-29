@@ -10,7 +10,7 @@ use model_store::door_48::{SetResolver, TypeKind};
 use presentation_page as page;
 use read_gate::door_1 as release;
 
-use crate::{Composer, Error, RELATED, ROWS, list, title_of};
+use crate::{Composer, Error, RELATED, ROWS, list};
 
 pub(crate) fn detail<S>(
     c: &mut Composer<'_, '_, S>,
@@ -47,8 +47,8 @@ where
     let mut title = c.label(concept);
     let naming = c.naming(concept);
     if let Some(t) = &naming {
-        let cell = c.of(&e, t)?;
-        if let page::Title::Text(text) = title_of(cell.clone()) {
+        let cell = c.cell(e.properties.get(t))?;
+        if let page::Title::Text(text) = c.title(&e, t)? {
             title = crate::words(&text);
         }
         head.push(page::Field {
@@ -69,7 +69,7 @@ where
         };
         let field = page::Field {
             part: c.part(p),
-            cell: c.of(&e, p)?,
+            cell: c.cell(Some(released))?,
             actions: changes
                 .iter()
                 .map(|kind| page::Action {
@@ -176,9 +176,14 @@ where
     let mut out = Vec::new();
     for ((p, one, columns), found) in asked.into_iter().zip(found) {
         let rows = list::released(c, (one.map(String::as_str), true), &columns, &found.of)?;
+        let columns = columns.iter().map(|a| c.part(a)).collect();
+        let (columns, rows) = match one {
+            Some(one) => list::titled_first(c, one, (columns, rows), &found.of),
+            None => (columns, rows),
+        };
         let last = found.of.last().map(|e| e.id.as_str().to_owned());
         let of = page::List {
-            columns: columns.iter().map(|a| c.part(a)).collect(),
+            columns,
             rows,
             more: last.filter(|_| found.more),
             search: None,

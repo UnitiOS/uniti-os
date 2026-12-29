@@ -9,7 +9,7 @@ use model_store::door_48::{Base, EntityIs, View, ViewBody};
 use presentation_page as page;
 use read_gate::door_1 as release;
 
-use crate::{Composer, Error, ROWS, title_of};
+use crate::{Composer, Error, ROWS};
 
 /// How many columns the generated base shows, at most: a heuristic.
 const COLUMNS: usize = 4;
@@ -176,6 +176,7 @@ where
         }
     };
     let rows = released(c, (Some(concept), titled), properties, &found.of)?;
+    let (columns, rows) = titled_first(c, concept, (columns, rows), &found.of);
     let last = found.of.last().map(|e| e.id.as_str().to_owned());
     Ok(page::List {
         columns,
@@ -187,6 +188,34 @@ where
         }),
         actions: Vec::new(),
     })
+}
+
+/// Where a name shown is only what one calls itself, the title stands first,
+/// in a column of its own: the first is what a row is known and opened by
+/// (F-90, 2).
+pub(crate) fn titled_first<S>(
+    c: &Composer<'_, '_, S>,
+    concept: &str,
+    (mut columns, mut rows): (Vec<page::Part>, Vec<page::Row>),
+    found: &[release::Entity],
+) -> (Vec<page::Part>, Vec<page::Row>)
+where
+    S: SetResolver<Kernel>,
+    S::Error: Display,
+{
+    // A name not among what was asked for is not told, nor claimed.
+    if found.iter().any(|e| e.claims.is_some()) {
+        columns.insert(0, c.part(concept));
+        for row in &mut rows {
+            let title = match row.title.clone() {
+                page::Title::Text(text) => page::Cell::Values(page::Value::Text(text), Vec::new()),
+                page::Title::None => page::Cell::Empty,
+                page::Title::Signal(signal) => page::Cell::Signal(signal),
+            };
+            row.cells.insert(0, title);
+        }
+    }
+    (columns, rows)
 }
 
 /// What was released, as rows. `concept`: whose title is among the
@@ -209,10 +238,10 @@ where
     for e in found {
         let mut cells = Vec::new();
         for p in properties {
-            cells.push(c.of(e, p)?);
+            cells.push(c.cell(e.properties.get(p))?);
         }
         let title = match &naming {
-            Some(t) => title_of(c.of(e, t)?),
+            Some(t) => c.title(e, t)?,
             None if titled => c.reference(&e.id)?.title,
             None => page::Title::None,
         };
