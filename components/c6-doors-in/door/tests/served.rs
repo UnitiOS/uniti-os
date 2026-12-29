@@ -127,6 +127,8 @@ struct Faults {
     fails: AtomicU32,
     /// How many times it was opened again.
     opened: AtomicU32,
+    /// How many times it was asked whether the disk takes writing.
+    rooms: AtomicU32,
     /// How many requests were done behind the doors; and which of them waits
     /// there, done, before its answer goes.
     done: AtomicU32,
@@ -143,8 +145,18 @@ impl Faults {
             full: AtomicBool::new(false),
             fails: AtomicU32::new(0),
             opened: AtomicU32::new(0),
+            rooms: AtomicU32::new(0),
             done: AtomicU32::new(0),
             holds: AtomicU32::new(0),
+        }
+    }
+
+    /// Waits until so many were done behind the doors.
+    fn until_done(&self, n: u32) {
+        let since = Instant::now();
+        while self.done.load(SeqCst) < n {
+            assert!(since.elapsed().as_secs() < 10, "never judged");
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 }
@@ -160,7 +172,9 @@ impl Again for Faults {
     }
 
     fn has_room(&self, kernel: &kernel::Kernel) -> bool {
-        !self.full.load(SeqCst) && kernel::start::has_room(kernel)
+        let room = !self.full.load(SeqCst) && kernel::start::has_room(kernel);
+        self.rooms.fetch_add(1, SeqCst);
+        room
     }
 
     fn open(&self, serve: &mut dyn FnMut(Opened<'_>)) -> Result<(), &'static str> {
@@ -1405,10 +1419,34 @@ fn a_trial_is_served_to_this_machine_alone() {
     assert!(matches!(served, Err(Error::NotThisMachine)), "{served:?}");
 }
 
-/// How a flood is answered: how many of so many pass, and the first refusal.
-fn flood(times: usize, one: impl Fn() -> (u16, Json)) -> (usize, Option<Json>) {
-    let all: Vec<_> = (0..times).map(|_| one()).collect();
+/// No more pass than so many at once and so many a second, however fast or
+/// slow the machine is: `passed`, since `since`.
+fn within((at_once, a_second): (u128, u128), passed: usize, since: Instant) {
+    let most = at_once + since.elapsed().as_micros() * a_second / 1_000_000;
+    assert!(passed as u128 <= most, "{passed} passed, of {most}");
+}
+
+/// How a flood is answered: how many of so many pass, and a refusal. **None
+/// is refused only where the machine is too slow for a flood**: all of them
+/// are within the rate then. Sent seven at a time: with eight of one caller
+/// not answered yet, one more is refused for that, and not for the rate.
+fn flood(
+    times: u32,
+    rate: (u128, u128),
+    one: impl Fn() -> (u16, Json) + Sync,
+) -> (usize, Option<Json>) {
+    let (next, since) = (AtomicU32::new(0), Instant::now());
+    let some = || {
+        let more = || next.fetch_add(1, SeqCst) < times;
+        std::iter::from_fn(|| more().then(&one)).collect::<Vec<_>>()
+    };
+    let all: Vec<_> = std::thread::scope(|s| {
+        let all: Vec<_> = (0..7).map(|_| s.spawn(some)).collect();
+        let all = all.into_iter().map(|t| t.join().expect("sent"));
+        all.flatten().collect()
+    });
     let passed = all.iter().filter(|(status, _)| *status != 429).count();
+    within(rate, passed, since);
     let refused = all.into_iter().find(|(status, _)| *status == 429);
     (passed, refused.map(|(_, told)| told))
 }
@@ -1468,12 +1506,25 @@ fn sent(to: SocketAddr, path: &str, body: &str, cookie: &str) -> TcpStream {
     s
 }
 
-/// And not waited for. One whose sender left before the server came to it is
-/// not taken: nothing is done of it, nor counted.
-fn hung_up(to: SocketAddr, path: &str, body: &str, cookie: &str) {
-    drop(sent(to, path, body, cookie));
-    // Ten a second may be sent.
-    std::thread::sleep(std::time::Duration::from_millis(120));
+/// And not waited for: its sender leaves once it is judged, and before they
+/// are answered. One whose sender left before the server came to it is not
+/// taken: nothing is done of it, nor counted. `turns`: how often it goes
+/// behind the doors, which is twice where identity is asked first whose the
+/// sessions are.
+fn hung_up(
+    (to, faults): (SocketAddr, &Faults),
+    (path, body): (&str, &str),
+    cookie: &str,
+    turns: u32,
+) {
+    let judged = faults.done.load(SeqCst) + turns;
+    faults.holds.store(judged, SeqCst);
+    let waits = sent(to, path, body, cookie);
+    faults.until_done(judged);
+    drop(waits);
+    // It leaves meanwhile; and ten a second may be sent.
+    std::thread::sleep(Duration::from_millis(120));
+    faults.holds.store(0, SeqCst);
 }
 
 /// What is sent, under a request key of its own: the same one again would
@@ -1487,19 +1538,20 @@ fn anew(of: &str) -> String {
 }
 
 /// Sends what is rejected until recording is held back: how often it was
-/// rejected, whether a wait was asked in between, and what is told then.
-fn until_held(of: &Desk, wrong: &str) -> (usize, bool, Json) {
-    let (mut rejected, mut slower) = (0, false);
+/// rejected, and what is told then.
+fn until_held(of: &Desk, wrong: &str) -> (usize, Json) {
+    let (mut rejected, since) = (0, Instant::now());
     loop {
         assert!(rejected < 200, "never held back");
         let (status, told) = of.say(RECORD, &anew(wrong));
         match (status, told.get("code").and_then(Json::as_text)) {
             (200, None) => rejected += 1,
-            (429, Some("rate_limit")) => slower = true,
-            (429, Some("held_back")) => return (rejected, slower, told),
+            (429, Some("rate_limit")) => {}
+            (429, Some("held_back")) => return (rejected, told),
             _ => panic!("{told:?}"),
         }
-        // Ten a second.
+        within((10, 10), rejected, since);
+        // More than ten a second, where the machine is not slow.
         std::thread::sleep(std::time::Duration::from_millis(60));
     }
 }
@@ -1578,7 +1630,7 @@ fn who_is_held_back_still_revokes_their_own_passkey_and_nothing_else() {
 
 #[test]
 fn too_much_is_refused_and_told_how_long_to_wait() {
-    let Some((to, invitation)) = served("flood") else {
+    let Some((to, invitation, faults)) = faulty("flood") else {
         return;
     };
     let (phone, session) = joined(to, &invitation);
@@ -1589,23 +1641,31 @@ fn too_much_is_refused_and_told_how_long_to_wait() {
     // does not wait for the answer is counted too.
     let wrong = budi("8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11", r#"{"number": "5"}"#);
     let cookie = format!("uniti_{}={}", to.port(), sari.session);
-    (0..30).for_each(|_| hung_up(to, RECORD, &anew(&wrong), &format!("cookie: {cookie}\r\n")));
+    let hers = format!("cookie: {cookie}\r\n");
+    let at_it = (to, faults);
+    (0..30).for_each(|_| hung_up(at_it, (RECORD, &anew(&wrong)), &hers, 1));
     // Told the first result again, nobody learns or records anything: only
     // the first of these counts.
     for n in 0..5 {
         let (_, told) = sari.say(RECORD, &wrong);
         assert_eq!(told.get("first").is_some(), n > 0, "{told:?}");
     }
-    let (rejected, slower, held) = until_held(&sari, &wrong);
-    assert_eq!((rejected, slower), (69, true));
+    let (rejected, held) = until_held(&sari, &wrong);
+    assert_eq!(rejected, 69);
     assert_eq!(at(&held, &["again"]), "after_wait");
     let wait: u64 = at(&held, &["wait"]).parse().expect("seconds");
     assert!((590..=601).contains(&wait), "{wait}");
     assert_eq!(sari.is(), sari_is);
     // Neither her session shown twice nor a new one frees her.
     let twice = format!("cookie: {cookie}; {cookie}\r\n");
-    hung_up(to, "/api/page", "{}", &twice);
-    hung_up(to, RECORD, &wrong, &twice);
+    let shown = format!("{}; {cookie}", sari.session);
+    for of in [("/api/page", "{}"), (RECORD, &*wrong)] {
+        let before = faults.done.load(SeqCst);
+        assert_eq!(browser(to, of, Some(&shown), "").0, 401);
+        let turns = faults.done.load(SeqCst) - before;
+        assert_eq!(turns, 2, "whose they are, and what they ask");
+        hung_up(at_it, of, &twice, turns);
+    }
     assert_eq!(sari.code(RECORD, &wrong), (429, "held_back".into()));
     let phone = sari.phone;
     let (_, asked, _) = browser(to, ("/login/ask", "{}"), None, "");
@@ -1635,8 +1695,9 @@ fn too_much_is_refused_and_told_how_long_to_wait() {
     );
     let mut sent = TcpStream::connect(to).expect("connected");
     let (first, last) = two.split_at(two.len() - 1);
+    let asked = faults.done.load(SeqCst) + 1;
     sent.write_all(first.as_bytes()).expect("sent");
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    faults.until_done(asked);
     assert_eq!(browser(to, ("/login/out", "{}"), Some(&other), "").0, 200);
     sent.write_all(last.as_bytes()).expect("sent");
     let mut told = String::new();
@@ -1645,23 +1706,33 @@ fn too_much_is_refused_and_told_how_long_to_wait() {
 
     // Her own requests, then those of nobody known; neither holds back the
     // other, and what is refused says when to come again.
-    let (passed, told) = flood(400, || sari.say("/api/page", "nothing"));
-    assert!((60..400).contains(&passed), "{passed}");
-    assert_eq!(at(&told.expect("over"), &["code"]), "rate_limit");
+    let sari_asks = || {
+        let (status, told, _) = browser(to, ("/api/page", "nothing"), Some(&sari.session), "");
+        (status, told)
+    };
+    let (passed, told) = flood(400, (100, 20), sari_asks);
+    assert!(passed >= 60, "{passed}");
+    told.iter()
+        .for_each(|t| assert_eq!(at(t, &["code"]), "rate_limit"));
     let nobody = || {
         let (status, told, _) = browser(to, ("/login/out", "{}"), None, "");
         (status, told)
     };
-    let (passed, told) = flood(1200, nobody);
-    assert!((200..1200).contains(&passed), "{passed}");
-    assert_eq!(at(&told.expect("over"), &["wait"]), "1");
+    let (passed, told) = flood(1200, (300, 50), nobody);
+    assert!(passed >= 200, "{passed}");
+    told.iter().for_each(|t| assert_eq!(at(t, &["wait"]), "1"));
     let get = format!("GET /login HTTP/1.1\r\nhost: localhost:{}\r\n", to.port());
     let (status, head, _) = send(to, &format!("{get}connection: close\r\n\r\n"));
     assert!(status == 200 || head.contains("retry-after: 1"), "{head}");
     // What is refused before any door is counted too.
     let evil = "GET /health HTTP/1.1\r\nhost: evil.example\r\nconnection: close\r\n\r\n";
-    let refused: Vec<u16> = (0..1200).map(|_| send(to, evil).0).collect();
-    assert!(refused.contains(&401) && refused.contains(&429));
+    let evil = || {
+        let (status, _, _) = send(to, evil);
+        assert!([401, 429].contains(&status), "{status}");
+        (status, Json::YesNo(true))
+    };
+    let (passed, _) = flood(1200, (300, 50), evil);
+    assert!(passed > 0);
 }
 
 /// The next guess is slowed, so many seconds from the last, which was sent
@@ -1692,18 +1763,7 @@ fn guessing_is_slowed_where_it_comes_from_and_never_locked() {
     };
     // Who does not wait for the answer is counted too: they leave once it is
     // judged, and before they are answered.
-    for n in 1..=5 {
-        faults.holds.store(n, SeqCst);
-        let waits = sent(to, "/login/invited", body, "");
-        let since = Instant::now();
-        while faults.done.load(SeqCst) < n {
-            assert!(since.elapsed().as_secs() < 10, "never judged");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        drop(waits);
-        std::thread::sleep(Duration::from_millis(100));
-        faults.holds.store(0, SeqCst);
-    }
+    (0..5).for_each(|_| hung_up((to, faults), ("/login/invited", body), "", 1));
     (0..4).for_each(|_| assert_eq!(guess(), not_recognised));
     let tenth = Instant::now();
     assert_eq!(guess(), not_recognised);
@@ -1849,24 +1909,35 @@ fn what_a_fault_leaves_is_opened_again_by_itself() {
     let listed = String::from_utf8(listed).expect("text");
     let shown = listed.matches(r#"{"text":"Budi"}"#).count();
     assert_eq!(shown, 1, "{listed}");
+}
 
-    // Stuck, and the disk full: read all the while, and let go only once
-    // there is room.
+/// F-32, F-59: stuck, and the disk full, it is read all the while, and let go
+/// only once there is room.
+#[test]
+fn a_kernel_that_is_stuck_is_opened_again_once_the_disk_has_room() {
+    let Some((to, invitation, faults)) = faulty("stuck") else {
+        return;
+    };
+    let (phone, session) = joined(to, &invitation);
+    let sari = Desk { to, phone, session };
+    let page = || sari.say("/api/page", "{}");
+    // The longest pause is a minute; here it comes to two seconds.
+    let soon = |since: Instant| since.elapsed().as_secs() < 70;
     faults.full.store(true, SeqCst);
     faults.stuck.store(true, SeqCst);
-    // Past the pause it has come to, of four seconds.
-    for _ in 0..50 {
+    let since = Instant::now();
+    while faults.rooms.load(SeqCst) == 0 {
+        assert!(soon(since), "never tried again");
         assert_eq!(page().0, 200);
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(100));
     }
-    assert_eq!(faults.opened.load(SeqCst), 2);
+    assert_eq!(page().0, 200, "it was tried, and is still read");
+    assert_eq!(faults.opened.load(SeqCst), 0);
     faults.full.store(false, SeqCst);
-    for _ in 0..150 {
-        if faults.opened.load(SeqCst) == 3 {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+    let since = Instant::now();
+    while faults.opened.load(SeqCst) == 0 {
+        assert!(soon(since), "not opened again, with nobody asking");
+        std::thread::sleep(Duration::from_millis(100));
     }
-    assert_eq!(faults.opened.load(SeqCst), 3, "with nobody asking");
     until_open(page);
 }
