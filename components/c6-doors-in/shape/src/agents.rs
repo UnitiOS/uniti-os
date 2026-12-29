@@ -2,6 +2,7 @@
 //! (F-73, F-74): the page speaks as identity's other pages do; the endpoint
 //! in OAuth's own words, for the clients of others read it.
 
+use identity::door_1::Agent;
 use identity::door_7::{OAuthError, SCOPE, Token};
 use identity::door_9::{Comes, Goes, Until, Wants, Wrong};
 use shared::canonical::canonical;
@@ -99,6 +100,18 @@ pub fn token(of: &Token) -> String {
         of.lives,
         written(SCOPE)
     )
+}
+
+/// Whom a token is of, as the agent itself may know it.
+pub fn who(of: &Agent) -> (u16, Json) {
+    let parts = vec![
+        ("outcome", text("recognised")),
+        ("agent", text(of.agent.as_str())),
+        ("person", text(of.person.as_str())),
+        ("task", text(of.task.as_str())),
+        ("until", instant(of.until)),
+    ];
+    (200, object(parts))
 }
 
 /// Why no token is given (RFC 6749, section 5.2).

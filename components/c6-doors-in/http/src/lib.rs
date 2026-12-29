@@ -18,6 +18,7 @@
 //! | `GET /authorize`, `GET /authorize/allow.js` | Identity's page "allow this client", to which a client sends a person (F-74) |
 //! | `POST /authorize/show`, `/authorize/ask`, `/authorize/answer` | What it asks, a passkey asked for, and shown |
 //! | `POST /token` | A client's code → its agent's token, in OAuth's own words |
+//! | `POST /mcp` | An agent, with its token (F-73). *Not opened by the program yet* |
 //! | `GET /passkeys`, `GET /passkeys/passkeys.js` | Identity's page of a person's own passkeys |
 //! | `POST /passkeys/list`, `/passkeys/ask`, `/passkeys/shown`, `/passkeys/add` | Those they have; one asked for, and shown; another made |
 //! | `POST /passkeys/link`; `/login/linked`, `/login/added` | In its place, a link for another device; opened there, and a passkey made |
@@ -120,6 +121,14 @@ const PROPOSE: &str = "uniti-base/approvals/propose";
 const REGISTER_PASSKEY: &str = "uniti-base/system/register_passkey";
 const LANGUAGE: &str = "en";
 
+/// Whether agents are let in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Agents {
+    /// `/mcp` is a door that is not there.
+    NoDoor,
+    AtMcp,
+}
+
 /// Serves a trial organisation until the program ends; `again`: how it is
 /// opened again after a fault. **What stands behind the doors runs on the
 /// caller's own thread**, which the program gives the room the deepest
@@ -129,7 +138,7 @@ pub fn trial(
     build: &'static str,
     opened: Opened<'_>,
     again: &dyn Again,
-    shell: &Shell,
+    (shell, agents): (&Shell, Agents),
 ) -> Result<(), Error> {
     let at = listener.local_addr().map_err(Error::Network)?;
     if !at.ip().is_loopback() {
@@ -139,7 +148,8 @@ pub fn trial(
     let published = door_7::published(&opened.people);
     let (line, jobs) = std::sync::mpsc::channel();
     std::thread::scope(|on| {
-        let edge = on.spawn(|| edge::serve(listener, build, line, (shell, &login, &published)));
+        let files = (shell, &login, &published);
+        let edge = on.spawn(move || edge::serve(listener, build, line, files, agents));
         line::run(opened, again, &jobs);
         match edge.join() {
             Ok(served) => served.map_err(Error::Network),
