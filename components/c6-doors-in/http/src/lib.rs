@@ -18,7 +18,7 @@
 //! | `GET /authorize`, `GET /authorize/allow.js` | Identity's page "allow this client", to which a client sends a person (F-74) |
 //! | `POST /authorize/show`, `/authorize/ask`, `/authorize/answer` | What it asks, a passkey asked for, and shown |
 //! | `POST /token` | A client's code → its agent's token, in OAuth's own words |
-//! | `POST /mcp` | An agent, with its token (F-73). *Not opened by the program yet* |
+//! | `POST /mcp` | An agent, with its token (F-73), in the words of MCP (F-84): `MCP.md` beside this crate. *Not opened by the program yet* |
 //! | `GET /passkeys`, `GET /passkeys/passkeys.js` | Identity's page of a person's own passkeys |
 //! | `POST /passkeys/list`, `/passkeys/ask`, `/passkeys/shown`, `/passkeys/add` | Those they have; one asked for, and shown; another made |
 //! | `POST /passkeys/link`; `/login/linked`, `/login/added` | In its place, a link for another device; opened there, and a passkey made |
