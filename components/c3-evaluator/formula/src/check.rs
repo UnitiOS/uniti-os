@@ -7,7 +7,9 @@
 //! | That reads the action (CALC-57) | The entities the action touches | The times the action touches |
 //! | Any other | Every entity of its concept | Those times, and every later valid time of a fact |
 //!
-//! One not computable, or empty, is not met, with its reason (CALC-39). One
+//! One not computable, or empty, is not met, with its reason (CALC-39); one
+//! that needs an operation not built yet is never passed over, and ends the
+//! checking in a fault. One
 //! not met before either is an old violation: reported, and it refuses
 //! nothing. **What was read is not given yet** (the read set, D-97): in slice
 //! 1 of stage 1 one action at a time is checked and recorded.
@@ -118,6 +120,17 @@ impl<'a> Check<'a> {
 
     fn run(&self) -> Computed<Checked> {
         let mut out = Checked::default();
+        // Of a draft: with no formula there is no rule to hold it against.
+        let no_rule = self.plans.unbuilt.iter().find(|(address, u)| {
+            matches!(u.kind, RuleKind::Constraint { .. })
+                && !self.plans.rules.contains_key(*address)
+        });
+        if let Some((address, u)) = no_rule {
+            return Err(Stop::Fault(Fault::NotBuilt(format!(
+                "{address}: {}",
+                u.why
+            ))));
+        }
         let entities: BTreeSet<&Id> = self.action.facts.iter().map(|f| &f.entity).collect();
         for (address, rule) in &self.plans.rules {
             let RuleKind::Constraint {
@@ -143,7 +156,7 @@ impl<'a> Check<'a> {
                         }
                     }
                 }
-            } else if !self.the_same(rule) {
+            } else if !self.the_same(address, rule) {
                 for t in &self.from_then {
                     self.before_and_after(address, rule, concept, t, &mut out)?;
                 }
@@ -182,7 +195,14 @@ impl<'a> Check<'a> {
 
     /// Whether its result is proved the same before and after (decision
     /// 0047): the action says nothing of a type, nor of a property it reads.
-    fn the_same(&self, rule: &Rule) -> bool {
+    ///
+    /// Never of one that needs what is not built: it holds neither before nor
+    /// after, as far as is known (CALC-39), so it is always computed, and
+    /// where computing meets that part, nothing is recorded.
+    fn the_same(&self, address: &str, rule: &Rule) -> bool {
+        if self.plans.not_built(std::iter::once(address)).is_some() {
+            return false;
+        }
         let reads = self.plans.may_read(rule);
         let touches = |p: &str| p == TYPE || reads.contains(p);
         !self.action.facts.iter().any(|f| touches(&f.property))

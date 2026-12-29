@@ -298,6 +298,31 @@ impl Emitter<'_> {
         self.not_built(name, why)
     }
 
+    /// Goes through the parts of an operation that gives no plan, for what
+    /// they read: a rule still reads it, whether or not it can be computed
+    /// (CALC-39), and its value is still made of it (F-66).
+    fn parts(
+        &self,
+        names: &mut Names,
+        args: &[Argument],
+        named: Option<&BTreeMap<String, Argument>>,
+    ) {
+        for a in args
+            .iter()
+            .chain(named.into_iter().flat_map(|n| n.values()))
+        {
+            match a {
+                Argument::Node(n) => {
+                    self.node(names, n);
+                }
+                Argument::Bind { .. } => {
+                    self.bound(names, Some(a));
+                }
+                Argument::Unit(_) => {}
+            }
+        }
+    }
+
     pub(crate) fn node(&self, names: &mut Names, n: &Written) -> Node {
         match n {
             Written::Value(v) => Node::Value(self.value(v)),
@@ -327,7 +352,11 @@ impl Emitter<'_> {
                 named: by_name,
             } => self
                 .call(names, name, args, by_name.as_ref())
-                .unwrap_or_else(|| self.no_operation(name)),
+                .unwrap_or_else(|| {
+                    let node = self.no_operation(name);
+                    self.parts(names, args, by_name.as_ref());
+                    node
+                }),
             Written::Helper { name, args } => match self.l.lookup(self.m, name, Kind::Helper) {
                 Found::One(rule, _) => {
                     self.reads.borrow_mut().insert(rule.clone());
@@ -336,7 +365,11 @@ impl Emitter<'_> {
                         args: self.several(names, args),
                     }
                 }
-                _ => self.not_found(name),
+                _ => {
+                    let node = self.not_found(name);
+                    self.several(names, args);
+                    node
+                }
             },
             Written::Negate(x) => Node::Negate(self.boxed(names, x)),
             Written::Not(x) => Node::Not(self.boxed(names, x)),
