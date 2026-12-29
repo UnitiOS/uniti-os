@@ -51,3 +51,25 @@ fn a_part_not_built_is_still_what_a_value_is_made_of() {
     assert_eq!(using(&["size"]), ["of_size", "together"]);
     let _ = std::fs::remove_dir_all(&at);
 }
+
+/// A draft whose operations each lack a part, one within another, is compiled
+/// once through: not twice at every level, which here is a day's work.
+#[test]
+fn parts_lacking_within_one_another_are_gone_through_once() {
+    let at = std::env::temp_dir().join(format!("uniti-nested-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&at);
+    let graph = start::open(&at).expect("a store");
+    let size = r#"{"op":"get","from":{"op":"this"},"name":"size"}"#;
+    let deep = (0..40).fold(size.to_owned(), |within, _| {
+        format!(r#"{{"op":"call","name":"floor_multiple","args":[{within}]}}"#)
+    });
+    let text = PAY.replacen(size, &deep, 1);
+    assert_ne!(text, PAY);
+    let since = std::time::Instant::now();
+    let compiled = door_44::compile(&graph, &[("u/pay", "v1")], &[&text]).expect("compiled");
+    assert!(since.elapsed().as_secs() < 10, "{:?}", since.elapsed());
+    let of = ["u/pay/size".to_owned()].into();
+    let using = door_33::using(&graph, &compiled.set, &of).expect("the rules");
+    assert!(using.contains("u/pay/of_size"), "{using:?}");
+    let _ = std::fs::remove_dir_all(&at);
+}

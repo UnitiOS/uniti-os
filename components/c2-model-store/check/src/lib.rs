@@ -17,7 +17,7 @@
 //! the exception: the linker reads it, as far as this build does.
 
 use model_store_ir::{
-    Body, Card, Example, ExampleKind, Fact, FactKind, Module, Node, Outcome, Status,
+    Argument, Body, Card, Example, ExampleKind, Fact, FactKind, Module, Node, Outcome, Status,
 };
 use model_store_text::Finding;
 use std::collections::BTreeMap;
@@ -333,12 +333,7 @@ fn calls(card: &Card, name: &str, out: &mut Vec<Finding>) {
             else {
                 return;
             };
-            let Some((counts, required)) = arguments(op) else {
-                return;
-            };
-            let named_keys: Vec<&str> = named.iter().flatten().map(|(k, _)| k.as_str()).collect();
-            let missing_named = required.iter().find(|r| !named_keys.contains(r));
-            if !counts.contains(&args.len()) || missing_named.is_some() {
+            if !whole(op, args, named.as_ref()) {
                 out.push(Finding {
                     check: "NOTATION-15",
                     path: format!("content.{name}"),
@@ -347,6 +342,16 @@ fn calls(card: &Card, name: &str, out: &mut Vec<Finding>) {
             }
         });
     }
+}
+
+/// Whether a call of an operation of the form writes every argument its form
+/// requires (NOTATION-15).
+pub fn whole(op: &str, args: &[Argument], named: Option<&BTreeMap<String, Argument>>) -> bool {
+    let Some((counts, required)) = arguments(op) else {
+        return true;
+    };
+    let there = |r: &str| named.is_some_and(|n| n.contains_key(r));
+    counts.contains(&args.len()) && required.iter().all(|r| there(r))
 }
 
 /// The numbers of plain arguments a call may have, and its required named
