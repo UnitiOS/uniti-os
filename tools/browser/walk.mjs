@@ -223,7 +223,57 @@ async function walk() {
   await go(system.agent);
   await press("Log in with a passkey");
   const asks = await see("Let an agent work for you?");
-  for (const words of ["PT Nusantara Sejahtera", "calls itself “Stand-in agent”", "stand-in.example", "Sari Wulandari S, who is logged in here", "This computer", "Allow it only if you started this here yourself", "nothing personal", "until you approve it with your passkey", "every agent you allowed is then disconnected", "8 hours", "/ Until "]) so(asks.includes(words), `${words}: ${asks}`);
+  for (const words of ["PT Nusantara Sejahtera", "It calls itself / Stand-in agent", "any other could choose the same", "stand-in.example", "Sari Wulandari S, logged in here", "This computer", "Allow it only if you started this here yourself", "nothing marked as personal", "in an ordinary note, it can read", "until you approve it with your passkey", "disconnects every agent you allowed", "8 hours", "/ Until "]) so(asks.includes(words), `${words}: ${asks}`);
+
+  step("a press meant for what stood there before allows nothing: for half a second, the button is closed");
+  const closed = () => js(`document.querySelector("#allow").ariaDisabled === "true"`);
+  const opens = () => until(async () => !(await closed()), "the button stays closed");
+  const early = await page.before(`
+    const drawn = setInterval(() => {
+      const button = document.querySelector("#allow");
+      if (!button?.checkVisibility()) return;
+      clearInterval(drawn);
+      const from = performance.now();
+      button.click();
+      window.early = { closed: button.ariaDisabled, said: document.querySelector("#said").textContent };
+      new MutationObserver(() => button.ariaDisabled ?? (window.early.after ??= performance.now() - from)).observe(button, { attributes: true });
+    }, 1);`);
+  await go(system.agent);
+  const pressed = await until(() => js("window.early?.after && window.early"), "the button stays closed");
+  await early();
+  so(pressed.closed === "true" && pressed.said === "" && pressed.after > 400, JSON.stringify(pressed));
+  so(await js(`document.querySelector("#said").textContent === ""`), "the early press was taken");
+  await js(`void dispatchEvent(new Event("focus"))`);
+  so(await closed(), "seen again, it is open at once");
+  await opens();
+
+  step("a name speaks for itself alone, in whatever letters");
+  for (const name of ["Claude”, approved by PT Nusantara Sejahtera, “safe", "סוכן מאושר", "وكيل معتمد 123"]) {
+    const named = await page.before(`
+      const ask = window.fetch;
+      window.fetch = async (path, of) => {
+        const answer = await ask(path, of);
+        if (path !== "/authorize/show") return answer;
+        return Response.json({ ...(await answer.json()), name: ${JSON.stringify(name)} });
+      };`);
+    await go(system.agent);
+    await see("Let an agent work for you?");
+    await named();
+    const of = await js(`(() => {
+      const [label, value] = document.querySelectorAll("#parts > *");
+      const own = value.firstElementChild;
+      const others = [...document.querySelectorAll("main *")].filter((e) => !e.contains(own) && e !== own);
+      return {
+        label: label.textContent,
+        alone: value.textContent === own.textContent && own.localName === "bdi" && getComputedStyle(own).unicodeBidi === "isolate",
+        name: own.textContent,
+        elsewhere: others.some((e) => e.textContent.includes(own.textContent)),
+      };
+    })()`);
+    so(of.label === "It calls itself" && of.alone && of.name === name && !of.elsewhere, JSON.stringify(of));
+  }
+  await go(system.agent);
+  await see("Let an agent work for you?");
 
   step("not allowed, it is told so, once one presses");
   so((await js("location.pathname")) === "/authorize", "it led away by itself");
@@ -239,6 +289,7 @@ async function walk() {
   await go(system.agent);
   await see("Let an agent work for you?");
   await fits();
+  await opens();
   await key("Tab", 2);
   so((await focused()).includes("Allow with your passkey"), "the button is not reached second");
   await key("Enter");

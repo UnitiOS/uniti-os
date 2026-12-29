@@ -72,15 +72,16 @@ export async function device<T extends Told>(ask: () => Promise<Told>, how: "mak
   return tell<T>(to, { question: asked.question, answer });
 }
 
-/** One at a time; the button keeps the focus while it is waited for. */
-export function press(id: string, act: () => Promise<string | undefined>): void {
+/** One at a time; the button keeps the focus while it is waited for.
+ *  `closed`: whether it is, for a reason of the page's own, which opens it. */
+export function press(id: string, act: () => Promise<string | undefined>, closed = () => false): void {
   const button = part(id);
   button.addEventListener("click", async () => {
     if (button.getAttribute("aria-disabled") === "true") return;
     button.setAttribute("aria-disabled", "true");
     part("said").textContent = "Follow what your device asks.";
     part("said").textContent = (await act()) ?? "";
-    button.removeAttribute("aria-disabled");
+    if (!closed()) button.removeAttribute("aria-disabled");
   });
 }
 

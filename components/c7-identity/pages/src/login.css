@@ -214,6 +214,36 @@ details ul,
 .says {
   margin: 0;
 }
+/* A page that says much, at the width of a phone: closer, with nothing
+   left out. */
+@media (max-width: 30rem) {
+  main.brief {
+    padding: 1rem;
+  }
+  .brief h1 {
+    font-size: 1.25rem;
+  }
+  .brief section:not([hidden]) {
+    gap: 0.75rem;
+    margin-top: 0.5rem;
+  }
+  .brief #parts {
+    grid-template-columns: auto 1fr;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+    padding: 0.5rem 0;
+  }
+  .brief .says {
+    gap: 0.25rem;
+  }
+  .brief #ends-when {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+  }
+  .brief #end {
+    grid-column: 1 / -1;
+  }
+}
 a {
   color: var(--accent);
   justify-self: start;

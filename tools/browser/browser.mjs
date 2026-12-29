@@ -90,7 +90,7 @@ export async function open(program, site) {
       () =>
         js(`(() => {
           const of = [...document.querySelectorAll("a, button, summary")];
-          const it = of.find((e) => e.innerText.trim().startsWith(${JSON.stringify(words)}) && e.checkVisibility() && !e.disabled);
+          const it = of.find((e) => e.innerText.trim().startsWith(${JSON.stringify(words)}) && e.checkVisibility() && !e.disabled && e.ariaDisabled !== "true");
           // Once this has answered, for it may lead to another page.
           if (it) setTimeout(() => it.click());
           return it !== undefined;
@@ -120,6 +120,11 @@ export async function open(program, site) {
     go: async (path) => {
       await tell("Page.navigate", { url: "about:blank" });
       await tell("Page.navigate", { url: new URL(path, site()).href });
+    },
+    /** Runs in every page before its own code, until it is let go. */
+    before: async (script) => {
+      const { identifier } = await tell("Page.addScriptToEvaluateOnNewDocument", { source: script });
+      return () => tell("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     },
     /** Types into a field, as a person does, in place of what stood there. */
     type: async (selector, words) => {

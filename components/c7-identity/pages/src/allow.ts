@@ -45,10 +45,13 @@ function chosen(): void {
   part("end").textContent = end === "" ? "" : `Until ${when(end)}`;
 }
 
-function row(label: string, value: string): void {
-  const [dt, dd] = [document.createElement("dt"), document.createElement("dd")];
+/** The value stands apart from the page's own words, whichever way it is
+ *  written: what a client claims turns or joins none of them. */
+function row(label: string, value: string, after = ""): void {
+  const [dt, dd, of] = [document.createElement("dt"), document.createElement("dd"), document.createElement("bdi")];
   dt.textContent = label;
-  dd.textContent = value;
+  of.textContent = value;
+  dd.append(of, after);
   part("parts").append(dt, dd);
 }
 
@@ -60,6 +63,21 @@ function paragraphs(at: string, all: string[]): void {
       return p;
     }),
   );
+}
+
+/** How long the button to allow stays closed once the page is seen: a press
+ *  meant for what stood there before allows nothing. */
+const REST = 500;
+let resting: ReturnType<typeof setTimeout> | undefined;
+let asking = false;
+
+function rest(): void {
+  part("allow").setAttribute("aria-disabled", "true");
+  clearTimeout(resting);
+  resting = setTimeout(() => {
+    resting = undefined;
+    if (!asking) part("allow").removeAttribute("aria-disabled");
+  }, REST);
 }
 
 /** Away to the client, once pressed. */
@@ -125,15 +143,17 @@ async function show(): Promise<boolean> {
   part("asks").hidden = false;
   part("organisation").textContent = told.organisation ?? "";
   part("who").textContent = told.name
-    ? `An agent that calls itself “${told.name}” asks to come in. It chose that name itself, and any other could choose the same.`
-    : "An agent that gives no name asks to come in.";
+    ? "The agent chose its name itself, and any other could choose the same."
+    : "The agent gives no name.";
   part("parts").replaceChildren();
+  if (told.name) row("It calls itself", told.name);
   row("It comes from", told.host ?? "");
   row("It goes back to", told.goes ?? "This computer");
-  row("It would work for", `${told.person ?? ""}, who is logged in here`);
+  row("It would work for", told.person ?? "", ", logged in here");
   const warned: string[] = [];
-  if (told.goes === undefined) warned.push("It goes back to this computer, where any program may be the one that asks. Allow it only if you started this here yourself, just now.");
+  if (told.goes === undefined) warned.push("Any program on this computer may be the one that asks. Allow it only if you started this here yourself, just now.");
   if (told.changed) warned.push("Since you last allowed it, it changed the addresses it may go back to. If you did not expect that, do not allow it.");
+  part("not-yours").hidden = told.goes === undefined;
   part("warned").hidden = warned.length === 0;
   paragraphs("warned", warned);
   part("stands").hidden = told.stands === undefined;
@@ -143,10 +163,20 @@ async function show(): Promise<boolean> {
   part("ends-when").hidden = told.ends === undefined;
   part("until").replaceChildren(...(told.ends ?? []).map((end) => new Option(long(end), end)));
   chosen();
+  rest();
   return true;
 }
 
 async function allow(): Promise<string | undefined> {
+  asking = true;
+  try {
+    return await allowed();
+  } finally {
+    asking = false;
+  }
+}
+
+async function allowed(): Promise<string | undefined> {
   const until = seen.stands === undefined ? (part("until") as HTMLSelectElement).value : "";
   const ask = () => tell("/authorize/ask", { asks, shown: seen.shown ?? "", until });
   const told = await device<Comes>(ask, "show", "/authorize/answer");
@@ -172,9 +202,13 @@ async function allow(): Promise<string | undefined> {
 if (old()) {
   part("said").textContent = "This browser is too old for passkeys. Use a newer one.";
 } else {
-  await show();
   part("again").addEventListener("click", () => location.reload());
   part("deny").addEventListener("click", () => leave(seen.denied));
   part("until").addEventListener("change", chosen);
-  press("allow", allow);
+  press("allow", allow, () => resting !== undefined);
+  // Seen again: from another tab or window, or gone back to.
+  document.addEventListener("visibilitychange", rest);
+  addEventListener("pageshow", rest);
+  addEventListener("focus", rest);
+  await show();
 }
