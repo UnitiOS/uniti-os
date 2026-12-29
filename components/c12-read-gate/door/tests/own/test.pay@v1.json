@@ -1,0 +1,457 @@
+{
+ "applies_to": {
+  "Employee": {
+   "nickname": {},
+   "role": {},
+   "salary": {},
+   "team": {}
+  },
+  "Item": {
+   "cost": {},
+   "margin": {}
+  },
+  "Tool": {
+   "made_by": {}
+  }
+ },
+ "content": {
+  "Employee": {
+   "form": "concept",
+   "parent": "Person"
+  },
+  "Item": {
+   "form": "concept"
+  },
+  "Team": {
+   "form": "concept"
+  },
+  "Tool": {
+   "form": "concept"
+  },
+  "cost": {
+   "form": "property",
+   "personal": false,
+   "type": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "cost_is_for_purchasing": {
+   "applies_to": {
+    "concept": "Item",
+    "properties": [
+     "cost"
+    ]
+   },
+   "closes": true,
+   "condition": {
+    "a": {
+     "from": {
+      "op": "reader"
+     },
+     "name": "role",
+     "op": "get"
+    },
+    "b": {
+     "op": "value",
+     "value": {
+      "text": "purchasing"
+     }
+    },
+    "op": "not_equal"
+   },
+   "form": "read_rule"
+  },
+  "everyone_sees_employees": {
+   "applies_to": {
+    "concept": "Employee"
+   },
+   "condition": {
+    "op": "value",
+    "value": {
+     "yes_no": true
+    }
+   },
+   "form": "read_rule"
+  },
+  "everyone_sees_items": {
+   "applies_to": {
+    "concept": "Item"
+   },
+   "condition": {
+    "op": "value",
+    "value": {
+     "yes_no": true
+    }
+   },
+   "form": "read_rule"
+  },
+  "everyone_sees_salaries": {
+   "applies_to": {
+    "concept": "Employee",
+    "properties": [
+     "salary",
+     "nickname"
+    ]
+   },
+   "condition": {
+    "op": "value",
+    "value": {
+     "yes_no": true
+    }
+   },
+   "form": "read_rule"
+  },
+  "everyone_sees_teams": {
+   "applies_to": {
+    "concept": "Team"
+   },
+   "condition": {
+    "op": "value",
+    "value": {
+     "yes_no": true
+    }
+   },
+   "form": "read_rule"
+  },
+  "made_by": {
+   "form": "property",
+   "personal": false,
+   "type": {
+    "type": "text"
+   }
+  },
+  "margin": {
+   "form": "property",
+   "personal": false,
+   "type": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "margin_is_not_for_agents": {
+   "applies_to": {
+    "concept": "Item",
+    "properties": [
+     "margin"
+    ]
+   },
+   "closes": true,
+   "condition": {
+    "args": [
+     {
+      "from": {
+       "op": "reader"
+      },
+      "name": "made_by",
+      "op": "get"
+     }
+    ],
+    "name": "exists",
+    "op": "call"
+   },
+   "form": "read_rule"
+  },
+  "nickname": {
+   "form": "property",
+   "personal": true,
+   "type": {
+    "type": "text"
+   }
+  },
+  "role": {
+   "form": "property",
+   "personal": false,
+   "type": {
+    "type": "text"
+   }
+  },
+  "salary": {
+   "form": "property",
+   "personal": true,
+   "type": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "team": {
+   "form": "property",
+   "personal": false,
+   "type": {
+    "to": "Team",
+    "type": "reference"
+   }
+  },
+  "total": {
+   "concept": "Team",
+   "form": "computed",
+   "formula": {
+    "args": [
+     {
+      "args": [
+       {
+        "name": "Employee",
+        "op": "name"
+       },
+       {
+        "bind": [
+         "e"
+        ],
+        "body": {
+         "a": {
+          "a": {
+           "from": {
+            "name": "e",
+            "op": "name"
+           },
+           "name": "team",
+           "op": "get"
+          },
+          "b": {
+           "op": "this"
+          },
+          "op": "equal"
+         },
+         "b": {
+          "args": [
+           {
+            "from": {
+             "name": "e",
+             "op": "name"
+            },
+            "name": "salary",
+            "op": "get"
+           }
+          ],
+          "name": "exists",
+          "op": "call"
+         },
+         "op": "and"
+        }
+       }
+      ],
+      "name": "all",
+      "op": "call"
+     },
+     {
+      "bind": [
+       "e"
+      ],
+      "body": {
+       "from": {
+        "name": "e",
+        "op": "name"
+       },
+       "name": "salary",
+       "op": "get"
+      }
+     }
+    ],
+    "name": "sum",
+    "op": "call"
+   },
+   "personal": false,
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "total_and_own": {
+   "concept": "Employee",
+   "form": "computed",
+   "formula": {
+    "a": {
+     "from": {
+      "op": "this"
+     },
+     "name": "salary",
+     "op": "get"
+    },
+    "b": {
+     "args": [
+      {
+       "args": [
+        {
+         "name": "Employee",
+         "op": "name"
+        },
+        {
+         "bind": [
+          "e"
+         ],
+         "body": {
+          "a": {
+           "a": {
+            "name": "e",
+            "op": "name"
+           },
+           "b": {
+            "op": "this"
+           },
+           "op": "not_equal"
+          },
+          "b": {
+           "args": [
+            {
+             "from": {
+              "name": "e",
+              "op": "name"
+             },
+             "name": "salary",
+             "op": "get"
+            }
+           ],
+           "name": "exists",
+           "op": "call"
+          },
+          "op": "and"
+         }
+        }
+       ],
+       "name": "all",
+       "op": "call"
+      },
+      {
+       "bind": [
+        "e"
+       ],
+       "body": {
+        "from": {
+         "name": "e",
+         "op": "name"
+        },
+        "name": "salary",
+        "op": "get"
+       }
+      }
+     ],
+     "name": "sum",
+     "op": "call"
+    },
+    "op": "add"
+   },
+   "personal": false,
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "total_of_ann": {
+   "concept": "Team",
+   "form": "computed",
+   "formula": {
+    "args": [
+     {
+      "args": [
+       {
+        "name": "Employee",
+        "op": "name"
+       },
+       {
+        "bind": [
+         "e"
+        ],
+        "body": {
+         "a": {
+          "a": {
+           "from": {
+            "name": "e",
+            "op": "name"
+           },
+           "name": "team",
+           "op": "get"
+          },
+          "b": {
+           "op": "this"
+          },
+          "op": "equal"
+         },
+         "b": {
+          "a": {
+           "from": {
+            "name": "e",
+            "op": "name"
+           },
+           "name": "nickname",
+           "op": "get"
+          },
+          "b": {
+           "op": "value",
+           "value": {
+            "text": "Ann"
+           }
+          },
+          "op": "equal"
+         },
+         "op": "and"
+        }
+       }
+      ],
+      "name": "all",
+      "op": "call"
+     },
+     {
+      "bind": [
+       "e"
+      ],
+      "body": {
+       "from": {
+        "name": "e",
+        "op": "name"
+       },
+       "name": "salary",
+       "op": "get"
+      }
+     }
+    ],
+    "name": "sum",
+    "op": "call"
+   },
+   "personal": false,
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
+  },
+  "yearly": {
+   "concept": "Employee",
+   "form": "computed",
+   "formula": {
+    "a": {
+     "from": {
+      "op": "this"
+     },
+     "name": "salary",
+     "op": "get"
+    },
+    "b": {
+     "op": "value",
+     "value": {
+      "number": "12"
+     }
+    },
+    "op": "multiply"
+   },
+   "personal": false,
+   "result": {
+    "direction": "position",
+    "type": "number"
+   }
+  }
+ },
+ "forms": {
+  "applies_to": "1",
+  "computed": "1",
+  "concept": "1",
+  "formula": "1",
+  "module": "1",
+  "property": "1",
+  "read_rule": "1"
+ },
+ "module": "test/pay",
+ "uses": {
+  "uniti/party": "v1",
+  "uniti/unit": "v1"
+ },
+ "version": "v1"
+}

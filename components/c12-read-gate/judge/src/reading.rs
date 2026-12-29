@@ -127,6 +127,11 @@ pub(crate) fn of_a_person(asked: &Asked<'_>) -> Result<(), Error> {
     }
 }
 
+/// Of how many people a personal value must be read before an agent is told
+/// what was worked out of them (F-66, 4): the least group commonly published
+/// in statistics of people.
+const MANY: usize = 5;
+
 /// One request: the judge, and the point it asks about.
 pub(crate) struct Request<'a> {
     pub(crate) judge: Judge<'a>,
@@ -270,15 +275,24 @@ impl<'a> Request<'a> {
             };
             unheld.extend(never.iter().filter(|p| !held(p)).cloned());
         }
+        let for_agent = person.is_some();
         let reader = person.unwrap_or_else(|| asked.reader.clone());
         let t = asked.t.cloned().unwrap_or_else(|| now.clone());
-        let asker = (Some(&reader), Some(&t));
-        let asking = match plus {
-            None => begin(kernel, graph, &set, latest, asker)?,
-            Some(action) => {
-                let after = AsOf::Position(state.last + 1);
-                begin_after(kernel, graph, &set, (after, action), asker)?
+        let begins = |reader| {
+            let asker = (Some(reader), Some(&t));
+            match plus {
+                None => begin(kernel, graph, &set, latest, asker),
+                Some(action) => {
+                    let after = AsOf::Position(state.last + 1);
+                    begin_after(kernel, graph, &set, (after, action), asker)
+                }
             }
+        };
+        let asking = begins(&reader)?;
+        let closes = readable.rules.iter().any(|r| r.closes);
+        let for_agent = match for_agent && closes {
+            true => Some(begins(asked.reader)?),
+            false => None,
         };
         Ok(Some(Request {
             by: asked.reader,
@@ -293,9 +307,11 @@ impl<'a> Request<'a> {
                 reader,
                 never,
                 asking,
+                for_agent,
                 t,
                 now,
                 kept: RefCell::default(),
+                kept_of_agent: RefCell::default(),
                 failed: RefCell::default(),
             },
             there: RefCell::default(),
@@ -315,7 +331,8 @@ impl<'a> Request<'a> {
 
     /// Whether a property of it is open, by the rules, and to an agent also by
     /// what its value then was made of: one that may pass on what the cards
-    /// of then did not call personal is closed with it.
+    /// of then did not call personal is closed with it, and one worked out of
+    /// what is personal, where that is not of many people.
     fn open(
         &self,
         entity: &Id,
@@ -323,7 +340,7 @@ impl<'a> Request<'a> {
         property: &str,
     ) -> Result<Result<(), Why>, Error> {
         let judged = self.judge.open(entity, concepts, property)?;
-        let (Ok(()), false, Some((set, then))) = (&judged, self.unheld.is_empty(), &self.then)
+        let (Ok(()), false, Some((set, then))) = (&judged, self.judge.never.is_empty(), &self.then)
         else {
             return Ok(judged);
         };
@@ -335,7 +352,52 @@ impl<'a> Request<'a> {
         let at = (&self.judge.t, self.r);
         let (_, read) = ask::value_and_read(kernel, graph, set, entity, property, at)?;
         let passes = read.values().any(|of| !of.is_disjoint(&self.unheld));
-        Ok(if passes { Err(Why::Floor) } else { judged })
+        let open = !passes && self.of_many(set, entity, &read)?;
+        Ok(if open { judged } else { Err(Why::Floor) })
+    }
+
+    /// Whether every personal property read for a value of an entity has a
+    /// value of many people, and none of that entity itself. What is read may
+    /// be more than what the value shows, so each property counts apart.
+    fn of_many(&self, set: &SetFingerprint, entity: &Id, read: &ask::Read) -> Result<bool, Error> {
+        let mut of: BTreeMap<&str, Vec<&Id>> = BTreeMap::new();
+        for (id, names) in read {
+            for name in names.intersection(&self.judge.never) {
+                of.entry(name).or_default().push(id);
+            }
+        }
+        for (property, ids) in of {
+            let mut people = 0;
+            for id in ids {
+                if id == entity {
+                    return Ok(false);
+                }
+                if people < MANY && self.a_persons(set, id, property)? {
+                    people += 1;
+                }
+            }
+            if people < MANY {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether an entity is a person, with a value of this property.
+    fn a_persons(&self, set: &SetFingerprint, id: &Id, property: &str) -> Result<bool, Error> {
+        let (kernel, graph) = (self.judge.kernel, self.judge.graph);
+        let is = self.concepts(id)?;
+        let is: Vec<&str> = is.iter().map(String::as_str).collect();
+        if actors::actor(graph, set, &is)? != Some(actors::Actor::Person) {
+            return Ok(false);
+        }
+        let at = (&self.judge.t, self.r);
+        let held = tried(ask::values(kernel, graph, set, id, &[property], at))?;
+        Ok(match held.as_deref() {
+            Some([Answer::Value(Value::Collection(m))]) => !m.of.is_empty(),
+            Some([Answer::Value(v)]) => *v != Value::Empty,
+            _ => false,
+        })
     }
 
     /// Whether an entity a value refers to is there for the reader.
