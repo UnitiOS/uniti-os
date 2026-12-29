@@ -203,6 +203,7 @@ fn outcome(kernel: &mut Kernel, judged: Checked<Judged>) -> Result<Answer, Fault
         Err(Stop::Fault(f)) => return Err(f),
         Err(Stop::Door(why)) => return Ok(Answer::Door(why)),
         Err(Stop::AsWritten) => return Ok(Answer::AsWritten),
+        Err(Stop::TooManyWays) => return Ok(Answer::TooManyWays),
         Err(Stop::Rejected(_)) => {
             return Err(Fault::System("rejected, and nothing was tried".into()));
         }

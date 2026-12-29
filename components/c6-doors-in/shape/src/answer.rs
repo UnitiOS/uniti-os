@@ -150,11 +150,11 @@ pub fn answer(answer: &Answer, open: &[bool], language: &str, request: u64) -> (
             ]);
             (200, body)
         }
-        // The second of an example alone, which no door sends.
-        Answer::Door(_) | Answer::AsWritten => {
+        // All but the first of an example alone, which no door sends.
+        Answer::Door(_) | Answer::AsWritten | Answer::TooManyWays => {
             let why = match answer {
                 Answer::Door(why) => why,
-                _ => "facts given as written are of an example only",
+                _ => "facts written out under a kind are of an example only",
             };
             let body = object([
                 ("outcome", text("refused")),

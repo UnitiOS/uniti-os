@@ -114,7 +114,7 @@ pub fn check(
             say("FACT-24", "a redaction stays");
         }
     }
-    one_value(frame, action, &targets, &mut out)?;
+    one_value(frame, &action.facts, &targets, &mut out)?;
     if !frame.example {
         provenance(frame, action, birth, &mut out)?;
     }
@@ -200,14 +200,14 @@ fn versions(
 /// FACT-14: of a property with one value, a second one in force is never
 /// stated. "In force" is read before the action, at the valid time of the
 /// fact.
-fn one_value(
+pub(crate) fn one_value(
     frame: &Frame<'_>,
-    action: &Action,
+    facts: &[Fact],
     targets: &BTreeMap<Id, Holding>,
     out: &mut Vec<Reason>,
 ) -> Checked<()> {
     let mut stated: HashSet<(&Id, &str, i64)> = HashSet::new();
-    for f in &action.facts {
+    for f in facts {
         let one = match f.property == TYPE {
             true => false,
             false => frame.property(&f.property)?.is_some_and(|p| !p.0.many),
