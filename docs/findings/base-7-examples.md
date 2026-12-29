@@ -1,6 +1,6 @@
 # Base modules, part 7 — the examples, first in words
 
-*Finding still to be numbered, **proposed**, 30 Dec 2026 — nothing here is approved yet but the texts it refers to. The base modules hold rules and no examples, and a module cannot be frozen so. This part holds the list of what needs an example, the groups in which the system's owner approves them, and group 1 in full. An example is written into [`content/uniti-base/`](../../content/uniti-base/) only once its group is approved (D-392).*
+*Finding [F-87](../findings.md), **proposed**, 30 Dec 2026 — nothing here is approved yet but the texts it refers to. The base modules hold rules and no examples, and a module cannot be frozen so. This part holds the list of what needs an example, the groups in which the system's owner approves them, and group 1 in full. An example is written into [`content/uniti-base/`](../../content/uniti-base/) only once its group is approved (D-392).*
 
 *Follows: the specification v1.0.6; the standard v0.1.0; F-7, F-9 – F-14, F-22 – F-29, F-44, F-55, F-56, F-64, F-66 – F-70, F-78.*
 
