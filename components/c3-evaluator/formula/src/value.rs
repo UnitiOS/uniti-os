@@ -97,9 +97,11 @@ pub enum Fault {
 
 impl Fault {
     /// Whether it lies in what an example writes, or in what its kernel holds
-    /// of it: of no other example. Every rule was checked with its module.
+    /// of it: every rule was checked with its module. The limits of depth and
+    /// of size are of the system (F-39; F-19, point 5): past them there is no
+    /// result to hold against anything.
     pub(crate) fn of_the_example(&self) -> bool {
-        !matches!(self, Fault::Kernel(_) | Fault::NotBuilt(_))
+        matches!(self, Fault::Wrong(_))
     }
 }
 

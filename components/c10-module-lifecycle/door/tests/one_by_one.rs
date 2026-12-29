@@ -248,3 +248,84 @@ fn facts_that_could_be_of_their_kind_in_too_many_ways_are_not_run() {
     );
     assert!(matches!(found["good"], Outcome::Passed { .. }));
 }
+
+/// How deep an answer may go, and how large a number may be, are limits of
+/// the system (F-39; F-19, point 5): past them there is no result, right or
+/// wrong. An example that is right is never told as failed for them.
+#[test]
+fn a_limit_of_the_system_is_no_failure_of_an_example() {
+    let at = std::env::temp_dir().join(format!("uniti-limits-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&at);
+    let graph = start::open(&at.join("models")).expect("a store");
+    let get = |name: &str| format!(r#"{{"op":"get","from":{{"op":"this"}},"name":"{name}"}}"#);
+    let large = format!(
+        r#"{{"op":"value","value":{{"number":"{}"}}}}"#,
+        "9".repeat(39_000)
+    );
+    let rules = format!(
+        r#""next":{{"form":"property","personal":false,"type":{{"type":"reference","to":"Team"}}}},
+        "steps":{{"form":"computed","concept":"Team","personal":false,"result":{{"type":"number","direction":"increase"}},
+          "formula":{{"op":"if","condition":{{"op":"call","name":"exists","args":[{next}]}},
+            "then":{{"op":"add","a":{{"op":"value","value":{{"number":"1"}}}},"b":{{"op":"get","from":{next},"name":"steps"}}}},
+            "else":{{"op":"value","value":{{"number":"1"}}}}}}}},
+        "huge":{{"form":"computed","concept":"Team","personal":false,"result":{{"type":"number","direction":"increase"}},
+          "formula":{{"op":"multiply","a":{large},"b":{large}}}}},"#,
+        next = get("next")
+    );
+    let teams = 400;
+    let rows = (0..teams).map(|n| {
+        let next = format!(
+            r#",{{"label":"n{n}","entity":"e{n}","property":"next","value":{{"entity":"e{}"}},"valid":"2026-01-01"}}"#,
+            n + 1
+        );
+        format!(
+            r#"{{"label":"t{n}","entity":"e{n}","property":"type","value":{{"concept":"Team"}},"valid":"2026-01-01"}}{}"#,
+            if n + 1 < teams { next } else { String::new() }
+        )
+    });
+    let chain = asked("steps", "", &number(&teams.to_string())).replace("support", "e0");
+    let (_, questions) = chain.split_once(r#""questions""#).expect("its questions");
+    let chain = format!(
+        r#""kind":"compute","facts":{{"recorded":"2026-01-05","rows":[{}]}},"questions"{questions}"#,
+        rows.collect::<Vec<_>>().join(",")
+    );
+    let told = |example: String| {
+        let text = TEAM
+            .replace("CITES", "")
+            .replace(
+                "EXAMPLES",
+                &format!(r#"{rules}"e":{{"form":"example",{example}}}"#),
+            )
+            .replace(r#""Team":{"limit":{},"#, r#""Team":{"limit":{},"next":{},"#);
+        let compiled = door_44::compile(&graph, &[("u/team", "v1")], &[&text]).expect("compiled");
+        assert!(compiled.findings.is_empty(), "{:?}", compiled.findings);
+        // In words: what a formula gives does not leave its thread.
+        match run(&graph, &compiled.set, "u/team", &at.join("kernels")) {
+            Ok(all) => Ok(format!("{:?}", all["u/team/e"])),
+            Err(e) => Err(e.to_string()),
+        }
+    };
+    let huge = told(asked("huge", "", &number("1")));
+    let why = huge.expect_err("a number too large");
+    assert!(
+        why.contains("u/team/e") && why.contains("too large"),
+        "{why}"
+    );
+    // On a thread with little room it goes no deeper; with room, it passes.
+    let small = std::thread::scope(|s| {
+        let thread = std::thread::Builder::new().stack_size(1 << 20);
+        let ran = thread
+            .spawn_scoped(s, || told(chain.clone()))
+            .expect("a thread");
+        ran.join().expect("it ends")
+    });
+    let why = small.expect_err("no room");
+    assert!(
+        why.contains("u/team/e") && why.contains("too deep"),
+        "{why}"
+    );
+    let ran = evaluator::start::with_room(|| told(chain)).expect("a thread");
+    let ran = ran.expect("run");
+    assert!(ran.starts_with("Passed"), "{ran}");
+    let _ = std::fs::remove_dir_all(&at);
+}
