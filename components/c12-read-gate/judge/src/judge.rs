@@ -137,6 +137,12 @@ impl Judge<'_> {
         r.properties.contains(property) && concepts.iter().any(of)
     }
 
+    /// Whether some rule may open an entity of this concept to some reader.
+    pub fn may_be_there(&self, concept: &String) -> bool {
+        let mut rules = self.rules(std::slice::from_ref(concept));
+        rules.any(|(_, r)| r.whole && !r.closes)
+    }
+
     /// Whether some rule may open the property to some reader: if none may,
     /// nothing says that there is one.
     pub fn may_open(&self, concepts: &[String], property: &str) -> bool {

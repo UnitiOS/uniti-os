@@ -367,6 +367,13 @@ impl<'a> Request<'a> {
         })
     }
 
+    /// Whether some rule may open a property of an entity of this concept to
+    /// this reader: what an agent is never told of is told of none.
+    pub(crate) fn may_tell(&self, concept: &String, property: &str) -> bool {
+        let of = std::slice::from_ref(concept);
+        !self.passes.contains(property) && self.judge.may_open(of, property)
+    }
+
     /// Whether an entity a value refers to is there for the reader.
     fn is_there(&self, entity: &Id) -> Result<bool, Error> {
         if let Some(known) = self.there.borrow().get(entity) {

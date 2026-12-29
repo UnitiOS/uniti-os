@@ -147,6 +147,39 @@ pub mod door_1 {
     }
 }
 
+/// **Door 2 — the schema of the doors per reader** (D-110, D-183, D-186):
+/// of the whole schema of the set installed now, handed by the doors in (C6)
+/// from the graph's door 22, the part some rule may open to this reader. For
+/// an agent with no workflow, nothing personal, nor made of what is.
+pub mod door_2 {
+    use std::fmt::Display;
+
+    use kernel::Kernel;
+    use model_store::ModelStore;
+    use model_store::door_1::SetResolver;
+    use model_store::door_33::Schema;
+    use reactions_and_clock::Clock;
+
+    use crate::Error;
+    use crate::door_1::Asked;
+
+    /// **Nothing kept names what is cut.** A property that refers to entities
+    /// of a concept that is cut says that it refers, and not to what (`to` is
+    /// `None`). The whole of another set than the one installed is an error.
+    pub fn schema<S>(
+        at: (&Kernel, &ModelStore),
+        from: (&S, &Clock),
+        asked: &Asked<'_>,
+        whole: &Schema,
+    ) -> Result<Schema, Error>
+    where
+        S: SetResolver<Kernel>,
+        S::Error: Display,
+    {
+        read_gate_judge::schema(at, from, asked, whole)
+    }
+}
+
 /// **Door 4 — filter an answer to a writer** (D-98, point 4; D-201): the
 /// answer names entities, and the properties at fault; of each, whether the
 /// reader may be told. The gate knows no form of an answer — the write gate

@@ -38,6 +38,10 @@ door = 1
 name = "Release a reading"
 
 [[offers]]
+door = 2
+name = "The schema of the doors per reader"
+
+[[offers]]
 door = 4
 name = "Filter an answer to a writer, or a rejection record"
 

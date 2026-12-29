@@ -17,4 +17,6 @@ read-gate-judge = { path = "../judge" }
 
 [dev-dependencies]
 evaluator = { path = "../../c3-evaluator/door" }
+module-lifecycle = { path = "../../c10-module-lifecycle/door" }
 shared = { path = "../../../shared" }
+write-gate = { path = "../../c4-write-gate/door" }
