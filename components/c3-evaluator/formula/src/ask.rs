@@ -185,11 +185,14 @@ fn known<T>(types: Computed<T>) -> Result<T, Fault> {
 #[derive(Clone, Debug)]
 pub struct Asked {
     pub passed: bool,
-    pub given: Answer,
+    /// Or why it cannot be asked, or compared, as it is written: an argument
+    /// too few, an expected result that cannot be computed.
+    pub given: Result<Answer, String>,
 }
 
 /// Runs the questions of an example on its kernel, where each entity has
-/// the identifier `names` gives its local name.
+/// the identifier `names` gives its local name. One badly written is told for
+/// itself: a fault is of the system.
 pub fn questions(
     kernel: &Kernel,
     plans: &Plans,
@@ -197,8 +200,7 @@ pub fn questions(
     names: &BTreeMap<String, Id>,
 ) -> Result<Vec<Asked>, Fault> {
     let zone = zone(kernel)?;
-    let mut out = Vec::with_capacity(questions.len());
-    for q in questions {
+    let one = |q: &Question| -> Result<(bool, Answer), Fault> {
         let Some(entity) = names.get(&q.entity) else {
             return Err(Fault::Wrong(format!("{} is no entity here", q.entity)));
         };
@@ -222,9 +224,20 @@ pub fn questions(
             }
             _ => false,
         };
-        out.push(Asked { passed, given });
-    }
-    Ok(out)
+        Ok((passed, given))
+    };
+    let told = questions.iter().map(|q| match one(q) {
+        Ok((passed, given)) => Ok(Asked {
+            passed,
+            given: Ok(given),
+        }),
+        Err(f) if f.of_the_example() => Ok(Asked {
+            passed: false,
+            given: Err(f.to_string()),
+        }),
+        Err(f) => Err(f),
+    });
+    told.collect()
 }
 
 pub(crate) fn expected<'a>(

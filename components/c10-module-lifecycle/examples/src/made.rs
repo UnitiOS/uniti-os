@@ -23,7 +23,7 @@ use write_gate::Answer;
 use write_gate::door_1::{After, By, NotStarted, Sent, Starting, start, submit};
 
 /// Owned by the standard's form: an entity is of several concepts (FACT-7).
-const TYPE: &str = "standard/type";
+pub(crate) const TYPE: &str = "standard/type";
 
 /// Why an example could not be prepared: never taken for one that failed.
 #[derive(Debug)]
@@ -35,6 +35,9 @@ pub enum Error {
     Read(read_gate::Error),
     /// While this example was run, by its address.
     Running(String, Box<Error>),
+    /// The first; and then its kernel could not be discarded either, for the
+    /// second: something of it is left.
+    Left(Box<Error>, Box<Error>),
     /// The set of an example, asked for a kernel that is not its own.
     AnotherKernel,
 }
@@ -48,6 +51,9 @@ impl std::fmt::Display for Error {
             Error::Gate(e) => write!(f, "the write gate: {e:?}"),
             Error::Read(e) => write!(f, "the read gate: {e}"),
             Error::Running(example, e) => write!(f, "{example}: {e}"),
+            Error::Left(why, left) => {
+                write!(f, "{why}; and its kernel was not discarded: {left}")
+            }
             Error::AnotherKernel => {
                 f.write_str("the module set of an example is asked for another kernel")
             }
@@ -125,9 +131,10 @@ impl Made {
             folder: door_13::state(&kernel).folder,
         };
         if let Err(e) = door_9::register(&mut kernel, &register) {
-            // Why it could not be made counts, not what it leaves behind.
-            let _ = door_9::discard(kernel);
-            return Err(e.into());
+            return Err(match door_9::discard(kernel) {
+                Ok(()) => e.into(),
+                Err(left) => Error::Left(Box::new(e.into()), Box::new(left.into())),
+            });
         }
         Ok(Made { kernel, uses })
     }

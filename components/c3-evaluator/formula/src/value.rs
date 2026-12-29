@@ -95,6 +95,14 @@ pub enum Fault {
     Kernel(Rc<kernel::Error>),
 }
 
+impl Fault {
+    /// Whether it lies in what an example writes, or in what its kernel holds
+    /// of it: of no other example. Every rule was checked with its module.
+    pub(crate) fn of_the_example(&self) -> bool {
+        !matches!(self, Fault::Kernel(_) | Fault::NotBuilt(_))
+    }
+}
+
 impl std::fmt::Display for Fault {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
