@@ -20,6 +20,8 @@ async function start() {
   const link = await until(() => /uniti: open (http\S+)\n/.exec(told)?.[1], () => `the program did not start: ${told}`);
   system.address = new URL("/", link).href;
   system.port = new URL(link).port;
+  // Where the trial's stand-in for an agent sends a person.
+  system.agent = await until(() => /uniti: agent (http\S+)\n/.exec(told)?.[1], "no agent asks to come in");
   return link;
 }
 async function stop() {
@@ -215,6 +217,50 @@ async function walk() {
   so(late.includes("It would be refused now") && !late.includes("Confirm with your passkey"), late);
   await go(PEOPLE);
 
+  // An agent is allowed (F-74) -------------------------------------------------
+  step("an agent sends one here who is not logged in: the login page, and back to what it asks");
+  await logOut();
+  await go(system.agent);
+  await press("Log in with a passkey");
+  const asks = await see("Let an agent work for you?");
+  for (const words of ["PT Nusantara Sejahtera", "calls itself “Stand-in agent”", "stand-in.example", "Sari Wulandari S, who is logged in here", "This computer", "Allow it only if you started this here yourself", "nothing personal", "until you approve it with your passkey", "every agent you allowed is then disconnected", "8 hours", "/ Until "]) so(asks.includes(words), `${words}: ${asks}`);
+
+  step("not allowed, it is told so, once one presses");
+  so((await js("location.pathname")) === "/authorize", "it led away by itself");
+  const end = () => js(`document.querySelector("#end").innerText`);
+  const first = await end();
+  await set("#until", "30 days");
+  so((await end()) !== first, "the end told is not of what is chosen");
+  await press("Do not allow");
+  await see("You did not allow me");
+
+  step("allowed on a phone, by the keyboard alone, it comes in for eight hours");
+  await page.phone(true);
+  await go(system.agent);
+  await see("Let an agent work for you?");
+  await fits();
+  await key("Tab", 2);
+  so((await focused()).includes("Allow with your passkey"), "the button is not reached second");
+  await key("Enter");
+  const within = await see("I am in");
+  so(/opens for (7 hours and 59|8 hours and 0) minutes/.test(within), within);
+
+  step("allowed again, its end stands, and it comes in once more");
+  await press("Send me there again");
+  await see("That end stays");
+  so(await js(`document.querySelector("#ends-when").hidden`), "an end is asked for");
+  await fits();
+  await press("Allow with your passkey");
+  await see("I am in");
+  await page.phone(false);
+
+  step("an address that is not the agent's own leads nowhere");
+  await go(system.agent.replace(/redirect_uri=[^&]+/, "redirect_uri=https://evil.example/back"));
+  const nowhere = await see("This agent cannot come in");
+  so(nowhere.includes("does not name as its own") && !nowhere.includes("Go back to the agent"), nowhere);
+  so((await focused()).includes("cannot come in"), "the heading has not the focus");
+  await go(PEOPLE);
+
   // One's own passkeys ------------------------------------------------------
   step("a second passkey: one proves who one is first, and the same place is refused in words");
   await press("Your passkeys");
@@ -235,7 +281,7 @@ async function walk() {
   step("the first is revoked, on the confirmation page, which says what ends");
   await click("#list button");
   const revoking = await see("Confirm with your passkey");
-  so(revoking.includes("Revoke a passkey") && revoking.includes("logged out everywhere, here too"), revoking);
+  so(revoking.includes("Revoke a passkey") && revoking.includes("logged out everywhere, here too") && revoking.includes("Every agent you allowed is disconnected"), revoking);
   await press("Confirm with your passkey");
   await see("Done: Revoke a passkey");
   await press("Back to the system");
