@@ -76,7 +76,7 @@ pub mod start {
 /// by its actor and request key** (D-28, D-97).
 pub mod door_1 {
     pub use kernel_form::KernelError;
-    pub use kernel_store::AddError;
+    pub use kernel_store::{AddError, DoneFor};
 
     use crate::{Action, Error, Id, Kernel, Proposed};
 
@@ -90,6 +90,14 @@ pub mod door_1 {
     /// where none is kept, or it was destroyed with a value.
     pub fn sent(kernel: &Kernel, action: &Id) -> Result<Option<String>, Error> {
         kernel.0.sent(action)
+    }
+
+    /// For whom an action was done (F-72): the person it names, and the task;
+    /// also where what was sent is destroyed, and while writing is closed.
+    /// `None` where no action of this identifier is recorded; while writing is
+    /// closed that is not known, and refused.
+    pub fn done_for(kernel: &Kernel, action: &Id) -> Result<Option<DoneFor>, Error> {
+        kernel.0.done_for(action)
     }
 
     /// What an action proposes, if it proposes (F-11, F-61): **no fact holds

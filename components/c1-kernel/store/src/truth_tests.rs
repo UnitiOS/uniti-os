@@ -9,7 +9,7 @@ use kernel_form::{Action, Fact, FactKind, KernelError, TYPE_PROPERTY, Time, Valu
 use kernel_journal::Journal;
 
 use crate::tests::{action, born, folder, id};
-use crate::{AddError, AsOf, Ask, Closed, Error, Kernel, Match, Property, Scan, Search};
+use crate::{AddError, AsOf, Ask, Closed, DoneFor, Error, Kernel, Match, Property, Scan, Search};
 
 /// Five actions in two segments: the first, closed, holds 1 – 4. Opening
 /// looks at its first and last records only.
@@ -924,4 +924,61 @@ fn opened_again_by_itself_a_break_met_stays_closed() {
     assert!(chain_broken(&k) && !k.stuck());
     drop(k);
     assert!(chain_broken(&Kernel::open_again(&dir).unwrap()));
+}
+
+/// F-72: for whom an action was done stays told where the fingerprint of what
+/// was sent is destroyed, and while writing is closed; of one not known, "not
+/// recorded" is not said while it may be there.
+#[test]
+fn for_whom_an_action_was_done_stays_told() {
+    let dir = folder("done-for");
+    let mut k = born(&dir);
+    let done = |person: Option<u64>, task: Option<u64>| DoneFor {
+        person: person.map(id),
+        task: task.map(id),
+    };
+    let first = Action {
+        on_behalf_of: Some(id(21)),
+        task: Some(id(31)),
+        sent: Some("sha256:0f".into()),
+        ..named("Siti Rahmawati")
+    };
+    let second = Action {
+        on_behalf_of: None,
+        task: Some(id(32)),
+        ..action(2)
+    };
+    k.add(0, &[first, second, action(3)]).unwrap();
+    let all = |k: &Kernel| {
+        for (n, told) in [
+            (1, done(Some(21), Some(31))),
+            (2, done(None, Some(32))),
+            (3, done(None, None)),
+        ] {
+            assert_eq!(k.done_for(&action(n).id).unwrap(), Some(told), "{n}");
+        }
+    };
+    all(&k);
+    assert_eq!(k.done_for(&id(77)).unwrap(), None);
+    // The identifier of a fact is no action's.
+    assert_eq!(k.done_for(&action(1).facts[0].id).unwrap(), None);
+
+    // The value redacted takes the fingerprint with it.
+    assert!(k.sent(&action(1).id).unwrap().is_some());
+    k.add(3, &[later_redaction()]).unwrap();
+    assert_eq!(k.sent(&action(1).id).unwrap(), None);
+    all(&k);
+
+    // Writing closes at a break past them.
+    let last = Action {
+        recorded: "2026-12-13T09:02:00+07:00".into(),
+        ..action(5)
+    };
+    k.add(4, &[last]).unwrap();
+    drop(k);
+    change(&dir.join("journal/000000000001.journal"), 3);
+    let k = Kernel::open(&dir).unwrap();
+    assert!(chain_broken(&k));
+    all(&k);
+    assert!(matches!(k.done_for(&id(77)), Err(Error::WritingClosed(_))));
 }
