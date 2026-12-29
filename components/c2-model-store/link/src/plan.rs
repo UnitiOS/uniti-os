@@ -476,6 +476,9 @@ pub enum NotRun {
     /// its module sees, of that kind and once, nor an entity or a fact of its
     /// own.
     NotFound(String),
+    /// Its facts could be of this kind of action in more ways than are tried:
+    /// whether they are what one call of it records is not known (F-69).
+    TooManyWays(Address),
 }
 
 impl std::fmt::Display for NotRun {
@@ -485,6 +488,9 @@ impl std::fmt::Display for NotRun {
             NotRun::Later(what) => write!(f, "built in a later stage: {what}"),
             NotRun::Lacks(what) => write!(f, "it lacks {what}"),
             NotRun::NotFound(name) => write!(f, "it names `{name}`, which is not found"),
+            NotRun::TooManyWays(kind) => {
+                write!(f, "its facts could be of `{kind}` in too many ways to try")
+            }
         }
     }
 }

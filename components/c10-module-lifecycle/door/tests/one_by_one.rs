@@ -10,9 +10,14 @@ use module_lifecycle::door_4::{Differs, Outcome, run};
 
 const TEAM: &str = r#"{"module":"u/team","version":"v1",
     "forms":{"module":"1","concept":"1","property":"1","applies_to":"1","example":"1","formula":"1",
-      "constraint":"1","computed":"1","action_parts":"1"CITES},
+      "constraint":"1","computed":"1","action_kind":"1","action_parts":"1"CITES},
     "content":{
-      "Team":{"form":"concept"},
+      "Team":{"form":"concept"},"Person":{"form":"concept"},
+      "nick":{"form":"property","personal":false,"type":{"type":"text"}},
+      "alike":{"form":"action_kind","entities":{"a":{"concept":"Person","is":"new","repeats":true},
+          "b":{"concept":"Person","is":"new","repeats":true},"team":{"concept":"Team","is":"existing"}},
+        "given":{"an":{"entity":"a","property":"nick"},"bn":{"entity":"b","property":"nick"},
+          "limit":{"entity":"team","property":"limit"}}},
       "limit":{"form":"property","personal":false,"type":{"type":"number","direction":"increase"}},
       "other":{"form":"property","personal":false,"type":{"type":"number","direction":"increase"}},
       "few":{"form":"constraint","concept":"Team","message":{"en":"x"},"formula":{"op":"or",
@@ -27,7 +32,7 @@ const TEAM: &str = r#"{"module":"u/team","version":"v1",
       "early":{"form":"constraint","concept":"Team","message":{"en":"x"},"formula":{"op":"less",
         "a":{"op":"get","from":{"op":"this_action"},"name":"recorded"},"b":{"op":"value","value":{"date":"2026-01-08"}}}},
       EXAMPLES},
-    "applies_to":{"Team":{"limit":{},"other":{}}}}"#;
+    "applies_to":{"Team":{"limit":{},"other":{}},"Person":{"nick":{}}}}"#;
 
 /// Recorded on the 5th.
 fn start_with(limit: &str) -> String {
@@ -203,4 +208,43 @@ fn an_action_before_its_starting_facts_is_told() {
             found[right]
         );
     }
+}
+
+/// Whether its facts are what one call of its kind records is not known, when
+/// there are too many ways to take them as one (F-69): that is no failure.
+#[test]
+fn facts_that_could_be_of_their_kind_in_too_many_ways_are_not_run() {
+    let kind = |people: usize| {
+        // What it replaces is replaced already, so that no way fits.
+        let start = start_with(r#"{"number":"5"}"#).replace(
+            "]}",
+            r#",{"label":"l2","entity":"support","property":"limit","value":{"number":"6"},
+                "valid":"2026-01-03","kind":"replacement","target":"l"}]}"#,
+        );
+        let new = (0..people).map(|n| {
+            format!(
+                r#"{{"label":"t{n}","entity":"p{n}","property":"type","value":{{"concept":"Person"}},"valid":"2026-01-04"}},
+                   {{"label":"n{n}","entity":"p{n}","property":"nick","value":{{"text":"x"}},"valid":"2026-01-04"}},"#
+            )
+        });
+        let new: String = new.collect();
+        format!(
+            r#""kind":"accept",{start},"action":{{"recorded":"2026-01-06","actor":"eva","action_kind":"alike",
+              "facts":[{new}{{"label":"stale","entity":"support","property":"limit","value":{{"number":"7"}},
+                "valid":"2026-01-04","kind":"replacement","target":"l"}}],"result":{{"accepted":true}}}}"#
+        )
+    };
+    let found = all("ways", &[("fewer", kind(2)), ("many", kind(20)), good()]);
+    assert!(
+        matches!(&found["fewer"], Outcome::Failed { differs, .. }
+            if matches!(&differs[..], [Differs::Rejected(_)])),
+        "{:?}",
+        found["fewer"]
+    );
+    assert!(
+        matches!(&found["many"], Outcome::NotRun(NotRun::TooManyWays(kind)) if kind == "u/team/alike"),
+        "{:?}",
+        found["many"]
+    );
+    assert!(matches!(found["good"], Outcome::Passed { .. }));
 }

@@ -275,6 +275,12 @@ impl<'a> Running<'a> {
         }
     }
 
+    /// The kind its written facts are of.
+    fn kind(&self) -> String {
+        let action = self.e.action.as_ref();
+        action.and_then(|a| a.kind.clone()).unwrap_or_default()
+    }
+
     /// The first starting fact whose value is not of its card: they enter
     /// unchecked (F-67), and a rule that then reads one ends in a fault of the
     /// gate, which is the example's own and not the system's.
@@ -475,13 +481,11 @@ impl<'a> Running<'a> {
                 None => Err(f.into()),
             },
             // Door 42 leaves such an example out; if it is met, it is told so.
-            (Some(Answer::AsWritten), _) => {
-                let kind = self.e.action.as_ref().and_then(|a| a.kind.as_deref());
-                Err(Stop::NotRun(NotRun::Later(format!(
-                    "a kind of action whose facts are given as written, `{}`",
-                    kind.unwrap_or_default()
-                ))))
-            }
+            (Some(Answer::AsWritten), _) => Err(Stop::NotRun(NotRun::Later(format!(
+                "a kind of action whose facts are given as written, `{}`",
+                self.kind()
+            )))),
+            (Some(Answer::TooManyWays), _) => Err(Stop::NotRun(NotRun::TooManyWays(self.kind()))),
             // One action, sent once, under no request key: none of these.
             (
                 other @ (None | Some(Answer::First { .. } | Answer::NotTried | Answer::KeyReused)),
