@@ -31,7 +31,7 @@ fn folder(name: &str) -> PathBuf {
 
 const TEAM: &str = r#"{"module":"u/team","version":"v1",
     "forms":{"module":"1","concept":"1","property":"1","applies_to":"1","formula":"1","constraint":"1",
-      "computed":"1","change_rule":"1","clauses":"1","text_operations":"1","order_and_filter":"1"},
+      "computed":"1","change_rule":"1","helper":"1","contribution":"1","clauses":"1","text_operations":"1","order_and_filter":"1"},
     "content":{
       "Team":{"form":"concept"},
       "limit":{"form":"property","personal":false,"type":{"type":"number","direction":"increase"}},
@@ -201,17 +201,85 @@ fn one_that_is_not_built_lets_nothing_be_recorded() {
         ("through", through, "limit"),
         ("length", constraint(&at_most(&length, 3)), "nick"),
         ("filter", constraint(&at_most(&filtered, 0)), "limit"),
-        // Of a draft: it says nothing to hold the action against.
+        // By a helper, and by what is contributed to a computed property.
+        (
+            "helper",
+            format!(
+                r#""all_of_them":{{"form":"helper","concept":"Team","formula":{down}}},{}"#,
+                constraint(&at_most(&of_this("all_of_them"), 20))
+            ),
+            "limit",
+        ),
+        (
+            "added",
+            format!(
+                r#""gathered":{{"form":"computed","concept":"Team","personal":false,"open":true,
+                  "result":{{"type":"number","direction":"increase"}},"formula":{{"op":"call","name":"sum","args":[{{"op":"contributions"}}]}}}},
+                "adds":{{"form":"contribution","to":{{"concept":"Team","property":"gathered"}},"formula":{down}}},{}"#,
+                constraint(&at_most(&of_this("gathered"), 20))
+            ),
+            "limit",
+        ),
+    ] {
+        let (told, recorded) = changed(name, &rules, property);
+        assert!(
+            matches!(told, Answer::Fault(_)) && !recorded,
+            "{name}: {told:?}"
+        );
+    }
+}
+
+/// The nick of a team changes, and nothing read by the constraint does: its
+/// result is the same before and after (`form/06` §2.12), whatever it is.
+#[test]
+fn one_built_later_that_reads_nothing_touched_is_no_hindrance() {
+    let down = fold(DOWN);
+    let through = format!(
+        r#""together":{{"form":"computed","concept":"Team","personal":false,
+          "result":{{"type":"number","direction":"increase"}},"formula":{down}}},{}"#,
+        constraint(&at_most(&of_this("together"), 20))
+    );
+    for (name, rules) in [
+        ("apart", constraint(&at_most(&down, 20))),
+        ("apart-through", through),
+    ] {
+        let (told, recorded) = changed(name, &rules, "nick");
+        assert!(
+            matches!(told, Answer::Recorded(_)) && recorded,
+            "{name}: {told:?}"
+        );
+    }
+}
+
+/// Of a draft: what a missing part would read is not known, so that nothing
+/// is known to be the same — also where an operation built later lacks it.
+#[test]
+fn one_that_lacks_a_part_lets_nothing_be_recorded() {
+    let teams = r#"{"op":"call","name":"all","args":[{"op":"name","name":"Team"}]}"#;
+    let call =
+        |name: &str, args: &str| format!(r#"{{"op":"call","name":"{name}","args":[{args}]}}"#);
+    let unset = call("floor_multiple", &of_this("limit"));
+    for (name, rules) in [
         (
             "empty",
             r#""c":{"form":"constraint","concept":"Team","message":{"en":"x"}}"#.to_owned(),
-            "limit",
         ),
-        // It reads nothing the action touches: whether it holds is still
-        // not known.
-        ("apart", constraint(&at_most(&down, 20)), "nick"),
+        ("unset", constraint(&at_most(&unset, 3))),
+        (
+            "unset-through",
+            format!(
+                r#""steps":{{"form":"computed","concept":"Team","personal":false,
+                  "result":{{"type":"number","direction":"increase"}},"formula":{unset}}},{}"#,
+                constraint(&at_most(&of_this("steps"), 3))
+            ),
+        ),
+        // Of an operation built later, one of its arguments.
+        (
+            "filter",
+            constraint(&at_most(&call("count", &call("filter", teams)), 3)),
+        ),
     ] {
-        let (told, recorded) = changed(name, &rules, property);
+        let (told, recorded) = changed(&format!("lacks-{name}"), &rules, "nick");
         assert!(
             matches!(told, Answer::Fault(_)) && !recorded,
             "{name}: {told:?}"

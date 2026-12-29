@@ -8,8 +8,8 @@
 //! | Any other | Every entity of its concept | Those times, and every later valid time of a fact |
 //!
 //! One not computable, or empty, is not met, with its reason (CALC-39); one
-//! that needs an operation not built yet is never passed over, and ends the
-//! checking in a fault. One
+//! whose computing meets an operation not built yet ends the checking in a
+//! fault. One
 //! not met before either is an old violation: reported, and it refuses
 //! nothing. **What was read is not given yet** (the read set, D-97): in slice
 //! 1 of stage 1 one action at a time is checked and recorded.
@@ -196,11 +196,12 @@ impl<'a> Check<'a> {
     /// Whether its result is proved the same before and after (decision
     /// 0047): the action says nothing of a type, nor of a property it reads.
     ///
-    /// Never of one that needs what is not built: it holds neither before nor
-    /// after, as far as is known (CALC-39), so it is always computed, and
-    /// where computing meets that part, nothing is recorded.
+    /// Also of one that needs an operation built in a later stage: what it
+    /// reads is known all the same. **Never of one that lacks a part**, or
+    /// names what is not found: what that would read is not known. It is
+    /// computed, and where computing meets that part, nothing is recorded.
     fn the_same(&self, address: &str, rule: &Rule) -> bool {
-        if self.plans.not_built(std::iter::once(address)).is_some() {
+        if self.plans.lacking(std::iter::once(address)).is_some() {
             return false;
         }
         let reads = self.plans.may_read(rule);

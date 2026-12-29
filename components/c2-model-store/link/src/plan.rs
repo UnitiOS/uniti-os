@@ -29,7 +29,8 @@ pub struct Plans {
     /// The order of the choices of each list whose order means something.
     pub ordered: BTreeMap<Address, Vec<Address>>,
     /// The rules that cannot be computed, or count for nothing: each with the
-    /// first thing it lacks, or that is built in a later stage.
+    /// first thing it lacks, or, lacking nothing, that is built in a later
+    /// stage.
     pub unbuilt: BTreeMap<Address, Unbuilt>,
 }
 
@@ -74,13 +75,31 @@ impl Plans {
         &'a self,
         roots: impl Iterator<Item = &'a str>,
     ) -> Option<(&'a str, &'a NotRun)> {
+        self.first(roots, |_| true)
+    }
+
+    /// The first that lacks something, or names what is not found, so that
+    /// what it reads is not known whole; one that only needs what is built in
+    /// a later stage reads what its plan says.
+    pub fn lacking<'a>(
+        &'a self,
+        roots: impl Iterator<Item = &'a str>,
+    ) -> Option<(&'a str, &'a NotRun)> {
+        self.first(roots, |why| !matches!(why, NotRun::Later(_)))
+    }
+
+    fn first<'a>(
+        &'a self,
+        roots: impl Iterator<Item = &'a str>,
+        is: impl Fn(&NotRun) -> bool,
+    ) -> Option<(&'a str, &'a NotRun)> {
         let mut todo: Vec<&str> = roots.collect();
         let mut seen = BTreeSet::new();
         while let Some(address) = todo.pop() {
             if !seen.insert(address) {
                 continue;
             }
-            if let Some(unbuilt) = self.unbuilt.get(address) {
+            if let Some(unbuilt) = self.unbuilt.get(address).filter(|u| is(&u.why)) {
                 return Some((address, &unbuilt.why));
             }
             let rule = self.rules.get(address);
