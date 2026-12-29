@@ -1,10 +1,10 @@
 //! A client, as the document at its own address says it is (Client ID
 //! Metadata Documents, draft 3).
 
-use shared::json::{self, Json};
+use shared::json::Json;
 use url::{Host, Url};
 
-use crate::Server;
+use crate::{Server, document};
 
 /// Why a document makes no client.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +39,7 @@ impl Client {
         if !may_identify(server, identifier) {
             return Err(NotFit::Identifier);
         }
-        let document = json::read(document).map_err(|_| NotFit::Document)?;
+        let document = document::read(document).ok_or(NotFit::Document)?;
         let text = |key| document.get(key).and_then(Json::as_text);
         if text("client_id") != Some(identifier) {
             return Err(NotFit::Document);
@@ -72,7 +72,7 @@ impl Client {
         }
         let returns = document.get("redirect_uris").and_then(texts);
         let returns = returns.ok_or(NotFit::Document)?;
-        let returns = returns.into_iter().filter(|r| may_return(r));
+        let returns = returns.into_iter().filter(|r| may_return(server, r));
         let returns: Vec<String> = returns.map(str::to_owned).collect();
         if returns.is_empty() {
             return Err(NotFit::Returns);
@@ -120,17 +120,22 @@ fn may_identify(server: &Server, identifier: &str) -> bool {
     // As a reader writes it: so no dots in its path, in any writing of them,
     // and no other host than it seems.
     let itself = url.as_str() == identifier;
-    let own = Url::parse(server.issuer()).is_ok_and(|own| own.origin() == url.origin());
     url.scheme() == "https"
         && plain(identifier)
         && itself
         && no_user(&url)
         && url.path() != "/"
-        && !own
+        && !server.is_host_of(&url)
 }
 
-/// Whether a code may be sent there: over `https`, or to this computer.
-fn may_return(address: &str) -> bool {
+/// What an answer adds to where it is sent: an address that says one itself
+/// would say two things (OAuth 2.1, section 2.3.1).
+const ANSWERS: [&str; 4] = ["code", "state", "iss", "error"];
+
+/// Whether a code may be sent there: over `https`, or to this computer; and
+/// not to this server itself, unless that is this computer, in a trial
+/// (F-79, point 1).
+fn may_return(server: &Server, address: &str) -> bool {
     let Ok(url) = Url::parse(address) else {
         return false;
     };
@@ -141,7 +146,9 @@ fn may_return(address: &str) -> bool {
         ("http", Some(Host::Ipv6(ip))) => ip.is_loopback(),
         _ => false,
     };
-    safe && plain(address) && no_user(&url)
+    let own = server.is_host_of(&url) && url.host_str() != Some("localhost");
+    let answers = |(name, _): (_, _)| ANSWERS.iter().any(|a| name == *a);
+    safe && plain(address) && no_user(&url) && !own && !url.query_pairs().any(answers)
 }
 
 /// An address of this computer by its number, before its port and after it:
@@ -164,14 +171,19 @@ fn portless(address: &str) -> Option<(&'static str, &str)> {
 const NAME: usize = 80;
 
 /// A name of one line, with nothing that is not seen, or that turns the
-/// writing around it.
+/// writing around it (F-79, point 4): what Unicode says may be passed over
+/// (`Default_Ignorable_Code_Point`), and the empty sign of Braille.
 fn name(claimed: &str) -> Option<String> {
     let unseen = |c: char| {
         c.is_control()
             || matches!(c,
-                '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
-                | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
-                | '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+                '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}'
+                | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}'
+                | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}'
+                | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}'
+                | '\u{fff0}'..='\u{fffb}' | '\u{1bca0}'..='\u{1bca3}'
+                | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
     };
     let seen: String = claimed.chars().filter(|c| !unseen(*c)).collect();
     let words: Vec<&str> = seen.split_whitespace().collect();

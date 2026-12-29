@@ -19,6 +19,9 @@ LIBRARIES: dict[str, tuple[str, ...]] = {
     "rusqlite": ("tables",), "axum": ("network",), "tokio": ("network",),
     "hyper": ("network",), "hyper-util": ("network",),
 }
+# A function of a library that reaches further than the library does: `url`
+# reads addresses alone, but for this one, which asks the network for a name.
+LIBRARY_METHODS = {"socket_addrs": "network"}
 KINDS = ("files", "tables", "network")
 # What of the standard library reaches outside.
 STD = {
@@ -81,6 +84,8 @@ def outside(source: Source) -> Iterator[tuple[str, str]]:
             yield "reach.not_allowed", f"`{written}`: no component starts another program"
         if len(p) > 1 and p[-2] in ("Path", "PathBuf") and p[-1] in PATH_METHODS:
             yield "files", f"asks the disk: `{written}`"
+    for method in sorted({t.text for t in source.words} & LIBRARY_METHODS.keys()):
+        yield LIBRARY_METHODS[method], f"asks outside: `{method}`"
     if any(t.text in PATHS for t in source.words):
         for method in sorted(source.calls() & PATH_METHODS):
             yield "files", f"asks the disk: `.{method}()`"

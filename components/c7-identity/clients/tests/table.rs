@@ -106,6 +106,8 @@ fn a_client_is_known_by_an_address_of_its_own() {
         "https://Agent.example/client",
         "https://agent.example:443/client",
         "https://nusantara.example/client",
+        "https://nusantara.example./client",
+        "https://nusantara.example:8443/client",
         "agent",
     ] {
         assert_eq!(read(bad, returns), Err(NotFit::Identifier), "{bad}");
@@ -156,6 +158,22 @@ fn a_document_is_of_its_address_and_holds_no_secret() {
         (r#""client_secret_expires_at": "0""#, Some(NotFit::Secret)),
         // A key written twice, of which either could be meant.
         (r#""redirect_uris": []"#, Some(NotFit::Document)),
+        // What the system itself never writes, and others do.
+        (
+            r#""a": null, "b": 1.5, "c": [-0, 1e400, {"d": 2E-3}, "null, \\\" 5"]"#,
+            None,
+        ),
+        (r#""client_name": null"#, None),
+        (r#""client_secret_expires_at": 0"#, Some(NotFit::Secret)),
+        (r#""token_endpoint_auth_method": 5"#, Some(NotFit::Document)),
+        (r#""grant_types": [null]"#, Some(NotFit::Document)),
+        (r#""a": 1.2.3"#, Some(NotFit::Document)),
+        (r#""a": 01"#, Some(NotFit::Document)),
+        (r#""a": 1."#, Some(NotFit::Document)),
+        (r#""a": 1e"#, Some(NotFit::Document)),
+        (r#""a": -"#, Some(NotFit::Document)),
+        (r#""a": nullx"#, Some(NotFit::Document)),
+        (r#""a": 1 2"#, Some(NotFit::Document)),
     ] {
         assert_eq!(with(more), told, "{more}");
     }
@@ -191,9 +209,25 @@ fn a_code_is_sent_over_https_or_to_this_computer() {
         "https://agent.example/ back",
         "/back",
         "",
+        // What an answer adds is the answer's alone.
+        "https://agent.example/back?iss=https://evil.example",
+        "https://agent.example/back?a=b&code=c",
+        "https://agent.example/back?co%64e",
+        "https://agent.example/back?state=",
+        "https://agent.example/back?error=x",
+        // Nor does one return to this server itself.
+        "https://nusantara.example/confirm",
+        "https://nusantara.example./confirm",
+        "https://NUSANTARA.example/confirm",
+        "https://nusantara.example:8443/confirm",
     ] {
         assert_eq!(returns(bad), Some(NotFit::Returns), "{bad}");
     }
+    // In a trial, this computer is where the server is too.
+    let trial = Server::new("http://localhost:8081").expect("an address");
+    let document =
+        format!(r#"{{"client_id": "{CLIENT}", "redirect_uris": ["http://localhost/back"]}}"#);
+    assert!(Client::read(&trial, CLIENT, &document).is_ok());
     // One it may not is left out, the others stay.
     let some = returning(&["agent://back", BACK]);
     assert_eq!(some.returns, [BACK]);
@@ -207,7 +241,21 @@ fn a_name_is_one_line_that_shows_all_it_says() {
     };
     assert_eq!(named(" Agent \\n  Satu "), Some("Agent Satu".into()));
     assert_eq!(named("Agent\u{202e}lmth"), Some("Agentlmth".into()));
-    assert_eq!(named("\u{200b}"), None);
+    let quoted = named(r#"Agent \" null 5 \\"#);
+    assert_eq!(quoted.as_deref(), Some(r#"Agent " null 5 \"#));
+    for unseen in [
+        "\u{200b}",
+        "\u{3164}",
+        "\u{2800} \u{2800}",
+        "\u{115f}",
+        "\u{fe0f}",
+    ] {
+        assert_eq!(named(unseen), None, "{}", unseen.escape_unicode());
+        assert_eq!(
+            named(&format!("A{unseen}{unseen}b")).map(|n| n.replace(' ', "")),
+            Some("Ab".into())
+        );
+    }
     assert_eq!(named(""), None);
     assert_eq!(named(&"a".repeat(500)).expect("a name").len(), 80);
 }
@@ -322,6 +370,16 @@ fn a_request_is_judged_by_each_of_its_parts() {
             InvalidTarget,
         ),
         ("resource", &["https://nusantara.example//"], InvalidTarget),
+        (
+            "resource",
+            &["https://nusantara.example/MCP"],
+            InvalidTarget,
+        ),
+        (
+            "resource",
+            &["https://sari@nusantara.example"],
+            InvalidTarget,
+        ),
         ("resource", &[HERE, mcp], InvalidTarget),
         ("scope", &["uniti", "uniti"], InvalidRequest),
     ] {
@@ -352,8 +410,10 @@ fn a_request_is_judged_by_each_of_its_parts() {
         let told = ask(&client, &but(name, values));
         assert_eq!(told.as_ref(), Ok(&good), "{name} {values:?}");
     }
-    let of_mcp = ask(&client, &but("resource", &[mcp, mcp])).expect("asked");
-    assert_eq!(of_mcp.address, Address::Mcp);
+    for named in [[mcp, mcp], [mcp, "HTTPS://Nusantara.Example/mcp"]] {
+        let of_mcp = ask(&client, &but("resource", &named)).expect("asked");
+        assert_eq!(of_mcp.address, Address::Mcp);
+    }
     let none = ask(&client, &but("state", &[])).expect("asked");
     assert_eq!(none.state, None);
 }

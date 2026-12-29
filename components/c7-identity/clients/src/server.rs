@@ -44,6 +44,16 @@ impl Server {
         &self.0
     }
 
+    /// Whether an address is on this server's own host, whatever its port;
+    /// a dot at the end of a host names the same one.
+    pub(crate) fn is_host_of(&self, url: &url::Url) -> bool {
+        let host = |url: &url::Url| {
+            let host = url.host_str()?;
+            Some(host.strip_suffix('.').unwrap_or(host).to_owned())
+        };
+        url::Url::parse(&self.0).is_ok_and(|own| host(&own) == host(url))
+    }
+
     pub fn address(&self, of: Address) -> String {
         match of {
             Address::Organisation => self.0.clone(),
@@ -88,11 +98,13 @@ impl Server {
     }
 
     /// The address a token is asked for. `None`: none is named. The
-    /// organisation's own may be written with the `/` of its empty path.
+    /// organisation's own may be written with the `/` of its empty path; and
+    /// large and small letters are one in a scheme and a host (F-79, point 3).
     pub(crate) fn meant(&self, params: &Params) -> Result<Option<Address>, Error> {
         let mut meant = None;
         for named in params.resources() {
-            let of = if named.strip_suffix('/').unwrap_or(named) == self.0 {
+            let named = small_host(named);
+            let of = if named.strip_suffix('/').unwrap_or(&named) == self.0 {
                 Address::Organisation
             } else if named == self.address(Address::Mcp) {
                 Address::Mcp
@@ -107,6 +119,14 @@ impl Server {
         }
         Ok(meant)
     }
+}
+
+/// An address with its scheme and host in small letters.
+fn small_host(address: &str) -> String {
+    let host = address.find("://").map_or(0, |at| at + 3);
+    let ends = address[host..].find(['/', '?', '#']);
+    let (host, path) = address.split_at(ends.map_or(address.len(), |at| host + at));
+    host.to_ascii_lowercase() + path
 }
 
 fn text(t: &str) -> Json {
