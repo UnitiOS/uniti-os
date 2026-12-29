@@ -36,6 +36,7 @@ mod tests;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+use identity_clients::{Client, Server};
 use identity_logins::{Logins, Waiting};
 use identity_passkey::{Making, Showing, Site, Whose};
 use kernel::{Id, Kernel};
@@ -48,10 +49,11 @@ use write_gate::{Answer, Fault};
 
 use confirming::Awaiting;
 
-pub use agents::{Address, Agent};
+pub use agents::{Agent, Published};
 pub use confirming::{Done, STATED, Shown, Stands, Words, confirms};
 pub use example::{Proposed, example};
 pub use founding::{Founded, Founding, NotFounded, trial};
+pub use identity_clients::{Address, NotFit};
 pub use identity_logins::Held;
 
 const REGISTER: &str = "uniti-base/system/register_passkey";
@@ -161,8 +163,9 @@ enum Right {
 /// Those who come to one organisation.
 pub struct People {
     logins: Logins,
-    /// The organisation's, as its people and agents reach it.
-    address: String,
+    server: Server,
+    /// Those known in advance, by their identifiers.
+    clients: BTreeMap<String, Client>,
     site: Site,
     pages: Pages,
     asked: HashMap<String, (i64, Asked)>,
@@ -201,7 +204,10 @@ impl People {
     pub fn open(folder: &Path, address: &str, pages: Pages) -> Result<People, String> {
         Ok(People {
             logins: Logins::open(folder).map_err(|e| format!("the logins: {e}"))?,
-            address: address.trim_end_matches('/').to_owned(),
+            server: Server::new(address).ok_or_else(|| {
+                format!("{address}: people log in over https, or at http://localhost in a trial")
+            })?,
+            clients: BTreeMap::new(),
             site: Site::new(address).map_err(|e| format!("{address}: {e:?}"))?,
             pages,
             asked: HashMap::new(),

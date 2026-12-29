@@ -27,6 +27,7 @@ members = [
     "components/c6-doors-in/door",
     "components/c6-doors-in/http",
     "components/c6-doors-in/shape",
+    "components/c7-identity/clients",
     "components/c7-identity/door",
     "components/c7-identity/logins",
     "components/c7-identity/passkey",

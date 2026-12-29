@@ -16,6 +16,8 @@ pub struct People(identity_people::People);
 pub mod start {
     use std::path::Path;
 
+    pub use identity_people::NotFit;
+
     use crate::{Pages, People, Refused, With};
 
     /// The logins kept in the organisation's `folder`, for the address its
@@ -23,6 +25,13 @@ pub mod start {
     /// are bound to.
     pub fn open(folder: &Path, address: &str, pages: Pages) -> Result<People, String> {
         identity_people::People::open(folder, address, pages).map(People)
+    }
+
+    /// A client known in advance, by its identifier and its document, each
+    /// time the people are opened. *The program gives none yet* (F-75,
+    /// proposed); without one, no agent can be allowed.
+    pub fn knows(people: &mut People, identifier: &str, document: &str) -> Result<(), NotFit> {
+        people.0.knows(identifier, document)
     }
 
     /// Before anyone comes: what a crash broke off is carried out (D-344).
@@ -47,6 +56,19 @@ pub mod door_1 {
 
     pub fn agent(people: &People, token: &str, at: Address, now: i64) -> Result<Agent, Refused> {
         people.0.agent(token, at, now)
+    }
+}
+
+/// **Door 7 — the authorisation server** (D-200, D-343; F-73), as far as
+/// what it publishes: the metadata OAuth requires, the same for whoever asks.
+/// Carried by the doors in (C6).
+pub mod door_7 {
+    pub use identity_people::Published;
+
+    use crate::People;
+
+    pub fn published(people: &People) -> Published {
+        people.0.published()
     }
 }
 

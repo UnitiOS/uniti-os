@@ -1,0 +1,181 @@
+//! A client, as the document at its own address says it is (Client ID
+//! Metadata Documents, draft 3).
+
+use shared::json::{self, Json};
+use url::{Host, Url};
+
+use crate::Server;
+
+/// Why a document makes no client.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotFit {
+    /// The address is none that a client may have (section 3).
+    Identifier,
+    /// Not a document of this system's reading, or not of that address
+    /// (section 4.1).
+    Document,
+    /// It holds a secret, or asks for one.
+    Secret,
+    /// It does not come as clients come here: without authentication, for a
+    /// code, exchanged for a token.
+    Way,
+    /// It returns nowhere a code may be sent.
+    Returns,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Client {
+    /// The address of its document.
+    pub identifier: String,
+    /// As it calls itself: its own claim, never more.
+    pub name: Option<String>,
+    /// Where a code for it may be sent, as it wrote them.
+    pub returns: Vec<String>,
+}
+
+impl Client {
+    /// The client whose document is at `identifier`, for this server.
+    pub fn read(server: &Server, identifier: &str, document: &str) -> Result<Client, NotFit> {
+        if !may_identify(server, identifier) {
+            return Err(NotFit::Identifier);
+        }
+        let document = json::read(document).map_err(|_| NotFit::Document)?;
+        let text = |key| document.get(key).and_then(Json::as_text);
+        if text("client_id") != Some(identifier) {
+            return Err(NotFit::Document);
+        }
+        let secret = |key| document.get(key).is_some();
+        if secret("client_secret") || secret("client_secret_expires_at") {
+            return Err(NotFit::Secret);
+        }
+        let methods = match document.get("token_endpoint_auth_methods_supported") {
+            Some(all) => texts(all),
+            None => {
+                let one = document.get("token_endpoint_auth_method");
+                one.map_or(Some(vec!["none"]), |m| Some(vec![m.as_text()?]))
+            }
+        };
+        let methods = methods.ok_or(NotFit::Document)?;
+        // One whose secret both sides know cannot be in a public document.
+        if methods.iter().any(|m| m.starts_with("client_secret_")) {
+            return Err(NotFit::Secret);
+        }
+        let has = |key, one: &str| match document.get(key) {
+            None => Ok(true),
+            Some(all) => texts(all)
+                .map(|all| all.contains(&one))
+                .ok_or(NotFit::Document),
+        };
+        let comes = has("grant_types", "authorization_code")? && has("response_types", "code")?;
+        if !methods.contains(&"none") || !comes {
+            return Err(NotFit::Way);
+        }
+        let returns = document.get("redirect_uris").and_then(texts);
+        let returns = returns.ok_or(NotFit::Document)?;
+        let returns = returns.into_iter().filter(|r| may_return(r));
+        let returns: Vec<String> = returns.map(str::to_owned).collect();
+        if returns.is_empty() {
+            return Err(NotFit::Returns);
+        }
+        Ok(Client {
+            identifier: identifier.to_owned(),
+            name: text("client_name").and_then(name),
+            returns,
+        })
+    }
+
+    /// Whether a code may be sent there: as one of its own is written,
+    /// character by character; but to this computer by its number, at
+    /// whatever port the client listens this time (F-73, point 5).
+    pub(crate) fn returns_to(&self, back: &str) -> bool {
+        let one = |own: &String| {
+            let here = |(a, b)| a == b;
+            own == back || portless(own).zip(portless(back)).is_some_and(here)
+        };
+        self.returns.iter().any(one)
+    }
+}
+
+fn texts(all: &Json) -> Option<Vec<&str>> {
+    match all {
+        Json::List(all) => all.iter().map(Json::as_text).collect(),
+        _ => None,
+    }
+}
+
+/// The characters of an address, with nothing a reader could take otherwise.
+fn plain(address: &str) -> bool {
+    address.bytes().all(|b| b.is_ascii_graphic()) && !address.contains(['\\', '#', '"', '<', '>'])
+}
+
+/// Whether nobody is named before the host.
+fn no_user(url: &Url) -> bool {
+    url.username().is_empty() && url.password().is_none() && !url.authority().contains('@')
+}
+
+fn may_identify(server: &Server, identifier: &str) -> bool {
+    let Ok(url) = Url::parse(identifier) else {
+        return false;
+    };
+    // As a reader writes it: so no dots in its path, in any writing of them,
+    // and no other host than it seems.
+    let itself = url.as_str() == identifier;
+    let own = Url::parse(server.issuer()).is_ok_and(|own| own.origin() == url.origin());
+    url.scheme() == "https"
+        && plain(identifier)
+        && itself
+        && no_user(&url)
+        && url.path() != "/"
+        && !own
+}
+
+/// Whether a code may be sent there: over `https`, or to this computer.
+fn may_return(address: &str) -> bool {
+    let Ok(url) = Url::parse(address) else {
+        return false;
+    };
+    let safe = match (url.scheme(), url.host()) {
+        ("https", Some(_)) => true,
+        ("http", Some(Host::Domain(name))) => name == "localhost",
+        ("http", Some(Host::Ipv4(ip))) => ip.is_loopback(),
+        ("http", Some(Host::Ipv6(ip))) => ip.is_loopback(),
+        _ => false,
+    };
+    safe && plain(address) && no_user(&url)
+}
+
+/// An address of this computer by its number, before its port and after it:
+/// compared with one a client wrote, which is an address in good order.
+fn portless(address: &str) -> Option<(&'static str, &str)> {
+    let here = ["http://127.0.0.1", "http://[::1]"];
+    let (host, rest) = here
+        .into_iter()
+        .find_map(|h| Some((h, address.strip_prefix(h)?)))?;
+    let Some(port) = rest.strip_prefix(':') else {
+        return Some((host, rest));
+    };
+    let digits = port.bytes().take_while(u8::is_ascii_digit).count();
+    let (port, path) = port.split_at(digits);
+    port.parse::<u16>().ok().filter(|p| *p > 0)?;
+    Some((host, path))
+}
+
+/// The longest name shown.
+const NAME: usize = 80;
+
+/// A name of one line, with nothing that is not seen, or that turns the
+/// writing around it.
+fn name(claimed: &str) -> Option<String> {
+    let unseen = |c: char| {
+        c.is_control()
+            || matches!(c,
+                '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
+                | '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+    };
+    let seen: String = claimed.chars().filter(|c| !unseen(*c)).collect();
+    let words: Vec<&str> = seen.split_whitespace().collect();
+    let name: String = words.join(" ").chars().take(NAME).collect();
+    let name = name.trim_end();
+    (!name.is_empty()).then(|| name.to_owned())
+}

@@ -18,6 +18,7 @@ use axum::response::Response;
 use axum::routing::{MethodRouter, get, post};
 use doors_in_shape::{Code, Refusal, refused};
 use identity::Pages;
+use identity::door_7::Published;
 use shared::canonical::canonical;
 use shared::json::Json;
 use tokio::sync::oneshot;
@@ -110,12 +111,13 @@ pub fn serve(
     listener: TcpListener,
     build: &'static str,
     line: mpsc::Sender<Job>,
-    (shell, login): (&Shell, &Pages),
+    (shell, login, published): (&Shell, &Pages, &Published),
 ) -> std::io::Result<()> {
     let port = listener.local_addr()?.port();
     let ask = |door| post(move |s, r| login_door(s, door, r));
     let confirm = |door| post(move |s, r| confirm_door(s, door, r));
     let own = |door| post(move |s, r| own_door(s, door, r));
+    let told = |of| file("application/json", &canonical(of));
     let edge = Arc::new(Edge {
         build,
         line,
@@ -147,6 +149,18 @@ pub fn serve(
         .route(
             "/confirm/confirm.js",
             file("text/javascript", &login.confirm_script),
+        )
+        .route(
+            "/.well-known/oauth-authorization-server",
+            told(&published.server),
+        )
+        .route(
+            "/.well-known/oauth-protected-resource",
+            told(&published.organisation),
+        )
+        .route(
+            "/.well-known/oauth-protected-resource/mcp",
+            told(&published.mcp),
         )
         .route("/confirm/show", confirm(Confirm::Show))
         .route("/confirm/ask", confirm(Confirm::Ask))

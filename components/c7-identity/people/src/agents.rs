@@ -3,19 +3,11 @@
 //! browser's session. Its token was given for one task, by a person who
 //! allowed its client, and is meant for one address.
 
+use identity_clients::{Address, Client, NotFit};
 use kernel::Id;
+use shared::json::Json;
 
 use crate::{KERNEL, LOGINS, People, Refused, fault};
-
-/// The addresses a token may be meant for; one of the one does not open the
-/// other (F-73, point 4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Address {
-    /// The organisation's own.
-    Organisation,
-    /// The MCP server's: `/mcp` under it.
-    Mcp,
-}
 
 /// Who a request with a token is of, in the kernel asked. *Not yet:* the
 /// client's kind; every client allowed so far is an agent platform.
@@ -32,19 +24,36 @@ pub struct Agent {
     pub until: i64,
 }
 
+/// What any client is told, before it is known (door 7): who gives tokens
+/// here (RFC 8414), and for each address a token may be for, that it does
+/// (RFC 9728).
+pub struct Published {
+    pub server: Json,
+    pub organisation: Json,
+    pub mcp: Json,
+}
+
 impl People {
-    /// An address of this organisation, as a client writes it.
-    pub(crate) fn address(&self, of: Address) -> String {
-        match of {
-            Address::Organisation => self.address.clone(),
-            Address::Mcp => format!("{}/mcp", self.address),
+    /// A client known in advance, by its document: what is wrong with it, if
+    /// it is none.
+    pub fn knows(&mut self, identifier: &str, document: &str) -> Result<(), NotFit> {
+        let client = Client::read(&self.server, identifier, document)?;
+        self.clients.insert(identifier.to_owned(), client);
+        Ok(())
+    }
+
+    pub fn published(&self) -> Published {
+        Published {
+            server: self.server.metadata(!self.clients.is_empty()),
+            organisation: self.server.resource(Address::Organisation),
+            mcp: self.server.resource(Address::Mcp),
         }
     }
 
     /// The agent a token is of (door 1). Every refusal is told alike: no such
     /// token, one of another address, and one whose task ended.
     pub fn agent(&self, token: &str, at: Address, now: i64) -> Result<Agent, Refused> {
-        let address = self.address(at);
+        let address = self.server.address(at);
         let found = self.logins.agent(token, (KERNEL, &address), now);
         let found = found.map_err(fault(LOGINS))?;
         let found = found.ok_or(Refused::NotRecognised)?;

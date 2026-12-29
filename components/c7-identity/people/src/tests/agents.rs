@@ -3,7 +3,7 @@
 use identity_logins::{Allowing, Bound};
 
 use super::*;
-use crate::agents::{Address, Agent};
+use crate::agents::Agent;
 
 const HOUR: i64 = 60 * 60;
 const CLIENT: &str = "https://agent.example/client";
@@ -37,7 +37,7 @@ impl Trial {
             until: now + 8 * HOUR,
         };
         let bound = Bound {
-            address: self.people.address(address),
+            address: self.people.server.address(address),
             back: String::new(),
             challenge: String::new(),
         };
@@ -127,4 +127,24 @@ fn an_agent_comes_no_more_once_a_passkey_is_being_revoked() {
     let (people, mut with) = t.with();
     people.catch_up(&mut with).expect("recorded");
     assert_eq!(comes(&t), Err(Refused::NotRecognised));
+}
+
+/// A client is told to come with its document only where one is known.
+#[test]
+fn a_client_known_in_advance_is_told_of() {
+    let Some(mut t) = Trial::new("known") else {
+        return;
+    };
+    let told = |t: &Trial| {
+        let server = t.people.published().server;
+        server
+            .get("client_id_metadata_document_supported")
+            .is_some()
+    };
+    assert!(!told(&t));
+    let of = |id: &str| format!(r#"{{"client_id": "{id}", "redirect_uris": ["{id}/back"]}}"#);
+    let other = t.people.knows(CLIENT, &of("https://evil.example/client"));
+    assert!(other.is_err() && !told(&t));
+    assert_eq!(t.people.knows(CLIENT, &of(CLIENT)), Ok(()));
+    assert!(told(&t));
 }

@@ -13,6 +13,8 @@
 //! | `POST /login/ask`, `/login/answer` | A passkey asked for, and shown |
 //! | `POST /login/invited`, `/login/register` | An invitation shown, and a passkey made with it |
 //! | `POST /login/out` | Logging out |
+//! | `GET /.well-known/oauth-authorization-server` | Who gives agents their tokens here (F-73), of identity (C7) |
+//! | `GET /.well-known/oauth-protected-resource`, also with `/mcp` | For each address a token may be for, the same |
 //! | `GET /passkeys`, `GET /passkeys/passkeys.js` | Identity's page of a person's own passkeys |
 //! | `POST /passkeys/list`, `/passkeys/ask`, `/passkeys/shown`, `/passkeys/add` | Those they have; one asked for, and shown; another made |
 //! | `POST /passkeys/link`; `/login/linked`, `/login/added` | In its place, a link for another device; opened there, and a passkey made |
@@ -22,8 +24,8 @@
 //! | `POST /api/page` | A request for a page (D-291), to presentation |
 //! | `POST /api/action/<address>` | One action of the kind at that address, to the write gate |
 //!
-//! **No request without an identity** (D-174, point 8), but the pages: who
-//! comes is asked of identity for each, from the session its browser keeps
+//! **No request without an identity** (D-174, point 8), but the pages, and
+//! what OAuth requires to be published: who comes is asked of identity for each, from the session its browser keeps
 //! ([`session`]), and never read from what is sent.
 //!
 //! A trial is served **to this machine alone** — a listener on any other
@@ -46,7 +48,7 @@ use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
 use doors_in_shape::{Asked, Code, Refusal};
-use identity::{People, Refused, With, door_1, door_8, door_10, door_11, door_12};
+use identity::{People, Refused, With, door_1, door_7, door_8, door_10, door_11, door_12};
 use kernel::{Id, Kernel};
 use model_store::ModelStore;
 use module_lifecycle::Sets;
@@ -130,9 +132,10 @@ pub fn trial(
         return Err(Error::NotThisMachine);
     }
     let login = door_8::pages(&opened.people).clone();
+    let published = door_7::published(&opened.people);
     let (line, jobs) = std::sync::mpsc::channel();
     std::thread::scope(|on| {
-        let edge = on.spawn(|| edge::serve(listener, build, line, (shell, &login)));
+        let edge = on.spawn(|| edge::serve(listener, build, line, (shell, &login, &published)));
         line::run(opened, again, &jobs);
         match edge.join() {
             Ok(served) => served.map_err(Error::Network),

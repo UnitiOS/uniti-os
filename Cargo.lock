@@ -1054,6 +1054,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "identity-clients"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "form_urlencoded",
+ "shared",
+ "url",
+]
+
+[[package]]
 name = "identity-logins"
 version = "0.0.0"
 dependencies = [
@@ -1076,6 +1086,7 @@ dependencies = [
 name = "identity-people"
 version = "0.0.0"
 dependencies = [
+ "identity-clients",
  "identity-logins",
  "identity-passkey",
  "kernel",
