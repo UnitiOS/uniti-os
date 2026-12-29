@@ -149,6 +149,32 @@ pub(crate) fn one(
     })
 }
 
+/// A fault of the write gate: of the system, unless it was met in computing
+/// and a starting fact is not of its card. They enter unchecked (F-67), and a
+/// rule that then reads one ends in a fault that is the example's own.
+pub(crate) fn faulted(
+    (graph, set): (&ModelStore, &SetFingerprint),
+    e: &Example,
+    names: &Names,
+    fault: Fault,
+) -> Result<Differs, Error> {
+    let computing = matches!(fault, Fault::System(_));
+    let facts = e.facts.iter().filter(|f| computing && f.property != TYPE);
+    for f in facts {
+        let Some(value) = f.value.as_ref().and_then(|v| names.held(v)) else {
+            continue;
+        };
+        if let Some(why) = door_6::misfit(graph, set, &f.property, &value)? {
+            return Ok(Differs::Start {
+                label: f.label.clone(),
+                rule: "form",
+                why,
+            });
+        }
+    }
+    Err(fault.into())
+}
+
 /// Why it goes no further: a fault, or something that differs, and is told;
 /// or it needs what is not built.
 enum Stop {
@@ -279,25 +305,6 @@ impl<'a> Running<'a> {
     fn kind(&self) -> String {
         let action = self.e.action.as_ref();
         action.and_then(|a| a.kind.clone()).unwrap_or_default()
-    }
-
-    /// The first starting fact whose value is not of its card: they enter
-    /// unchecked (F-67), and a rule that then reads one ends in a fault of the
-    /// gate, which is the example's own and not the system's.
-    fn misfit(&self) -> Step<Option<Differs>> {
-        for f in self.e.facts.iter().filter(|f| f.property != TYPE) {
-            let Some(value) = f.value.as_ref().and_then(|v| self.names.held(v)) else {
-                continue;
-            };
-            if let Some(why) = door_6::misfit(self.graph, self.set, &f.property, &value)? {
-                return Ok(Some(Differs::Start {
-                    label: f.label.clone(),
-                    rule: "form",
-                    why,
-                }));
-            }
-        }
-        Ok(None)
     }
 
     fn value(&mut self, f: &ExampleFact) -> Step<Option<Held>> {
@@ -476,10 +483,10 @@ impl<'a> Running<'a> {
                 }
             }
             (Some(Answer::Door(why)), _) => self.differs(Differs::NotTaken(why)),
-            (Some(Answer::Fault(f)), _) => match self.misfit()? {
-                Some(start) => self.differs(start),
-                None => Err(f.into()),
-            },
+            (Some(Answer::Fault(f)), _) => {
+                let told = faulted((self.graph, self.set), self.e, self.names, f)?;
+                self.differs(told)
+            }
             // Door 42 leaves such an example out; if it is met, it is told so.
             (Some(Answer::AsWritten), _) => Err(Stop::NotRun(NotRun::Later(format!(
                 "a kind of action whose facts are given as written, `{}`",

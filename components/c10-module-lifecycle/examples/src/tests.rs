@@ -7,10 +7,10 @@ use kernel::{Kernel, Value as Held, door_13};
 use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::door_42::{Example, ExampleAction, NotRun, Value, examples};
 use model_store::{ModelStore, door_44, start};
-use write_gate::Code;
+use write_gate::{Code, Fault};
 
-use crate::run::one;
-use crate::{Error, Made, Names, Outcome};
+use crate::run::{faulted, one};
+use crate::{Differs, Error, Made, Names, Outcome};
 
 const TEAM: &str = r#"{"module":"u/team","version":"v1",
     "forms":{"module":"1","concept":"1","property":"1","applies_to":"1","example":"1","formula":"1","action_kind":"1"},
@@ -191,5 +191,40 @@ fn a_kind_given_as_written_is_not_run() {
         "{told:?}"
     );
     assert_eq!(std::fs::read_dir(&kernels).expect("there").count(), 0);
+    let _ = std::fs::remove_dir_all(&at);
+}
+
+/// A starting fact that is not of its card explains a fault met in computing,
+/// and no other: that writing is closed, or that it is not known whether it
+/// was recorded, is told as it is.
+#[test]
+fn only_a_fault_in_computing_is_laid_to_a_starting_fact() {
+    let at = folder("faults");
+    let (graph, set) = team(&at);
+    let mut e = example(&graph, &set);
+    let mut share = e.facts[1].clone();
+    share.label = "s".into();
+    share.property = "u/team/share".into();
+    share.value = Some(Value::Text {
+        text: "half".into(),
+        lang: None,
+    });
+    e.facts.push(share);
+    let names = Names::of(&e).expect("its names");
+    let told = |e: &Example, fault| faulted((&graph, &set), e, &names, fault);
+    let system = || Fault::System("add takes a number".into());
+    assert!(matches!(told(&e, system()), Ok(Differs::Start { label, .. }) if label == "s"));
+    for fault in [Fault::WritingClosed, Fault::RecordingUnknown] {
+        let told = told(&e, fault.clone());
+        assert!(
+            matches!(&told, Err(Error::Gate(f)) if *f == fault),
+            "{told:?}"
+        );
+    }
+    e.facts.pop();
+    assert!(matches!(
+        told(&e, system()),
+        Err(Error::Gate(Fault::System(_)))
+    ));
     let _ = std::fs::remove_dir_all(&at);
 }
