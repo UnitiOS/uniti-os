@@ -243,7 +243,7 @@ pub fn time(t: &kernel::Time) -> Computed<Time> {
 }
 
 /// A value as a fact holds it.
-fn read(v: &kernel::Value) -> Computed<Value> {
+pub(crate) fn read(v: &kernel::Value) -> Computed<Value> {
     use kernel::Value as K;
     Ok(match v {
         K::Text { text, lang } => Value::Text {
