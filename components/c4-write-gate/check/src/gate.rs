@@ -18,7 +18,7 @@ use crate::ids::Ids;
 use crate::proposal::Proof;
 use crate::sent::{By, Content, Given, Sent};
 use crate::state::Frame;
-use crate::{fences, form, proposal, record, structure};
+use crate::{fences, fitting, form, proposal, record, structure};
 
 /// What the correction of the time zone does beside recording it is not
 /// built yet (D-54; slice 5 of stage 1).
@@ -122,6 +122,9 @@ fn take<R: SetResolver<Kernel>>(
     by: &By,
     sent: &Sent,
 ) -> Result<Answer, Fault> {
+    if let Some(why) = no_example(kernel, by, sent) {
+        return Ok(Answer::Door(why.to_owned()));
+    }
     if let Some(key) = &sent.request_key
         && let Some((answer, before)) = first(kernel, &sent.actor, key)?
     {
@@ -157,6 +160,33 @@ fn take<R: SetResolver<Kernel>>(
         done.carried_out = Some(Box::new(told));
     }
     Ok(answer)
+}
+
+/// Why this is not sent as an example's action (F-69): asked before anything
+/// else, so that nothing of it is recorded, nor kept as rejected.
+fn no_example(kernel: &Kernel, by: &By, sent: &Sent) -> Option<&'static str> {
+    let By::Example { kind, .. } = by else {
+        return None;
+    };
+    if door_13::state(kernel).kind != door_13::Kind::Example {
+        Some("an example's action is recorded in the kernel of an example only")
+    } else if sent.request_key.is_some() {
+        Some("an example has no request key")
+    } else if kind.is_some() && !matches!(sent.content, Content::Facts(_)) {
+        Some("a call names its kind itself")
+    } else {
+        None
+    }
+}
+
+/// The kind of action it is sent as.
+fn called<'s>(by: &'s By, sent: &'s Sent) -> Option<&'s str> {
+    match (&sent.content, by) {
+        (Content::Call(call), _) => Some(&call.kind),
+        (Content::Propose(_), _) => Some(PROPOSE),
+        (Content::Facts(_), By::Example { kind, .. }) => kind.as_deref(),
+        (Content::Facts(_), _) => None,
+    }
 }
 
 /// What was judged, recorded: as an action, or as one rejected.
@@ -206,16 +236,11 @@ fn judged<R: SetResolver<Kernel>>(
     let birth = matches!(by, By::Birth { .. });
     may_enter(&frame, birth, sent)?;
     let mut ids = Ids::open().map_err(fault)?;
-    let mut tried = head(&frame, &mut ids, sent)?;
+    let mut tried = head(&frame, &mut ids, by, sent)?;
     let (mut warnings, mut new) = (Vec::new(), Vec::new());
     let beside = (&mut warnings, &mut new);
     let checked = check(&frame, &mut ids, by, sent, &mut tried, beside);
-    let called = match &sent.content {
-        Content::Call(call) => Some(call.kind.as_str()),
-        Content::Propose(_) => Some(PROPOSE),
-        Content::Facts(_) => None,
-    };
-    told(&frame, checked, tried, called, (new, warnings))
+    told(&frame, checked, tried, called(by, sent), (new, warnings))
 }
 
 /// An approved action, checked again at this moment (D-93, point 5).
@@ -512,18 +537,22 @@ fn may_enter(frame: &Frame<'_>, birth: bool, sent: &Sent) -> Checked<()> {
 
 /// Frame (stage 1): who acts, and when it is recorded; and facts sent as
 /// written, for they are facts already.
-fn head(frame: &Frame<'_>, ids: &mut Ids, sent: &Sent) -> Checked<Action> {
+fn head(frame: &Frame<'_>, ids: &mut Ids, by: &By, sent: &Sent) -> Checked<Action> {
     let mut facts = Vec::new();
-    let kind = match &sent.content {
-        Content::Facts(given) => {
-            written(frame, ids, given, &mut facts)?;
-            None
-        }
+    if let Content::Facts(given) = &sent.content {
+        written(frame, ids, given, &mut facts)?;
+    }
+    let kind = match (called(by, sent), &sent.content) {
+        (Some(PROPOSE), Content::Propose(_)) => Some(PROPOSE.to_owned()),
         // One that is not installed is told apart from the frame.
-        Content::Call(call) => door_8::kind(frame.graph, &frame.set, &call.kind)?
+        (Some(kind), _) => door_8::kind(frame.graph, &frame.set, kind)?
             .is_some()
-            .then(|| call.kind.clone()),
-        Content::Propose(_) => Some(PROPOSE.to_owned()),
+            .then(|| kind.to_owned()),
+        (None, _) => None,
+    };
+    let on_behalf_of = match by {
+        By::Example { on_behalf_of, .. } => on_behalf_of.clone(),
+        _ => None,
     };
     let proposed = match &sent.content {
         Content::Propose(p) => Some(Box::new(Proposed {
@@ -552,7 +581,7 @@ fn head(frame: &Frame<'_>, ids: &mut Ids, sent: &Sent) -> Checked<Action> {
         id: ids.fresh().map_err(fault)?,
         recorded: frame.recorded.as_str().to_owned(),
         actor: sent.actor.clone(),
-        on_behalf_of: None,
+        on_behalf_of,
         approver: sent.approver.clone().or(named),
         approval: None,
         source: sent.source.clone(),
@@ -592,15 +621,24 @@ fn as_facts(
     made: &mut Vec<(String, Id)>,
 ) -> Checked<()> {
     let reason = sent.reason.as_deref().unwrap_or("").trim();
+    let kind = |of: &str| {
+        let kind = door_8::kind(frame.graph, &frame.set, of)?;
+        kind.ok_or_else(|| {
+            let by = Source::Code(Code::UnknownActionKind);
+            let reason = Reason::new(by, 3, "no such kind of action is installed");
+            Stop::Rejected(vec![reason.part(of)])
+        })
+    };
     match &sent.content {
         // A proposal is two calls, each checked by itself.
-        Content::Facts(_) | Content::Propose(_) => {}
+        Content::Propose(_) => {}
+        Content::Facts(_) => {
+            if let Some(of) = called(by, sent) {
+                fitting::check(frame, action, &kind(of)?)?;
+            }
+        }
         Content::Call(call) => {
-            let Some(kind) = door_8::kind(frame.graph, &frame.set, &call.kind)? else {
-                let by = Source::Code(Code::UnknownActionKind);
-                let reason = Reason::new(by, 3, "no such kind of action is installed");
-                return Err(Stop::Rejected(vec![reason.part(&call.kind)]));
-            };
+            let kind = kind(&call.kind)?;
             let who = Who {
                 actor: &sent.actor,
                 approver: sent.approver.as_ref(),
