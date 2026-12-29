@@ -44,12 +44,16 @@ pub struct Judge<'a> {
     /// The conditions of the rules, asked for this reader, at the time asked
     /// about, by the latest there is to know: for this request only (D-185).
     pub asking: door_4::Asking<'a>,
+    /// The same, asked for the agent that reads for that person.
+    pub for_agent: Option<door_4::Asking<'a>>,
     /// The time of reading.
     pub now: Time,
     /// The valid time asked about: a condition may read it (rule 7).
     pub t: Time,
     /// Kept within this request only (D-185): by rule and entity.
     pub kept: RefCell<HashMap<(usize, Id), Option<bool>>>,
+    /// The same, of the closings judged of the agent.
+    pub kept_of_agent: RefCell<HashMap<(usize, Id), bool>>,
     /// The rules whose computing failed, each told to the log once.
     pub failed: RefCell<BTreeSet<String>>,
 }
@@ -73,10 +77,23 @@ impl Judge<'_> {
         if let Some(known) = self.kept.borrow().get(&key) {
             return Ok(*known);
         }
+        let found = self.computed(&self.asking, n, entity)?.flatten();
+        self.kept.borrow_mut().insert(key, found);
+        Ok(found)
+    }
+
+    /// What the condition of a rule gives: `None` where its computing
+    /// failed, and within, where it cannot tell.
+    fn computed(
+        &self,
+        asking: &door_4::Asking<'_>,
+        n: usize,
+        entity: &Id,
+    ) -> Result<Option<Option<bool>>, Error> {
         let rule = &self.readable.rules[n].address;
-        let found = match door_4::ask(&self.asking, rule, entity, &self.now) {
-            Ok(door_4::Answer::Value(Value::YesNo(x))) => Some(x),
-            Ok(_) => None,
+        Ok(match door_4::ask(asking, rule, entity, &self.now) {
+            Ok(door_4::Answer::Value(Value::YesNo(x))) => Some(Some(x)),
+            Ok(_) => Some(None),
             // What is recorded could not be read: nothing can be answered.
             Err(e @ Unanswered::Computing(Fault::Kernel(_))) => return Err(e.into()),
             Err(Unanswered::Computing(_)) => {
@@ -84,9 +101,25 @@ impl Judge<'_> {
                 None
             }
             Err(e) => return Err(e.into()),
+        })
+    }
+
+    /// Whether a closing holds of the agent itself, beside its person: only
+    /// where it says so. One that cannot tell of an agent asks what only a
+    /// person has, a department or a role, and is judged by the person
+    /// (F-66, 1); one whose computing fails closes.
+    fn closes_to_agent(&self, n: usize, entity: &Id) -> Result<bool, Error> {
+        let Some(asking) = &self.for_agent else {
+            return Ok(false);
         };
-        self.kept.borrow_mut().insert(key, found);
-        Ok(found)
+        let key = (n, entity.clone());
+        if let Some(known) = self.kept_of_agent.borrow().get(&key) {
+            return Ok(*known);
+        }
+        let found = self.computed(asking, n, entity)?;
+        let closes = matches!(found, None | Some(Some(true)));
+        self.kept_of_agent.borrow_mut().insert(key, closes);
+        Ok(closes)
     }
 
     /// The rules written for one of these concepts, or for one above it.
@@ -139,7 +172,7 @@ impl Judge<'_> {
         entity: &Id,
     ) -> Result<Option<Why>, Error> {
         for (n, r) in rules.filter(|(_, r)| r.closes) {
-            if self.holds(n, entity)? != Some(false) {
+            if self.holds(n, entity)? != Some(false) || self.closes_to_agent(n, entity)? {
                 return Ok(Some(Why::ClosedBy(r.address.clone())));
             }
         }

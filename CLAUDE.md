@@ -39,14 +39,14 @@ A hook ([`.claude/hooks/guard_paths.py`](.claude/hooks/guard_paths.py)) refuses 
 |---|---|
 | What follows directly from the standard, the specification, the approved findings, or earlier decisions | Scope — in or out of v1, widening |
 | An established pattern applied to a new case | Direction and principles — the feel of use, the community, the business |
-| Small details cheap to change — names, levels, the cases chosen | What is kept for ever and costly to reverse — the shape of facts, addresses, formats, promises of compatibility |
-| Fixing stale text and consistency | Security, privacy, law |
-| **The inner structure of the code**, as long as the conformance suites and the system's tests are unchanged and pass (D-293) | A choice that trades one value for another — flexibility against safety |
+| Small details cheap to change — names, levels, the cases chosen | What people see, call by name, or rely on for ever. **What is purely technical** — the shape of a record, a format, which part calls which — is *the coding agent's since B-34*, once [the reviewer](.claude/agents/conformance-reviewer.md) agrees, until the format of the data is frozen (D-317) |
+| Fixing stale text and consistency | **Loosening** security or privacy; law. The stricter reading is the coding agent's |
+| **The inner structure of the code**, as long as the conformance suites and the system's tests are unchanged and pass (D-293) | A choice **that people or organisations would notice**, that trades one value for another — flexibility against safety |
 | Matters left to implementation that are **numbers** (limits, lengths of time, frequencies, sizes), from their evidence — a prototype, a measure | **The visual design and interaction** — judged by looking at a prototype |
 | **The exact writing of a form whose principle is fixed** | **The content of base modules** |
 | Heuristics, and small details cheap to change | Changing a decision the system's owner took; a proposal to the standard; budget and order of work |
 | | Accounts, money, anything made public, anything pushed to a branch that is not a working branch |
-| | **Whenever the coding agent is unsure, or the sources conflict — unsure counts as important** |
+| | **Whenever the coding agent is unsure, or the sources conflict — unsure counts as important**; where it is purely technical, the reviewer is asked first (B-34) |
 
 *(D-392, D-399)* **The content of the base modules is approved before its code:** the coding agent writes each part here, as a finding (`docs/findings/`), and shows it to the system's owner as cards and examples in the words of the business; the code of the birth package that uses it is written only after the system's owner approves it.
 
@@ -55,7 +55,7 @@ A hook ([`.claude/hooks/guard_paths.py`](.claude/hooks/guard_paths.py)) refuses 
 1. **Check against the sources before deciding alone**, not after being asked.
 2. What the coding agent decides alone is **recorded in full and marked "decided by Claude"** — a finding (`F-n`) if it can be observed from outside, otherwise a decision about building (`B-n`) in [`docs/decisions.md`](docs/decisions.md); in a round, by the coordinator, from the lane's text (§12) — and committed, so that it can be traced and undone.
 3. **Every message to the system's owner lists what was decided alone**, one line each, so that any can be refused.
-4. **At most three decisions for the system's owner per message**, each as: the question, the options, the recommendation with a short reason, and the consequence.
+4. **At most three decisions for the system's owner per message**, each as: the question, **an example from everyday work**, the options, the recommendation with a short reason, and the consequence. **"I do not understand" is no approval**: it is explained again.
 5. Where the line between small and important is unclear, the system's owner says so and this table is sharpened.
 
 ## 4. Change control
@@ -94,7 +94,7 @@ A hook ([`.claude/hooks/guard_paths.py`](.claude/hooks/guard_paths.py)) refuses 
 | **Working branches** | Named `stage-N/<topic>`. The coding agent pushes them and opens requests to merge **without asking each time** |
 | **The main branch** | Protected: a change only through a request to merge, never by a push. **Only the system's owner merges**, from the report. **The coding agent never merges, never approves, never pushes to `main`, never changes a protection** — even though the account could |
 | **A request to merge** | Carries its report: the part of the specification it implements and its version, and the findings it follows; what changed, in the words of the business; **the table of rules checked** (B-3); the tests run and their results; what was decided alone; the libraries added or updated, with the reviewer's report. **Short and readable without the code** |
-| **Before a request to merge** | *(B-3)* **The change is checked against the standard and the specification, rule by rule, from their text and not from memory.** The report carries the table: each rule, whether it is met, and its evidence. **A departure from them, or a choice kept for ever, goes to the system's owner before the request is opened.** What touches data that is kept, security, or the core of calculation is also checked by a separate session ([the reviewer](.claude/agents/conformance-reviewer.md)), and again after a correction it asked for |
+| **Before a request to merge** | *(B-3)* **The change is checked against the standard and the specification, rule by rule, from their text and not from memory.** The report carries the table: each rule, whether it is met, and its evidence. **A departure from them, or a choice kept for ever, goes to the system's owner before the request is opened** — one that is purely technical, and departs from the specification alone, is decided with the reviewer and told in one line (B-34). What touches data that is kept, security, or the core of calculation is also checked by a separate session ([the reviewer](.claude/agents/conformance-reviewer.md)), and again after a correction it asked for |
 | **Commits** | Small, each with a message that names what it holds; the decisions and findings it follows named by ID. **The author's e-mail is the host's private "noreply" address**, never a personal one (D-387) |
 
 **Never without the system's owner's approval:** making anything public, creating an account or a service, spending money, pushing to `main` of any repository, pushing or tagging the specification, changing the settings of the repository's host.
