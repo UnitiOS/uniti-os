@@ -100,6 +100,7 @@ use kernel_values::{Entry, Kept, Values};
 use shared::canonical::canonical;
 use shared::json::Json;
 
+pub use discard::NotDiscarded;
 pub use error::{AddError, Closed, Error};
 pub use kernel_read::AsOf;
 pub use kernel_values::{Kind, Property, Refused};
@@ -108,7 +109,7 @@ pub use scan::{Filter, Scan};
 pub use search::{Found, Match, Search};
 
 use rejections::Rejections;
-use writing::Writing;
+use writing::{NOTE, Writing};
 
 const JOURNAL: &str = "journal";
 const VALUES: &str = "values.sqlite";
@@ -118,6 +119,10 @@ const FILES: &str = "files.sqlite";
 const REJECTIONS: &str = "rejections";
 const REJECTED: &str = "rejected.sqlite";
 const LOCK: &str = "kernel.lock";
+/// How often a lock is tried whose file is gone when it is taken.
+const LOCK_TRIED: usize = 8;
+/// What SQLite may keep beside a file of its own.
+const BESIDE: [&str; 3] = ["-wal", "-shm", "-journal"];
 /// Written and taken away again, to try the disk.
 const ROOM_TRIED: &str = "room.tmp";
 const ROOM: usize = 1 << 20;
@@ -170,16 +175,77 @@ pub struct Kernel {
 
 /// Takes the folder for this kernel alone (F-21).
 fn lock(folder: &Path) -> Result<File, Error> {
-    let file = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(folder.join(LOCK))?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(Error::InUse),
-        Err(TryLockError::Error(e)) => Err(Error::Io(e)),
+    lock_after(folder, || ())
+}
+
+/// `opened`: what happens once the file is open and not yet locked.
+///
+/// A lock on a file that is no longer in the folder keeps nobody out: whoever
+/// held the kernel discarded it meanwhile. It is let go, and the one there
+/// now is asked.
+fn lock_after(folder: &Path, mut opened: impl FnMut()) -> Result<File, Error> {
+    let at = folder.join(LOCK);
+    for _ in 0..LOCK_TRIED {
+        let file = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&at)?;
+        opened();
+        match file.try_lock() {
+            Ok(()) if is_at(&file, &at)? => return Ok(file),
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Err(Error::InUse),
+            Err(TryLockError::Error(e)) => return Err(Error::Io(e)),
+        }
     }
+    Err(Error::InUse)
+}
+
+/// Whether the name leads to this very file.
+#[cfg(unix)]
+fn is_at(file: &File, at: &Path) -> std::io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let held = file.metadata()?;
+    match std::fs::symlink_metadata(at) {
+        Ok(named) => Ok((named.dev(), named.ino()) == (held.dev(), held.ino())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Elsewhere it is not known, and no kernel is discarded there.
+#[cfg(not(unix))]
+fn is_at(_: &File, _: &Path) -> std::io::Result<bool> {
+    Ok(true)
+}
+
+/// Whether a kernel is, or was, in this folder: everything of it but its
+/// lock, and what a birth cut off may leave — empty folders, and a value
+/// store that was told nothing.
+fn remains(folder: &Path) -> Result<bool, Error> {
+    let holds = |name: &str| {
+        let mut dir = folder.join(name).read_dir().ok()?;
+        dir.next()
+    };
+    let beside = |name: &str| BESIDE.map(|end| format!("{name}{end}"));
+    let files = [INDEX, FILES, REJECTED].iter().flat_map(|name| {
+        let [wal, shm, journal] = beside(name);
+        [(*name).to_owned(), wal, shm, journal]
+    });
+    let there = |name: String| folder.join(name).symlink_metadata().is_ok();
+    if [JOURNAL, REJECTIONS, ATTACHMENTS]
+        .into_iter()
+        .any(|name| holds(name).is_some())
+        || files.chain([NOTE.to_owned()]).any(there)
+    {
+        return Ok(true);
+    }
+    if !folder.join(VALUES).is_file() {
+        return Ok(beside(VALUES).into_iter().any(there));
+    }
+    let values = Values::open(&folder.join(VALUES))?;
+    Ok(values.kind()?.is_some() || values.format()?.is_some() || values.reach()? > 0)
 }
 
 fn offset(zone: &str) -> Result<i64, Error> {
@@ -195,10 +261,7 @@ impl Kernel {
         offset(zone)?;
         std::fs::create_dir_all(folder)?;
         let held = lock(folder)?;
-        let journal = folder.join(JOURNAL);
-        let born =
-            folder.join(VALUES).is_file() && Values::open(&folder.join(VALUES))?.kind()?.is_some();
-        if born || journal.read_dir().is_ok_and(|mut d| d.next().is_some()) {
+        if remains(folder)? {
             return Err(Error::Register(Refused::Born));
         }
         Values::open(&folder.join(VALUES))?.birth(kind, zone)?;
