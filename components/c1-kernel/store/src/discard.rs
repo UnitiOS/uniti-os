@@ -70,7 +70,7 @@ impl Kernel {
         }
         // A link would be left, and what it leads to emptied.
         if self.folder.is_symlink() {
-            return Err(Error::AnotherFolder);
+            return Err(Error::ThroughALink);
         }
         let opened = match Opened::of(&self.folder) {
             Err(e) if e.kind() == ErrorKind::NotFound => return Err(Error::AnotherFolder),
