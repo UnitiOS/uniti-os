@@ -501,6 +501,11 @@ impl Emitter<'_> {
                 _ if op == "max" => combine(names, Combine::Max),
                 _ => combine(names, Combine::Min),
             },
+            // Left out, it would be gone through in the other order.
+            "fold" if by_name("descending").is_some() => {
+                self.why(NotRun::Later("`descending` of the operation `fold`".into()));
+                None
+            }
             "fold" => Some(Node::Fold {
                 of: value(names, 0)?,
                 order_by: match by_name("order_by") {

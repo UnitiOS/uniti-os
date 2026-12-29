@@ -19,7 +19,7 @@ fn folder(name: &str) -> PathBuf {
 
 const FORMS: &str = r#""forms":{"module":"1","concept":"1","property":"1","applies_to":"1","choice_list":"1",
     "computed":"1","constraint":"1","helper":"1","formula":"1","example":"1","action_kind":"1","read_rule":"1",
-    "change_rule":"1","text_operations":"1","reaction":"1"}"#;
+    "change_rule":"1","text_operations":"1","order_and_filter":"1","reaction":"1"}"#;
 
 /// Orders, with one rule of each kind; and these examples.
 fn orders(examples: &str) -> String {
@@ -134,6 +134,19 @@ fn one_that_cannot_be_run_says_why() {
                 )
             ),
             later("the operation `length`"),
+        ),
+        (
+            "an order not built, of an operation that is: never the other order",
+            format!(
+                r#"{{"form":"example","kind":"compute",{START},{}}}"#,
+                approved.replace(
+                    r#"{"op":"value","value":{"yes_no":false}}"#,
+                    r#"{"op":"call","name":"fold","args":[{"op":"list","members":[{"op":"value","value":{"number":"1"}}]}],
+                        "named":{"descending":{"op":"value","value":{"yes_no":true}},"initial":{"op":"value","value":{"number":"0"}},
+                          "step":{"bind":["s","x"],"body":{"op":"name","name":"x"}}}}"#
+                )
+            ),
+            later("`descending` of the operation `fold`"),
         ),
         (
             "a name that is nothing, in what it expects",
@@ -554,7 +567,7 @@ fn every_example_of_the_corpus_is_to_run_or_told_why_not() {
 
 /// By the group of documents and the kind; it changes with the locked
 /// versions of the standard and the specification, and with what is built.
-const EXPECTED: [&str; 30] = [
+const EXPECTED: [&str; 31] = [
     "  26 standard accept: to run",
     "   1 standard compute: it is replaced",
     " 135 standard compute: to run",
@@ -568,6 +581,7 @@ const EXPECTED: [&str; 30] = [
     "  28 system/read sees: to run",
     "   1 system/rules accept: built in a later stage: what it may need, the operation `length`",
     "   2 system/rules accept: to run",
+    "   1 system/rules compute: built in a later stage: `descending` of the operation `fold`",
     "   1 system/rules compute: built in a later stage: the operation `atan`",
     "   1 system/rules compute: built in a later stage: the operation `contains`",
     "   1 system/rules compute: built in a later stage: the operation `cut`",
@@ -578,7 +592,7 @@ const EXPECTED: [&str; 30] = [
     "   1 system/rules compute: built in a later stage: the operation `length`",
     "   2 system/rules compute: built in a later stage: the operation `ln`",
     "   4 system/rules compute: built in a later stage: the operation `root`",
-    "   3 system/rules compute: to run",
+    "   2 system/rules compute: to run",
     "   1 system/rules reject: built in a later stage: what it may need, the operation `length`",
     "   2 system/rules reject: to run",
     "   1 system/system accept: built in a later stage: a kind of action whose facts are given as written, `demo/registry/merge_entities`",
