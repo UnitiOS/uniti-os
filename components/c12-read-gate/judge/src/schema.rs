@@ -1,12 +1,12 @@
 //! **The schema of the doors, for one reader** (D-110, D-183, D-186): of
-//! what there is to read, what some rule *may* open to them — judged from
-//! the rules, not of any entity, so that it says nothing of what is recorded.
-//! *May* is taken widely: what a rule asks of the reader is not worked out,
-//! as door 1 does not either where it names what of an entity is closed.
+//! what there is to read, what some rule *may* open **to them** (F-91). A
+//! rule that asks only of the reader is worked out, as for a reading, and so
+//! is a closing; one that asks of the entity counts as *may*, of whatever is
+//! recorded: so the schema says nothing of any entity but the reader.
 //!
 //! **What is cut leaves no sign**: nothing kept names it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 
 use kernel::Kernel;
@@ -39,11 +39,21 @@ where
         return Err(Error::Wrong("not the schema of what is installed".into()));
     };
 
-    let mut concepts = whole.concepts.clone();
-    concepts.retain(|c, _| request.judge.may_be_there(c));
+    let mut concepts = BTreeMap::new();
+    for (address, c) in &whole.concepts {
+        if request.judge.may_be_there(address)? {
+            concepts.insert(address.clone(), c.clone());
+        }
+    }
     let mut told = BTreeSet::new();
     for (address, c) in &mut concepts {
-        c.properties.retain(|p, _| request.may_tell(address, p));
+        let mut cut = BTreeSet::new();
+        for p in c.properties.keys() {
+            if !request.may_tell(address, p)? {
+                cut.insert(p.clone());
+            }
+        }
+        c.properties.retain(|p, _| !cut.contains(p));
         told.extend(c.properties.keys().cloned());
         c.title = c.title.take().filter(|t| c.properties.contains_key(t));
     }
