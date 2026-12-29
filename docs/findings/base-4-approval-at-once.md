@@ -50,7 +50,7 @@ With A:
 | `task` | Task | `Proposal` | Reference to `Task` | The proposing action's own task |
 | `status` | Status | `Proposal` | Computed choice: *waiting*, *done*, *failed to record* | Done: an action recorded under its approval. Failed to record: approved, no action |
 | `approves` | Approves | `Approval` | Reference to `Proposal` | The one proposal approved |
-| `confirmation` | Confirmation | `Approval` | Text | The fingerprint of what the confirmation page showed (D-173); stage 3 shares it among the approvals of one list (D-280) |
+| `confirmation` | Confirmation | `Approval` | Text | The fingerprint of what the confirmation page showed (D-173); stage 3 shares it among the approvals of one list (D-280). *Amended, 30 Dec 2026, [F-66](../findings.md):* opened only when named, and named by no rule, so nobody reads it, a person or an agent: guesses could be tried against it |
 
 ### Kinds of action
 
