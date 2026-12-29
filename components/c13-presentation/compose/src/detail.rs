@@ -10,7 +10,7 @@ use model_store::door_48::{SetResolver, TypeKind};
 use presentation_page as page;
 use read_gate::door_1 as release;
 
-use crate::{Composer, Error, RELATED, ROWS, list};
+use crate::{Composer, Error, RELATED, ROWS, list, title_of};
 
 pub(crate) fn detail<S>(
     c: &mut Composer<'_, '_, S>,
@@ -47,8 +47,8 @@ where
     let mut title = c.label(concept);
     let naming = c.naming(concept);
     if let Some(t) = &naming {
-        let cell = c.cell(e.properties.get(t))?;
-        if let page::Title::Text(text) = c.title(e.properties.get(t))? {
+        let cell = c.of(&e, t)?;
+        if let page::Title::Text(text) = title_of(cell.clone()) {
             title = crate::words(&text);
         }
         head.push(page::Field {
@@ -69,7 +69,7 @@ where
         };
         let field = page::Field {
             part: c.part(p),
-            cell: c.cell(Some(released))?,
+            cell: c.of(&e, p)?,
             actions: changes
                 .iter()
                 .map(|kind| page::Action {

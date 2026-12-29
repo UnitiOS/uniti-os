@@ -253,6 +253,7 @@ impl Whole<'_> {
             id: id.clone(),
             concept,
             title: None,
+            claims: None,
         }))
     }
 

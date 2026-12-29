@@ -88,6 +88,20 @@ pub struct Entity {
     /// What it is, as far as this reader may know.
     pub concepts: Vec<String>,
     pub properties: BTreeMap<String, Cell>,
+    /// Where a name told here is only what it calls itself.
+    pub claims: Option<Claims>,
+}
+
+/// **The name of an agent, or of a client, is its own claim** (F-74): any
+/// other could choose the same, or that of a person. Whoever shows it shows it
+/// as such, beside where it comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Claims {
+    /// The property that holds the name.
+    pub name: String,
+    /// The host its client is known by, or the identifier where that is no
+    /// address; `None` where it is closed to the reader.
+    pub from: Option<String>,
 }
 
 /// Which part of a list.
@@ -386,9 +400,23 @@ impl<'a> Request<'a> {
     }
 
     /// An entity as the reader is shown it; `None` where it is not there.
-    /// `properties`: those asked for; none named, every one it has that some
-    /// rule may open — of another not even the name is told.
     pub(crate) fn entity(
+        &self,
+        id: &Id,
+        concepts: &[String],
+        properties: Option<&[&str]>,
+    ) -> Result<Option<Entity>, Error> {
+        let mut read = self.read(id, concepts, properties)?;
+        if let Some(e) = &mut read {
+            e.claims = self.claims(e, concepts)?;
+        }
+        Ok(read)
+    }
+
+    /// The same, but whether its name is its own claim. `properties`: those
+    /// asked for; none named, every one it has that some
+    /// rule may open — of another not even the name is told.
+    pub(crate) fn read(
         &self,
         id: &Id,
         concepts: &[String],
@@ -464,6 +492,7 @@ impl<'a> Request<'a> {
             id: id.clone(),
             concepts: shown_as,
             properties: cells,
+            claims: None,
         }))
     }
 

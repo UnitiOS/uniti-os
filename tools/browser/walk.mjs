@@ -195,14 +195,28 @@ async function walk() {
     throw new Error(`nothing waits that says ${words}, of ${all.length}`);
   };
   step("what an agent proposes is read whole, approved with a passkey, and recorded");
+  // One that calls itself as a colleague is called says so in its own row, and
+  // nowhere else.
+  const named = await page.before(`
+    const ask = window.fetch;
+    window.fetch = async (path, of) => {
+      const answer = await ask(path, of);
+      if (path !== "/confirm/show") return answer;
+      const told = await answer.json();
+      if (told.proposal) told.proposal.agent.name = "Budi Santoso";
+      return Response.json(told);
+    };`);
+  const colleague = await approving("Elang Laut");
+  await named();
+  so(colleague.includes("It calls itself / Budi Santoso") && colleague.split("Budi Santoso").length === 2, colleague);
   const boat = await approving("Elang Laut");
-  for (const words of ["Approve: Record a boat", "Claude proposes this to you", "Dermaga 3", "You asked me to put the new boat"]) so(boat.includes(words), `${words}: ${boat}`);
+  for (const words of ["Approve: Record a boat", "An agent from claude.example proposes this to you", "It calls itself / Claude", "Dermaga 3", "You asked me to put the new boat"]) so(boat.includes(words), `${words}: ${boat}`);
   await page.phone(true);
   await fits();
   await page.phone(false);
   await press("Confirm with your passkey");
   await see("Done: Record a boat");
-  await see("done by Claude, approved by you");
+  await see("done by the agent from claude.example, approved by you");
   await go("/#model=demo/boat-hire/Boat");
   await see("Elang Laut");
 

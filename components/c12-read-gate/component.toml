@@ -14,11 +14,13 @@ addresses = [
     # The organisation the kernel is of (door 6).
     "uniti-base/system/Organisation",
     "uniti-base/system/installed_application",
-    # The client an identifier is of, and its agent (door 6, F-86).
+    # The client an identifier is of, and its agent (door 6, F-86); and that
+    # the name of either is its own claim (doors 1 and 6, F-74).
     "uniti-base/system/Agent",
     "uniti-base/system/Client",
     "uniti-base/system/client",
     "uniti-base/system/identifier",
+    "uniti-base/system/name",
     # For whom an agent reads, by its task (door 1, F-66).
     "uniti-base/system/agent",
     "uniti-base/system/for_person",
