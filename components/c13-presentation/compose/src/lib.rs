@@ -424,23 +424,20 @@ where
         }
     }
 
-    /// One place of a page that shows a property of an entity. **The name an
-    /// agent, or a client, gave itself never stands alone** (F-74): where it
-    /// comes from stands first, and the claim last, so that nothing in it can
-    /// speak for the page.
-    pub(crate) fn of(&mut self, e: &release::Entity, property: &str) -> Result<page::Cell, Error> {
-        let cell = self.cell(e.properties.get(property))?;
-        let claims = e.claims.as_ref().filter(|c| c.name == property);
-        Ok(match (claims, cell) {
-            (Some(claims), page::Cell::Values(page::Value::Text(name), more)) => {
-                let text = match &claims.from {
-                    Some(from) => format!("{from}, which calls itself {name}"),
-                    None => format!("Calls itself {name}"),
-                };
-                page::Cell::Values(page::Value::Text(text), more)
-            }
-            (_, cell) => cell,
-        })
+    /// What an entity is called. **An agent, or a client, is titled by where
+    /// it comes from alone** (F-90, 2): the name it gave itself is one of its
+    /// values, with its label, and a part of no title, where it could speak
+    /// for the page.
+    pub(crate) fn title(
+        &mut self,
+        e: &release::Entity,
+        naming: &str,
+    ) -> Result<page::Title, Error> {
+        if let Some(claims) = e.claims.as_ref().filter(|c| c.name == naming) {
+            let from = claims.from.clone();
+            return Ok(from.map_or(page::Title::None, page::Title::Text));
+        }
+        Ok(title_of(self.cell(e.properties.get(naming))?))
     }
 
     /// One place of a page, from what the read gate released: never empty
@@ -568,7 +565,7 @@ where
                                 Some(&[p.as_str()]),
                             )?;
                             match read.of {
-                                Some(e) => title_of(self.of(&e, &p)?),
+                                Some(e) => self.title(&e, &p)?,
                                 None => title_of(self.cell(None)?),
                             }
                         }
@@ -636,7 +633,7 @@ where
 
 /// A title as it is shown: of any type a title may be (`title.1`); one
 /// with no value is none, one not told says why.
-pub(crate) fn title_of(cell: page::Cell) -> page::Title {
+fn title_of(cell: page::Cell) -> page::Title {
     match cell {
         page::Cell::Values(first, _) => page::Title::Text(plain(&first)),
         page::Cell::Empty => page::Title::None,
