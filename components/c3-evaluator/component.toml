@@ -38,7 +38,7 @@ name = "Run examples"
 
 [[uses]]
 component = "c1-kernel"
-doors = [2, 3, 4, 13]
+doors = [2, 3, 4, 6, 13]
 
 [[uses]]
 component = "c2-model-store"

@@ -42,13 +42,13 @@ impl Answer {
     }
 }
 
-fn zone(kernel: &Kernel) -> Result<i64, Fault> {
+pub(crate) fn zone(kernel: &Kernel) -> Result<i64, Fault> {
     let zone = door_13::state(kernel).zone;
     shared::written::offset_seconds(&zone)
         .ok_or_else(|| Fault::Wrong(format!("{zone:?} is not a time zone")))
 }
 
-fn time(written: &str) -> Result<Time, Fault> {
+pub(crate) fn time(written: &str) -> Result<Time, Fault> {
     Time::read(written).ok_or_else(|| Fault::Wrong(format!("{written:?} is not a time")))
 }
 
@@ -227,7 +227,11 @@ pub fn questions(
     Ok(out)
 }
 
-fn expected<'a>(evaluator: &Evaluator<'a>, env: &Env<'a>, node: &'a Node) -> Result<Value, Fault> {
+pub(crate) fn expected<'a>(
+    evaluator: &Evaluator<'a>,
+    env: &Env<'a>,
+    node: &'a Node,
+) -> Result<Value, Fault> {
     match Answer::of(evaluator.eval(env, node))? {
         Answer::Value(v) => Ok(v),
         Answer::NotComputable { detail, .. } => {
@@ -238,7 +242,7 @@ fn expected<'a>(evaluator: &Evaluator<'a>, env: &Env<'a>, node: &'a Node) -> Res
 
 /// Exactly equal: a number with its unit, a collection whatever its order
 /// (PROOF-5).
-fn same(a: &Value, b: &Value, zone: i64) -> bool {
+pub(crate) fn same(a: &Value, b: &Value, zone: i64) -> bool {
     let times = |a: &Time, b: &Time| {
         matches!(a, Time::Date(_)) == matches!(b, Time::Date(_))
             && a.compare(b, zone) == Ordering::Equal

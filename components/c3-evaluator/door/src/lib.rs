@@ -256,7 +256,7 @@ pub mod door_4 {
 /// an example, on the kernel prepared for it, each held against the result
 /// it expects by the standard's rules of equality (D-105, D-108, D-365).
 pub mod door_6 {
-    pub use evaluator_formula::{Answer, Asked};
+    pub use evaluator_formula::{Answer, Asked, Differs, Meant, Refusal};
 
     use std::collections::BTreeMap;
 
@@ -264,7 +264,7 @@ pub mod door_6 {
     use model_store::ModelStore;
     use model_store::door_1::SetFingerprint;
     use model_store::door_14::plans;
-    use model_store::door_16::Question;
+    use model_store::door_16::{Question, RecordedFact, RejectedBy};
 
     use crate::Error;
 
@@ -282,5 +282,32 @@ pub mod door_6 {
             questions,
             names,
         )?)
+    }
+
+    /// Where the facts of the action at `position` are not exactly those an
+    /// example `call` expects (D-365). An entity the action created has its
+    /// identifier in `names` too.
+    pub fn recorded(
+        kernel: &Kernel,
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        (position, wanted): (u64, &[RecordedFact]),
+        names: &BTreeMap<String, Id>,
+    ) -> Result<Differs, Error> {
+        let plans = plans(graph, set)?;
+        let differs = evaluator_formula::recorded(kernel, &plans, position, wanted, names)?;
+        Ok(differs)
+    }
+
+    /// Whether what the write gate rejected an action for is what the example
+    /// expects, and nothing else (PROOF-32).
+    pub fn rejected(
+        kernel: &Kernel,
+        wanted: &RejectedBy,
+        refusals: &[Refusal<'_>],
+        names: &BTreeMap<String, Id>,
+    ) -> Result<bool, Error> {
+        let rejected = evaluator_formula::rejected(kernel, wanted, refusals, names)?;
+        Ok(rejected)
     }
 }
