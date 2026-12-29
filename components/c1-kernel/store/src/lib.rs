@@ -4,7 +4,7 @@
 //! (door 1), read through the doors that read.
 //!
 //! Specification (v1.0.6): `specification/spec/3-components/c1-kernel/04-doors.md`,
-//! doors 1, 2, 3, 4, 5, 6, 9 (birth, the register), 10, 11, 13, and finding
+//! doors 1, 2, 3, 4, 5, 6, 9 (birth, the register, discarding an example's), 10, 11, 13, and finding
 //! an action by its actor and request key (D-28, D-48, D-155, D-364);
 //! `03-content.md`, reading at two times and the relation to the model
 //! (D-45, D-46); `05-physical-form.md`, paths 1, 2, 7 and rows 1 – 3, 10,
@@ -77,6 +77,7 @@
 //! refuses the note until the program ends, the next opening does not know.
 
 mod attachments;
+mod discard;
 mod error;
 mod reading;
 mod rejections;
@@ -1004,6 +1005,8 @@ fn flush(
 
 #[cfg(test)]
 mod attachment_tests;
+#[cfg(test)]
+mod discard_tests;
 #[cfg(test)]
 mod proposed_tests;
 #[cfg(test)]

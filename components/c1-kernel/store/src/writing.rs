@@ -21,7 +21,7 @@ use kernel_journal::Broken;
 use crate::Closed;
 use crate::rejections::of_the_rejections;
 
-const NOTE: &str = "chain-broken";
+pub(crate) const NOTE: &str = "chain-broken";
 
 /// The breaks met since the program began, by the kernel's folder and in
 /// which of its two journals: kept here too, for the disk may refuse the note.

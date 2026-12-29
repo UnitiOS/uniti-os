@@ -84,6 +84,8 @@ pub enum Error {
     InUse,
     /// The register refuses: born already, or a number of values changed.
     Register(kernel_values::Refused),
+    /// Only an example's kernel is ever discarded: this is of another kind.
+    NotAnExample(kernel_values::Kind),
     /// A time zone is written as an offset, such as `+07:00`.
     NotAnOffset(String),
     /// The zone is fixed once a fact has a date as its valid time (D-54).
@@ -134,6 +136,9 @@ impl fmt::Display for Error {
             }
             Error::InUse => write!(f, "the kernel is open already: one program at a time"),
             Error::Register(r) => write!(f, "the register: {r}"),
+            Error::NotAnExample(kind) => {
+                write!(f, "a {} kernel is never discarded", kind.as_str())
+            }
             Error::NotAnOffset(z) => write!(f, "{z:?} is not an offset such as +07:00"),
             Error::ZoneFixed => write!(f, "a fact has a date as its valid time: the zone is fixed"),
             Error::WritingClosed(c) => write!(f, "writing is closed: {c}"),

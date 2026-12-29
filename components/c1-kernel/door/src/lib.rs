@@ -303,8 +303,9 @@ pub mod door_8 {
 
 /// **Door 9 — managing kernels**, as far as stage 1 needs: the birth of a
 /// kernel of a kind with its time zone, the register of properties — one
-/// value or many, searchable or not —, the time zone at its correction
-/// (D-40, D-41, D-46, D-54, D-198, D-364; F-6).
+/// value or many, searchable or not —, the time zone at its correction, and
+/// discarding an example's kernel (D-40, D-41, D-46, D-54, D-88, D-198,
+/// D-364; F-6).
 pub mod door_9 {
     pub use kernel_store::{Kind, Property, Refused};
 
@@ -320,6 +321,12 @@ pub mod door_9 {
     /// many, never changed; whether it is searchable, as the version says.
     pub fn register(kernel: &mut Kernel, properties: &[Property]) -> Result<(), Error> {
         kernel.0.register(properties)
+    }
+
+    /// An example's kernel, once its example is run: nothing of it is left.
+    /// One of any other kind is refused, and nothing of it is touched.
+    pub fn discard(kernel: Kernel) -> Result<(), Error> {
+        kernel.0.discard()
     }
 
     /// Only while no fact has a date as its valid time.
