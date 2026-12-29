@@ -169,7 +169,8 @@ impl People {
             denied: request.denied(&self.server),
             fingerprint: String::new(),
         };
-        shown.fingerprint = printed(person, request, &shown);
+        let address = self.server.address(request.address);
+        shown.fingerprint = printed(person, (request, &address), &shown);
         Ok(shown)
     }
 
@@ -386,8 +387,9 @@ fn may_last(until: i64, now: i64) -> bool {
 }
 
 /// Of what the page shows, but the ends to choose from, which go on with
-/// the clock: the one chosen is kept beside it.
-fn printed(person: &Id, request: &Request, of: &Wants) -> String {
+/// the clock: the one chosen is kept beside it. `address`: what the token is
+/// for.
+fn printed(person: &Id, (request, address): (&Request, &str), of: &Wants) -> String {
     let stands = match of.until {
         Until::Stands(until) => until.to_string(),
         Until::Chosen(_) => String::new(),
@@ -404,6 +406,7 @@ fn printed(person: &Id, request: &Request, of: &Wants) -> String {
         &request.back,
         request.state.as_deref().unwrap_or_default(),
         &request.challenge,
+        address,
         if of.changed { "changed" } else { "" },
         &stands,
         &of.denied,

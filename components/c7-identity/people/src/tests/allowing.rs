@@ -188,6 +188,12 @@ fn the_touch_is_for_what_was_shown_and_the_end_chosen() {
     assert_eq!(t.asked(&sari, &shown, Some(month)), Err(Refused::Changed));
     t.known("Agent", &[BACK]);
 
+    // Its token is to open another address than the one shown.
+    let mcp = format!("{}&resource={HERE}/mcp", asks(BACK));
+    let (people, mut with) = t.with();
+    let asked = people.ask_to_allow(&mut with, (&sari, &mcp), (&shown, Some(month)), now);
+    assert_eq!(asked, Err(Refused::Changed));
+
     // Its end came while the device was waited for.
     let short = t.asked(&sari, &shown, Some(now + 60)).expect("asked");
     t.now += 60;

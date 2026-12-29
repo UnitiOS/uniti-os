@@ -230,7 +230,9 @@ const NAME: usize = 80;
 
 /// A name of one line, with nothing that is not seen, or that turns the
 /// writing around it (F-79, point 4): what Unicode says may be passed over
-/// (`Default_Ignorable_Code_Point`), and the empty sign of Braille.
+/// (`Default_Ignorable_Code_Point`), and the empty sign of Braille. Nor any
+/// mark of quotation, with which it could seem to end, and the page to go on:
+/// Unicode's (`Quotation_Mark`), and those that look like one.
 fn name(claimed: &str) -> Option<String> {
     let unseen = |c: char| {
         c.is_control()
@@ -243,7 +245,18 @@ fn name(claimed: &str) -> Option<String> {
                 | '\u{fff0}'..='\u{fffb}' | '\u{1bca0}'..='\u{1bca3}'
                 | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
     };
-    let seen: String = claimed.chars().filter(|c| !unseen(*c)).collect();
+    let quotes = |c: char| {
+        matches!(c,
+            '"' | '\'' | '`' | '\u{ab}' | '\u{b4}' | '\u{bb}' | '\u{2ba}' | '\u{2dd}'
+            | '\u{2ee}' | '\u{2018}'..='\u{201f}' | '\u{2032}'..='\u{2037}'
+            | '\u{2039}' | '\u{203a}' | '\u{2057}' | '\u{275b}'..='\u{2760}'
+            | '\u{276e}' | '\u{276f}' | '\u{2e42}' | '\u{3003}'
+            | '\u{300a}'..='\u{300f}' | '\u{301d}'..='\u{301f}'
+            | '\u{fe41}'..='\u{fe44}' | '\u{ff02}' | '\u{ff07}' | '\u{ff40}'
+            | '\u{ff62}' | '\u{ff63}' | '\u{1f676}'..='\u{1f678}')
+    };
+    let seen = claimed.chars().filter(|c| !unseen(*c) && !quotes(*c));
+    let seen: String = seen.collect();
     let words: Vec<&str> = seen.split_whitespace().collect();
     let name: String = words.join(" ").chars().take(NAME).collect();
     let name = name.trim_end();
