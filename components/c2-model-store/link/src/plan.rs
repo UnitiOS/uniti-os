@@ -28,9 +28,9 @@ pub struct Plans {
     pub changes: BTreeMap<Address, BTreeSet<Address>>,
     /// The order of the choices of each list whose order means something.
     pub ordered: BTreeMap<Address, Vec<Address>>,
-    /// The rules that cannot be computed yet, each with the first thing in
-    /// its formula whose computing is built in a later stage.
-    pub unbuilt: BTreeMap<Address, String>,
+    /// The rules that cannot be computed, or count for nothing: each with the
+    /// first thing it lacks, or that is built in a later stage.
+    pub unbuilt: BTreeMap<Address, Unbuilt>,
 }
 
 impl Plans {
@@ -68,20 +68,20 @@ impl Plans {
         )
     }
 
-    /// The first rule not built yet among these and those they use, and what
-    /// it needs (F-70).
+    /// The first rule that cannot be computed among these and those they
+    /// use, and why (F-70).
     pub fn not_built<'a>(
         &'a self,
         roots: impl Iterator<Item = &'a str>,
-    ) -> Option<(&'a str, &'a str)> {
+    ) -> Option<(&'a str, &'a NotRun)> {
         let mut todo: Vec<&str> = roots.collect();
         let mut seen = BTreeSet::new();
         while let Some(address) = todo.pop() {
             if !seen.insert(address) {
                 continue;
             }
-            if let Some(what) = self.unbuilt.get(address) {
-                return Some((address, what));
+            if let Some(unbuilt) = self.unbuilt.get(address) {
+                return Some((address, &unbuilt.why));
             }
             let rule = self.rules.get(address);
             todo.extend(rule.iter().flat_map(|r| &r.reads).map(String::as_str));
@@ -106,6 +106,13 @@ impl Plans {
         }
         seen
     }
+}
+
+/// A rule that cannot be computed, and why.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unbuilt {
+    pub kind: RuleKind,
+    pub why: NotRun,
 }
 
 /// What a card says of a value.
@@ -464,7 +471,7 @@ pub enum NotRun {
     /// It needs this, which is built in a later stage.
     Later(String),
     /// It lacks this part: of a draft.
-    Lacks(&'static str),
+    Lacks(String),
     /// It names this, which is nothing it may name there: neither content
     /// its module sees, of that kind and once, nor an entity or a fact of its
     /// own.

@@ -63,32 +63,48 @@ fn later(parts: &[(String, Json)]) -> NotRun {
     }
 }
 
-/// The example, if everything it may compute is built: what it asks; the
-/// constraints and change rules of the set, any of which an action may meet;
-/// the read rules, any of which may open or close.
+/// The example, if everything it may compute is built and whole: what it
+/// asks; and what it *may* need, whether it does is known only by running it —
+/// the constraints and change rules of the set, any of which an action may
+/// meet; the read rules, any of which may open or close; and a contribution
+/// that adds to nothing known.
 fn computed(plans: &Plans, e: plan::Example) -> Told<plan::Example> {
-    let judges = plans.rules.iter().filter(|(_, rule)| match e.kind {
-        ExampleKind::Compute => false,
-        ExampleKind::Sees => rule.kind == RuleKind::Condition,
-        ExampleKind::Accept | ExampleKind::Reject | ExampleKind::Call => {
-            matches!(rule.kind, RuleKind::Constraint { .. } | RuleKind::Change)
-        }
-    });
+    let gathered = |c: &Address| plans.contributions.values().flatten().any(|a| a == c);
+    let judges = |address: &Address, kind: RuleKind| match (kind, e.kind) {
+        (RuleKind::Contribution, _) => !gathered(address),
+        (RuleKind::Condition, ExampleKind::Sees) => true,
+        (
+            RuleKind::Constraint { .. } | RuleKind::Change,
+            ExampleKind::Accept | ExampleKind::Reject | ExampleKind::Call,
+        ) => true,
+        _ => false,
+    };
+    let rules = plans.rules.iter().map(|(a, r)| (a, r.kind));
+    let rules = rules.chain(plans.unbuilt.iter().map(|(a, u)| (a, u.kind)));
+    let judges = rules.filter(|(address, kind)| judges(address, *kind));
     let asked = e.questions.iter().map(|q| &q.property);
     let seen = e.sees.iter().flat_map(|s| &s.questions);
     let asked = asked.chain(seen.filter_map(|q| q.property.as_ref()));
-    let roots = asked.chain(judges.map(|(address, _)| address));
-    match plans.not_built(roots.map(String::as_str)) {
+    if let Some((rule, why)) = plans.not_built(asked.map(String::as_str)) {
+        return Err(match why {
+            NotRun::Later(what) => NotRun::Later(format!("{what}, in `{rule}`")),
+            NotRun::Lacks(what) => NotRun::Lacks(format!("{what} of `{rule}`")),
+            why => why.clone(),
+        });
+    }
+    match plans.not_built(judges.map(|(address, _)| address.as_str())) {
         None => Ok(e),
-        Some((rule, what)) => Err(NotRun::Later(format!(
-            "the operation `{what}`, in `{rule}`"
-        ))),
+        Some((rule, why)) => Err(match why {
+            NotRun::Later(what) => NotRun::Later(format!("what it may need, {what}, in `{rule}`")),
+            NotRun::Lacks(what) => NotRun::Lacks(format!("{what} of `{rule}`, which it may need")),
+            why => why.clone(),
+        }),
     }
 }
 
 /// The value of `part`, or that it is not written.
 fn need<'a, T>(part: &'a Option<T>, what: &'static str) -> Told<&'a T> {
-    part.as_ref().ok_or(NotRun::Lacks(what))
+    part.as_ref().ok_or_else(|| NotRun::Lacks(what.into()))
 }
 
 /// Whether it is written as a rule of the standard is, `CONCEPT-18`.
@@ -101,6 +117,27 @@ fn of_the_standard(rule: &str) -> bool {
     })
 }
 
+/// The checks of the write gate's own, by their codes in the one catalogue
+/// (§4 of the specification), which an example may name as what rejects it.
+/// The module lifecycle, which knows both, tests that they are the gate's.
+const CODES: [&str; 15] = [
+    "action_not_fitting_kind",
+    "approval_missing",
+    "approval_through_agent_door",
+    "before_its_concept",
+    "file_not_uploaded",
+    "no_right_add_facts",
+    "no_right_repair",
+    "not_confirmed",
+    "not_there",
+    "proposal_only",
+    "redaction_not_present",
+    "reference_broken",
+    "task_life",
+    "type_still_used",
+    "unknown_action_kind",
+];
+
 impl Emitter<'_> {
     fn found(&self, name: &str, want: Kind) -> Told<Address> {
         match self.l.lookup(self.m, name, want) {
@@ -109,9 +146,10 @@ impl Emitter<'_> {
         }
     }
 
-    /// What an example says rejects it: a rule of the standard, or a constraint
+    /// What an example says rejects it: a rule of the standard; a constraint
     /// or a change rule, by its address, so that one of the same name in
-    /// another module is never taken for it.
+    /// another module is never taken for it; or a check of the write gate's
+    /// own, by its code.
     fn rejected_by(
         &self,
         by: &str,
@@ -120,7 +158,10 @@ impl Emitter<'_> {
     ) -> Told<RejectedBy> {
         let by = match of_the_standard(by) {
             true => by.to_owned(),
-            false => self.found(by, Kind::Other)?,
+            false => match self.found(by, Kind::Other) {
+                Err(_) if CODES.contains(&by) => by.to_owned(),
+                found => found?,
+            },
         };
         Ok((by, entity.clone(), at.clone()))
     }
@@ -175,9 +216,15 @@ impl Emitter<'_> {
             _ => None,
         };
         self.know(&facts, action.as_ref(), call.as_ref());
+        let who = who(e, action.as_ref(), call.as_ref());
         let asked = e.questions.as_deref().unwrap_or_default();
         if asked.is_empty() && matches!(kind, ExampleKind::Compute | ExampleKind::Sees) {
-            return Err(NotRun::Lacks("a question"));
+            return Err(NotRun::Lacks("a question".into()));
+        }
+        for entity in asked.iter().filter_map(|q| q.entity.as_ref()) {
+            if !self.entities.borrow().contains(entity) && !who.contains(&entity.as_str()) {
+                return Err(NotRun::NotFound(entity.clone()));
+            }
         }
         let (questions, sees) = match kind {
             ExampleKind::Sees => (Vec::new(), Some(self.sees(e, asked)?)),
@@ -235,10 +282,7 @@ impl Emitter<'_> {
         let node = |n| {
             self.unbuilt.take();
             let node = self.node(&mut Vec::new(), n);
-            match self.unbuilt.take() {
-                None => Ok(node),
-                Some(what) => Err(NotRun::NotFound(what)),
-            }
+            self.unbuilt.take().map_or(Ok(node), Err)
         };
         let args = q.args.iter().flatten();
         Ok(Question {
@@ -251,7 +295,7 @@ impl Emitter<'_> {
                 Written::Value(n) => Expected::Value(node(n)?),
                 Written::Empty => Expected::Empty,
                 Written::NotComputable(why) => Expected::NotComputable(why.clone()),
-                _ => return Err(NotRun::Lacks(WHOLE)),
+                _ => return Err(NotRun::Lacks(WHOLE.into())),
             },
         })
     }
@@ -289,7 +333,7 @@ impl Emitter<'_> {
                     at,
                 }),
             ) => Some(self.rejected_by(constraint, entity, at)?),
-            _ => return Err(NotRun::Lacks("the result of the action")),
+            _ => return Err(NotRun::Lacks("the result of the action".into())),
         };
         Ok(ExampleAction {
             recorded: recorded.clone(),
@@ -328,7 +372,7 @@ impl Emitter<'_> {
                 entity,
                 at,
             }) => Outcome::RejectedBy(self.rejected_by(constraint, entity, at)?),
-            _ => return Err(NotRun::Lacks("the result of the call")),
+            _ => return Err(NotRun::Lacks("the result of the call".into())),
         };
         Ok(ExampleCall {
             kind: self.found(kind, Kind::Action)?,
@@ -383,7 +427,7 @@ impl Emitter<'_> {
                     Written::Visible => None,
                     Written::Closed(why) => Some(Closed::Why(*why)),
                     Written::ClosedBy(rule) => Some(Closed::By(self.found(rule, Kind::Other)?)),
-                    _ => return Err(NotRun::Lacks(WHOLE)),
+                    _ => return Err(NotRun::Lacks(WHOLE.into())),
                 },
             })
         });
@@ -439,12 +483,26 @@ impl Emitter<'_> {
             value: f.value.as_ref().map(value).transpose()?,
             valid: need(&f.valid, "the valid time of a fact")?.clone(),
             recorded: recorded
-                .ok_or(NotRun::Lacks("the recorded time of a fact"))?
+                .ok_or_else(|| NotRun::Lacks("the recorded time of a fact".into()))?
                 .clone(),
             kind: f.kind,
             target: f.target.clone(),
         })
     }
+}
+
+/// Who acts, approves, asks, and reads in an example, and under which task: of
+/// them it may ask too, though no fact names them.
+fn who<'a>(
+    e: &'a Example,
+    action: Option<&'a ExampleAction>,
+    call: Option<&'a ExampleCall>,
+) -> Vec<&'a str> {
+    let action = action.map(|a| [&a.actor, &a.approver, &a.task, &a.on_behalf_of]);
+    let call = call.map(|c| [&c.actor, &c.approver, &c.task, &c.on_behalf_of]);
+    let named = action.into_iter().chain(call).flatten().flatten();
+    let named = named.chain(&e.reader).chain(&e.on_behalf_of);
+    named.map(String::as_str).collect()
 }
 
 /// The labels of the facts an example starts from, by which others name them.

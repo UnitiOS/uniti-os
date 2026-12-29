@@ -19,7 +19,7 @@ fn folder(name: &str) -> PathBuf {
 
 const FORMS: &str = r#""forms":{"module":"1","concept":"1","property":"1","applies_to":"1","choice_list":"1",
     "computed":"1","constraint":"1","helper":"1","formula":"1","example":"1","action_kind":"1","read_rule":"1",
-    "text_operations":"1","reaction":"1"}"#;
+    "change_rule":"1","text_operations":"1","reaction":"1"}"#;
 
 /// Orders, with one rule of each kind; and these examples.
 fn orders(examples: &str) -> String {
@@ -125,6 +125,44 @@ fn one_that_cannot_be_run_says_why() {
             later("the operation `length`, in `u/orders/long`"),
         ),
         (
+            "an operation not built, in what it expects",
+            format!(
+                r#"{{"form":"example","kind":"compute",{START},{}}}"#,
+                approved.replace(
+                    r#"{"op":"value","value":{"yes_no":false}}"#,
+                    r#"{"op":"call","name":"length","args":[{"op":"value","value":{"text":"x"}}]}"#
+                )
+            ),
+            later("the operation `length`"),
+        ),
+        (
+            "a name that is nothing, in what it expects",
+            format!(
+                r#"{{"form":"example","kind":"compute",{START},{}}}"#,
+                approved.replace(
+                    r#"{"op":"value","value":{"yes_no":false}}"#,
+                    r#"{"op":"name","name":"aproved"}"#
+                )
+            ),
+            NotRun::NotFound("aproved".into()),
+        ),
+        (
+            "a question about an entity named nowhere",
+            format!(
+                r#"{{"form":"example","kind":"compute",{START},{}}}"#,
+                approved.replace("o1", "o2")
+            ),
+            NotRun::NotFound("o2".into()),
+        ),
+        (
+            "the same, of who sees it",
+            format!(
+                r#"{{"form":"example","kind":"sees",{START},"reader":"eva","read_at":"2026-01-02",
+                    "questions":[{{"entity":"o2","T":"2026-01-02","R":"2026-01-02","result":{{"visible":true}}}}]}}"#
+            ),
+            NotRun::NotFound("o2".into()),
+        ),
+        (
             "no property of this name",
             format!(
                 r#"{{"form":"example","kind":"compute",{START},{}}}"#,
@@ -151,12 +189,12 @@ fn one_that_cannot_be_run_says_why() {
         (
             "nothing asked: it would pass, and show nothing",
             format!(r#"{{"form":"example","kind":"compute",{START}}}"#),
-            NotRun::Lacks("a question"),
+            NotRun::Lacks("a question".into()),
         ),
         (
             "nothing tried",
             format!(r#"{{"form":"example","kind":"accept",{START}}}"#),
-            NotRun::Lacks("the action tried"),
+            NotRun::Lacks("the action tried".into()),
         ),
         (
             "tried, and not said what should come of it",
@@ -164,7 +202,7 @@ fn one_that_cannot_be_run_says_why() {
                 r#"{{"form":"example","kind":"accept",{START},{}}}"#,
                 tried("", "")
             ),
-            NotRun::Lacks("the result of the action"),
+            NotRun::Lacks("the result of the action".into()),
         ),
         (
             "a refusal expected of an example `accept`",
@@ -172,7 +210,7 @@ fn one_that_cannot_be_run_says_why() {
                 r#"{{"form":"example","kind":"accept",{START},{}}}"#,
                 tried(r#","result":{"rejected_by":"x"}"#, "")
             ),
-            NotRun::Lacks("the result of the action"),
+            NotRun::Lacks("the result of the action".into()),
         ),
         (
             "rejected by a constraint that is none",
@@ -185,13 +223,120 @@ fn one_that_cannot_be_run_says_why() {
         (
             "nothing called",
             r#"{"form":"example","kind":"call"}"#.into(),
-            NotRun::Lacks("the call"),
+            NotRun::Lacks("the call".into()),
         ),
     ];
     for (n, (what, example, why)) in cases.into_iter().enumerate() {
         let found = one(&example, &format!("not-{n}"));
         assert_eq!(found.expect_err(what), why, "{what}");
     }
+}
+
+/// A draft: a rule without its formula, or whose concept is nothing, counts
+/// for nothing, so that what may need it would pass for a wrong reason.
+#[test]
+fn a_rule_not_whole_is_told_by_every_example_that_may_need_it() {
+    let formula = r#""formula":{"op":"value","value":{"yes_no":true}}"#;
+    let condition = r#""condition":{"op":"value","value":{"yes_no":true}}"#;
+    let tried = |kind: &str, result: &str| {
+        format!(
+            r#"{{"form":"example","kind":"{kind}",{START},"action":{{"recorded":"2026-01-03","actor":"eva","facts":[],"result":{result}}}}}"#
+        )
+    };
+    let accept = tried("accept", r#"{"accepted":true}"#);
+    let reject = tried("reject", r#"{"rejected_by":"has_a_note"}"#);
+    let sees = format!(
+        r#"{{"form":"example","kind":"sees",{START},"reader":"eva","read_at":"2026-01-02",
+            "questions":[{{"entity":"o1","T":"2026-01-02","R":"2026-01-02","result":{{"visible":true}}}}]}}"#
+    );
+    let compute = |property: &str| {
+        format!(
+            r#"{{"form":"example","kind":"compute",{START},{}}}"#,
+            asked(property)
+        )
+    };
+    let lacks = |what: &str| NotRun::Lacks(what.into());
+    let applies = r#""applies_to":{"concept":"Order"}"#;
+    let changes = r#""applies_to":{"concept":"Order","properties":["note"]}"#;
+    let cases = [
+        (
+            r#"{"form":"constraint","concept":"Order"}"#.to_owned(),
+            &accept,
+            lacks("the formula of `u/orders/x`, which it may need"),
+        ),
+        (
+            r#"{"form":"constraint","concept":"Order"}"#.to_owned(),
+            &reject,
+            lacks("the formula of `u/orders/x`, which it may need"),
+        ),
+        (
+            format!(r#"{{"form":"constraint",{formula}}}"#),
+            &accept,
+            lacks("the concept of `u/orders/x`, which it may need"),
+        ),
+        (
+            format!(r#"{{"form":"change_rule",{changes}}}"#),
+            &accept,
+            lacks("the formula of `u/orders/x`, which it may need"),
+        ),
+        (
+            format!(r#"{{"form":"change_rule","applies_to":{{"concept":"Order"}},{condition}}}"#),
+            &accept,
+            lacks("the properties of `u/orders/x`, which it may need"),
+        ),
+        (
+            format!(r#"{{"form":"read_rule",{applies}}}"#),
+            &sees,
+            lacks("the formula of `u/orders/x`, which it may need"),
+        ),
+        (
+            format!(r#"{{"form":"read_rule",{condition}}}"#),
+            &sees,
+            lacks("the concept of `u/orders/x`, which it may need"),
+        ),
+        (
+            r#"{"form":"computed","concept":"Order","open":false,"result":{"type":"yes_no"}}"#
+                .to_owned(),
+            &compute("x"),
+            lacks("the formula of `u/orders/x`"),
+        ),
+        // Needed by another's formula, two rules away.
+        (
+            r#"{"form":"helper","concept":"Order","parameters":[],"result":{"type":"yes_no"}}"#
+                .to_owned(),
+            &compute("through"),
+            lacks("the formula of `u/orders/x`"),
+        ),
+    ];
+    let through = r#""through":{"form":"computed","concept":"Order","open":false,"result":{"type":"yes_no"},
+        "formula":{"op":"get","from":{"op":"this"},"name":"x"}}"#;
+    for (n, (rule, example, why)) in cases.into_iter().enumerate() {
+        let through = if example.contains("through") {
+            through
+        } else {
+            r#""Y":{"form":"concept"}"#
+        };
+        let text = orders(&format!(r#""x":{rule},{through},"e":{example}"#));
+        let found = of(&text, &format!("draft-{n}")).remove("u/orders/e");
+        let found = found.expect("told").map(|e| e.kind);
+        assert_eq!(found, Err(why), "{rule}");
+    }
+}
+
+/// What the write gate checks by itself is no name of the model.
+#[test]
+fn a_code_of_the_write_gate_is_no_name_not_found() {
+    let example = format!(
+        r#"{{"form":"example","kind":"reject",{START},"action":{{"recorded":"2026-01-03","actor":"eva","facts":[],
+            "result":{{"rejected_by":"action_not_fitting_kind"}}}}}}"#
+    );
+    let e = one(&example, "code").expect("to run");
+    let by = e
+        .action
+        .expect("an action")
+        .rejected_by
+        .expect("what rejects it");
+    assert_eq!(by.0, "action_not_fitting_kind");
 }
 
 /// The constraint by its address, a rule of the standard as it is written.
@@ -421,7 +566,7 @@ const EXPECTED: [&str; 30] = [
     "  16 system/reactions react: built in a later stage: an example of the kind `react`",
     "   5 system/read message_out: built in a later stage: an example of the kind `message_out`",
     "  28 system/read sees: to run",
-    "   1 system/rules accept: built in a later stage: the operation `length`",
+    "   1 system/rules accept: built in a later stage: what it may need, the operation `length`",
     "   2 system/rules accept: to run",
     "   1 system/rules compute: built in a later stage: the operation `atan`",
     "   1 system/rules compute: built in a later stage: the operation `contains`",
@@ -434,7 +579,7 @@ const EXPECTED: [&str; 30] = [
     "   2 system/rules compute: built in a later stage: the operation `ln`",
     "   4 system/rules compute: built in a later stage: the operation `root`",
     "   3 system/rules compute: to run",
-    "   1 system/rules reject: built in a later stage: the operation `length`",
+    "   1 system/rules reject: built in a later stage: what it may need, the operation `length`",
     "   2 system/rules reject: to run",
     "   1 system/system accept: built in a later stage: a kind of action whose facts are given as written, `demo/registry/merge_entities`",
     "  35 system/system call: to run",
