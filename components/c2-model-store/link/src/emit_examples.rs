@@ -284,6 +284,9 @@ impl Emitter<'_> {
             let node = self.node(&mut Vec::new(), n);
             self.unbuilt.take().map_or(Ok(node), Err)
         };
+        if q.cites.is_some() {
+            return Err(NotRun::Later("`cites` of a question".into()));
+        }
         let args = q.args.iter().flatten();
         Ok(Question {
             entity: need(&q.entity, WHOLE)?.clone(),
