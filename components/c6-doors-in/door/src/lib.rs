@@ -29,6 +29,21 @@ pub mod start {
         again: &dyn Again,
         shell: &Shell,
     ) -> Result<(), Error> {
+        let shell = (shell, doors_in_http::Agents::NoDoor);
+        doors_in_http::trial(listener, build, opened, again, shell)
+    }
+
+    /// The same, and agents are let in at `/mcp`. **For the tests alone**:
+    /// the program opens it to nobody, until what an agent may ask there is
+    /// built and judged.
+    pub fn trial_with_agents(
+        listener: TcpListener,
+        build: &'static str,
+        opened: Opened<'_>,
+        again: &dyn Again,
+        shell: &Shell,
+    ) -> Result<(), Error> {
+        let shell = (shell, doors_in_http::Agents::AtMcp);
         doors_in_http::trial(listener, build, opened, again, shell)
     }
 }

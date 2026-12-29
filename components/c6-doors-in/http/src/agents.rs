@@ -1,9 +1,12 @@
 //! **How an agent's client comes in** (F-73, F-74): it sends a person to the
 //! page "allow this client", of identity (C7, door 9), and exchanges the code
-//! it is given for a token (door 7).
+//! it is given for a token (door 7). **Its agent then comes with that token,
+//! at `/mcp`** (door 1): who it is, for whom, and under which task are the
+//! token's alone, and nothing the agent sends says so (F-72).
 
 use doors_in_shape::{Refusal, agents as shape};
 use identity::Refused;
+use identity::door_1::{self, Address, Agent};
 use identity::door_7::{self, NotGiven, OAuthError};
 use identity::door_9::{self, Allowed};
 use kernel::Id;
@@ -24,7 +27,28 @@ pub(crate) fn no_token(why: OAuthError) -> Answered {
     (shape::no_token(why), None)
 }
 
+/// *Until MCP is spoken here*, all that is told: whom the token is of.
+pub(crate) fn who(of: &Agent) -> Answered {
+    (shape::who(of), None)
+}
+
 impl Behind<'_> {
+    /// One door for an agent: whose its token is, then what it asks. Why one
+    /// is refused is never told: unknown, ended, revoked, and one for
+    /// another address are the same.
+    pub fn agent<R: Into<Reply>>(
+        &mut self,
+        token: &str,
+        request: u64,
+        ask: impl FnOnce(&mut Behind<'_>, &Agent) -> R,
+    ) -> Reply {
+        let now = self.now();
+        match door_1::agent(&self.opened.people, token, Address::Mcp, now) {
+            Ok(agent) => ask(self, &agent).into(),
+            Err(why) => stranger(why, request).into(),
+        }
+    }
+
     /// The page "allow this client", for the person logged in.
     pub fn allow(&mut self, who: &Id, door: Allow, body: &[u8], request: u64) -> Answered {
         let now = self.now();

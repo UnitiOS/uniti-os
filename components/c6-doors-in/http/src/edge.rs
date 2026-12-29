@@ -18,7 +18,7 @@ use axum::response::Response;
 use axum::routing::{MethodRouter, get, post};
 use doors_in_shape::{Code, Refusal, refused};
 use identity::Pages;
-use identity::door_7::{OAuthError, Published};
+use identity::door_7::{OAuthError, Published, SCOPE};
 use shared::canonical::canonical;
 use shared::json::Json;
 use tokio::sync::oneshot;
@@ -29,7 +29,7 @@ use crate::connection::{self, Origin};
 use crate::limits::{Asks, Caller, Limits};
 use crate::line::Job;
 use crate::session::{self, Reply, Session, Shown, Who};
-use crate::{Answered, Behind, Confirm, Login, Own, Shell};
+use crate::{Agents, Answered, Behind, Confirm, Login, Own, Shell};
 
 /// The body of a request (D-199).
 const MOST: usize = 10 * 1024 * 1024;
@@ -48,6 +48,8 @@ pub struct Edge {
     limits: Mutex<Limits>,
     /// What the limits count their time from: no clock set back moves it.
     began: Instant,
+    /// Where an agent is given its token, as one that has none is told.
+    challenge: String,
 }
 
 impl Edge {
@@ -113,6 +115,7 @@ pub fn serve(
     build: &'static str,
     line: mpsc::Sender<Job>,
     (shell, login, published): (&Shell, &Pages, &Published),
+    agents: Agents,
 ) -> std::io::Result<()> {
     let port = listener.local_addr()?.port();
     let ask = |door| post(move |s, r| login_door(s, door, r));
@@ -127,8 +130,13 @@ pub fn serve(
         requests: AtomicU64::new(0),
         limits: Mutex::new(Limits::default()),
         began: Instant::now(),
+        challenge: challenge(&published.mcp),
     });
-    let doors = Router::new()
+    let doors = match agents {
+        Agents::NoDoor => Router::new(),
+        Agents::AtMcp => Router::new().route(MCP, post(mcp)),
+    };
+    let doors = doors
         .route("/health", get(health))
         .route("/", file("text/html; charset=utf-8", &shell.page))
         .route("/shell/main.js", file("text/javascript", &shell.script))
@@ -218,6 +226,20 @@ pub fn serve(
 /// The one door that is asked by a form, and answers in OAuth's words.
 const TOKEN: &str = "/token";
 
+/// Where agents come (F-73, point 4).
+const MCP: &str = "/mcp";
+
+/// What a 401 at [`MCP`] says of where to log in (RFC 9728, 5.1), from the
+/// metadata of that address: beside it, at the same host.
+fn challenge(of: &Json) -> String {
+    let resource = of.get("resource").and_then(Json::as_text);
+    let here = resource.and_then(|r| r.strip_suffix(MCP));
+    let here = here.unwrap_or_default();
+    format!(
+        r#"Bearer resource_metadata="{here}/.well-known/oauth-protected-resource{MCP}", scope="{SCOPE}""#
+    )
+}
+
 /// A passkey is bound to a name, and `127.0.0.1` is none: a page asked for
 /// by the machine's number is given by its name, with what a client asks.
 async fn one_name(port: u16, request: Request, next: Next) -> Response {
@@ -274,6 +296,11 @@ async fn dressed(request: Request, next: Next) -> Response {
 async fn counted(State(edge): Asked, mut request: Request, next: Next) -> Response {
     let nowhere = Origin(std::net::Ipv4Addr::UNSPECIFIED.into());
     let Origin(from) = *request.extensions().get().unwrap_or(&nowhere);
+    // An agent shows a token and nothing else: a person's session opens
+    // nothing there, nor is anything counted as theirs.
+    if request.uri().path() == MCP {
+        request.headers_mut().remove(header::COOKIE);
+    }
     let shown = session::shown(&edge.cookie, request.headers());
     let now = edge.now();
     let (caller, asked) = {
@@ -526,6 +553,58 @@ async fn token(State(edge): Asked, request: Request) -> Response {
     let broken = |n| crate::fault("a token: broken off, or not open, behind the doors", n);
     let ask = |b: &mut Behind<'_>, _: &Shown, body: &[u8], n| b.token(body, n);
     behind(edge, Asks::default(), request, ask, broken).await
+}
+
+/// The token of a request's `Authorization` (RFC 6750, 2.1), the one place
+/// it is read from: never the address asked, which others keep. `None`: there
+/// is none, or it is shown in another way.
+fn bearer(headers: &HeaderMap) -> Result<Option<String>, Refusal> {
+    let mut all = headers.get_all(header::AUTHORIZATION).iter();
+    let shown = all.next();
+    if all.next().is_some() {
+        return Err(Refusal {
+            code: Code::NotReadable,
+            why: "`authorization` is said once".into(),
+        });
+    }
+    let shown = shown.and_then(|v| v.to_str().ok()?.split_once(' '));
+    let shown = shown.filter(|(way, _)| way.eq_ignore_ascii_case("bearer"));
+    let token = shown.map(|(_, token)| token.trim().to_owned());
+    Ok(token.filter(|t| !t.is_empty()))
+}
+
+/// An agent, with its token.
+async fn mcp(State(edge): Asked, request: Request) -> Response {
+    let token = match bearer(request.headers()) {
+        Ok(token) => token,
+        Err(r) => return respond(refused(&r, 0)),
+    };
+    let mut challenge = edge.challenge.clone();
+    let mut response = match token {
+        None => {
+            let r = Refusal {
+                code: Code::NotRecognised,
+                why: "an agent shows its token here".into(),
+            };
+            respond(refused(&r, 0))
+        }
+        Some(token) => {
+            // One that shows none is told of no error (RFC 6750, 3.1).
+            challenge.push_str(r#", error="invalid_token""#);
+            let broken = |n| crate::fault("an agent: broken off, or not open, behind the doors", n);
+            let ask = move |b: &mut Behind<'_>, _: &Shown, _: &[u8], n| {
+                b.agent(&token, n, |_, agent| crate::agents::who(agent))
+            };
+            behind(edge, Asks::default(), request, ask, broken).await
+        }
+    };
+    if response.status() == StatusCode::UNAUTHORIZED
+        && let Ok(challenge) = HeaderValue::from_str(&challenge)
+    {
+        let headers = response.headers_mut();
+        headers.insert(header::WWW_AUTHENTICATE, challenge);
+    }
+    response
 }
 
 async fn login_door(State(edge): Asked, door: Login, request: Request) -> Response {
