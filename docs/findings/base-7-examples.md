@@ -281,8 +281,8 @@ The refusal is right in each; only the words differ. **The shell and the confirm
 
 | What a person does | Approved | What they read on the page |
 |---|---|---|
-| Sari makes Rina a member, or appoints her, and she is so already | "This person already has this role, or it is planned for them." | "Nothing was recorded", then **"this value is in force already"**. No word of whom, or of which role. The write gate refuses before the rule is asked. The approved words are told only of a role still planned (2.5) |
-| Rina corrects a value with "correct a value" | "Only an administrator may repair this value." (part 5) | "Nothing was recorded", then **"a value is repaired by an administrator"**, the write gate's own words |
+| Sari makes Rina a member, or appoints her, and she is so already | "This person already has this role, or it is planned for them." | "Nothing was recorded", then "This is recorded already: Members. Nothing was changed." *([F-89](../findings.md); before it: "this value is in force already".)* The write gate refuses before the rule is asked. The approved words are told only of a role still planned (2.5) |
+| Rina corrects a value with "correct a value" | "Only an administrator may repair this value." (part 5) | The approved words, since [F-89](../findings.md) |
 | Sari invites Pak Joko (1.8) | "Only a member can be invited." (part 3) | The page first shows the act as if it could be done; after her passkey: "Not done: Invite a person", then "Only a member can be invited, by one who may invite.", then "Nothing was changed." |
 | Sari opens the link of a proposal she has approved (5.6) | "This proposal was approved already." (part 4) | "Nothing to confirm", then one sentence for every case: "There is nothing to confirm here: it was confirmed already, is too old, was asked for by someone else, waits for someone else to approve, or is about a passkey that is revoked. …" (F-65, 3) |
 
