@@ -354,7 +354,7 @@ fn closed(kernel: &Kernel) -> Option<Fault> {
     closed.as_ref().map(why_closed)
 }
 
-fn not_added(e: door_1::AddError) -> Fault {
+pub(crate) fn not_added(e: door_1::AddError) -> Fault {
     use door_1::AddError;
     match e {
         AddError::Unknown(_) => Fault::RecordingUnknown,

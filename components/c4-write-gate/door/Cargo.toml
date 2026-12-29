@@ -17,4 +17,5 @@ write-gate-check = { path = "../check" }
 
 [dev-dependencies]
 evaluator = { path = "../../c3-evaluator/door" }
+module-lifecycle = { path = "../../c10-module-lifecycle/door" }
 shared = { path = "../../../shared" }
