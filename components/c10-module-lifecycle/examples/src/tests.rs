@@ -8,6 +8,7 @@ use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::door_42::{Example, Value, examples};
 use model_store::{ModelStore, door_44, start};
 use reactions_and_clock::door_1::instant;
+use write_gate::Code;
 
 use crate::{Error, Made, Names};
 
@@ -127,5 +128,45 @@ fn identifiers_are_in_the_order_of_the_names() {
         unit: None,
     };
     assert_eq!(held(Value::Percent("12.5".into())), Some(percent));
+    let _ = std::fs::remove_dir_all(&at);
+}
+
+/// Every check of the write gate's own; one added there fails to compile here.
+fn next(code: Code) -> Option<Code> {
+    Some(match code {
+        Code::UnknownActionKind => Code::ActionNotFittingKind,
+        Code::ActionNotFittingKind => Code::FileNotUploaded,
+        Code::FileNotUploaded => Code::NoRightAddFacts,
+        Code::NoRightAddFacts => Code::NoRightRepair,
+        Code::NoRightRepair => Code::NotConfirmed,
+        Code::NotConfirmed => Code::BeforeItsConcept,
+        Code::BeforeItsConcept => Code::ProposalOnly,
+        Code::ProposalOnly => Code::ApprovalThroughAgentDoor,
+        Code::ApprovalThroughAgentDoor => Code::TaskLife,
+        Code::TaskLife => Code::NotThere,
+        Code::NotThere => Code::ReferenceBroken,
+        Code::ReferenceBroken => Code::TypeStillUsed,
+        Code::TypeStillUsed => Code::ApprovalMissing,
+        Code::ApprovalMissing => Code::RedactionNotPresent,
+        Code::RedactionNotPresent => return None,
+    })
+}
+
+#[test]
+fn an_example_may_name_every_check_of_the_write_gate() {
+    let at = folder("codes");
+    let graph = start::open(&at.join("models")).expect("a store");
+    let mut code = Some(Code::UnknownActionKind);
+    while let Some(one) = code {
+        let result = format!(r#""result":{{"rejected_by":"{}"}}}}}}"#, one.word());
+        let from = TEAM.find(r#""result":"#).expect("the result");
+        let to = TEAM.find(r#""applies_to":{"Team"#).expect("the rest");
+        let text = format!("{}{result}}},\n    {}", &TEAM[..from], &TEAM[to..]);
+        let compiled = door_44::compile(&graph, &[("u/team", "v1")], &[&text]).expect("compiled");
+        assert!(compiled.findings.is_empty(), "{:?}", compiled.findings);
+        let found = examples(&graph, &compiled.set, "u/team").expect("the examples");
+        assert!(found["u/team/e"].is_ok(), "{}: {found:?}", one.word());
+        code = next(one);
+    }
     let _ = std::fs::remove_dir_all(&at);
 }

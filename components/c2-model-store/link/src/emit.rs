@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use model_store_ir::{Argument, Body, Module, Node as Written, Value};
 
-use crate::plan::{Combine, Node, Operation, Plans, Read, Rule, RuleKind, Type};
+use crate::plan::{Combine, Node, NotRun, Operation, Plans, Read, Rule, RuleKind, Type, Unbuilt};
 use crate::rules::UNITS;
 use crate::set::{Address, Found, Kind, LinkedType, Linker, Set};
 
@@ -40,10 +40,13 @@ pub fn plans(set: &Set, store: &[&Module]) -> Plans {
         let e = Emitter::of(&l, m);
         for (name, card) in m.cards.iter().flatten() {
             let address = format!("{}/{name}", m.address.as_deref().unwrap_or_default());
-            if let Some(rule) = e.rule(set, &address, &card.body) {
-                if let Some(what) = e.unbuilt.take() {
-                    out.unbuilt.insert(address.clone(), what);
-                }
+            let Some((kind, rule)) = e.rule(set, &address, &card.body) else {
+                continue;
+            };
+            if let Some(why) = e.unbuilt.take() {
+                out.unbuilt.insert(address.clone(), Unbuilt { kind, why });
+            }
+            if let Some(rule) = rule {
                 out.rules.insert(address, rule);
             }
         }
@@ -100,8 +103,9 @@ pub(crate) struct Emitter<'a> {
     reads: RefCell<BTreeSet<Address>>,
     /// The entities of the example being emitted, by their local names.
     pub(crate) entities: RefCell<BTreeSet<String>>,
-    /// The first thing of the formula being emitted that computes nothing.
-    pub(crate) unbuilt: RefCell<Option<String>>,
+    /// The first thing for which the rule or formula being emitted computes
+    /// nothing.
+    pub(crate) unbuilt: RefCell<Option<NotRun>>,
 }
 
 impl<'a> Emitter<'a> {
@@ -118,6 +122,12 @@ impl<'a> Emitter<'a> {
 
 type Names = Vec<String>;
 
+/// The operations of the form whose computing is built in a later stage.
+const LATER: [&str; 14] = [
+    "atan", "contains", "cos", "cut", "exp", "filter", "iterate", "join", "length", "ln", "pi",
+    "root", "sin", "text",
+];
+
 impl Emitter<'_> {
     fn concept(&self, name: &str) -> Option<Address> {
         match self.l.lookup(self.m, name, Kind::Concept) {
@@ -126,7 +136,12 @@ impl Emitter<'_> {
         }
     }
 
-    fn rule(&self, set: &Set, address: &str, body: &Body) -> Option<Rule> {
+    /// The rule of a card, if it is one, and its kind. Of a draft, what the
+    /// rule lacks is kept in `unbuilt`: without its formula there is no rule,
+    /// and one that applies to nothing would be asked of nothing.
+    fn rule(&self, set: &Set, address: &str, body: &Body) -> Option<(RuleKind, Option<Rule>)> {
+        self.reads.take();
+        self.unbuilt.take();
         let (kind, concept, parameters, result, formula, message) = match body {
             Body::Computed(c) => (
                 RuleKind::Computed {
@@ -174,6 +189,9 @@ impl Emitter<'_> {
             }
             Body::Contribution(c) => {
                 let to = c.to.as_ref();
+                if to.is_none() {
+                    self.why(NotRun::Lacks("what it adds to".into()));
+                }
                 let adds_to =
                     to.and_then(|(_, p)| match self.l.lookup(self.m, p, Kind::AnyProperty) {
                         Found::One(a, _) => set.properties.get(&a),
@@ -196,24 +214,42 @@ impl Emitter<'_> {
                 r.condition.as_ref(),
                 None,
             ),
-            Body::ChangeRule(r) => (
-                RuleKind::Change,
-                r.concept.as_ref(),
-                None,
-                None,
-                r.condition.as_ref(),
-                r.message.clone(),
-            ),
+            Body::ChangeRule(r) => {
+                if r.properties.is_none() && r.which_property.is_none() {
+                    self.why(NotRun::Lacks("the properties".into()));
+                }
+                (
+                    RuleKind::Change,
+                    r.concept.as_ref(),
+                    None,
+                    None,
+                    r.condition.as_ref(),
+                    r.message.clone(),
+                )
+            }
             _ => return None,
         };
-        let concept = match concept {
-            Some(c) => Some(self.concept(c)?),
-            None => None,
+        let concept = match (concept, kind) {
+            (Some(c), _) => match self.concept(c) {
+                Some(address) => Some(address),
+                None => {
+                    self.why(NotRun::NotFound(c.clone()));
+                    return Some((kind, None));
+                }
+            },
+            // A helper needs none; what a contribution lacks is told above.
+            (None, RuleKind::Helper | RuleKind::Contribution) => None,
+            (None, _) => {
+                self.why(NotRun::Lacks("the concept".into()));
+                None
+            }
+        };
+        let Some(formula) = formula else {
+            self.why(NotRun::Lacks("the formula".into()));
+            return Some((kind, None));
         };
         let mut names: Names = parameters.into_iter().flatten().cloned().collect();
-        self.reads.take();
-        self.unbuilt.take();
-        Some(Rule {
+        let rule = Rule {
             kind,
             module: format!(
                 "{}@{}",
@@ -223,10 +259,11 @@ impl Emitter<'_> {
             concept,
             parameters: names.len(),
             result: result.map(of_type),
-            formula: self.node(&mut names, formula?),
+            formula: self.node(&mut names, formula),
             reads: self.reads.take(),
             message: message.unwrap_or_default(),
-        })
+        };
+        Some((kind, Some(rule)))
     }
 
     fn boxed(&self, names: &mut Names, n: &Written) -> Box<Node> {
@@ -237,10 +274,28 @@ impl Emitter<'_> {
         of.iter().map(|n| self.node(names, n)).collect()
     }
 
-    fn not_built(&self, what: &str) -> Node {
-        let mut first = self.unbuilt.borrow_mut();
-        first.get_or_insert_with(|| what.to_owned());
+    /// Why nothing is computed; the first reason stands.
+    fn why(&self, why: NotRun) {
+        self.unbuilt.borrow_mut().get_or_insert(why);
+    }
+
+    fn not_built(&self, what: &str, why: NotRun) -> Node {
+        self.why(why);
         Node::NotBuilt(what.to_owned())
+    }
+
+    fn not_found(&self, name: &str) -> Node {
+        self.not_built(name, NotRun::NotFound(name.to_owned()))
+    }
+
+    /// An operation that gives no plan: known, and built in a later stage; or
+    /// written as no checked formula is.
+    fn no_operation(&self, name: &str) -> Node {
+        let why = match LATER.contains(&name) {
+            true => NotRun::Later(format!("the operation `{name}`")),
+            false => NotRun::Lacks(format!("a part of the operation `{name}`")),
+        };
+        self.not_built(name, why)
     }
 
     pub(crate) fn node(&self, names: &mut Names, n: &Written) -> Node {
@@ -253,8 +308,13 @@ impl Emitter<'_> {
             Written::Contributions => Node::Contributions,
             Written::Reader => Node::Reader,
             Written::QuestionTime => Node::QuestionTime,
-            Written::Subject | Written::SubjectKey => self.not_built("subject"),
-            Written::Hole => self.not_built("a hole"),
+            Written::Subject | Written::SubjectKey => {
+                self.not_built("subject", NotRun::Later("the value `subject`".into()))
+            }
+            Written::Hole => {
+                let lacks = NotRun::Lacks("a part of a formula".into());
+                self.not_built("a hole", lacks)
+            }
             Written::Get { from, name, args } => Node::Get {
                 from: self.boxed(names, from),
                 name: name.clone(),
@@ -267,7 +327,7 @@ impl Emitter<'_> {
                 named: by_name,
             } => self
                 .call(names, name, args, by_name.as_ref())
-                .unwrap_or_else(|| self.not_built(name)),
+                .unwrap_or_else(|| self.no_operation(name)),
             Written::Helper { name, args } => match self.l.lookup(self.m, name, Kind::Helper) {
                 Found::One(rule, _) => {
                     self.reads.borrow_mut().insert(rule.clone());
@@ -276,7 +336,7 @@ impl Emitter<'_> {
                         args: self.several(names, args),
                     }
                 }
-                _ => self.not_built(name),
+                _ => self.not_found(name),
             },
             Written::Negate(x) => Node::Negate(self.boxed(names, x)),
             Written::Not(x) => Node::Not(self.boxed(names, x)),
@@ -342,7 +402,7 @@ impl Emitter<'_> {
         match self.l.lookup(self.m, name, Kind::Choice) {
             Found::One(a, _) => Node::Choice(a),
             Found::Other(a, Kind::Action) => Node::Kind(a),
-            _ => unit_choice(name).map_or_else(|| self.not_built(name), Node::Choice),
+            _ => unit_choice(name).map_or_else(|| self.not_found(name), Node::Choice),
         }
     }
 
@@ -408,8 +468,12 @@ impl Emitter<'_> {
                 let Some(Argument::Node(Written::Name(k))) = args.first() else {
                     return None;
                 };
+                let concept = self.concept(k);
+                if concept.is_none() {
+                    self.why(NotRun::NotFound(k.clone()));
+                }
                 Some(Node::All {
-                    concept: self.concept(k)?,
+                    concept: concept?,
                     condition: match args.get(1) {
                         Some(a) => Some(self.bound(names, Some(a))?),
                         None => None,
