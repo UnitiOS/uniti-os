@@ -268,6 +268,44 @@ impl Work {
         all.into_iter().map(|(_, a)| a).collect()
     }
 
+    /// The chain broken before its last record, and the kernel opened again:
+    /// writing closes. `lost`: the indexes too, which a broken chain never
+    /// makes again.
+    fn breaks(&mut self, lost: bool) {
+        let folder = door_13::state(&self.n.kernel).folder;
+        let away = door_9::birth(&self.n.at.join("away"), door_9::Kind::Main, "+00:00");
+        drop(std::mem::replace(
+            &mut self.n.kernel,
+            away.expect("a kernel"),
+        ));
+        let segment = folder.join("journal/000000000001.journal");
+        let whole = std::fs::read_to_string(&segment).expect("the journal");
+        let mut lines: Vec<String> = whole.split_inclusive('\n').map(str::to_owned).collect();
+        let before_last = lines.len() - 2;
+        let changed = lines[before_last].replace("\"source\":\"test\"", "\"source\":\"text\"");
+        assert_ne!(changed, lines[before_last]);
+        lines[before_last] = changed;
+        std::fs::write(&segment, lines.concat()).expect("written");
+        for file in ["index.sqlite", "index.sqlite-wal", "index.sqlite-shm"] {
+            if lost && folder.join(file).exists() {
+                std::fs::remove_file(folder.join(file)).expect("lost");
+            }
+        }
+        self.n.kernel = kernel::start::open(&folder).expect("open");
+        assert!(door_13::state(&self.n.kernel).writing_closed.is_some());
+    }
+
+    /// The indexes take no fact any more; the journal goes on.
+    fn indexes_refuse(&self) {
+        let code = "import sqlite3, sys\nc = sqlite3.connect(sys.argv[1])\n\
+            c.execute(\"CREATE TRIGGER refuses BEFORE INSERT ON indexed_fact \
+            BEGIN SELECT RAISE(ABORT, 'refused'); END\")\nc.commit()";
+        let index = door_13::state(&self.n.kernel).folder.join("index.sqlite");
+        let mut python = std::process::Command::new("python3");
+        let ran = python.args(["-I", "-c", code]).arg(index).status();
+        assert!(ran.expect("python3").success());
+    }
+
     fn end(self) {
         let _ = std::fs::remove_dir_all(&self.n.at);
     }
@@ -963,18 +1001,7 @@ fn whose_a_request_key_is_stays_known() {
         &By::Doors,
         proposes(record("Joko")),
     );
-    let folder = door_13::state(&w.n.kernel).folder;
-    let away = door_9::birth(&w.n.at.join("away"), door_9::Kind::Main, "+00:00");
-    drop(std::mem::replace(&mut w.n.kernel, away.expect("a kernel")));
-    let segment = folder.join("journal/000000000001.journal");
-    let whole = std::fs::read_to_string(&segment).expect("the journal");
-    let mut lines: Vec<String> = whole.split_inclusive('\n').map(str::to_owned).collect();
-    let before_last = lines.len() - 2;
-    let changed = lines[before_last].replace("\"source\":\"test\"", "\"source\":\"text\"");
-    assert_ne!(changed, lines[before_last]);
-    lines[before_last] = changed;
-    std::fs::write(&segment, lines.concat()).expect("written");
-    w.n.kernel = kernel::start::open(&folder).expect("open");
+    w.breaks(false);
     assert!(door_13::state(&w.n.kernel).writing_closed.is_some());
 
     let asked = |person: Option<&Id>, key: &str| results::by_key(&w.n.kernel, &claude, person, key);
@@ -990,6 +1017,72 @@ fn whose_a_request_key_is_stays_known() {
     w.n.key = Some("never".into());
     let new = w.send(&claude, Some(&for_sari), &By::Doors, budi());
     assert_eq!(new, Answer::Fault(Fault::WritingClosed));
+    w.end();
+}
+
+/// F-32; F-59, point 2: **for whom an agent works is asked before its key**,
+/// and where that cannot be read, its first may be recorded. Told as nothing
+/// recorded, it would propose twice.
+#[test]
+fn an_agents_key_the_indexes_may_lack_is_not_told_as_unrecorded() {
+    let Some(mut w) = Work::begun("behind") else {
+        return;
+    };
+    let (claude, sari, for_sari) = (w.claude.clone(), w.sari.clone(), w.for_sari.clone());
+    let budi = || proposes(record("Budi"));
+    // Rejected, under a task that is nobody's: for whom is asked of the key
+    // found.
+    w.n.key = Some("nobodys".into());
+    let refused = w.send(&claude, Some(&sari), &By::Doors, budi());
+    assert!(matches!(refused, Answer::Rejected(_)), "{refused:?}");
+
+    w.indexes_refuse();
+    w.n.key = Some("one".into());
+    let before = door_13::state(&w.n.kernel).last;
+    w.send(&claude, Some(&for_sari), &By::Doors, budi());
+    assert_eq!(door_13::state(&w.n.kernel).last, before + 1, "recorded");
+
+    let unknown = || Answer::Fault(Fault::RecordingUnknown);
+    for key in ["one", "never", "nobodys"] {
+        w.n.key = Some(key.into());
+        let again = w.send(&claude, Some(&for_sari), &By::Doors, budi());
+        assert_eq!(again, unknown(), "{key}");
+        let asked = results::by_key(&w.n.kernel, &claude, Some(&sari), key);
+        assert_eq!(asked, Err(Fault::RecordingUnknown), "{key}");
+    }
+    // As it was told to a person before.
+    let person = w.send(&sari, None, &By::Doors, Content::Call(record("Eko")));
+    assert_eq!(person, unknown());
+    w.end();
+}
+
+/// The same, where the chain is broken: writing is closed, and that is told.
+#[test]
+fn an_agents_key_is_told_that_writing_is_closed() {
+    let Some(mut w) = Work::begun("lost") else {
+        return;
+    };
+    let (claude, sari, for_sari) = (w.claude.clone(), w.sari.clone(), w.for_sari.clone());
+    for (key, who) in [(Some("one"), "Budi"), (None, "Eko"), (None, "Joko")] {
+        w.n.key = key.map(str::to_owned);
+        w.recorded(&claude, Some(&for_sari), &By::Doors, proposes(record(who)));
+    }
+    w.breaks(true);
+    for key in ["one", "never"] {
+        w.n.key = Some(key.into());
+        let told = w.send(
+            &claude,
+            Some(&for_sari),
+            &By::Doors,
+            proposes(record("Budi")),
+        );
+        assert_eq!(told, Answer::Fault(Fault::WritingClosed), "{key}");
+    }
+    // Door 2 is told for whom: what is known of the first is still given.
+    let asked = |key: &str| results::by_key(&w.n.kernel, &claude, Some(&sari), key);
+    let first = asked("one");
+    assert!(matches!(first, Ok(Some(Answer::First { .. }))), "{first:?}");
+    assert_eq!(asked("never"), Err(Fault::WritingClosed));
     w.end();
 }
 

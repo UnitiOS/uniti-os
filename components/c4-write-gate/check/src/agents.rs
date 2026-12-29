@@ -38,15 +38,21 @@ fn refuse(code: Code, why: &str) -> Stop {
 }
 
 /// For whom an actor works, by the task named with it, ended or not; `None`
-/// where that is not its own.
-pub fn works_for(kernel: &Kernel, actor: &Id, task: Option<&Id>) -> Checked<Option<Id>> {
+/// where that is not its own. **An error is the kernel's as it is**, for
+/// whoever asks to tell what is known of a request key by then.
+pub fn works_for(
+    kernel: &Kernel,
+    actor: &Id,
+    task: Option<&Id>,
+) -> Result<Option<Id>, kernel::Error> {
     let Some(task) = task else {
         return Ok(None);
     };
     // As of the last action: a task named was made by then.
     let last = kernel::door_13::last_recorded(kernel)?.unwrap_or_default();
     let at = shared::written::write_instant(last, 0).and_then(|w| Time::parse(&w));
-    let at = at.ok_or_else(|| fault(format!("no instant {last}")))?;
+    let no_instant = || std::io::Error::other(format!("no instant {last}"));
+    let at = at.ok_or_else(|| kernel::Error::Io(no_instant()))?;
     let ask = |property: &str| door_2::Ask {
         entity: task.clone(),
         property: property.to_owned(),

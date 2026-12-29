@@ -85,10 +85,7 @@ pub fn by_key(
 }
 
 fn for_whom(kernel: &Kernel, actor: &Id, task: Option<&Id>) -> Result<Option<Id>, Fault> {
-    agents::works_for(kernel, actor, task).map_err(|e| match e {
-        Stop::Fault(f) => f,
-        _ => Fault::System("for whom an agent works cannot be read".into()),
-    })
+    agents::works_for(kernel, actor, task).map_err(|e| not_told(kernel, &e))
 }
 
 /// Whether what an actor did was for this person (F-72): the one it names,
@@ -120,7 +117,7 @@ fn first(
     person: Option<&Id>,
     key: &str,
 ) -> Result<Option<(Answer, Option<String>)>, Fault> {
-    let failed = |e: kernel::Error| closed(kernel).unwrap_or_else(|| not_found(&e));
+    let failed = |e: kernel::Error| not_told(kernel, &e);
     // One found here is the first result, whatever closes writing; that a key
     // was never used, door 1 says only where that is known.
     let rejected = rejections::by_request_key(kernel, actor, key).map_err(failed)?;
@@ -402,6 +399,12 @@ fn told(
         }
         Err(stop) => Err(stop),
     }
+}
+
+/// What is told where a request key, or whose it is, cannot be read: that
+/// writing is closed, if it is, before anything else.
+fn not_told(kernel: &Kernel, e: &kernel::Error) -> Fault {
+    closed(kernel).unwrap_or_else(|| not_found(e))
 }
 
 /// A request key could not be looked for. Where the indexes lack what was
