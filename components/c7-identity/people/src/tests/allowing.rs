@@ -4,7 +4,9 @@ use identity_logins::{Allowing, Allows};
 
 use super::agents::{CHALLENGE, CLIENT, VERIFIER};
 use super::*;
-use crate::allowing::{Allowed, Comes, Until, Wants};
+use crate::allowing::{Allowed, Comes, Until, Wants, sent};
+
+mod faulty;
 
 const HOUR: i64 = 60 * 60;
 const BACK: &str = "https://agent.example/back";
