@@ -98,6 +98,7 @@ On purpose, each closed until it is built: refused, or answered as a fault, neve
 | **If the store of logins is lost**, everybody is invited again, and a client already recorded cannot be allowed again: catching up from the acts of identity (the evaluator's door 14) is not built | Before an organisation with real data |
 | The examples of the version before, run against the new one ([F-70](docs/findings.md)) | Stage 5, with freezing |
 | A number too large, met while a constraint of an example is computed, stops the run of that module, the example named | With the freezing, stage 5 |
+| An example of the kind `sees` whose read rule breaks down passes where it expects the closing: the read gate closes, rightly, and tells why only to the log | Before the freezing of the birth package |
 | A test kernel is discarded by nobody yet ([F-77](docs/findings.md)) | Stage 5 |
 | Approval by another than the agent's person, later, or in advance; a person who proposes; workflows | Stage 3 |
 | Outside systems, at the write gate. *An outside system that reads is judged by the read rules, as anyone* | Stages 3 and 4 |
