@@ -424,6 +424,25 @@ where
         }
     }
 
+    /// One place of a page that shows a property of an entity. **The name an
+    /// agent, or a client, gave itself never stands alone** (F-74): where it
+    /// comes from stands first, and the claim last, so that nothing in it can
+    /// speak for the page.
+    pub(crate) fn of(&mut self, e: &release::Entity, property: &str) -> Result<page::Cell, Error> {
+        let cell = self.cell(e.properties.get(property))?;
+        let claims = e.claims.as_ref().filter(|c| c.name == property);
+        Ok(match (claims, cell) {
+            (Some(claims), page::Cell::Values(page::Value::Text(name), more)) => {
+                let text = match &claims.from {
+                    Some(from) => format!("{from}, which calls itself {name}"),
+                    None => format!("Calls itself {name}"),
+                };
+                page::Cell::Values(page::Value::Text(text), more)
+            }
+            (_, cell) => cell,
+        })
+    }
+
     /// One place of a page, from what the read gate released: never empty
     /// in silence (D-25, D-102).
     pub(crate) fn cell(&mut self, released: Option<&release::Cell>) -> Result<page::Cell, Error> {
@@ -548,8 +567,10 @@ where
                                 id,
                                 Some(&[p.as_str()]),
                             )?;
-                            let read = read.of.and_then(|e| e.properties.get(&p).cloned());
-                            self.title(read.as_ref())?
+                            match read.of {
+                                Some(e) => title_of(self.of(&e, &p)?),
+                                None => title_of(self.cell(None)?),
+                            }
                         }
                     };
                     (concept, label, title)
@@ -599,16 +620,6 @@ where
         self.base.concepts.get(concept)?.title.clone()
     }
 
-    /// A title as it is shown: of any type a title may be (`title.1`); one
-    /// with no value is none, one not told says why.
-    pub(crate) fn title(&mut self, released: Option<&release::Cell>) -> Result<page::Title, Error> {
-        Ok(match self.cell(released)? {
-            page::Cell::Values(first, _) => page::Title::Text(plain(&first)),
-            page::Cell::Empty => page::Title::None,
-            page::Cell::Signal(signal) => page::Title::Signal(signal),
-        })
-    }
-
     /// Whether `a` is the concept `b`, or one below it.
     pub(crate) fn is_a(&self, a: &str, b: &str) -> bool {
         let mut at = Some(a.to_owned());
@@ -620,6 +631,16 @@ where
             }
         }
         false
+    }
+}
+
+/// A title as it is shown: of any type a title may be (`title.1`); one
+/// with no value is none, one not told says why.
+pub(crate) fn title_of(cell: page::Cell) -> page::Title {
+    match cell {
+        page::Cell::Values(first, _) => page::Title::Text(plain(&first)),
+        page::Cell::Empty => page::Title::None,
+        page::Cell::Signal(signal) => page::Title::Signal(signal),
     }
 }
 

@@ -3,7 +3,14 @@
 
 export type Words = { text: string; language?: string };
 
-export type Named = { concept: Words; name?: string; id: string };
+export type Named = {
+  concept: Words;
+  name?: string;
+  id: string;
+  /** The name is only what it calls itself; and where it comes from, where
+   *  that is open to the reader. */
+  claims?: { from?: string };
+};
 
 /** An object of one kind. */
 export type Value = {
@@ -71,12 +78,20 @@ export function number(text: string): string {
   return new Intl.NumberFormat("en-GB", as).format(text as unknown as number);
 }
 
+/** What an agent, or a client, is told by: where it comes from, and last the
+ *  name it gave itself, apart from the page's own words. */
+function claimed(of: Named): (string | HTMLElement)[] {
+  const from = of.claims?.from === undefined ? "" : ` from ${of.claims.from}`;
+  return of.name ? [`${from}, which calls itself `, made("bdi", of.name)] : [from];
+}
+
 /** `id`: which one it is, since two may have one name. */
 function named(of: Named, before = ""): HTMLElement {
   const it = made("span");
   const concept = made("span");
   say(concept, of.concept);
-  if (of.name) it.append(`${before}${of.name} (`, concept, ")");
+  if (of.claims) it.append(before, concept, ...claimed(of));
+  else if (of.name) it.append(`${before}${of.name} (`, concept, ")");
   else it.append(before, concept);
   it.append(made("span", of.id, "soft which"));
   return it;

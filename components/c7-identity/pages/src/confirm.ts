@@ -57,11 +57,13 @@ function because(reasons: Reasons | undefined, at: string): void {
   );
 }
 
-/** `id`: which one it is, since two may have one name. */
+/** The value stands apart from the page's own words, whichever way it is
+ *  written. `id`: which one it is, since two may have one name. */
 function row(label: Words, value: string, concept?: Words, id?: string): void {
-  const [dt, dd] = [document.createElement("dt"), document.createElement("dd")];
+  const [dt, dd, of] = [document.createElement("dt"), document.createElement("dd"), document.createElement("bdi")];
   say(dt, label);
-  dd.textContent = value;
+  of.textContent = value;
+  dd.append(of);
   if (concept !== undefined) {
     const kind = document.createElement("span");
     say(kind, concept);
@@ -113,12 +115,18 @@ function nothing(told: Told): void {
   part("none").focus();
 }
 
+/** Who proposes, in the page's own words: by where it comes from. The name it
+ *  gave itself, which could be a colleague's, stands in a row of its own. */
+function agent(of: Proposal): string {
+  const from = of.agent.claims?.from;
+  return from === undefined ? "agent" : `agent from ${from}`;
+}
+
 /** What ends with the act, said before it is confirmed. */
 function ending(of: Shown): string {
   if (of.proposal) {
     if (of.refused) return "";
-    const who = of.proposal.agent.name ?? "the one who proposes it";
-    return `Checked just now, it would be accepted. When you confirm, it is checked once more and recorded at once, exactly as it stands here: done by ${who}, approved by you.`;
+    return `Checked just now, it would be accepted. When you confirm, it is checked once more and recorded at once, exactly as it stands here: done by the ${agent(of.proposal)}, approved by you.`;
   }
   const whom = of.parts?.[0]?.name ?? "this person";
   if (of.passkey) {
@@ -160,14 +168,14 @@ async function show(): Promise<{ open: boolean; words?: string }> {
   const of = told.proposal;
   part("touches").hidden = part("from-whom").hidden = of === undefined;
   if (of) {
-    const who = of.agent.name ?? of.agent.concept.text;
     say(part("what"), { ...told.act, text: `Approve: ${told.act?.text ?? ""}` });
-    part("from-whom").textContent = `${who} proposes this to you. Nothing of it is recorded yet.`;
+    part("from-whom").textContent = `An ${agent(of)} proposes this to you. Nothing of it is recorded yet.`;
     part("touches").replaceChildren(...touches(of));
-    row({ text: "Proposed by" }, who, of.agent.concept, of.agent.id);
+    row({ text: "Proposed by" }, `An ${agent(of)}`, undefined, of.agent.id);
+    if (of.agent.name) row({ text: "It calls itself" }, of.agent.name);
     row({ text: "Proposed on" }, time(of.proposed));
-    if (of.name) row({ text: `${who} calls it` }, of.name);
-    if (of.reason) row({ text: `The reason ${who} gives` }, of.reason);
+    if (of.name) row({ text: "What it calls this" }, of.name);
+    if (of.reason) row({ text: "The reason it gives" }, of.reason);
   }
   if (told.reason) row({ text: of ? "Your reason" : "Reason" }, told.reason);
   row({ text: "Confirmed by" }, `${told.person ?? ""}, who is logged in here`);
@@ -240,7 +248,7 @@ function refused(told: Done): void {
   if (seen.proposal && told.outcome !== "rejected") {
     // The approval is recorded, and used; the action it approved is not.
     because(told.carried_out?.reasons, "reasons");
-    still = `Your approval is recorded, but what it approved was refused, and nothing else was changed. ${seen.proposal.agent.name ?? "The one who proposed it"} may propose it anew.`;
+    still = `Your approval is recorded, but what it approved was refused, and nothing else was changed. The agent may propose it anew.`;
   } else if (told.partly) {
     still = "The invitation is recorded, but it has no link, and nobody can use it: the passkeys this person has could not be revoked.";
   } else if (seen.passkey) {
@@ -257,9 +265,9 @@ function refused(told: Done): void {
 function approved(told: Done): void {
   if (told.carried_out?.outcome === "rejected") return refused(told);
   const known = told.carried_out?.outcome === "recorded";
-  const who = seen.proposal?.agent.name ?? "the one who proposed it";
+  const who = seen.proposal ? agent(seen.proposal) : "agent";
   part("after").textContent = known
-    ? `It is recorded: done by ${who}, approved by you.`
+    ? `It is recorded: done by the ${who}, approved by you.`
     : "Your approval is recorded. Whether what it approved is recorded too is not known here: look at it in the system before it is proposed anew.";
   finish(told, known ? "Done" : "Approved");
 }

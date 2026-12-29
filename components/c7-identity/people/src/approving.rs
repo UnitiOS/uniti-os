@@ -5,7 +5,7 @@
 //! fingerprint is taken of, and that fingerprint is kept with the approval.
 
 use kernel::{Id, Value};
-use read_gate::door_6::{CardWords, Change, How, Leaves, Named, Proposal, Put, Touches};
+use read_gate::door_6::{CardWords, Change, Claims, How, Leaves, Named, Proposal, Put, Touches};
 use shared::json::Json;
 use write_gate::door_1::{Content, One, Part, Sent};
 
@@ -80,12 +80,15 @@ fn label(of: &CardWords) -> Json {
     ])
 }
 
-/// `name`: left out where it has none.
+/// `name`: left out where it has none. `claims`: that name is only what it
+/// calls itself; `from`, where it comes from, left out where that is closed.
 fn named(of: &Named) -> Json {
     let title = of.title.as_deref().filter(|t| !t.trim().is_empty());
+    let claims = |c: &Claims| object([("from", c.from.as_deref().map(text))]);
     object([
         ("concept", Some(label(&of.concept))),
         ("name", title.map(text)),
+        ("claims", of.claims.as_ref().map(claims)),
         ("id", Some(text(of.id.as_str()))),
     ])
 }

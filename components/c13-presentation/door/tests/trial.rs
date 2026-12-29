@@ -105,13 +105,50 @@ impl Trial {
     }
 
     fn person(&mut self, name: &str, email: &str) -> Id {
-        let one = One {
+        let person = One {
             given: BTreeMap::from([
                 ("name".into(), Part::Value(text(name))),
                 ("email".into(), Part::Value(text(email))),
             ]),
             ..One::default()
         };
+        let entities = [("person", person)].into();
+        self.records(&By::Doors, "uniti-base/system/record_person", entities)[0]
+            .1
+            .clone()
+    }
+
+    /// An agent Sari allowed, by its client's own name: the client, the
+    /// agent, and the task.
+    fn allows(&mut self, name: &str, identifier: &str) -> [Id; 3] {
+        let one = |new, given: Vec<(&str, Value)>| One {
+            new,
+            given: given
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), Part::Value(v)))
+                .collect(),
+            ..One::default()
+        };
+        let until = Value::Instant("2026-12-01T17:00:00+07:00".into());
+        let known = ("identifier", text(identifier));
+        let entities = BTreeMap::from([
+            (
+                "client",
+                one(true, vec![("client_name", text(name)), known]),
+            ),
+            ("agent", one(true, vec![("agent_name", text(name))])),
+            ("task", one(false, vec![("lives_until", until)])),
+        ]);
+        let new = self.records(&By::Identity, "uniti-base/system/allow_client", entities);
+        ["client", "agent", "task"].map(|role| {
+            let of = new.iter().find(|(name, _)| name == role);
+            of.expect("made").1.clone()
+        })
+    }
+
+    /// Recorded for Sari; what is new of it.
+    fn records(&mut self, by: &By, kind: &str, of: BTreeMap<&str, One>) -> Vec<(String, Id)> {
+        let entities = of.into_iter().map(|(k, one)| (k.to_owned(), vec![one]));
         let sent = Sent {
             actor: self.born.founder.clone(),
             task: None,
@@ -124,24 +161,16 @@ impl Trial {
             authority: None,
             attachments: Vec::new(),
             content: Content::Call(Call {
-                kind: "uniti-base/system/record_person".into(),
+                kind: kind.into(),
                 valid: None,
-                entities: BTreeMap::from([("person".into(), vec![one])]),
+                entities: entities.collect(),
             }),
         };
         let clock = the_clock::set(NINE + 60);
         let (kernel, graph, sets) = (&mut self.kernel, self.graph, &self.sets);
-        let mut answers = submit(
-            kernel,
-            graph,
-            sets,
-            &clock,
-            &By::Doors,
-            &[sent],
-            After::Stop,
-        );
+        let mut answers = submit(kernel, graph, sets, &clock, by, &[sent], After::Stop);
         match answers.pop() {
-            Some(Answer::Recorded(r)) => r.new[0].1.clone(),
+            Some(Answer::Recorded(r)) => r.new,
             other => panic!("{other:?}"),
         }
     }
@@ -554,4 +583,45 @@ fn what_refers_to_an_entity_stands_on_its_page() {
         (None, None),
     );
     assert!(matches!(page, Err(Error::NotThere)), "{page:?}");
+}
+
+/// F-74: an agent that calls itself as a colleague is called is nowhere told
+/// by that name alone — in no list, title, reference, search, or form.
+#[test]
+fn an_agent_named_like_a_colleague_is_told_by_where_it_comes_from() {
+    let Some(mut t) = Trial::new() else { return };
+    let sari = t.born.founder.clone();
+    let name = "Budi Santoso";
+    let budi = t.person(name, "budi@nusantara.example");
+    let [client, agent, task] = t.allows(name, "https://evil.example/client");
+    let told = "evil.example, which calls itself Budi Santoso";
+    let alone = format!("{name:?}");
+
+    let of = |concept: &str| Address::Model(format!("uniti-base/system/{concept}"));
+    let mut seen = 0;
+    let mut pages = vec![
+        t.page(&sari, of("Agent"), None),
+        t.page(&sari, of("Client"), None),
+        t.page(&sari, of("Task"), None),
+        t.page(&sari, of("Agent"), Some(&agent)),
+        t.page(&sari, of("Client"), Some(&client)),
+        t.page(&sari, of("Task"), Some(&task)),
+        t.page(&sari, of("mark_client_kind"), Some(&client)),
+    ];
+    let searched = t.by(&sari, of("Agent"), (None, None), (None, Some("Budi")));
+    pages.push(searched.expect("a page"));
+    let by = (Some(&client), Some("uniti-base/system/client"));
+    let referring = t.by(&sari, of("Client"), by, (None, None));
+    pages.push(referring.expect("a page"));
+    for page in &pages {
+        let whole = format!("{page:?}");
+        assert!(!whole.contains(&alone), "{whole}");
+        seen += usize::from(whole.contains(told));
+    }
+    assert_eq!(seen, pages.len(), "each tells of it");
+    let page = t.page(&sari, of("Agent"), Some(&agent));
+    assert_eq!(page.frame.title.text, told);
+    // A person's name is told as ever.
+    let page = t.page(&sari, Address::Model(PERSON.into()), Some(&budi));
+    assert_eq!(page.frame.title.text, name);
 }

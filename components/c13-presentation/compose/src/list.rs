@@ -9,7 +9,7 @@ use model_store::door_48::{Base, EntityIs, View, ViewBody};
 use presentation_page as page;
 use read_gate::door_1 as release;
 
-use crate::{Composer, Error, ROWS};
+use crate::{Composer, Error, ROWS, title_of};
 
 /// How many columns the generated base shows, at most: a heuristic.
 const COLUMNS: usize = 4;
@@ -209,10 +209,10 @@ where
     for e in found {
         let mut cells = Vec::new();
         for p in properties {
-            cells.push(c.cell(e.properties.get(p))?);
+            cells.push(c.of(e, p)?);
         }
         let title = match &naming {
-            Some(t) => c.title(e.properties.get(t))?,
+            Some(t) => title_of(c.of(e, t)?),
             None if titled => c.reference(&e.id)?.title,
             None => page::Title::None,
         };

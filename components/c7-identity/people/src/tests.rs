@@ -6,6 +6,7 @@ mod device;
 
 mod agents;
 mod allowing;
+mod proposing;
 
 use std::path::{Path, PathBuf};
 

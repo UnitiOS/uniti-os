@@ -12,7 +12,7 @@ use model_store::door_1::SetResolver;
 use model_store::door_2::{self as cards, CardWords};
 use reactions_and_clock::Clock;
 
-use crate::reading::{Cell, Request, Shown, of_a_person};
+use crate::reading::{Cell, Claims, Request, Shown, of_a_person};
 use crate::{Asked, Error, Releases};
 
 const ORGANISATION: &str = "uniti-base/system/Organisation";
@@ -27,6 +27,8 @@ pub struct Named {
     pub concept: CardWords,
     /// `None` where it has no title, or none is recorded.
     pub title: Option<String>,
+    /// Where the title is only what it calls itself.
+    pub claims: Option<Claims>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -58,10 +60,13 @@ impl Request<'_> {
         let Some(words) = cards::words(self.judge.graph, set, concept)? else {
             return Ok(None);
         };
-        let mut title = None;
+        let (mut title, mut claims) = (None, None);
         if let Some(p) = readable.titles.get(concept) {
             let read = self.entity(id, &concepts, Some(&[p.as_str()]))?;
-            title = match read.and_then(|mut e| e.properties.remove(p)) {
+            title = match read.and_then(|mut e| {
+                claims = e.claims.take();
+                e.properties.remove(p)
+            }) {
                 Some(Cell::Shown(Shown::Value(Value::Text { text, .. }))) => Some(text.to_string()),
                 Some(Cell::Shown(Shown::Value(Value::Empty))) => None,
                 // Closed, or not told why: not confirmed on a guess.
@@ -72,6 +77,7 @@ impl Request<'_> {
             id: id.clone(),
             concept: words,
             title,
+            claims,
         }))
     }
 

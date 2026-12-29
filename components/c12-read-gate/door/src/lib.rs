@@ -34,8 +34,8 @@ pub mod start {
 pub mod door_1 {
     pub use model_store::door_2::CardWords;
     pub use read_gate_judge::{
-        Asked, Cell, Entity, List, Model, Number, OnBehalf, One, Page, Reason, Scope, Shown, Time,
-        Value, Why,
+        Asked, Cell, Claims, Entity, List, Model, Number, OnBehalf, One, Page, Reason, Scope,
+        Shown, Time, Value, Why,
     };
 
     use std::fmt::Display;
@@ -187,7 +187,9 @@ pub mod door_4 {
 pub mod door_6 {
     pub use crate::door_1::{Asked, OnBehalf};
     pub use model_store::door_2::CardWords;
-    pub use read_gate_judge::{Change, Confirmation, How, Leaves, Named, Proposal, Put, Touches};
+    pub use read_gate_judge::{
+        Change, Claims, Confirmation, How, Leaves, Named, Proposal, Put, Touches,
+    };
 
     use std::fmt::Display;
 
