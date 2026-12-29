@@ -20,12 +20,19 @@
 //! session is refused in the same way while the clock is behind, and ends
 //! where it is ahead, which costs a new login. A clock set back lets either
 //! live at most as long again.
+//!
+//! **What an agent comes in with** is kept beside them ([`agents`]).
+
+mod agents;
+#[cfg(test)]
+mod agents_tests;
 
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use shared::canonical::sha256;
 
+pub use agents::{Agent, Allowing, Bound, Client, Code, Task, Token};
 pub use rusqlite::Error;
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -42,8 +49,23 @@ const LONGEST_WAIT: i64 = 15 * MINUTE;
 /// Requests already on their way when a new value was given.
 const LATE: i64 = MINUTE;
 
-/// The form of the file (B-18); one of another form is not opened.
-const FORM: i64 = 4;
+/// The form of the file (B-18), and the one before, which had nothing of
+/// agents and is brought to this one; one of another form is not opened.
+const FORM: i64 = 5;
+const BEFORE: i64 = 4;
+
+/// What a passkey opened, by its table, and of whose login one is.
+const OPENED: [(&str, &str); 3] = [
+    ("session", "login"),
+    (
+        "code",
+        "(SELECT t.login FROM task t WHERE t.id = code.task)",
+    ),
+    (
+        "token",
+        "(SELECT t.login FROM task t WHERE t.id = token.task)",
+    ),
+];
 
 const TABLES: &str = "
 CREATE TABLE IF NOT EXISTS login (
@@ -167,7 +189,7 @@ fn fingerprint(value: &str) -> String {
 impl Logins {
     /// Those of the organisation kept in `folder`.
     pub fn open(folder: &Path) -> Result<Logins> {
-        let db = Connection::open(folder.join("logins.sqlite"))?;
+        let mut db = Connection::open(folder.join("logins.sqlite"))?;
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "synchronous", "FULL")?;
         db.pragma_update(None, "secure_delete", "ON")?;
@@ -175,13 +197,19 @@ impl Logins {
         let form: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
         let find = "SELECT count(*) FROM sqlite_schema";
         let tables: i64 = db.query_row(find, [], |r| r.get(0))?;
-        if form != FORM && (form, tables) != (0, 0) {
-            return Err(Error::InvalidParameterName(format!(
-                "the file is of the form {form}, not {FORM}"
-            )));
+        if form != FORM {
+            if form != BEFORE && (form, tables) != (0, 0) {
+                return Err(Error::InvalidParameterName(format!(
+                    "the file is of the form {form}, not {FORM}"
+                )));
+            }
+            // Whole, or as it was.
+            let all = db.transaction()?;
+            all.execute_batch(TABLES)?;
+            all.execute_batch(agents::TABLES)?;
+            all.pragma_update(None, "user_version", FORM)?;
+            all.commit()?;
         }
-        db.execute_batch(TABLES)?;
-        db.pragma_update(None, "user_version", FORM)?;
         Ok(Logins(db))
     }
 
@@ -361,12 +389,12 @@ impl Logins {
     }
 
     /// Before their revoking is submitted, all or none (D-344): from now on
-    /// they open nothing, nor does any session of their login there is.
+    /// they open nothing, nor does any session of their login there is, nor
+    /// a token of its agents, nor a code (F-74, point 4).
     pub fn revoke(&mut self, all: &[Revoking]) -> Result<()> {
         let keep = "INSERT INTO revoking
                     (handle, request_key, actor, reason, invitation, invitation_key)
                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
-        let close = "UPDATE session SET closed = 1 WHERE login = ?1";
         let tx = self.0.transaction()?;
         for of in all {
             let (invitation, its_key) = of.invitation.clone().unzip();
@@ -379,7 +407,10 @@ impl Logins {
                 its_key
             ];
             tx.execute(keep, kept)?;
-            tx.execute(close, [&of.login])?;
+            for (table, whose) in OPENED {
+                let close = format!("UPDATE {table} SET closed = 1 WHERE {whose} = ?1");
+                tx.execute(&close, [&of.login])?;
+            }
         }
         tx.commit()
     }
@@ -406,26 +437,34 @@ impl Logins {
     }
 
     /// Its revoking is recorded: nothing is kept of it, and **every session
-    /// its login had then ends**: which began on the device lost is not
-    /// known. Twice changes nothing.
+    /// its login had then ends**, and every code and token of its agents:
+    /// which began on the device lost is not known. Twice changes nothing.
     pub fn revoked(&mut self, handle: &str) -> Result<()> {
         let all = self.0.transaction()?;
-        let end = "DELETE FROM session WHERE closed = 1
-                   AND login = (SELECT login FROM passkey WHERE handle = ?1)";
-        all.execute(end, [handle])?;
+        for (table, whose) in OPENED {
+            let end = format!(
+                "DELETE FROM {table} WHERE closed = 1
+                 AND {whose} = (SELECT login FROM passkey WHERE handle = ?1)"
+            );
+            all.execute(&end, [handle])?;
+        }
         all.execute("DELETE FROM passkey WHERE handle = ?1", [handle])?;
         all.commit()
     }
 
     /// Its revoking was refused: it logs in as before, and with the last of
-    /// them the sessions there were open again.
+    /// them what there was of sessions, codes, and tokens opens again.
     pub fn stays(&mut self, handle: &str) -> Result<()> {
         let all = self.0.transaction()?;
         all.execute("DELETE FROM revoking WHERE handle = ?1", [handle])?;
-        let open = "UPDATE session SET closed = 0
-                    WHERE login = (SELECT login FROM passkey WHERE handle = ?1)
-                    AND login NOT IN (SELECT login FROM revoking JOIN passkey USING (handle))";
-        all.execute(open, [handle])?;
+        for (table, whose) in OPENED {
+            let open = format!(
+                "UPDATE {table} SET closed = 0
+                 WHERE {whose} = (SELECT login FROM passkey WHERE handle = ?1)
+                 AND {whose} NOT IN (SELECT login FROM revoking JOIN passkey USING (handle))"
+            );
+            all.execute(&open, [handle])?;
+        }
         all.commit()
     }
 
@@ -570,7 +609,7 @@ impl Logins {
 mod tests {
     use super::*;
 
-    fn logins(name: &str) -> (Logins, String) {
+    pub(crate) fn logins(name: &str) -> (Logins, String) {
         let at = std::env::temp_dir().join(format!("uniti-logins-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&at);
         std::fs::create_dir_all(&at).expect("a folder");
@@ -580,7 +619,7 @@ mod tests {
         (logins, sari)
     }
 
-    fn passkey(login: &str, n: &str, invitation: Option<&str>) -> Waiting {
+    pub(crate) fn passkey(login: &str, n: &str, invitation: Option<&str>) -> Waiting {
         Waiting {
             handle: format!("handle {n}"),
             login: login.into(),
@@ -818,7 +857,7 @@ mod tests {
         std::fs::create_dir_all(&at).expect("a folder");
         let l = Logins::open(&at).expect("open");
         // Nor is one with no number, of before it was given.
-        for form in [FORM + 1, FORM - 1, 0] {
+        for form in [FORM + 1, BEFORE - 1, 0] {
             l.0.pragma_update(None, "user_version", form).expect("set");
             assert!(Logins::open(&at).is_err());
         }
