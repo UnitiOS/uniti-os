@@ -20,8 +20,11 @@
 //!
 //! - **A person's own passkeys**: seen, added to, and revoked ([`passkeys`]).
 //!
-//! *Not yet:* ending a login, clients other than the shell.
+//! - **An agent comes in with a token**, for one task ([`agents`]).
+//!
+//! *Not yet:* ending a login; allowing a client, and giving its token.
 
+mod agents;
 mod approving;
 mod confirming;
 mod example;
@@ -45,6 +48,7 @@ use write_gate::{Answer, Fault};
 
 use confirming::Awaiting;
 
+pub use agents::{Address, Agent};
 pub use confirming::{Done, STATED, Shown, Stands, Words, confirms};
 pub use example::{Proposed, example};
 pub use founding::{Founded, Founding, NotFounded, trial};
@@ -157,6 +161,8 @@ enum Right {
 /// Those who come to one organisation.
 pub struct People {
     logins: Logins,
+    /// The organisation's, as its people and agents reach it.
+    address: String,
     site: Site,
     pages: Pages,
     asked: HashMap<String, (i64, Asked)>,
@@ -195,6 +201,7 @@ impl People {
     pub fn open(folder: &Path, address: &str, pages: Pages) -> Result<People, String> {
         Ok(People {
             logins: Logins::open(folder).map_err(|e| format!("the logins: {e}"))?,
+            address: address.trim_end_matches('/').to_owned(),
             site: Site::new(address).map_err(|e| format!("{address}: {e:?}"))?,
             pages,
             asked: HashMap::new(),
