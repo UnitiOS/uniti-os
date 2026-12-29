@@ -37,6 +37,8 @@ fn orders(examples: &str) -> String {
         "formula":{{"op":"call","name":"length","args":[{{"op":"get","from":{{"op":"this"}},"name":"note"}}]}}}},
       "too_long":{{"form":"computed","concept":"Order","open":false,"result":{{"type":"yes_no"}},
         "formula":{{"op":"at_least","a":{{"op":"get","from":{{"op":"this"}},"name":"long"}},"b":{{"op":"value","value":{{"number":"5"}}}}}}}},
+      "has_a_note":{{"form":"constraint","concept":"Order","message":{{"en":"x"}},
+        "formula":{{"op":"call","name":"exists","args":[{{"op":"get","from":{{"op":"this"}},"name":"note"}}]}}}},
       "approve":{{"form":"action_kind","entities":{{"order":{{"concept":"Order","is":"existing"}}}},
         "given":{{"note":{{"entity":"order","property":"note"}},"tags":{{"entity":"order","property":"tags","many":true}}}},
         "fixed":{{"order":{{"status":{{"value":{{"choice":"approved"}}}}}}}}}},
@@ -173,6 +175,14 @@ fn one_that_cannot_be_run_says_why() {
             NotRun::Lacks("the result of the action"),
         ),
         (
+            "rejected by a constraint that is none",
+            format!(
+                r#"{{"form":"example","kind":"reject",{START},{}}}"#,
+                tried(r#","result":{"rejected_by":"has_note"}"#, "")
+            ),
+            NotRun::NotFound("has_note".into()),
+        ),
+        (
             "nothing called",
             r#"{"form":"example","kind":"call"}"#.into(),
             NotRun::Lacks("the call"),
@@ -181,6 +191,33 @@ fn one_that_cannot_be_run_says_why() {
     for (n, (what, example, why)) in cases.into_iter().enumerate() {
         let found = one(&example, &format!("not-{n}"));
         assert_eq!(found.expect_err(what), why, "{what}");
+    }
+}
+
+/// The constraint by its address, a rule of the standard as it is written.
+#[test]
+fn what_rejects_is_one_and_no_other_of_its_name() {
+    for (n, (written, address)) in [
+        ("has_a_note", "u/orders/has_a_note"),
+        ("FACT-10", "FACT-10"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let example = format!(
+            r#"{{"form":"example","kind":"reject",{START},"action":{{"recorded":"2026-01-03","actor":"eva","facts":[],
+                "result":{{"rejected_by":"{written}","entity":"o1","at":"2026-01-03"}}}}}}"#
+        );
+        let e = one(&example, &format!("rejects-{n}")).expect("to run");
+        let by = e
+            .action
+            .expect("an action")
+            .rejected_by
+            .expect("what rejects it");
+        assert_eq!(
+            by,
+            (address.into(), Some("o1".into()), Some("2026-01-03".into()))
+        );
     }
 }
 

@@ -388,8 +388,8 @@ pub struct ExampleAction {
     pub rejected_by: Option<RejectedBy>,
 }
 
-/// The constraint, or the rule of the standard, that rejects an action; and
-/// for which entity and when, where the example says so.
+/// The constraint or change rule, by its address, or the rule of the
+/// standard, that rejects an action; and for which entity and when, where the example says so.
 pub type RejectedBy = (String, Option<String>, Option<String>);
 
 /// A call of a kind of action, and what comes of it (D-77).
