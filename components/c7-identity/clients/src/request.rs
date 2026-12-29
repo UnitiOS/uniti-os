@@ -3,6 +3,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
+use crate::client::{Goes, goes};
 use crate::params::Params;
 use crate::{Address, Client, Error, Server};
 
@@ -38,6 +39,11 @@ pub enum Wrong {
 }
 
 impl Asked {
+    /// Where the code would be sent, as a person is told it.
+    pub fn goes(&self) -> Goes {
+        goes(&self.back)
+    }
+
     /// Where the browser goes with a code.
     pub fn allowed(&self, server: &Server, code: &str) -> String {
         let of = [("code", code)];

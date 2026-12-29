@@ -202,10 +202,12 @@ impl People {
             });
         }
         self.logins.revoke(&all).map_err(fault(LOGINS))?;
-        // Whoever showed the one lost a moment ago makes no other with it.
+        // Whoever showed the one lost a moment ago makes no other with it,
+        // and allows no agent.
         if !all.is_empty() {
             self.asked.retain(|_, (_, asked)| match asked {
                 Asked::Adds { login: of, .. } | Asked::Makes { login: of, .. } => of != login,
+                Asked::Allows(_, touch) => touch.login != login,
                 Asked::Shows(_) | Asked::Confirms { .. } => true,
             });
             self.links.retain(|_, l| l.login != login);

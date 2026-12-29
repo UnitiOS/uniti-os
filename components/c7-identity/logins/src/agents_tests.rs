@@ -194,9 +194,8 @@ fn allowed_again_the_client_goes_on_with_its_task() {
     let known = Client {
         client: "client 1".into(),
         agent: "agent 1".into(),
-        returns: "sha256:1".into(),
     };
-    assert_eq!(l.client("main", CLAUDE), Ok(Some(known.clone())));
+    assert_eq!(l.client("main", CLAUDE), Ok(Some(known)));
     assert_eq!(l.client("test", CLAUDE), Ok(None));
     let lives = Task {
         task: "task 1".into(),
@@ -214,8 +213,8 @@ fn allowed_again_the_client_goes_on_with_its_task() {
     waits(&mut l, &next, TASK);
     l.allowed("key 2", TASK).expect("recorded");
     assert_eq!(claude(&l, TASK).map(|t| t.task), Some("task 2".into()));
-    let now_known = l.client("main", CLAUDE).expect("read").expect("known");
-    assert_eq!(now_known.returns, "sha256:2");
+    let returned = l.returned(&sari, ("main", CLAUDE));
+    assert_eq!(returned, Ok(Some("sha256:2".into())));
     let left = "SELECT (SELECT count(*) FROM task), (SELECT count(*) FROM token)";
     let left = l.0.query_row(left, [], |r| Ok((r.get(0)?, r.get(1)?)));
     assert_eq!(left, Ok((1, 0)), "nothing is kept of what ended");
@@ -242,8 +241,8 @@ fn a_person_has_one_task_that_lives_for_one_client() {
         assert_eq!(l.allow(&again, now), Ok(Allows::GoesOn(goes_on.clone())));
     }
     assert_eq!(l.allowing(), Ok(vec![]), "nothing to record");
-    let known = l.client("main", CLAUDE).expect("read").expect("known");
-    assert_eq!(known.returns, "sha256:2", "what was shown is allowed");
+    let returned = l.returned(&sari, ("main", CLAUDE));
+    assert_eq!(returned, Ok(Some("sha256:2".into())), "what was shown");
     // One of another client, or of another person, is another task.
     let mut other = allowing(&sari, "3", true, TASK);
     other.identifier = "https://other.example/client".into();
@@ -254,6 +253,69 @@ fn a_person_has_one_task_that_lives_for_one_client() {
     l.not_allowed("key 4").expect("forgotten");
     // And once it ended.
     waits(&mut l, &again, TASK);
+}
+
+/// F-74, point 5: what Budi allowed anew, Sari has not seen.
+#[test]
+fn where_a_client_returns_to_is_kept_per_person() {
+    let (mut l, sari) = allowed("per-person");
+    let budi = l.login("main", "budi").expect("a login");
+    let of = |l: &Logins, login: &str| {
+        let returned = l.returned(login, ("main", CLAUDE));
+        returned.expect("read").unwrap_or_default()
+    };
+    assert_eq!(
+        (of(&l, &sari), of(&l, &budi)),
+        ("sha256:1".into(), String::new())
+    );
+    let mut his = allowing(&budi, "2", false, TASK);
+    his.returns = "sha256:2".into();
+    waits(&mut l, &his, 0);
+    assert_eq!(of(&l, &budi), "", "not before it is recorded");
+    l.allowed("key 2", 0).expect("recorded");
+    assert_eq!(
+        (of(&l, &sari), of(&l, &budi)),
+        ("sha256:1".into(), "sha256:2".into())
+    );
+    // It outlives the task: she sees it when she allows it again.
+    let mut hers = allowing(&sari, "3", false, 3 * TASK);
+    hers.returns = "sha256:3".into();
+    waits(&mut l, &hers, TASK);
+    assert_eq!(of(&l, &sari), "sha256:1");
+    l.not_allowed("key 3").expect("refused");
+    assert_eq!(of(&l, &sari), "sha256:1");
+    let known = l.returned(&sari, ("test", CLAUDE));
+    assert_eq!(known, Ok(None), "of another kernel");
+}
+
+/// Budi's allowing waits, and Sari's task lives: she goes on.
+#[test]
+fn what_waits_of_another_holds_up_no_task_that_lives() {
+    let (mut l, sari) = allowed("held-up");
+    let budi = l.login("main", "budi").expect("a login");
+    waits(&mut l, &allowing(&budi, "2", false, TASK), 0);
+    let again = allowing(&sari, "3", false, 2 * TASK);
+    let goes_on = l.allow(&again, 1);
+    assert!(matches!(goes_on, Ok(Allows::GoesOn(_))), "{goes_on:?}");
+    assert_eq!(l.allow(&again, TASK), Ok(Allows::Another), "hers ended");
+}
+
+/// Allowed while the clock ran ahead, and recorded after it was set right:
+/// the one before lives again. The one allowed last stands alone.
+#[test]
+fn a_clock_set_back_leaves_one_task_of_a_person_and_client() {
+    let (mut l, sari) = allowed("set-back");
+    let before = token(&mut l, "task 1", HERE, 0);
+    waits(&mut l, &allowing(&sari, "2", false, 3 * TASK), 2 * TASK);
+    // As it is carried out at a start, where nothing is taken for ended.
+    l.allowed("key 2", i64::MIN).expect("recorded");
+    let count = "SELECT count(*) FROM task";
+    assert_eq!(l.0.query_row(count, [], |r| r.get(0)), Ok(1));
+    let task = l.task(&sari, ("main", CLAUDE), 1).expect("read");
+    assert_eq!(task.map(|t| t.task), Some("task 2".into()));
+    assert!(!opens(&l, &before, 1), "what the other gave ended with it");
+    let now = token(&mut l, "task 2", HERE, 1);
+    assert!(opens(&l, &now, 1));
 }
 
 /// Budi's and Sari's allowing of a client not known yet: one is recorded
@@ -484,7 +546,7 @@ fn a_file_of_before_agents_is_brought_over_whole() {
 
     for _ in 0..2 {
         let mut l = Logins::open(&at).expect("open");
-        assert_eq!(form(&at), (5, 12));
+        assert_eq!(form(&at), (5, 13));
         let sari = l.login_of("main", "sari").expect("read").expect("mapped");
         let held = l.held(&sari).expect("read").into_iter();
         let held: Vec<String> = held.map(|h| h.handle).collect();

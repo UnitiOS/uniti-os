@@ -24,7 +24,7 @@ mod params;
 mod request;
 mod server;
 
-pub use client::{Client, NotFit};
+pub use client::{Client, Goes, NotFit};
 pub use exchange::{Bound, Exchange};
 pub use request::{Asked, Refused, Wrong, asked};
 pub use server::{Address, SCOPE, Server};

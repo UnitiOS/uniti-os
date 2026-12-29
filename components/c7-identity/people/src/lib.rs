@@ -22,9 +22,12 @@
 //!
 //! - **An agent comes in with a token**, for one task ([`agents`]).
 //!
-//! *Not yet:* ending a login; allowing a client, and giving its token.
+//! - **A person allows a client**, on a page of its own ([`allowing`]).
+//!
+//! *Not yet:* ending a login.
 
 mod agents;
+mod allowing;
 mod approving;
 mod confirming;
 mod example;
@@ -51,11 +54,12 @@ use write_gate::{Answer, Fault};
 use confirming::Awaiting;
 
 pub use agents::{Agent, NotGiven, Published};
+pub use allowing::{Allowed, Comes, Until, Wants};
 pub use confirming::{Done, STATED, Shown, Stands, Words, confirms};
 pub use example::{Proposed, example};
 pub use founding::{Founded, Founding, NotFounded, trial};
-pub use identity_clients::{Address, NotFit};
-pub use identity_logins::Held;
+pub use identity_clients::{Address, Error as OAuthError, Goes, NotFit, SCOPE, Wrong};
+pub use identity_logins::{Held, Token};
 
 const REGISTER: &str = "uniti-base/system/register_passkey";
 /// Where these facts come from (FACT-19).
@@ -158,6 +162,8 @@ enum Asked {
         act: String,
         shown: String,
     },
+    /// A client, as it was shown.
+    Allows(Showing, Box<allowing::Touch>),
 }
 
 /// By what right a passkey is made. It is never printed: one holds a secret.
@@ -513,7 +519,9 @@ impl People {
     /// When the system starts: what was broken off is carried out (D-344),
     /// under its first key, so that it is recorded once.
     pub fn catch_up(&mut self, with: &mut With<'_>) -> Result<(), Refused> {
-        self.settle(with, None)
+        // Neither keeps the other from it.
+        let allowed = self.settle_allowing(with, None);
+        self.settle(with, None).and(allowed)
     }
 
     /// What waits, of one login or of all, is recorded or never was.

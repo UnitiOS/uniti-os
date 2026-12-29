@@ -225,7 +225,7 @@ pub(crate) fn words(card: &CardWords) -> (Words, Words) {
 }
 
 /// One with no name is told by its identifier, never by nothing.
-fn name(of: &Named) -> String {
+pub(crate) fn name(of: &Named) -> String {
     let title = of.title.as_deref().filter(|t| !t.trim().is_empty());
     title.map_or_else(|| of.id.as_str().to_owned(), str::to_owned)
 }
