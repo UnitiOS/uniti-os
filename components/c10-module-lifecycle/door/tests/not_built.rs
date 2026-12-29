@@ -278,6 +278,13 @@ fn one_that_lacks_a_part_lets_nothing_be_recorded() {
             "filter",
             constraint(&at_most(&call("count", &call("filter", teams)), 3)),
         ),
+        // Of one that is built.
+        ("count", constraint(&at_most(&call("count", ""), 3))),
+        ("exists", constraint(&call("exists", ""))),
+        (
+            "power",
+            constraint(&at_most(&call("power", &of_this("limit")), 3)),
+        ),
     ] {
         let (told, recorded) = changed(&format!("lacks-{name}"), &rules, "nick");
         assert!(

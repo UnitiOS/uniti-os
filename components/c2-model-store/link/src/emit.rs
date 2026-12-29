@@ -386,6 +386,7 @@ impl Emitter<'_> {
                 named: by_name,
             } => match Self::later(name, by_name.as_ref()) {
                 Some(what) => self.call_later(names, (name, what), args, by_name.as_ref()),
+                None if !whole(name, args, by_name.as_ref()) => self.no_operation(name),
                 None => self
                     .call(names, name, args, by_name.as_ref())
                     .unwrap_or_else(|| self.no_operation(name)),
