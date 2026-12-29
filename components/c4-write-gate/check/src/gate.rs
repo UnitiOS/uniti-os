@@ -72,19 +72,52 @@ pub fn identifier() -> Result<Id, Fault> {
     made.map_err(|e| Fault::System(e.to_string()))
 }
 
-/// The result of an action sent before, by its request key (door 2). *Not
-/// for agents yet:* one works for several people, and this does not say for
-/// whom it was (F-62, 8).
-pub fn by_key(kernel: &Kernel, actor: &Id, key: &str) -> Result<Option<Answer>, Fault> {
-    Ok(first(kernel, actor, key)?.map(|(answer, _)| answer))
+/// The result of an action sent before, by its request key (door 2), for
+/// whom it was done: of an agent, `person` is the one of the task it shows
+/// (F-72).
+pub fn by_key(
+    kernel: &Kernel,
+    actor: &Id,
+    person: Option<&Id>,
+    key: &str,
+) -> Result<Option<Answer>, Fault> {
+    Ok(first(kernel, actor, person, key)?.map(|(answer, _)| answer))
+}
+
+fn for_whom(kernel: &Kernel, actor: &Id, task: Option<&Id>) -> Result<Option<Id>, Fault> {
+    agents::works_for(kernel, actor, task).map_err(|e| match e {
+        Stop::Fault(f) => f,
+        _ => Fault::System("for whom an agent works cannot be read".into()),
+    })
+}
+
+/// Whether what an actor did was for this person (F-72): the one it names,
+/// or else the one of its task. **A task that does not tell is nobody's**.
+/// With neither, it was done for whoever acted, and `person` is none.
+fn is_for(
+    kernel: &Kernel,
+    actor: &Id,
+    person: Option<&Id>,
+    (named, task): (Option<Id>, Option<Id>),
+) -> Result<bool, Fault> {
+    Ok(match (named, &task) {
+        (None, None) => person.is_none(),
+        (None, Some(_)) => {
+            let told = for_whom(kernel, actor, task.as_ref())?;
+            told.is_some() && told.as_ref() == person
+        }
+        (named, _) => named.as_ref() == person,
+    })
 }
 
 /// The first result of a request key, and the fingerprint of what was sent
 /// under it, where one is kept: gone with a value erased, there is nothing
-/// left to compare with (F-38).
+/// left to compare with (F-38). **For whom it was is asked first**: of
+/// another's, nothing but that the key was used (F-72).
 fn first(
     kernel: &Kernel,
     actor: &Id,
+    person: Option<&Id>,
     key: &str,
 ) -> Result<Option<(Answer, Option<String>)>, Fault> {
     let failed = |e: kernel::Error| closed(kernel).unwrap_or_else(|| not_found(&e));
@@ -92,6 +125,10 @@ fn first(
     // was never used, door 1 says only where that is known.
     let rejected = rejections::by_request_key(kernel, actor, key).map_err(failed)?;
     if let Some((_, mut of)) = rejected {
+        let names = (of.tried.on_behalf_of.clone(), of.tried.task.clone());
+        if !is_for(kernel, actor, person, names)? {
+            return Ok(Some((Answer::KeyReused, None)));
+        }
         let sent = of.tried.sent.take();
         return match record::first(of) {
             Ok(rejection) => Ok(Some((Answer::Rejected(rejection), sent))),
@@ -103,6 +140,13 @@ fn first(
     let Some((position, action, at)) = recorded else {
         return Ok(None);
     };
+    // Where the kernel cannot tell, that is said: it is neither theirs nor
+    // another's.
+    let done = door_1::done_for(kernel, &action).map_err(failed)?;
+    let done = done.ok_or_else(|| Fault::System("an action found is not there".into()))?;
+    if !is_for(kernel, actor, person, (done.person, done.task))? {
+        return Ok(Some((Answer::KeyReused, None)));
+    }
     let sent = door_1::sent(kernel, &action).map_err(failed)?;
     let offset = shared::written::offset_seconds(&door_13::state(kernel).zone);
     let recorded = offset.and_then(|o| shared::written::write_instant(at, o));
@@ -125,20 +169,13 @@ fn take<R: SetResolver<Kernel>>(
     if let Some(why) = no_example(kernel, by, sent) {
         return Ok(Answer::Door(why.to_owned()));
     }
-    if let Some(key) = &sent.request_key
-        && let Some((answer, before)) = first(kernel, &sent.actor, key)?
-    {
-        let Some(before) = before else {
-            return Ok(answer);
-        };
-        let person = agents::works_for(kernel, sent).map_err(|e| match e {
-            Stop::Fault(f) => f,
-            _ => Fault::System("for whom an agent works cannot be read".into()),
-        })?;
-        return Ok(match sent.is_other(&before, person.as_ref()) {
-            true => Answer::KeyReused,
-            false => answer,
-        });
+    if let Some(key) = &sent.request_key {
+        let person = for_whom(kernel, &sent.actor, sent.task.as_ref())?;
+        let person = person.as_ref();
+        if let Some((answer, before)) = first(kernel, &sent.actor, person, key)? {
+            let other = before.is_some_and(|before| sent.is_other(&before, person));
+            return Ok(if other { Answer::KeyReused } else { answer });
+        }
     }
     if let Some(closed) = closed(kernel) {
         return Err(closed);
@@ -577,7 +614,7 @@ fn head(frame: &Frame<'_>, ids: &mut Ids, by: &By, sent: &Sent) -> Checked<Actio
     let compared = match &sent.request_key {
         None => None,
         Some(_) => {
-            let person = agents::works_for(frame.kernel, sent)?;
+            let person = agents::works_for(frame.kernel, &sent.actor, sent.task.as_ref())?;
             Some(sent.fingerprint(person.as_ref()))
         }
     };

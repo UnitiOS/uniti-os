@@ -163,10 +163,13 @@ fn an_organisation_is_born_and_a_person_recorded() {
     };
     assert_eq!(second, same);
     assert_eq!(
-        results::by_key(&kernel, sari, "1").expect("read"),
+        results::by_key(&kernel, sari, None, "1").expect("read"),
         Some(same)
     );
-    assert_eq!(results::by_key(&kernel, budi, "1").expect("read"), None);
+    assert_eq!(
+        results::by_key(&kernel, budi, None, "1").expect("read"),
+        None
+    );
 
     // Budi is no administrator: he records nobody, and nothing is written.
     let refused = send(
