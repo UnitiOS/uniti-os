@@ -771,3 +771,94 @@ fn two_parts_of_one_property_give_one_value_each() {
     assert_eq!(w.told("two_join", None, &all[..2]), None);
     assert_eq!(w.told("two_join", None, &all), Some("members".into()));
 }
+
+const FIXED: &str = r#"
+  "lend": {"form",
+    "entities": {"a": {"concept": "Team", "is": "existing"}, "b": {"concept": "Team", "is": "existing"},
+                 "who": {"concept": "Person", "is": "existing"}},
+    "given": {"joins": {"entity": "a", "property": "members", "mode": "add"}},
+    "fixed": {"b": {"members": {"mode": "add", "value": {"entity": "who"}}}}},
+  "clear": {"form",
+    "entities": {"a": {"concept": "Team", "is": "existing"}, "b": {"concept": "Team", "is": "existing"}},
+    "given": {"leaves": {"entity": "a", "property": "members", "mode": "end"}},
+    "fixed": {"b": {"members": {"mode": "end"}}}},
+  "join_both": {"form",
+    "entities": {"team": {"concept": "Team", "is": "existing"}, "who": {"concept": "Person", "is": "new"}},
+    "given": {"also": {"entity": "team", "property": "members", "mode": "add"}},
+    "fixed": {"team": {"members": {"mode": "add", "value": {"entity": "who"}}}}}"#;
+
+/// What the kind fixes of a property with many values, as a reference or
+/// with no value, it may have recorded, beside a part of the same property.
+#[test]
+fn a_member_the_kind_adds_or_ends_is_of_its_call() {
+    let Some(mut w) = world("fixed", "demo/team", with_kinds(FIXED)) else {
+        return;
+    };
+    let person = |of| row(of, "type", w.is("Person"));
+    let joins = |team, of| row(team, "members", to(of));
+    w.began = vec![
+        row("t1", "type", w.is("Team")),
+        row("t2", "type", w.is("Team")),
+        person("ana"),
+        person("budi"),
+        joins("t1", "budi"),
+        joins("t2", "ana"),
+    ];
+    let lent = [joins("t1", "ana"), joins("t2", "budi")];
+    assert_eq!(w.told("lend", None, &lent), None);
+    let leaves = |team, of| row(team, "members", None).touches(FactKind::Ending, of);
+    let cleared = [leaves("t1", 4), leaves("t2", 5)];
+    assert_eq!(w.told("clear", None, &cleared), None);
+    // In whichever order they are written.
+    for first in ["new", "ana"] {
+        let then = if first == "new" { "ana" } else { "new" };
+        let both = [
+            row("new", "type", w.is("Person")),
+            joins("t1", first),
+            joins("t1", then),
+        ];
+        assert_eq!(w.told("join_both", None, &both), None, "{first} first");
+    }
+}
+
+const ORDERS: &str = r#"
+  "two_orders": {"form",
+    "entities": {"one": {"concept": "SalesOrder", "is": "existing"}, "other": {"concept": "SalesOrder", "is": "existing"},
+                 "a": {"concept": "OrderLine", "is": "new", "repeats": true},
+                 "b": {"concept": "OrderLine", "is": "new", "repeats": true}},
+    "given": {"ai": {"entity": "a", "property": "item"}, "bi": {"entity": "b", "property": "item"},
+              "aq": {"entity": "a", "property": "quantity"}, "bq": {"entity": "b", "property": "quantity"}},
+    "fixed": {"a": {"order": {"value": {"entity": "one"}}}, "b": {"order": {"value": {"entity": "other"}}}}}"#;
+
+/// Lines told apart by the order they name alone: what one names is known of
+/// the next.
+#[test]
+fn a_line_is_of_the_order_it_names() {
+    let Some(mut w) = world("orders", "demo/sales", with_kinds(ORDERS)) else {
+        return;
+    };
+    w.began = vec![
+        row("tent", "type", w.is("Item")),
+        row("o1", "type", w.is("SalesOrder")),
+        row("o2", "type", w.is("SalesOrder")),
+        row("o3", "type", w.is("SalesOrder")),
+    ];
+    let lines = |n: usize, orders: &[&str]| -> Vec<Row> {
+        let of = (0..n).flat_map(|n| {
+            let line = &*Box::leak(format!("line {n}").into_boxed_str());
+            vec![
+                row(line, "type", w.is("OrderLine")),
+                row(line, "order", to(orders[n % orders.len()])),
+                row(line, "item", to("tent")),
+                row(line, "quantity", Some(number("2", None))),
+            ]
+        });
+        of.collect()
+    };
+    let told = |n, orders: &[&str]| w.told("two_orders", None, &lines(n, orders));
+    assert_eq!(told(40, &["o1", "o2"]), None);
+    assert_eq!(told(40, &["o2"]), None);
+    // Of a third there is none, however many lines.
+    let three = told(40, &["o1", "o2", "o3"]);
+    assert_eq!(three, Some("order".into()));
+}
