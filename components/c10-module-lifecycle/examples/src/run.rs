@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use evaluator::door_6::{self, Answer as Computed, Refusal};
-use kernel::{AsOf, FactKind, Id, Time, Value as Held};
+use kernel::{AsOf, FactKind, Id, Time, Value as Held, door_13};
 use model_store::ModelStore;
 use model_store::door_1::SetFingerprint;
 use model_store::door_42::{
@@ -22,6 +22,7 @@ use write_gate::door_1::{
 };
 use write_gate::{Answer, Fault, Reason, Recorded, Source};
 
+use crate::made::TYPE;
 use crate::{Error, Made, Names};
 
 /// What came of one example.
@@ -53,6 +54,10 @@ pub enum Differs {
         rule: &'static str,
         why: String,
     },
+    /// Its action is of a time before its last starting fact. Nothing is
+    /// recorded before what is recorded (FACT-15), so that it would be tried
+    /// at this time instead, in seconds.
+    Earlier { written: i64, last: i64 },
     /// No attempt at all: what is wrong with what it sends (D-92).
     NotTaken(String),
     /// Rejected, where it expects it recorded, or for other reasons than the
@@ -64,6 +69,8 @@ pub enum Differs {
     Facts(door_6::Differs),
     /// A question, by its place, was answered otherwise.
     Question { which: usize, given: Computed },
+    /// This question cannot be asked, or compared, as it is written.
+    NotAsked { which: usize, why: String },
     /// A reader was told otherwise, by the place of the question: why it is
     /// closed, or that it is visible.
     Seen { which: usize, given: Option<Why> },
@@ -121,7 +128,12 @@ pub(crate) fn one(
     let (differs, not_computable) = (running.differs, running.not_computable);
     let discarded = made.discard();
     match ran {
-        Err(Stop::Error(e)) => return Err(e),
+        Err(Stop::Error(e)) => {
+            return Err(match discarded {
+                Ok(()) => e,
+                Err(left) => Error::Left(Box::new(e), Box::new(left)),
+            });
+        }
         Err(Stop::Differs) | Ok(()) => discarded?,
         Err(Stop::NotRun(why)) => {
             discarded?;
@@ -182,9 +194,9 @@ impl<'a> Running<'a> {
         let asked = door_6::questions(kernel, self.graph, self.set, &self.e.questions, all)?;
         let otherwise = asked.into_iter().enumerate().filter(|(_, a)| !a.passed);
         self.differs
-            .extend(otherwise.map(|(which, a)| Differs::Question {
-                which,
-                given: a.given,
+            .extend(otherwise.map(|(which, a)| match a.given {
+                Ok(given) => Differs::Question { which, given },
+                Err(why) => Differs::NotAsked { which, why },
             }));
         Ok(())
     }
@@ -261,6 +273,25 @@ impl<'a> Running<'a> {
             Err(NotStarted::Fault(f)) => Err(f.into()),
             Err(why) => Err(Fault::System(format!("not started: {why:?}")).into()),
         }
+    }
+
+    /// The first starting fact whose value is not of its card: they enter
+    /// unchecked (F-67), and a rule that then reads one ends in a fault of the
+    /// gate, which is the example's own and not the system's.
+    fn misfit(&self) -> Step<Option<Differs>> {
+        for f in self.e.facts.iter().filter(|f| f.property != TYPE) {
+            let Some(value) = f.value.as_ref().and_then(|v| self.names.held(v)) else {
+                continue;
+            };
+            if let Some(why) = door_6::misfit(self.graph, self.set, &f.property, &value)? {
+                return Ok(Some(Differs::Start {
+                    label: f.label.clone(),
+                    rule: "form",
+                    why,
+                }));
+            }
+        }
+        Ok(None)
     }
 
     fn value(&mut self, f: &ExampleFact) -> Step<Option<Held>> {
@@ -414,6 +445,10 @@ impl<'a> Running<'a> {
         sent: Sent,
         rejected_by: Option<&RejectedBy>,
     ) -> Step<Option<Recorded>> {
+        let last = door_13::last_recorded(self.made.kernel()).map_err(Error::from)?;
+        if let Some(last) = last.filter(|last| *last > at) {
+            return self.differs(Differs::Earlier { written: at, last });
+        }
         match (self.made.submit(self.graph, at, by, sent), rejected_by) {
             (Some(Answer::Recorded(r)), None) => Ok(Some(r)),
             (Some(Answer::Recorded(_)), Some(_)) => self.differs(Differs::Recorded),
@@ -435,7 +470,10 @@ impl<'a> Running<'a> {
                 }
             }
             (Some(Answer::Door(why)), _) => self.differs(Differs::NotTaken(why)),
-            (Some(Answer::Fault(f)), _) => Err(f.into()),
+            (Some(Answer::Fault(f)), _) => match self.misfit()? {
+                Some(start) => self.differs(start),
+                None => Err(f.into()),
+            },
             // Door 42 leaves such an example out; if it is met, it is told so.
             (Some(Answer::AsWritten), _) => {
                 let kind = self.e.action.as_ref().and_then(|a| a.kind.as_deref());

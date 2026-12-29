@@ -24,7 +24,7 @@ pub fn fits(address: &str, of: &Type, v: Value, last: bool) -> Computed<Value> {
     Ok(Value::collection(every(members)?, false))
 }
 
-fn one(address: &str, of: &Type, v: Value, last: bool) -> Computed<Value> {
+pub fn one(address: &str, of: &Type, v: Value, last: bool) -> Computed<Value> {
     let same = match (&v, of.kind) {
         (Value::Empty, _) => true,
         (Value::Number(n), TypeKind::Number) => {

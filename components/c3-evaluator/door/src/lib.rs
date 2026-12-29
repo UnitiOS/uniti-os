@@ -300,6 +300,18 @@ pub mod door_6 {
         Ok(differs)
     }
 
+    /// Why the value of a starting fact is not of the card of its property,
+    /// if it is not: nothing checked it when it was recorded (F-67).
+    pub fn misfit(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        property: &str,
+        value: &kernel::Value,
+    ) -> Result<Option<String>, Error> {
+        let plans = plans(graph, set)?;
+        Ok(evaluator_formula::misfit(&plans, property, value)?)
+    }
+
     /// Whether what the write gate rejected an action for is what the example
     /// expects, and nothing else (PROOF-32).
     pub fn rejected(

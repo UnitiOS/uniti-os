@@ -20,7 +20,7 @@ pub use change::{Touched, may_change};
 pub use check::{Checked, NotMet, check};
 pub use compute::with_room;
 pub use facts::Read;
-pub use outcome::{Differs, Meant, Refusal, recorded, rejected};
+pub use outcome::{Differs, Meant, Refusal, misfit, recorded, rejected};
 pub use value::{Fault, Members, Place, Value};
 
 #[cfg(test)]

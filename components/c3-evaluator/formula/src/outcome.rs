@@ -20,6 +20,7 @@ use model_store::door_14::{Node, Plans, Value as Written};
 use model_store::door_16::{Mark, RecordedFact, RejectedBy};
 
 use crate::ask::{expected, same, time, zone};
+use crate::card::one;
 use crate::compute::{Env, Evaluator};
 use crate::facts::{Facts, TYPE, read};
 use crate::value::{Fault, Stop, Value};
@@ -144,6 +145,24 @@ fn meant(kernel: &Kernel, plans: &Plans, f: &Fact) -> Result<Meant, Fault> {
         value: value.map(read).transpose().map_err(stated)?,
         mark,
     })
+}
+
+/// Why this value is not of the card of its recorded property; `None` where
+/// it is. A starting fact of an example enters unchecked (F-67).
+pub fn misfit(
+    plans: &Plans,
+    property: &str,
+    value: &kernel::Value,
+) -> Result<Option<String>, Fault> {
+    let Some(of) = plans.properties.get(property) else {
+        return Err(Fault::Wrong(format!("{property} is not of the set")));
+    };
+    match read(value).and_then(|v| one(property, of, v, true)) {
+        Ok(_) => Ok(None),
+        Err(Stop::Reason { detail, .. }) => Ok(Some(detail)),
+        Err(Stop::Fault(f)) if f.of_the_example() => Ok(Some(f.to_string())),
+        Err(Stop::Fault(f)) => Err(f),
+    }
 }
 
 /// One reason an action was rejected for, as the write gate gave it.

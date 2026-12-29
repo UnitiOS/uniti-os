@@ -277,6 +277,10 @@ impl<'a> Evaluator<'a> {
         args: &'a [Node],
     ) -> Computed<Value> {
         if let Some(of) = self.plans.properties.get(address) {
+            // CALC-9: what is recorded is asked with no arguments.
+            if !args.is_empty() {
+                return wrong(format!("{address} takes no parameters"));
+            }
             return self.property(env, entity, address, of);
         }
         let (address, rule) = self.named(address)?;
