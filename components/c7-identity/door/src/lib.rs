@@ -31,16 +31,22 @@ pub mod start {
     }
 }
 
-/// **Door 1 — recognise a request** (D-172, D-343), as far as slice 3 of
+/// **Door 1 — recognise a request** (D-172, D-343), as far as slice 4 of
 /// stage 1: a person's session, from the browser → the person, in the kernel
-/// asked. `now`: the instant the request came. Called by the doors in (C6).
+/// asked; an agent's token, at the address it came to → its client, the
+/// agent, on whose behalf, and its task (F-73). `now`: the instant the
+/// request came. Called by the doors in (C6).
 pub mod door_1 {
-    pub use identity_people::Recognised;
+    pub use identity_people::{Address, Agent, Recognised};
 
     use crate::{People, Refused};
 
     pub fn recognise(people: &mut People, session: &str, now: i64) -> Result<Recognised, Refused> {
         people.0.recognise(session, now)
+    }
+
+    pub fn agent(people: &People, token: &str, at: Address, now: i64) -> Result<Agent, Refused> {
+        people.0.agent(token, at, now)
     }
 }
 

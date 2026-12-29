@@ -4,6 +4,8 @@
 #[path = "../../passkey/tests/device.rs"]
 mod device;
 
+mod agents;
+
 use std::path::{Path, PathBuf};
 
 use model_store::ModelStore;
