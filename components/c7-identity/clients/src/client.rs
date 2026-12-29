@@ -1,6 +1,7 @@
 //! A client, as the document at its own address says it is (Client ID
 //! Metadata Documents, draft 3).
 
+use shared::canonical::fingerprint;
 use shared::json::Json;
 use url::{Host, Url};
 
@@ -84,6 +85,20 @@ impl Client {
         })
     }
 
+    /// The host of its identifier: what is known of it beside its claims.
+    pub fn host(&self) -> String {
+        host(&self.identifier)
+    }
+
+    /// All the places it returns to, as one fingerprint: the same in any
+    /// order, another where one came or went (F-74, point 5).
+    pub fn returning(&self) -> String {
+        let mut all = self.returns.clone();
+        all.sort();
+        all.dedup();
+        fingerprint(&Json::List(all.into_iter().map(Json::Text).collect()))
+    }
+
     /// Whether a code may be sent there: as one of its own is written,
     /// character by character; but to this computer by its number, at
     /// whatever port the client listens this time (F-73, point 5).
@@ -93,6 +108,44 @@ impl Client {
             own == back || portless(own).zip(portless(back)).is_some_and(here)
         };
         self.returns.iter().any(one)
+    }
+}
+
+/// Where a code is sent, as a person is told it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Goes {
+    /// To this computer, where any program may be the one that receives it.
+    Here,
+    Host(String),
+}
+
+/// Of an address where a code may be sent.
+pub(crate) fn goes(address: &str) -> Goes {
+    let url = Url::parse(address).ok();
+    match url.as_ref().and_then(Url::host) {
+        Some(at) if this_computer(&at) => Goes::Here,
+        _ => Goes::Host(host(address)),
+    }
+}
+
+/// The host of an address as it was understood, in the letters of a domain
+/// name alone, and its port where it says another than usual (F-79, point 5).
+fn host(address: &str) -> String {
+    let Ok(url) = Url::parse(address) else {
+        return String::new();
+    };
+    let host = url.host_str().unwrap_or_default();
+    match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
+    }
+}
+
+fn this_computer(host: &Host<&str>) -> bool {
+    match host {
+        Host::Domain(name) => *name == "localhost",
+        Host::Ipv4(ip) => ip.is_loopback(),
+        Host::Ipv6(ip) => ip.is_loopback(),
     }
 }
 
@@ -130,7 +183,14 @@ fn may_identify(server: &Server, identifier: &str) -> bool {
 
 /// What an answer adds to where it is sent: an address that says one itself
 /// would say two things (OAuth 2.1, section 2.3.1).
-const ANSWERS: [&str; 4] = ["code", "state", "iss", "error"];
+const ANSWERS: [&str; 6] = [
+    "code",
+    "state",
+    "iss",
+    "error",
+    "error_description",
+    "error_uri",
+];
 
 /// Whether a code may be sent there: over `https`, or to this computer; and
 /// not to this server itself, unless that is this computer, in a trial
@@ -141,9 +201,7 @@ fn may_return(server: &Server, address: &str) -> bool {
     };
     let safe = match (url.scheme(), url.host()) {
         ("https", Some(_)) => true,
-        ("http", Some(Host::Domain(name))) => name == "localhost",
-        ("http", Some(Host::Ipv4(ip))) => ip.is_loopback(),
-        ("http", Some(Host::Ipv6(ip))) => ip.is_loopback(),
+        ("http", Some(host)) => this_computer(&host),
         _ => false,
     };
     let own = server.is_host_of(&url) && url.host_str() != Some("localhost");

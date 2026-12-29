@@ -6,7 +6,10 @@
 //!   waiting at a time, whoever's: until it is known whether the client is
 //!   recorded, nobody can say whether it is new.
 //! - **A person has one task that lives for one client**, also where they
-//!   allow it again (F-74, point 3).
+//!   allow it again (F-74, point 3). What waits of another keeps nobody from
+//!   going on with theirs.
+//! - **Where a client returns to is kept per person**, as they last allowed
+//!   it: that another allowed it anew tells them nothing (F-74, point 5).
 //! - **Revoking a passkey closes them both** (F-74, point 4): an allowing
 //!   begun before may still be recorded, and leaves a task that gives no
 //!   code, until its person allows the client anew.
@@ -29,8 +32,15 @@ pub(crate) const CODE: i64 = 60;
 pub(crate) const TABLES: &str = "
 CREATE TABLE IF NOT EXISTS client (
     kernel TEXT NOT NULL, identifier TEXT NOT NULL, entity TEXT NOT NULL,
-    agent TEXT NOT NULL, returns TEXT NOT NULL,
+    agent TEXT NOT NULL,
     PRIMARY KEY (kernel, identifier), UNIQUE (kernel, entity), UNIQUE (kernel, agent)
+) STRICT;
+CREATE TABLE IF NOT EXISTS shown (
+    login TEXT NOT NULL, kernel TEXT NOT NULL, identifier TEXT NOT NULL,
+    returns TEXT NOT NULL,
+    PRIMARY KEY (login, kernel, identifier),
+    FOREIGN KEY (login, kernel) REFERENCES mapped(login, kernel),
+    FOREIGN KEY (kernel, identifier) REFERENCES client(kernel, identifier)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS allowing (
     request_key TEXT PRIMARY KEY, login TEXT NOT NULL, kernel TEXT NOT NULL,
@@ -44,7 +54,7 @@ CREATE TABLE IF NOT EXISTS task (
     id INTEGER PRIMARY KEY, login TEXT NOT NULL, kernel TEXT NOT NULL,
     identifier TEXT NOT NULL, entity TEXT NOT NULL, until INTEGER NOT NULL,
     closed INTEGER NOT NULL DEFAULT 0,
-    UNIQUE (kernel, entity),
+    UNIQUE (kernel, entity), UNIQUE (login, kernel, identifier),
     FOREIGN KEY (login, kernel) REFERENCES mapped(login, kernel),
     FOREIGN KEY (kernel, identifier) REFERENCES client(kernel, identifier)
 ) STRICT;
@@ -66,9 +76,6 @@ pub struct Client {
     /// Its entity.
     pub client: String,
     pub agent: String,
-    /// Where it returned to when it was last allowed here, as its
-    /// fingerprint (F-74, point 5).
-    pub returns: String,
 }
 
 /// An allowing confirmed, not yet known to be recorded. Its entities are
@@ -84,6 +91,7 @@ pub struct Allowing {
     pub agent: String,
     /// What a client not recorded yet, and its agent, are named.
     pub name: Option<String>,
+    /// Where the client returned to, as it was shown: its fingerprint.
     pub returns: String,
     pub task: String,
     pub until: i64,
@@ -164,38 +172,49 @@ pub struct Agent {
 impl Logins {
     /// A client known in a kernel; `None`: never allowed there.
     pub fn client(&self, kernel: &str, identifier: &str) -> Result<Option<Client>> {
-        let find = "SELECT entity, agent, returns FROM client
+        let find = "SELECT entity, agent FROM client
                     WHERE kernel = ?1 AND identifier = ?2";
         let found = self.0.query_row(find, [kernel, identifier], |r| {
             Ok(Client {
                 client: r.get(0)?,
                 agent: r.get(1)?,
-                returns: r.get(2)?,
             })
         });
         found.optional()
+    }
+
+    /// Where a client returned to when this person last allowed it; `None`:
+    /// they never did.
+    pub fn returned(
+        &self,
+        login: &str,
+        (kernel, identifier): (&str, &str),
+    ) -> Result<Option<String>> {
+        let find = "SELECT returns FROM shown
+                    WHERE login = ?1 AND kernel = ?2 AND identifier = ?3";
+        let of = [login, kernel, identifier];
+        self.0.query_row(find, of, |r| r.get(0)).optional()
     }
 
     /// Confirmed, before it is submitted (D-344). Refused where it takes a
     /// client known for a new one, or the other way.
     pub fn allow(&mut self, of: &Allowing, now: i64) -> Result<Allows> {
         let all = self.0.transaction()?;
-        let client = [&of.kernel, &of.identifier];
-        let waits = "SELECT count(*) FROM allowing WHERE kernel = ?1 AND identifier = ?2";
-        let waits: i64 = all.query_row(waits, client, |r| r.get(0))?;
-        if waits > 0 {
-            return Ok(Allows::Another);
-        }
         let lives = "SELECT entity, until FROM task
                      WHERE kernel = ?1 AND identifier = ?2 AND login = ?3 AND until > ?4";
         let of_theirs = params![of.kernel, of.identifier, of.login, now];
         if let Some(task) = all.query_row(lives, of_theirs, task).optional()? {
             let open = "UPDATE task SET closed = 0 WHERE kernel = ?1 AND entity = ?2";
             all.execute(open, [&of.kernel, &task.task])?;
-            let returns = "UPDATE client SET returns = ?3 WHERE kernel = ?1 AND identifier = ?2";
-            all.execute(returns, [&of.kernel, &of.identifier, &of.returns])?;
+            shown(&all, of)?;
             all.commit()?;
             return Ok(Allows::GoesOn(task));
+        }
+        let client = [&of.kernel, &of.identifier];
+        let waits = "SELECT count(*) FROM allowing WHERE kernel = ?1 AND identifier = ?2";
+        let waits: i64 = all.query_row(waits, client, |r| r.get(0))?;
+        if waits > 0 {
+            return Ok(Allows::Another);
         }
         let known = "SELECT count(*) FROM client
                      WHERE kernel = ?1 AND (identifier = ?2 OR entity = ?3 OR agent = ?4)
@@ -243,7 +262,9 @@ impl Logins {
     }
 
     /// It is recorded: the client is known, and its task lives; tasks that
-    /// ended are not kept, nor what they gave. Twice changes nothing.
+    /// ended are not kept, nor what they gave. **Nor is another of the same
+    /// person and client**, which lives where the clock was set back since:
+    /// the one allowed last stands. Twice changes nothing.
     pub fn allowed(&mut self, request_key: &str, now: i64) -> Result<()> {
         let all = self.0.transaction()?;
         let closed = "SELECT closed FROM allowing WHERE request_key = ?1";
@@ -258,7 +279,10 @@ impl Logins {
             return Ok(());
         };
         known(&all, &of)?;
-        all.execute("DELETE FROM task WHERE until <= ?1", [now])?;
+        shown(&all, &of)?;
+        let ended = "DELETE FROM task WHERE until <= ?1
+                     OR (login = ?2 AND kernel = ?3 AND identifier = ?4)";
+        all.execute(ended, params![now, of.login, of.kernel, of.identifier])?;
         let lives = "INSERT INTO task (login, kernel, identifier, entity, until, closed)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
         let task = params![
@@ -288,8 +312,7 @@ impl Logins {
         now: i64,
     ) -> Result<Option<Task>> {
         let find = "SELECT entity, until FROM task
-                    WHERE login = ?1 AND kernel = ?2 AND identifier = ?3 AND until > ?4
-                    ORDER BY until DESC LIMIT 1";
+                    WHERE login = ?1 AND kernel = ?2 AND identifier = ?3 AND until > ?4";
         let of = params![login, kernel, identifier, now];
         self.0.query_row(find, of, task).optional()
     }
@@ -421,16 +444,22 @@ fn allowing(r: &Row<'_>) -> Result<Allowing> {
 /// The client of an allowing: kept where it is new; else it is the one
 /// known, by both its entities, or nothing is.
 fn known(all: &Transaction<'_>, of: &Allowing) -> Result<()> {
-    let keep = if of.name.is_some() {
-        "INSERT INTO client (kernel, identifier, entity, agent, returns)
-         VALUES (?1, ?2, ?3, ?4, ?5)"
-    } else {
-        "UPDATE client SET returns = ?5
-         WHERE kernel = ?1 AND identifier = ?2 AND entity = ?3 AND agent = ?4"
-    };
-    let client = params![of.kernel, of.identifier, of.client, of.agent, of.returns];
-    match all.execute(keep, client)? {
-        1 => Ok(()),
-        _ => Err(Error::QueryReturnedNoRows),
+    let client = params![of.kernel, of.identifier, of.client, of.agent];
+    if of.name.is_some() {
+        let keep = "INSERT INTO client (kernel, identifier, entity, agent)
+                    VALUES (?1, ?2, ?3, ?4)";
+        return all.execute(keep, client).map(drop);
     }
+    let is = "SELECT 1 FROM client
+              WHERE kernel = ?1 AND identifier = ?2 AND entity = ?3 AND agent = ?4";
+    all.query_row(is, client, |_| Ok(()))
+}
+
+/// Where the client returns to, as this person saw it when they allowed it.
+fn shown(all: &Transaction<'_>, of: &Allowing) -> Result<()> {
+    let keep = "INSERT INTO shown (login, kernel, identifier, returns)
+                VALUES (?1, ?2, ?3, ?4)
+                ON CONFLICT DO UPDATE SET returns = excluded.returns";
+    let shown = [&of.login, &of.kernel, &of.identifier, &of.returns];
+    all.execute(keep, shown).map(drop)
 }

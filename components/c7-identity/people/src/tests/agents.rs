@@ -7,11 +7,11 @@ use super::*;
 use crate::agents::{Agent, NotGiven};
 
 const HOUR: i64 = 60 * 60;
-const CLIENT: &str = "https://agent.example/client";
+pub const CLIENT: &str = "https://agent.example/client";
 
 impl Trial {
     /// Sari, in with her phone; her login, and herself.
-    fn in_with(&mut self, phone: &mut Device) -> (String, Id) {
+    pub fn in_with(&mut self, phone: &mut Device) -> (String, Id) {
         let (now, secret) = (self.now, self.invitation.clone());
         let (people, mut with) = self.with();
         let asked = people.invited(&mut with, &secret, now).expect("asked");
@@ -89,8 +89,8 @@ fn a_token_says_whose_agent_comes_and_for_which_task() {
 }
 
 /// RFC 7636's own values, of its appendix B.
-const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
-const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+pub const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+pub const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 
 /// F-79, point 6: whoever may not have it ends nothing, before it is used
 /// and after; who may, and shows it again, ends the token of the first time.

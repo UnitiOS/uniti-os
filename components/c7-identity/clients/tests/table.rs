@@ -1,7 +1,9 @@
 //! One line for each thing asked of a client, of its request, and of its
 //! exchange (F-73). Every client, code, and secret is made up here.
 
-use identity_clients::{Address, Bound, Client, Error, Exchange, NotFit, Refused, Server, Wrong};
+use identity_clients::{
+    Address, Bound, Client, Error, Exchange, Goes, NotFit, Refused, Server, Wrong,
+};
 use shared::canonical::canonical;
 use shared::json::Json;
 
@@ -215,6 +217,8 @@ fn a_code_is_sent_over_https_or_to_this_computer() {
         "https://agent.example/back?co%64e",
         "https://agent.example/back?state=",
         "https://agent.example/back?error=x",
+        "https://agent.example/back?error_description=x",
+        "https://agent.example/back?a=b&error_uri=https://evil.example",
         // Nor does one return to this server itself.
         "https://nusantara.example/confirm",
         "https://nusantara.example./confirm",
@@ -228,9 +232,45 @@ fn a_code_is_sent_over_https_or_to_this_computer() {
     let document =
         format!(r#"{{"client_id": "{CLIENT}", "redirect_uris": ["http://localhost/back"]}}"#);
     assert!(Client::read(&trial, CLIENT, &document).is_ok());
+    // One that only holds such a word may.
+    let near = format!("{BACK}?encoded=a&error_other=b");
+    assert_eq!(returns(&near), None);
     // One it may not is left out, the others stay.
     let some = returning(&["agent://back", BACK]);
     assert_eq!(some.returns, [BACK]);
+}
+
+/// F-79, point 5; F-74, points 1 and 5.
+#[test]
+fn a_person_is_told_the_host_as_it_was_understood() {
+    let goes = |back: &str| {
+        let client = returning(&[back]);
+        let asked = ask(&client, &but("redirect_uri", &[back]));
+        asked.expect("asked").goes()
+    };
+    let host = |of: &str| Goes::Host(of.to_owned());
+    assert_eq!(goes(BACK), host("agent.example"));
+    assert_eq!(goes("https://AGENT.example/back"), host("agent.example"));
+    assert_eq!(goes("https://a.example:8443/b"), host("a.example:8443"));
+    assert_eq!(
+        goes("https://xn--gent-43d.example/b"),
+        host("xn--gent-43d.example")
+    );
+    for here in [
+        "http://localhost/b",
+        "http://127.0.0.1/b",
+        "http://[::1]/b",
+        "https://localhost/b",
+    ] {
+        assert_eq!(goes(here), Goes::Here, "{here}");
+    }
+    assert_eq!(returning(&[BACK]).host(), "agent.example");
+
+    // In any order, and however often, they are the same places.
+    let of = |to: &[&str]| returning(to).returning();
+    let more = "https://agent.example/more";
+    assert_eq!(of(&[BACK, more]), of(&[more, BACK, more]));
+    assert_ne!(of(&[BACK, more]), of(&[BACK]));
 }
 
 #[test]
