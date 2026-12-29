@@ -9,7 +9,7 @@
 - Agent and outside system are kinds of actor, never a *Person*; the system is one entity per kernel, recorded by the birth action, the actor of the reactions' own actions (D-26, D-81, D-94).
 - The birth action records the organisation, its default time zone, the founder as a *Person* and administrator, and the system entity; it installs the birth package and records the defaults of its settings (D-41, D-88).
 - A person's name and contacts are properties marked personal (D-172). "Record a person" is a kind of action of System (D-379).
-- Installations are facts about the organisation; in an example kernel, about an entity standing for the kernel (D-364).
+- Installations are facts about the organisation; in an example kernel, about an entity standing for the kernel (D-364) — *amended, 29 Dec 2026, [F-68](../findings.md):* an example kernel records none.
 - The time zone is corrected by an action of System, only while no fact has a date as its valid time (D-41, D-54, D-364).
 
 **What it leaves open, and this part writes:** the addresses, the cards, their parts, and their labels. **Labels in English**, the main language; a label in another language may be added later as content, with no code (F-8).
@@ -30,7 +30,7 @@
 | `Agent` | Agent | An AI agent that works for people through a client — "Claude at Nusantara". One per client per organisation. Never a person, so its actions always name an approver | — |
 | `OutsideSystem` | Outside system | Another system that sends messages in, such as a payment provider. The actor of what it sends | — |
 | `System` | The system | The organisation's own automation: the actor of what reactions record themselves. One per kernel; it has no login | — |
-| `Kernel` | Kernel | Only in an example kernel, which has no organisation: the entity that carries its installations, and nothing else | — |
+| `Kernel` | Kernel | Only in an example kernel, which has no organisation: the entity that carries its installations, and nothing else — *since [F-68](../findings.md) nothing uses it; whether it stays is the system's owner's, before freezing* | — |
 
 *Person* is the standard's (`uniti/party/Person`); this module only adds properties to it.
 
