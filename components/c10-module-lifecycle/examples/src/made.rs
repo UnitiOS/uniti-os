@@ -44,6 +44,12 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl From<door_9::NotDiscarded> for Error {
+    fn from(e: door_9::NotDiscarded) -> Error {
+        Error::Kernel(e.why)
+    }
+}
+
 impl From<kernel::Error> for Error {
     fn from(e: kernel::Error) -> Error {
         Error::Kernel(e)

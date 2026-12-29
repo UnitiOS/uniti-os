@@ -323,10 +323,30 @@ pub mod door_9 {
         kernel.0.register(properties)
     }
 
+    /// Why a kernel was not discarded.
+    pub struct NotDiscarded {
+        /// As it was, still open, where it was refused; none where the disk
+        /// failed on the way.
+        pub kernel: Option<Box<Kernel>>,
+        pub why: Error,
+    }
+
+    impl std::fmt::Debug for NotDiscarded {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("NotDiscarded")
+                .field("why", &self.why)
+                .finish_non_exhaustive()
+        }
+    }
+
     /// An example's kernel, once its example is run: nothing of it is left.
-    /// One of any other kind is refused, and nothing of it is touched.
-    pub fn discard(kernel: Kernel) -> Result<(), Error> {
-        kernel.0.discard()
+    /// One of any other kind, or whose folder is no longer its own, is
+    /// refused: nothing is touched, and it is handed back.
+    pub fn discard(kernel: Kernel) -> Result<(), NotDiscarded> {
+        kernel.0.discard().map_err(|e| NotDiscarded {
+            kernel: e.kernel.map(|k| Box::new(Kernel(*k))),
+            why: e.why,
+        })
     }
 
     /// Only while no fact has a date as its valid time.

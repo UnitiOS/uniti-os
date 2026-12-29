@@ -86,6 +86,9 @@ pub enum Error {
     Register(kernel_values::Refused),
     /// Only an example's kernel is ever discarded: this is of another kind.
     NotAnExample(kernel_values::Kind),
+    /// The folder is no longer the one this kernel was opened in: another may
+    /// stand there.
+    AnotherFolder,
     /// A time zone is written as an offset, such as `+07:00`.
     NotAnOffset(String),
     /// The zone is fixed once a fact has a date as its valid time (D-54).
@@ -138,6 +141,9 @@ impl fmt::Display for Error {
             Error::Register(r) => write!(f, "the register: {r}"),
             Error::NotAnExample(kind) => {
                 write!(f, "a {} kernel is never discarded", kind.as_str())
+            }
+            Error::AnotherFolder => {
+                write!(f, "the folder is not the one the kernel was opened in")
             }
             Error::NotAnOffset(z) => write!(f, "{z:?} is not an offset such as +07:00"),
             Error::ZoneFixed => write!(f, "a fact has a date as its valid time: the zone is fixed"),
