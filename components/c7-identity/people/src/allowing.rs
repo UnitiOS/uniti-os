@@ -297,7 +297,7 @@ impl People {
     /// gate looks for its key first. Only where the gate itself failed does it
     /// wait on, unless it was not recorded at the first try. `now`: of a first
     /// try; without, it was submitted before.
-    fn carry_out_allowing(
+    pub(crate) fn carry_out_allowing(
         &mut self,
         with: &mut With<'_>,
         of: &Allowing,
@@ -351,7 +351,7 @@ impl People {
 
 /// The act of allowing, written alike each time it is submitted; `None`: of
 /// no entity, or no instant.
-fn sent(person: Id, of: &Allowing) -> Option<Sent> {
+pub(crate) fn sent(person: Id, of: &Allowing) -> Option<Sent> {
     let one = |id: &str, new, given: Vec<(&str, Part)>| {
         let given = given.into_iter().map(|(k, v)| (k.to_owned(), v));
         Some(vec![One {
