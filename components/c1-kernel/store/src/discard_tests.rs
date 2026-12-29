@@ -145,6 +145,23 @@ fn a_kernel_put_in_its_place_is_never_discarded() {
     }
 }
 
+/// Reached through a link, the folder itself could not be removed: refused
+/// before anything of it is emptied, and handed back.
+#[test]
+fn a_folder_reached_through_a_link_is_not_emptied() {
+    let (dir, link) = (folder("linked"), folder("link"));
+    drop(example(&dir));
+    std::os::unix::fs::symlink(&dir, &link).unwrap();
+    let k = Kernel::open(&link).unwrap();
+    let before = there(&dir);
+    let refused = k.discard().unwrap_err();
+    assert_eq!(there(&dir), before);
+    assert!(matches!(refused.why, Error::AnotherFolder));
+    drop(refused);
+    Kernel::open(&dir).unwrap().discard().unwrap();
+    fs::remove_file(&link).unwrap();
+}
+
 /// Swapped after it was looked at: what is reached is still the folder that
 /// was opened, not the one its path leads to now.
 #[test]
