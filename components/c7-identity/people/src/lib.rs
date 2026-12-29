@@ -34,6 +34,7 @@ mod passkeys;
 mod tests;
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt;
 use std::path::Path;
 
 use identity_clients::{Client, Server};
@@ -49,7 +50,7 @@ use write_gate::{Answer, Fault};
 
 use confirming::Awaiting;
 
-pub use agents::{Agent, Published};
+pub use agents::{Agent, NotGiven, Published};
 pub use confirming::{Done, STATED, Shown, Stands, Words, confirms};
 pub use example::{Proposed, example};
 pub use founding::{Founded, Founding, NotFounded, trial};
@@ -97,12 +98,22 @@ pub struct Question {
 }
 
 /// Who a request is of.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Recognised {
     /// The person, in the kernel asked.
     pub person: Id,
     /// The session's new value, to be shown from now on.
     pub renewed: Option<String>,
+}
+
+/// Never the value: whoever holds it is let in.
+impl fmt::Debug for Recognised {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let renewed = self.renewed.is_some();
+        let mut of = f.debug_struct("Recognised");
+        of.field("person", &self.person).field("renewed", &renewed);
+        of.finish()
+    }
 }
 
 /// The files of identity's pages, as they were built.
@@ -149,8 +160,8 @@ enum Asked {
     },
 }
 
-/// By what right a passkey is made.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// By what right a passkey is made. It is never printed: one holds a secret.
+#[derive(Clone, PartialEq, Eq)]
 enum Right {
     /// An invitation, by its secret.
     Invitation(String),

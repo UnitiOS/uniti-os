@@ -30,6 +30,8 @@
 //! *Not yet:* any act but inviting, revoking a passkey, and approving; a list
 //! of approvals in one confirmation.
 
+use std::fmt;
+
 use kernel::{Id, Value};
 use read_gate::door_6::{self, CardWords, Named};
 use shared::canonical::fingerprint;
@@ -141,7 +143,7 @@ pub struct Stands {
 }
 
 /// What came of a confirmation.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Done {
     /// The write gate's, not yet filtered for who reads it.
     pub answer: Answer,
@@ -150,6 +152,17 @@ pub struct Done {
     /// An invitation is recorded, and opens nothing: the passkeys of who is
     /// invited could not be revoked.
     pub partly: bool,
+}
+
+/// Never the secret: whoever holds it registers a passkey.
+impl fmt::Debug for Done {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let invitation = self.invitation.is_some();
+        let mut of = f.debug_struct("Done");
+        of.field("answer", &self.answer)
+            .field("invitation", &invitation);
+        of.field("partly", &self.partly).finish()
+    }
 }
 
 /// The one entity of an act that says nothing its page would not show.

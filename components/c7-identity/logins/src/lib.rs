@@ -27,12 +27,13 @@ mod agents;
 #[cfg(test)]
 mod agents_tests;
 
+use std::fmt;
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use shared::canonical::sha256;
 
-pub use agents::{Agent, Allowing, Bound, Client, Code, Task, Token};
+pub use agents::{Agent, Allowing, Allows, Bound, Client, Code, Shown, Task, Token};
 pub use rusqlite::Error;
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -66,6 +67,11 @@ const OPENED: [(&str, &str); 3] = [
         "(SELECT t.login FROM task t WHERE t.id = token.task)",
     ),
 ];
+
+/// What leads to more of them, and is kept though a passkey is revoked, for
+/// it is recorded or may be: closed (1) from the confirmation, and for good
+/// (2) once the revoking is carried out. Only allowing anew opens a task.
+const LEADS: [&str; 2] = ["allowing", "task"];
 
 const TABLES: &str = "
 CREATE TABLE IF NOT EXISTS login (
@@ -159,11 +165,21 @@ pub struct Revoking {
     pub invitation: Option<(String, String)>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Session {
     pub login: String,
     /// The value to show from now on, where it is a new one.
     pub renewed: Option<String>,
+}
+
+/// Never its value: whoever holds it is let in.
+impl fmt::Debug for Session {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let renewed = self.renewed.is_some();
+        let mut of = f.debug_struct("Session");
+        of.field("login", &self.login).field("renewed", &renewed);
+        of.finish()
+    }
 }
 
 /// 256 bits of the operating system's, in hexadecimal.
@@ -390,7 +406,8 @@ impl Logins {
 
     /// Before their revoking is submitted, all or none (D-344): from now on
     /// they open nothing, nor does any session of their login there is, nor
-    /// a token of its agents, nor a code (F-74, point 4).
+    /// a token of its agents, nor a code; and no allowing begun leads to one
+    /// (F-74, point 4).
     pub fn revoke(&mut self, all: &[Revoking]) -> Result<()> {
         let keep = "INSERT INTO revoking
                     (handle, request_key, actor, reason, invitation, invitation_key)
@@ -410,6 +427,10 @@ impl Logins {
             for (table, whose) in OPENED {
                 let close = format!("UPDATE {table} SET closed = 1 WHERE {whose} = ?1");
                 tx.execute(&close, [&of.login])?;
+            }
+            for table in LEADS {
+                let close = "SET closed = 1 WHERE closed = 0 AND login = ?1";
+                tx.execute(&format!("UPDATE {table} {close}"), [&of.login])?;
             }
         }
         tx.commit()
@@ -448,6 +469,11 @@ impl Logins {
             );
             all.execute(&end, [handle])?;
         }
+        for table in LEADS {
+            let end = "SET closed = 2 WHERE closed = 1
+                       AND login = (SELECT login FROM passkey WHERE handle = ?1)";
+            all.execute(&format!("UPDATE {table} {end}"), [handle])?;
+        }
         all.execute("DELETE FROM passkey WHERE handle = ?1", [handle])?;
         all.commit()
     }
@@ -457,10 +483,12 @@ impl Logins {
     pub fn stays(&mut self, handle: &str) -> Result<()> {
         let all = self.0.transaction()?;
         all.execute("DELETE FROM revoking WHERE handle = ?1", [handle])?;
-        for (table, whose) in OPENED {
+        let leads = LEADS.map(|table| (table, "login"));
+        for (table, whose) in OPENED.into_iter().chain(leads) {
+            // What an earlier revoking closed for good stays closed.
             let open = format!(
                 "UPDATE {table} SET closed = 0
-                 WHERE {whose} = (SELECT login FROM passkey WHERE handle = ?1)
+                 WHERE closed = 1 AND {whose} = (SELECT login FROM passkey WHERE handle = ?1)
                  AND {whose} NOT IN (SELECT login FROM revoking JOIN passkey USING (handle))"
             );
             all.execute(&open, [handle])?;

@@ -2,13 +2,22 @@
 //! "Agents and outside systems", points 1 and 2; F-73, F-74).
 //!
 //! - **An allowing** waits here before it is submitted, and becomes a task
-//!   once recorded, so that a crash loses none (D-344).
+//!   once recorded, so that a crash loses none (D-344). One client has one
+//!   waiting at a time, whoever's: until it is known whether the client is
+//!   recorded, nobody can say whether it is new.
+//! - **A person has one task that lives for one client**, also where they
+//!   allow it again (F-74, point 3).
+//! - **Revoking a passkey closes them both** (F-74, point 4): an allowing
+//!   begun before may still be recorded, and leaves a task that gives no
+//!   code, until its person allows the client anew.
 //! - **A client** is one by its identifier, with one agent, in each kernel
 //!   (D-343).
 //! - **A code** is given for a task, opens for 60 seconds, and is exchanged
 //!   once for **a token**, which opens as long as the task lives, exclusive
 //!   of its end, as both gates count it, and at one address alone.
 //! - Codes and tokens are told once, and kept as their fingerprints.
+
+use std::fmt;
 
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
@@ -27,11 +36,14 @@ CREATE TABLE IF NOT EXISTS allowing (
     request_key TEXT PRIMARY KEY, login TEXT NOT NULL, kernel TEXT NOT NULL,
     identifier TEXT NOT NULL, client TEXT NOT NULL, agent TEXT NOT NULL,
     name TEXT, returns TEXT NOT NULL, task TEXT NOT NULL, until INTEGER NOT NULL,
+    closed INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (kernel, identifier),
     FOREIGN KEY (login, kernel) REFERENCES mapped(login, kernel)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS task (
     id INTEGER PRIMARY KEY, login TEXT NOT NULL, kernel TEXT NOT NULL,
     identifier TEXT NOT NULL, entity TEXT NOT NULL, until INTEGER NOT NULL,
+    closed INTEGER NOT NULL DEFAULT 0,
     UNIQUE (kernel, entity),
     FOREIGN KEY (login, kernel) REFERENCES mapped(login, kernel),
     FOREIGN KEY (kernel, identifier) REFERENCES client(kernel, identifier)
@@ -102,10 +114,40 @@ pub struct Code {
 }
 
 /// A token, told once, and the seconds it still opens.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Token {
     pub token: String,
     pub lives: i64,
+}
+
+/// Never its value: whoever holds it is let in.
+impl fmt::Debug for Token {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut of = f.debug_struct("Token");
+        of.field("lives", &self.lives).finish_non_exhaustive()
+    }
+}
+
+/// What comes of allowing a client, confirmed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Allows {
+    /// It is kept, to be submitted.
+    Waits,
+    /// Nothing is recorded anew: the task that lives, open again.
+    GoesOn(Task),
+    /// An allowing of this client waits already, this person's or another's:
+    /// what became of it is known first.
+    Another,
+}
+
+/// What comes of a code shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shown<E> {
+    Token(Token),
+    /// It opens nothing, or no more.
+    Nothing,
+    /// By whom it was not given to; nothing of it is changed.
+    ByAnother(E),
 }
 
 /// Who comes with a token: every entity in the kernel of its task.
@@ -134,8 +176,43 @@ impl Logins {
         found.optional()
     }
 
-    /// Before it is submitted (D-344).
-    pub fn allow(&mut self, of: &Allowing) -> Result<()> {
+    /// Confirmed, before it is submitted (D-344). Refused where it takes a
+    /// client known for a new one, or the other way.
+    pub fn allow(&mut self, of: &Allowing, now: i64) -> Result<Allows> {
+        let all = self.0.transaction()?;
+        let client = [&of.kernel, &of.identifier];
+        let waits = "SELECT count(*) FROM allowing WHERE kernel = ?1 AND identifier = ?2";
+        let waits: i64 = all.query_row(waits, client, |r| r.get(0))?;
+        if waits > 0 {
+            return Ok(Allows::Another);
+        }
+        let lives = "SELECT entity, until FROM task
+                     WHERE kernel = ?1 AND identifier = ?2 AND login = ?3 AND until > ?4";
+        let of_theirs = params![of.kernel, of.identifier, of.login, now];
+        if let Some(task) = all.query_row(lives, of_theirs, task).optional()? {
+            let open = "UPDATE task SET closed = 0 WHERE kernel = ?1 AND entity = ?2";
+            all.execute(open, [&of.kernel, &task.task])?;
+            let returns = "UPDATE client SET returns = ?3 WHERE kernel = ?1 AND identifier = ?2";
+            all.execute(returns, [&of.kernel, &of.identifier, &of.returns])?;
+            all.commit()?;
+            return Ok(Allows::GoesOn(task));
+        }
+        let known = "SELECT count(*) FROM client
+                     WHERE kernel = ?1 AND (identifier = ?2 OR entity = ?3 OR agent = ?4)
+                     AND (?5 OR identifier <> ?2 OR entity <> ?3 OR agent <> ?4)";
+        let is = params![
+            of.kernel,
+            of.identifier,
+            of.client,
+            of.agent,
+            of.name.is_some()
+        ];
+        let otherwise: i64 = all.query_row(known, is, |r| r.get(0))?;
+        let there = "SELECT count(*) FROM client WHERE kernel = ?1 AND identifier = ?2";
+        let there: i64 = all.query_row(there, client, |r| r.get(0))?;
+        if otherwise > 0 || (there == 0 && of.name.is_none()) {
+            return Err(Error::QueryReturnedNoRows);
+        }
         let keep = "INSERT INTO allowing (request_key, login, kernel, identifier, client,
                                           agent, name, returns, task, until)
                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)";
@@ -151,7 +228,9 @@ impl Logins {
             of.task,
             of.until
         ];
-        self.0.execute(keep, kept).map(|_| ())
+        all.execute(keep, kept)?;
+        all.commit()?;
+        Ok(Allows::Waits)
     }
 
     pub fn allowing(&self) -> Result<Vec<Allowing>> {
@@ -167,6 +246,10 @@ impl Logins {
     /// ended are not kept, nor what they gave. Twice changes nothing.
     pub fn allowed(&mut self, request_key: &str, now: i64) -> Result<()> {
         let all = self.0.transaction()?;
+        let closed = "SELECT closed FROM allowing WHERE request_key = ?1";
+        let closed: Option<i64> = all
+            .query_row(closed, [request_key], |r| r.get(0))
+            .optional()?;
         let find = "DELETE FROM allowing WHERE request_key = ?1
                     RETURNING request_key, login, kernel, identifier, client, agent, name,
                               returns, task, until";
@@ -176,9 +259,16 @@ impl Logins {
         };
         known(&all, &of)?;
         all.execute("DELETE FROM task WHERE until <= ?1", [now])?;
-        let lives = "INSERT INTO task (login, kernel, identifier, entity, until)
-                     VALUES (?1, ?2, ?3, ?4, ?5)";
-        let task = params![of.login, of.kernel, of.identifier, of.task, of.until];
+        let lives = "INSERT INTO task (login, kernel, identifier, entity, until, closed)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+        let task = params![
+            of.login,
+            of.kernel,
+            of.identifier,
+            of.task,
+            of.until,
+            closed
+        ];
         all.execute(lives, task)?;
         all.commit()
     }
@@ -201,16 +291,10 @@ impl Logins {
                     WHERE login = ?1 AND kernel = ?2 AND identifier = ?3 AND until > ?4
                     ORDER BY until DESC LIMIT 1";
         let of = params![login, kernel, identifier, now];
-        let found = self.0.query_row(find, of, |r| {
-            Ok(Task {
-                task: r.get(0)?,
-                until: r.get(1)?,
-            })
-        });
-        found.optional()
+        self.0.query_row(find, of, task).optional()
     }
 
-    /// A code for a task that lives, told once.
+    /// A code for a task that lives and is open, told once.
     pub fn give(&mut self, kernel: &str, task: &str, of: &Bound, now: i64) -> Result<String> {
         let value = secret()?;
         let all = self.0.transaction()?;
@@ -219,7 +303,7 @@ impl Logins {
         all.execute(ended, params![now, CODE])?;
         let give = "INSERT INTO code (value, task, address, back, challenge, made)
                     SELECT ?1, id, ?4, ?5, ?6, ?7 FROM task
-                    WHERE kernel = ?2 AND entity = ?3 AND until > ?7";
+                    WHERE kernel = ?2 AND entity = ?3 AND until > ?7 AND closed = 0";
         let kept = params![
             fingerprint(&value),
             kernel,
@@ -236,58 +320,51 @@ impl Logins {
         Ok(value)
     }
 
-    /// What a code is bound to, to be held against who shows it; also of one
-    /// exchanged already. `None`: it opens nothing.
-    pub fn code(&self, value: &str, now: i64) -> Result<Option<Code>> {
-        let find = "SELECT t.identifier, c.address, c.back, c.challenge
-                    FROM code c JOIN task t ON t.id = c.task
-                    WHERE c.value = ?1 AND c.closed = 0
-                    AND abs(?2 - c.made) < ?3 AND t.until > ?2";
-        let of = params![fingerprint(value), now, CODE];
-        let found = self.0.query_row(find, of, |r| {
-            Ok(Code {
-                identifier: r.get(0)?,
-                bound: Bound {
-                    address: r.get(1)?,
-                    back: r.get(2)?,
-                    challenge: r.get(3)?,
-                },
-            })
-        });
-        found.optional()
-    }
-
-    /// A code shown by who may ([`Logins::code`]) → its token. **Shown so
-    /// again, two hold it**: the token given for it ends, and no other of its
-    /// task (F-73, point 2).
-    pub fn exchange(&mut self, value: &str, now: i64) -> Result<Option<Token>> {
+    /// A code shown → its token, in one step: `may` holds what it is bound
+    /// to against who shows it. **Shown again by who may, two hold it**: the
+    /// token given for it ends, and no other of its task (F-73, point 2).
+    pub fn exchange<E>(
+        &mut self,
+        value: &str,
+        now: i64,
+        may: impl FnOnce(&Code) -> std::result::Result<(), E>,
+    ) -> Result<Shown<E>> {
         let code = fingerprint(value);
         let all = self.0.transaction()?;
-        let find = "SELECT c.task, c.address, c.used, t.until
+        let find = "SELECT c.task, c.used, t.until, t.identifier, c.address, c.back, c.challenge
                     FROM code c JOIN task t ON t.id = c.task
                     WHERE c.value = ?1 AND c.closed = 0
                     AND abs(?2 - c.made) < ?3 AND t.until > ?2";
         let found = all.query_row(find, params![code, now, CODE], |r| {
-            let one: (i64, String, bool, i64) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
-            Ok(one)
+            let bound = Bound {
+                address: r.get(4)?,
+                back: r.get(5)?,
+                challenge: r.get(6)?,
+            };
+            let identifier = r.get(3)?;
+            let one: (i64, bool, i64) = (r.get(0)?, r.get(1)?, r.get(2)?);
+            Ok((one, Code { identifier, bound }))
         });
-        let Some((task, address, used, until)) = found.optional()? else {
-            return Ok(None);
+        let Some(((task, used, until), of)) = found.optional()? else {
+            return Ok(Shown::Nothing);
         };
+        if let Err(why) = may(&of) {
+            return Ok(Shown::ByAnother(why));
+        }
         if used {
             all.execute("DELETE FROM token WHERE code = ?1", [&code])?;
             all.commit()?;
-            return Ok(None);
+            return Ok(Shown::Nothing);
         }
         let token = secret()?;
         all.execute("UPDATE code SET used = 1 WHERE value = ?1", [&code])?;
         let give = "INSERT INTO token (value, task, code, address, made)
                     VALUES (?1, ?2, ?3, ?4, ?5)";
-        let kept = params![fingerprint(&token), task, code, address, now];
+        let kept = params![fingerprint(&token), task, code, of.bound.address, now];
         all.execute(give, kept)?;
         all.commit()?;
         let lives = until - now;
-        Ok(Some(Token { token, lives }))
+        Ok(Shown::Token(Token { token, lives }))
     }
 
     /// Who comes with a token to one address of a kernel. `None`: no such
@@ -317,6 +394,13 @@ impl Logins {
         });
         found.optional()
     }
+}
+
+fn task(r: &Row<'_>) -> Result<Task> {
+    Ok(Task {
+        task: r.get(0)?,
+        until: r.get(1)?,
+    })
 }
 
 fn allowing(r: &Row<'_>) -> Result<Allowing> {
