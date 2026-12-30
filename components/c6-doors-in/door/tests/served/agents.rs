@@ -318,7 +318,7 @@ fn mcp_is_spoken_in_both_revisions() {
     let told = ok(asks_was(to, &token, "tools/list", ""));
     assert!(told.contains(r#""tools":["#), "{told}");
     let (status, _, body) = agent(to, &shows(&token), PING);
-    assert!(status == 400 && body.contains("-32022"), "{body}");
+    assert!(status == 400 && body.contains("-32020"), "{body}");
 
     // No kind of action is a tool yet (F-85, point 2), and what is told of
     // one there, one closed, and one that is not is the same.
@@ -463,4 +463,133 @@ fn agents_meet_the_limits_in_words_they_read() {
     let shown = answered(&asked, &sari.phone.show(at(&asked, &["ask"])));
     let (status, told, _) = browser(to, ("/login/answer", &shown), None, "");
     assert_eq!(status, 200, "{told:?}");
+}
+
+/// A ping whose body is of so many bytes.
+fn large(bytes: usize) -> String {
+    let start = r#"{"jsonrpc":"2.0","id":1,"method":"ping","params":{"_meta":{"a":""#;
+    format!("{start}{}\"}}}}}}", "a".repeat(bytes - start.len() - 4))
+}
+
+/// What an agent sends is read where everybody waits (F-92, 8).
+#[test]
+fn an_agent_sends_no_more_than_is_read_at_once() {
+    let Some((sari, _)) = with_sari("large") else {
+        return;
+    };
+    let to = sari.to;
+    let token = token_of(&sari, "/mcp");
+    let more = format!("{WAS}{}", shows(&token));
+    let kb = 1024;
+    let sends = |bytes: usize| {
+        let body = large(bytes);
+        assert_eq!(body.len(), bytes);
+        let (status, _, told) = agent(to, &more, &body);
+        (status, told)
+    };
+    assert_eq!(sends(256 * kb), (200, PONG.to_owned()));
+    let (status, told) = sends(256 * kb + 1);
+    assert_eq!(status, 413, "{told}");
+    assert!(told.contains(r#""code":"too_large""#), "{told}");
+
+    // Over its limit it is not read so far even: it is told that it sends
+    // too much, and never how long to wait.
+    let shorter = AtomicBool::new(false);
+    let one = || {
+        let (status, told) = sends(100 * kb);
+        assert!([200, 413].contains(&status), "{told}");
+        shorter.fetch_or(status == 413, SeqCst);
+        (if status == 413 { 429 } else { 200 }, Json::Text(told))
+    };
+    let (_, over) = flood(300, (100, 20), one);
+    assert_eq!(over.is_some(), shorter.load(SeqCst));
+    if over.is_none() {
+        eprintln!("large: too slow a machine for a flood");
+    }
+}
+
+/// A token that has ended is nobody's: who still holds it uses up no share of
+/// the person it was for.
+#[test]
+fn an_ended_token_takes_nothing_of_its_persons_share() {
+    let Some((sari, _)) = with_sari("ended") else {
+        return;
+    };
+    let to = sari.to;
+    let [ended, stands] = [token_of(&sari, "/mcp"), token_of(&sari, "/mcp")];
+    for token in [&ended, &stands] {
+        assert_eq!(asks_was(to, token, "ping", "").0, 200);
+    }
+    in_logins(
+        "ended",
+        "UPDATE token SET closed = 1 WHERE rowid = (SELECT min(rowid) FROM token)",
+    );
+    let one = || {
+        let (status, _, _) = asks_was(to, &ended, "ping", "");
+        assert!([401, 429].contains(&status), "{status}");
+        (status, Json::Text(String::new()))
+    };
+    flood(300, (1000, 1000), one);
+    assert_eq!(asks_was(to, &stands, "ping", "").0, 200);
+}
+
+/// Who leaves cancels what they asked (MCP, 2026-07-28): it is not begun, if
+/// it still waits.
+#[test]
+fn what_is_asked_by_one_who_left_is_not_begun() {
+    let Some((sari, faults)) = with_sari("left") else {
+        return;
+    };
+    let to = sari.to;
+    let token = token_of(&sari, "/mcp");
+    assert_eq!(asks_was(to, &token, "ping", "").0, 200);
+    let before = faults.done.load(SeqCst);
+    // One is held behind the doors, and others wait after it.
+    faults.holds.store(before + 1, SeqCst);
+    std::thread::scope(|s| {
+        s.spawn(|| assert_eq!(asks_was(to, &token, "ping", "").0, 200));
+        faults.until_done(before + 1);
+        let head = format!(
+            "POST /mcp HTTP/1.1\r\nhost: localhost:{}\r\ncontent-type: application/json\r\n\
+             content-length: {}\r\n{WAS}{}\r\n{PING}",
+            to.port(),
+            PING.len(),
+            shows(&token)
+        );
+        for _ in 0..3 {
+            let mut leaves = TcpStream::connect(to).expect("connected");
+            leaves.write_all(head.as_bytes()).expect("sent");
+            std::thread::sleep(Duration::from_millis(100));
+            drop(leaves);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        faults.holds.store(0, SeqCst);
+    });
+    assert_eq!(asks_was(to, &token, "ping", "").0, 200);
+    assert_eq!(faults.done.load(SeqCst), before + 2);
+}
+
+/// Until it is said otherwise: what the program is made of names no agent.
+#[test]
+fn no_build_opens_the_door_for_agents() {
+    fn all(of: &Path, into: &mut Vec<PathBuf>) {
+        for file in std::fs::read_dir(of).expect("a folder") {
+            let path = file.expect("a file").path();
+            match path.is_dir() {
+                true => all(&path, into),
+                false => into.push(path),
+            }
+        }
+    }
+    let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../uniti");
+    let mut files = Vec::new();
+    all(&program, &mut files);
+    let mut serves = false;
+    for file in files {
+        let text = std::fs::read(&file).expect("read");
+        let text = String::from_utf8_lossy(&text);
+        serves |= text.contains("start::trial");
+        assert!(!text.contains("trial_with_agents"), "{}", file.display());
+    }
+    assert!(serves, "the program was looked at");
 }
