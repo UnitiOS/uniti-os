@@ -754,30 +754,35 @@ async fn agent(State(edge): Asked, mut request: Request) -> Response {
             let ask = move |edge: &Edge, b: &mut Behind<'_>| {
                 let message = (&heard, &body[..]);
                 let told = b.agent(&token, |b, agent| b.mcp(agent, message, edge.build, n));
-                let (told, failed) = match told {
-                    Ok((told, failed)) => (Some(told), failed),
+                let (told, failed, held) = match told {
+                    Ok((told, failed, held)) => (Some(told), failed, held),
                     Err(Refused::NotRecognised) => {
                         edge.limits().learn_token(&token, None);
-                        (None, None)
+                        (None, None, None)
                     }
                     Err(why) => {
                         let (told, failed) = crate::stranger(why, n);
                         let told = mcp::refused(message.0, message.1, &told, edge.build);
-                        (Some(told), failed)
+                        (Some(told), failed, None)
                     }
                 };
                 failed
                     .iter()
                     .for_each(|f| eprintln!("uniti: request {n}: {f}"));
-                told
+                (told, held)
             };
             in_line(&edge, inside, ask).await
         }
         Err(over) => Err(over),
     };
     let told = match asked {
-        Ok(Some(Some(told))) => return spoken(told),
-        Ok(Some(None)) => return not_let_in(&edge, true, n),
+        Ok(Some((Some(told), held))) => {
+            if let Some(until) = held {
+                tokio::time::sleep_until(until.into()).await;
+            }
+            return spoken(told);
+        }
+        Ok(Some((None, _))) => return not_let_in(&edge, true, n),
         Ok(None) => broken(),
         Err(over) => {
             edge.met(over.code.word());

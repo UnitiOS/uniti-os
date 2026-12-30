@@ -16,6 +16,8 @@ mod call;
 mod envelope;
 mod login;
 pub mod mcp;
+pub mod reading;
+pub mod tools;
 mod value;
 
 pub use answer::{answer, closed, mentions, refused, rejected, warned, warnings_told};
@@ -45,6 +47,8 @@ pub enum Code {
     HeldBack(i64),
     NotReadable,
     TooLarge,
+    /// Asked as known after the present (D-101).
+    TimeInFuture,
     /// A part of what is confirmed is closed to the person (D-178).
     ConfirmationClosed,
     /// What is confirmed is no longer what was shown (F-52).
@@ -64,6 +68,7 @@ impl Code {
             Code::HeldBack(_) => "held_back",
             Code::NotReadable => "not_readable",
             Code::TooLarge => "too_large",
+            Code::TimeInFuture => "time_in_future",
             Code::ConfirmationClosed => "confirmation_closed",
             Code::ConfirmationChanged => "confirmation_changed",
             Code::SystemError => "system_error",
@@ -75,7 +80,9 @@ impl Code {
     pub fn again(self) -> &'static str {
         match self {
             Code::NotRecognised | Code::ConfirmationClosed => "person_needed",
-            Code::NotReadable | Code::TooLarge | Code::ConfirmationChanged => "after_change",
+            Code::NotReadable | Code::TooLarge | Code::TimeInFuture | Code::ConfirmationChanged => {
+                "after_change"
+            }
             Code::SystemError => "as_is",
             Code::Slowed(_) | Code::RateLimit(_) | Code::HeldBack(_) | Code::RecordingUnknown => {
                 "after_wait"
@@ -95,7 +102,7 @@ impl Code {
         match self {
             Code::NotRecognised => 401,
             Code::Slowed(_) | Code::RateLimit(_) | Code::HeldBack(_) => 429,
-            Code::NotReadable => 400,
+            Code::NotReadable | Code::TimeInFuture => 400,
             Code::TooLarge => 413,
             Code::ConfirmationClosed => 403,
             Code::ConfirmationChanged => 409,

@@ -29,7 +29,11 @@ fn json(body: &[u8]) -> Result<Json, Refusal> {
 
 /// An object with these parts and no other: one not known is refused, so
 /// that nothing sent is passed over in silence.
-fn object<'j>(j: &'j Json, what: &str, known: &[&str]) -> Result<&'j [(String, Json)], Refusal> {
+pub(crate) fn object<'j>(
+    j: &'j Json,
+    what: &str,
+    known: &[&str],
+) -> Result<&'j [(String, Json)], Refusal> {
     let parts = j.as_object();
     let parts = parts.ok_or_else(|| unread(format!("{what} is an object")))?;
     match parts.iter().all(|(k, _)| known.contains(&k.as_str())) {
@@ -38,13 +42,26 @@ fn object<'j>(j: &'j Json, what: &str, known: &[&str]) -> Result<&'j [(String, J
     }
 }
 
-fn text<'j>(j: &'j Json, key: &str) -> Result<Option<&'j str>, Refusal> {
+pub(crate) fn text<'j>(j: &'j Json, key: &str) -> Result<Option<&'j str>, Refusal> {
     let Some(of) = j.get(key) else {
         return Ok(None);
     };
     let of = of.as_text();
     of.map(Some)
         .ok_or_else(|| unread(format!("`{key}` is a text")))
+}
+
+/// Words to look for.
+pub(crate) fn words(j: &Json, key: &str) -> Result<Option<String>, Refusal> {
+    let of = text(j, key)?.map(|s| s.trim().to_owned());
+    match of.as_deref() {
+        Some("") => Err(unread(format!("`{key}` holds no words"))),
+        // No text of a person holds one, and the index of search ends at it.
+        Some(s) if s.contains('\0') => Err(unread(format!(
+            "`{key}` holds a character that is no writing"
+        ))),
+        _ => Ok(of),
+    }
 }
 
 /// One action at the door of its kind: the call of the module text (D-196,
@@ -138,14 +155,7 @@ pub fn page(body: &[u8]) -> Result<Asked, Refusal> {
     let j = json(body)?;
     object(&j, "a request for a page", &["page", "after", "search"])?;
     let after = text(&j, "after")?.map(entity).transpose()?;
-    let search = text(&j, "search")?.map(|s| s.trim().to_owned());
-    if search.as_deref() == Some("") {
-        return Err(unread("`search` holds no words"));
-    }
-    // No text of a person holds one, and the index of search ends at it.
-    if search.as_deref().is_some_and(|s| s.contains('\0')) {
-        return Err(unread("`search` holds a character that is no writing"));
-    }
+    let search = words(&j, "search")?;
     let Some(link) = j.get("page") else {
         if after.is_some() || search.is_some() {
             return Err(unread("`after` and `search` are of a `page` named"));

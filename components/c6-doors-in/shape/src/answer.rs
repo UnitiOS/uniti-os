@@ -9,14 +9,14 @@ use write_gate::{Answer, Reason, Source, Warning};
 
 use crate::Refusal;
 
-fn object<const N: usize>(parts: [(&str, Option<Json>); N]) -> Json {
+pub(crate) fn object<const N: usize>(parts: [(&str, Option<Json>); N]) -> Json {
     let there = parts
         .into_iter()
         .filter_map(|(k, v)| Some((k.to_owned(), v?)));
     Json::Object(there.collect())
 }
 
-fn text(s: impl Into<String>) -> Option<Json> {
+pub(crate) fn text(s: impl Into<String>) -> Option<Json> {
     Some(Json::Text(s.into()))
 }
 
@@ -312,7 +312,10 @@ pub fn refused(r: &Refusal, request: u64) -> (u16, Json) {
 /// No page at that address, an entity that is not there, and one closed to
 /// the reader: the same answer exactly, as of one closed (D-186).
 pub fn closed() -> (u16, Json) {
-    let why = "there is no such page, or it is closed to you";
+    nothing("there is no such page, or it is closed to you")
+}
+
+pub(crate) fn nothing(why: &str) -> (u16, Json) {
     let body = object([
         ("outcome", text("closed")),
         ("code", text("closed")),

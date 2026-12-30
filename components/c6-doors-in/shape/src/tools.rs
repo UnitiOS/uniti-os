@@ -1,0 +1,531 @@
+//! **The tools that read, for one reader** (D-198, D-200): made from the
+//! schema of the doors, whole for their names, and as the read gate cuts it
+//! (C12, door 2) for everything that is told. Nothing here knows a module.
+//!
+//! **The list is clarity, not the guard**: what a tool gives is judged when
+//! it is asked. A tool of a concept that is closed is as one that is not
+//! there (D-186, F-82).
+
+use std::collections::BTreeMap;
+
+use model_store::door_22::{Address, CardWords, Property, Schema, TypeKind};
+use shared::canonical::sha256;
+use shared::json::Json;
+
+use crate::mcp::Tool;
+
+/// The system's own, whose names hold no `_` (F-81).
+pub const SEARCH: &str = "search";
+pub const FIND: &str = "find-tools";
+pub const READ: &str = "read";
+
+/// More tools than these in one list, and they are asked by the joint way
+/// (D-200, point 3; F-82).
+const MOST: usize = 40;
+/// How many "find tools" gives at a time, each with its schema.
+const FOUND: usize = 10;
+/// A client puts a prefix of its own before a name (F-81).
+const LONGEST: usize = 64;
+/// More choices than these are counted, not named.
+const CHOICES: usize = 12;
+
+/// What is read of a concept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum What {
+    /// One entity.
+    Read,
+    /// The entities, page by page.
+    List,
+    /// What refers to one.
+    Referring,
+}
+
+impl What {
+    const ALL: [What; 3] = [What::Read, What::List, What::Referring];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            What::Read => "read",
+            What::List => "list",
+            What::Referring => "referring",
+        }
+    }
+
+    pub fn of(word: &str) -> Option<What> {
+        What::ALL.into_iter().find(|w| w.word() == word)
+    }
+}
+
+/// The name of every reading of a module set (F-81): the same for every
+/// reader. Looked up, never taken apart.
+pub struct Names(BTreeMap<String, (Address, What)>);
+
+impl Names {
+    pub fn of(whole: &Schema) -> Names {
+        let all = whole.concepts.keys();
+        let all = all.flat_map(|a| What::ALL.map(|w| (a.clone(), w)));
+        Names::made(all.collect())
+    }
+
+    fn made(all: Vec<(Address, What)>) -> Names {
+        let uncut = |a: &str, w: What| format!("{}-{}", a.replace('/', "_"), w.word());
+        let mut alike: BTreeMap<String, usize> = BTreeMap::new();
+        for (a, w) in &all {
+            *alike.entry(uncut(a, *w).to_lowercase()).or_default() += 1;
+        }
+        let named = all.into_iter().map(|(a, w)| {
+            let name = uncut(&a, w);
+            let alone = alike[&name.to_lowercase()] == 1;
+            (short(name, alone), (a, w))
+        });
+        Names(named.collect())
+    }
+}
+
+/// SHA-256, in hexadecimal.
+fn signs(of: &str) -> String {
+    let of = sha256(of.as_bytes());
+    of.rsplit(':').next().unwrap_or_default().to_owned()
+}
+
+/// A name that is long, or not alone when a client folds its letters, ends
+/// in the fingerprint of all of it.
+fn short(name: String, alone: bool) -> String {
+    const SIGNS: usize = 16;
+    if alone && name.len() <= LONGEST {
+        return name;
+    }
+    let of = signs(&name);
+    // Every sign of an address is one byte (ADDRESS-2).
+    let kept = name.len().min(LONGEST - SIGNS - 1);
+    format!("{}-{}", &name[..kept], &of[..SIGNS])
+}
+
+/// The tools of one reader.
+pub struct Tools<'a> {
+    pub names: &'a Names,
+    /// As the read gate cut it for them.
+    pub open: &'a Schema,
+    pub language: &'a str,
+}
+
+fn object(parts: Vec<(&str, Json)>) -> Json {
+    Json::Object(parts.into_iter().map(|(k, v)| (k.into(), v)).collect())
+}
+
+fn text(of: impl Into<String>) -> Json {
+    Json::Text(of.into())
+}
+
+/// What a tool is given: an object of these parts and no other.
+fn input(parts: Vec<(&str, Json)>, required: &[&str]) -> Json {
+    let mut of = vec![("type", text("object"))];
+    if !parts.is_empty() {
+        of.push(("properties", object(parts)));
+    }
+    if !required.is_empty() {
+        let required = required.iter().map(|r| text(*r)).collect();
+        of.push(("required", Json::List(required)));
+    }
+    of.push(("additionalProperties", Json::YesNo(false)));
+    object(of)
+}
+
+fn said(why: &str) -> Json {
+    object(vec![("type", text("string")), ("description", text(why))])
+}
+
+fn identifier(why: &str) -> Json {
+    let of = [("type", "string"), ("format", "uuid"), ("description", why)];
+    object(of.map(|(k, v)| (k, text(v))).into())
+}
+
+fn addresses(why: &str) -> Json {
+    object(vec![
+        ("type", text("array")),
+        ("items", object(vec![("type", text("string"))])),
+        ("description", text(why)),
+    ])
+}
+
+/// The points of asking of a reading (D-198).
+fn times() -> [(&'static str, Json); 2] {
+    let valid = "What holds at this time: a date, or an instant with its offset, as \
+                 2026-12-01T09:00:00+07:00. Left out: now.";
+    let known = "As it was known at this instant, written with its offset. Left out: all that \
+                 is known now.";
+    [("valid", said(valid)), ("known", said(known))]
+}
+
+fn page() -> [(&'static str, Json); 2] {
+    let most = [
+        ("type", "string"),
+        ("pattern", "^([1-9][0-9]?|[1-4][0-9][0-9]|500)$"),
+        (
+            "description",
+            "How many at most, 1 to 500, written as text. Left out: 50.",
+        ),
+    ];
+    let after = "For the next page: the `after` of the page before.";
+    [
+        ("after", identifier(after)),
+        ("most", object(most.map(|(k, v)| (k, text(v))).into())),
+    ]
+}
+
+/// Words of a card in the reader's language, else in English, else in any.
+fn words<'w>(by: &'w BTreeMap<String, String>, language: &str) -> Option<&'w str> {
+    let of = by.get(language).or_else(|| by.get("en"));
+    of.or_else(|| by.values().next()).map(String::as_str)
+}
+
+impl<'a> Tools<'a> {
+    fn card(&self, address: &str) -> Option<&'a CardWords> {
+        self.open.words.get(address)
+    }
+
+    /// What people call it: its label, or its own name where it has none.
+    fn label(&self, address: &'a str) -> &'a str {
+        let of = self.card(address);
+        let of = of.and_then(|c| words(&c.label, self.language));
+        of.unwrap_or_else(|| address.rsplit('/').next().unwrap_or(address))
+    }
+
+    fn definition(&self, address: &str) -> &'a str {
+        let of = self.card(address);
+        let of = of.and_then(|c| words(&c.definition, self.language));
+        of.unwrap_or_default()
+    }
+
+    /// Whether this is there to be asked by this reader.
+    pub fn open(&self, concept: &str, what: What) -> bool {
+        let of = self.open.concepts.get(concept);
+        of.is_some_and(|c| what != What::Referring || !c.referring.is_empty())
+    }
+
+    /// The reading of this name, whether the list holds it or not.
+    pub fn called(&self, name: &str) -> Option<(&'a str, What)> {
+        let (concept, what) = self.names.0.get(name)?;
+        self.open(concept, *what).then_some((concept, *what))
+    }
+
+    fn all(&self) -> impl Iterator<Item = (&'a str, &'a str, What)> + '_ {
+        let all = self.names.0.iter();
+        let all = all.map(|(name, (concept, what))| (name.as_str(), concept.as_str(), *what));
+        all.filter(|(_, concept, what)| self.open(concept, *what))
+    }
+
+    /// The list, in an order of its own that is the same each time.
+    pub fn listed(&self) -> Vec<Tool> {
+        let search = self.search();
+        if self.all().count() + search.iter().len() > MOST {
+            return [find(), read()].into_iter().chain(search).collect();
+        }
+        let all = self.all().map(|(n, c, w)| self.reading(n, c, w));
+        search.into_iter().chain(all).collect()
+    }
+
+    /// Whether the texts of a concept are searched, for this reader.
+    fn searched(&self, concept: &str) -> bool {
+        let mut of = self.open.concepts[concept].properties.keys();
+        of.any(|p| self.open.properties.get(p).is_some_and(|p| p.searchable))
+    }
+
+    /// None, where no text is searched for this reader.
+    fn search(&self) -> Option<Tool> {
+        let all = self.open.concepts.keys().filter(|c| self.searched(c));
+        let all: Vec<_> = all.map(|c| format!("`{c}` ({})", self.label(c))).collect();
+        if all.is_empty() {
+            return None;
+        }
+        let why = "Finds entities of one concept by the words of a text of theirs: the whole \
+                   text first, then the start of a word, then a part of one. At most 25, as \
+                   things are now; where there are more, ask with more of the words. To find \
+                   where to begin; the rest is read by the tools of each concept.";
+        let parts = vec![
+            ("concept", said("The address of the concept.")),
+            ("text", said("The words, or a part of one.")),
+            (
+                "properties",
+                addresses(
+                    "Which properties to give of each, by address, beside the text that matched. \
+                     Left out: the one that names it.",
+                ),
+            ),
+        ];
+        Some(Tool {
+            name: SEARCH.into(),
+            title: "Search".into(),
+            description: format!("{why}\nConcepts with texts to search: {}.", all.join(", ")),
+            input: input(parts, &["concept", "text"]),
+            address: None,
+        })
+    }
+
+    fn reading(&self, name: &str, concept: &'a str, what: What) -> Tool {
+        let c = &self.open.concepts[concept];
+        let label = self.label(concept);
+        let does = match what {
+            What::Read => format!(
+                "Reads one {label}, by its identifier: each of its properties as it holds, or \
+                 why it is not shown."
+            ),
+            What::List => format!(
+                "Lists the entities that are a {label}, as far as you may see, a page at a time."
+            ),
+            What::Referring => format!(
+                "Finds what refers to one {label}: the entities that hold a reference to it, by \
+                 each property that may, a page of each."
+            ),
+        };
+        let mut lines = vec![does];
+        let is = self.definition(concept);
+        lines.extend((!is.is_empty()).then(|| format!("{label}: {is}")));
+        lines.push(format!("Its address: `{concept}`. Its properties:"));
+        let of: Vec<&'a Address> = match what {
+            What::Referring => {
+                lines.pop();
+                lines.push(format!("Its address: `{concept}`. By these properties:"));
+                c.referring.iter().collect()
+            }
+            _ => c.properties.keys().collect(),
+        };
+        // Whole where one is read; by name alone where many are.
+        lines.extend(of.into_iter().map(|p| self.property(p, what)));
+        let entity = identifier("The identifier of the entity.");
+        let of_each = "Which properties to give of each, by address.";
+        let [valid, known] = times();
+        let [after, most] = page();
+        let (parts, required): (_, &[&str]) = match what {
+            What::Read => {
+                let why = "Which of its properties, by address. Left out: every one.";
+                let properties = ("properties", addresses(why));
+                (
+                    vec![("entity", entity), properties, valid, known],
+                    &["entity"],
+                )
+            }
+            What::List => {
+                let why = format!("{of_each} Left out: every one.");
+                let properties = ("properties", addresses(&why));
+                (vec![properties, after, most, valid, known], &[])
+            }
+            What::Referring => {
+                let by = "By which property alone, by address; needed with `after`. Left out: by \
+                          each of them.";
+                let why = format!("{of_each} Left out: the one that names it.");
+                let parts = vec![
+                    ("entity", entity),
+                    ("by", said(by)),
+                    ("properties", addresses(&why)),
+                    after,
+                    most,
+                    valid,
+                    known,
+                ];
+                (parts, &["entity"])
+            }
+        };
+        Tool {
+            name: name.into(),
+            title: label.into(),
+            description: lines.join("\n"),
+            input: input(parts, required),
+            address: Some(concept.into()),
+        }
+    }
+
+    /// A line of one property: how it is called, what it holds, and, where
+    /// one entity is read, what it means.
+    fn property(&self, address: &'a str, what: What) -> String {
+        let mut line = format!("- `{address}` ({})", self.label(address));
+        if let Some(of) = self.open.properties.get(address)
+            && let Some(kind) = self.kind(of)
+        {
+            line = format!("{line}: {kind}");
+        }
+        let means = match what {
+            What::Read => self.definition(address),
+            _ => "",
+        };
+        if !means.is_empty() {
+            line = format!("{line}. {means}");
+        }
+        line
+    }
+
+    fn kind(&self, p: &'a Property) -> Option<String> {
+        let of = p.of.as_ref()?;
+        let to = of.to.as_deref();
+        let mut said = match of.kind {
+            TypeKind::Text => "text".to_owned(),
+            TypeKind::Number => "a number".to_owned(),
+            TypeKind::YesNo => "yes or no".to_owned(),
+            TypeKind::Date => "a date".to_owned(),
+            TypeKind::Instant => "an instant".to_owned(),
+            TypeKind::Choice if p.choices.len() > CHOICES => {
+                format!("one of {} choices", p.choices.len())
+            }
+            TypeKind::Choice => {
+                let all: Vec<_> = p.choices.iter().map(|c| format!("`{c}`")).collect();
+                format!("one of {}", all.join(", "))
+            }
+            // Of one that is cut it is not said to what (F-91, 2).
+            TypeKind::Reference => match to {
+                Some(to) => format!("refers to `{to}`"),
+                None => "refers to something".to_owned(),
+            },
+            TypeKind::Collection | TypeKind::Record | TypeKind::Range => return None,
+        };
+        if of.many {
+            said.push_str(", several");
+        }
+        if p.computed {
+            said.push_str(", computed");
+        }
+        Some(said)
+    }
+
+    /// "Find tools": the readings whose words hold these, the best first,
+    /// with their schemas. **One that is closed is not found, as one that is
+    /// not there** (F-82).
+    pub fn found(&self, by: &Finds) -> Json {
+        let words = by.words.as_deref().unwrap_or_default().to_lowercase();
+        let words: Vec<&str> = words.split_whitespace().collect();
+        let of = |concept: &'a str| {
+            let c = &self.open.concepts[concept];
+            let own = std::iter::once(concept);
+            let parts = c.properties.keys().chain(&c.referring);
+            let own = self.says(own);
+            let parts = self.says(parts.map(String::as_str));
+            let worth = words
+                .iter()
+                .map(|w| match (own.contains(w), parts.contains(w)) {
+                    (true, _) => 3,
+                    (_, true) => 1,
+                    _ => 0,
+                });
+            worth.sum::<usize>()
+        };
+        let mut worth: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut all: Vec<_> = self
+            .all()
+            .map(|(name, concept, what)| {
+                let worth = *worth.entry(concept).or_insert_with(|| of(concept));
+                (usize::MAX - worth, name, concept, what)
+            })
+            .filter(|(worth, ..)| words.is_empty() || *worth != usize::MAX)
+            .collect();
+        all.sort();
+        let from = match &by.after {
+            None => 0,
+            Some(after) => {
+                let at = all.iter().position(|(_, name, ..)| name == after);
+                at.map_or(all.len(), |n| n + 1)
+            }
+        };
+        let rest = &all[from..];
+        let page = &rest[..rest.len().min(FOUND)];
+        let tools = page.iter().map(|(_, name, concept, what)| {
+            let t = self.reading(name, concept, *what);
+            object(vec![
+                ("name", text(t.name)),
+                ("address", text(*concept)),
+                ("what", text(what.word())),
+                ("title", text(t.title)),
+                ("description", text(t.description)),
+                ("input", t.input),
+            ])
+        });
+        let more = rest.len() > page.len();
+        let mut told = vec![
+            ("scope", crate::reading::scope()),
+            ("tools", Json::List(tools.collect())),
+            ("more", Json::YesNo(more)),
+        ];
+        let last = page.last().filter(|_| more);
+        told.extend(last.map(|(_, name, ..)| ("after", text(*name))));
+        object(told)
+    }
+
+    /// Every word that is said of these, in every language, to be looked in.
+    fn says<'n>(&self, of: impl Iterator<Item = &'n str>) -> String {
+        let mut all = String::new();
+        for address in of {
+            all.push_str(address);
+            all.push('\n');
+            let card = self.card(address).into_iter();
+            for said in card.flat_map(|c| c.label.values().chain(c.definition.values())) {
+                all.push_str(said);
+                all.push('\n');
+            }
+        }
+        all.to_lowercase()
+    }
+}
+
+/// What "find tools" is asked.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Finds {
+    pub words: Option<String>,
+    /// The name of the last one of the page before.
+    pub after: Option<String>,
+}
+
+fn find() -> Tool {
+    let words = "What to look for: words of what is to be read, as people call it. Left out: \
+                 every tool.";
+    let after = "For the next page: the `after` of the page before.";
+    let parts = vec![("words", said(words)), ("after", said(after))];
+    Tool {
+        name: FIND.into(),
+        title: "Find tools".into(),
+        description: "Finds the tools for reading: too many to be listed here. Each is told with \
+                      what it reads and the schema of what it is given. Ask it by its own name, \
+                      or through the tool `read`."
+            .into(),
+        input: input(parts, &[]),
+        address: None,
+    }
+}
+
+fn read() -> Tool {
+    let what = object(vec![
+        ("type", text("string")),
+        (
+            "enum",
+            Json::List(What::ALL.iter().map(|w| text(w.word())).collect()),
+        ),
+        (
+            "description",
+            text(
+                "`read`: one entity. `list`: the entities of the concept. `referring`: what \
+                 refers to one.",
+            ),
+        ),
+    ]);
+    let with = object(vec![
+        ("type", text("object")),
+        (
+            "description",
+            text("What that tool is given, by the schema \"find-tools\" tells of it."),
+        ),
+    ]);
+    let parts = vec![
+        ("address", said("The address of the concept.")),
+        ("what", what),
+        ("with", with),
+    ];
+    Tool {
+        name: READ.into(),
+        title: "Read".into(),
+        description: "Reads by any tool that \"find-tools\" finds, which it names by its \
+                      `address` and its `what`: the same reading, with the same answer."
+            .into(),
+        input: input(parts, &["address", "what"]),
+        address: None,
+    }
+}
+
+#[cfg(test)]
+mod tests;

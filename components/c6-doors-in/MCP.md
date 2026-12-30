@@ -2,7 +2,7 @@
 
 B-36, condition 1. **Every rule that MCP's text makes a must for a server**, in the two revisions spoken here (F-84): that of 28 July 2026 (`2026`) and that of 25 November 2025 (`2025`). Gathered from the pages of [the specification of MCP](https://modelcontextprotocol.io/specification/2026-07-28/) by every *must*, *required*, and *shall*; rules that bind clients alone are left out. **Made again at each new revision.** Each rule is told in our words; its page, in either revision, is named beside it.
 
-**Met** names the test that shows it: of [the shape](shape/src/mcp/tests.rs), of [the limits](http/src/limits.rs), or [over the network](door/tests/served/agents.rs). *`/mcp` is opened by no build yet.*
+**Met** names the test that shows it: of the shape — [of MCP](shape/src/mcp/tests.rs), [of the tools](shape/src/tools/tests.rs), [of a reading](shape/src/reading/tests.rs) —, of [the limits](http/src/limits.rs), or over the network — [who comes in](door/tests/served/agents.rs), [what is read](door/tests/served/readings.rs). *`/mcp` is opened by no build yet.*
 
 
 ## Messages
@@ -24,7 +24,7 @@ B-36, condition 1. **Every rule that MCP's text makes a must for a server**, in 
 
 | Revision | The rule | Its page | State | Shown by, or why |
 |---|---|---|---|---|
-| `2026`, `2025` | JSON Schema 2020-12 is supported; every schema given is valid in it; arguments are judged by it | basic/index | **Not yet** | The schemas of tools, with the list for each reader (step 3) |
+| `2026`, `2025` | JSON Schema 2020-12 is supported; every schema given is valid in it; arguments are judged by it | basic/index | Met | `every_schema_is_whole_in_itself`, `what_a_tool_is_given_is_judged_by_its_schema` |
 | `2026`, `2025` | A `$ref` to the network is never followed | basic/index | Not applicable | No schema is taken from a client, and none we write has a `$ref` |
 | `2026`, `2025` | `inputSchema` is an object of JSON Schema, never `null` | server/tools | Met | `a_tool_is_listed_as_mcp_writes_it` |
 | `2026`, `2025` | A result keeps to the `outputSchema`, where one is given | server/tools | Not applicable | None is given |
@@ -71,8 +71,8 @@ B-36, condition 1. **Every rule that MCP's text makes a must for a server**, in 
 | `2026` | `server/discover` and `tools/list` say how long they hold, zero or more, and for whom | server/utilities/caching | Met | `every_list_says_that_it_is_private` |
 | `2026` | Every page of a list says the same of for whom | server/utilities/caching | Not applicable | A list is one page |
 | `2026` | Who may see is judged by us, never left to `cacheScope` | server/utilities/caching | Met | `an_agent_comes_in_with_its_own_token_and_nothing_else` |
-| `2026`, `2025` | Inputs are judged | server/tools | Met | `numbers_are_read_in_the_envelope_alone`. More with the readings (step 4): by the same reader as over HTTP |
-| `2026`, `2025` | Access is judged | server/tools | Met | `an_agent_comes_in_with_its_own_token_and_nothing_else`. What a tool reads, with the readings (step 4): by the read gate |
+| `2026`, `2025` | Inputs are judged | server/tools | Met | `what_a_tool_is_given_is_judged_by_its_schema`, `what_is_asked_is_read_strictly` |
+| `2026`, `2025` | Access is judged | server/tools | Met | `an_agent_comes_in_with_its_own_token_and_nothing_else`, `what_is_closed_to_an_agent_is_as_what_is_not_there`, `a_tool_closed_meanwhile_is_refused_at_once` |
 | `2026`, `2025` | Calls are limited | server/tools | Met | `the_agents_of_a_person_are_counted_together_and_apart_from_them`, `agents_meet_the_limits_in_words_they_read` |
 | `2026`, `2025` | Outputs are made safe | server/tools | Met | `what_a_tool_answers_stays_inside_its_answer` |
 | `2026`, `2025` | A cursor is opaque to the client; one that is wrong is an error (a should) | server/utilities/pagination | Met | `a_message_is_json_rpc_or_is_refused` |

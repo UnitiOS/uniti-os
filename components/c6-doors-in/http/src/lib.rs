@@ -46,6 +46,7 @@ mod connection;
 mod edge;
 mod limits;
 mod line;
+mod readings;
 mod session;
 
 use std::fmt::Display;

@@ -1,0 +1,388 @@
+//! **A reading, as it is asked and as it is told** (D-198; F-35, point 4):
+//! the same for every door that reads. What is asked is read strictly, as a
+//! call is; what is told is what the read gate released, and nothing more.
+
+use kernel::{Id, Time};
+use read_gate::door_1::{Cell, Entity, List, Scope, Shown, Value};
+use shared::json::Json;
+
+use crate::answer::{object, text};
+use crate::call::{object as only, text as said, words};
+use crate::tools::{Finds, What};
+use crate::value::entity;
+use crate::{Code, Refusal, unread};
+
+/// How many entities a page of a list has: where it is not said, and at most.
+const PAGE: usize = 50;
+const PAGE_AT_MOST: usize = 500;
+
+/// One reading of a concept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reads {
+    pub asks: Asks,
+    /// None named: the reading's own choice.
+    pub properties: Option<Vec<String>>,
+    pub at: Points,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asks {
+    Read {
+        entity: Id,
+    },
+    List {
+        part: Part,
+    },
+    Referring {
+        entity: Id,
+        by: Option<String>,
+        part: Part,
+    },
+}
+
+/// Which part of a list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub after: Option<Id>,
+    pub most: usize,
+}
+
+/// The points of asking (D-198), where they are said.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Points {
+    pub valid: Option<Time>,
+    /// As written, and in seconds.
+    pub known: Option<(String, i64)>,
+}
+
+/// A search.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Searches {
+    pub concept: String,
+    pub text: String,
+    pub properties: Option<Vec<String>>,
+}
+
+fn properties(j: &Json) -> Result<Option<Vec<String>>, Refusal> {
+    let wrong = || unread("`properties` is a list of addresses, each a text");
+    let all = match j.get("properties") {
+        None => return Ok(None),
+        Some(Json::List(all)) => all,
+        Some(_) => return Err(wrong()),
+    };
+    let all = all.iter().map(|p| p.as_text().map(str::to_owned));
+    all.collect::<Option<_>>().map(Some).ok_or_else(wrong)
+}
+
+fn identifier(j: &Json, key: &str) -> Result<Option<Id>, Refusal> {
+    said(j, key)?.map(entity).transpose()
+}
+
+/// # Errors
+/// It is not as the tool's own schema says.
+pub fn reads(what: What, j: &Json) -> Result<Reads, Refusal> {
+    let known: &[&str] = match what {
+        What::Read => &["entity", "properties", "valid", "known"],
+        What::List => &["properties", "after", "most", "valid", "known"],
+        What::Referring => &[
+            "entity",
+            "by",
+            "properties",
+            "after",
+            "most",
+            "valid",
+            "known",
+        ],
+    };
+    only(j, "what this is given", known)?;
+    let entity = || {
+        let of = identifier(j, "entity")?;
+        of.ok_or_else(|| unread("`entity` says which, by its identifier"))
+    };
+    let part = || {
+        let most = said(j, "most")?.map(|m| {
+            let number = m.parse().ok().filter(|n| (1..=PAGE_AT_MOST).contains(n));
+            // Written one way.
+            let number = number.filter(|n| n.to_string() == m);
+            number.ok_or_else(|| {
+                unread(format!(
+                    "`most` is a whole number from 1 to {PAGE_AT_MOST}, written as text"
+                ))
+            })
+        });
+        Ok::<_, Refusal>(Part {
+            after: identifier(j, "after")?,
+            most: most.transpose()?.unwrap_or(PAGE),
+        })
+    };
+    let asks = match what {
+        What::Read => Asks::Read { entity: entity()? },
+        What::List => Asks::List { part: part()? },
+        What::Referring => {
+            let (by, part) = (said(j, "by")?.map(str::to_owned), part()?);
+            if by.is_none() && part.after.is_some() {
+                return Err(unread("`after` is of one property, named in `by`"));
+            }
+            let entity = entity()?;
+            Asks::Referring { entity, by, part }
+        }
+    };
+    let valid = said(j, "valid")?.map(|v| {
+        let why = "`valid` is a date, or an instant with its offset";
+        Time::parse(v).ok_or_else(|| unread(why))
+    });
+    let known = said(j, "known")?.map(|k| {
+        let why = "`known` is an instant with its offset";
+        let seconds = shared::written::instant_seconds(k);
+        seconds
+            .map(|s| (k.to_owned(), s))
+            .ok_or_else(|| unread(why))
+    });
+    Ok(Reads {
+        asks,
+        properties: properties(j)?,
+        at: Points {
+            valid: valid.transpose()?,
+            known: known.transpose()?,
+        },
+    })
+}
+
+/// # Errors
+/// As [`reads`].
+pub fn searches(j: &Json) -> Result<Searches, Refusal> {
+    only(j, "a search", &["concept", "text", "properties"])?;
+    let concept = said(j, "concept")?.ok_or_else(|| unread("`concept` says of which concept"))?;
+    Ok(Searches {
+        concept: concept.to_owned(),
+        text: words(j, "text")?.ok_or_else(|| unread("`text` says which words"))?,
+        properties: properties(j)?,
+    })
+}
+
+/// # Errors
+/// As [`reads`].
+pub fn finds(j: &Json) -> Result<Finds, Refusal> {
+    only(j, "what this is given", &["words", "after"])?;
+    Ok(Finds {
+        words: words(j, "words")?,
+        after: said(j, "after")?.map(str::to_owned),
+    })
+}
+
+/// The joint way: which reading, and what that one is given.
+///
+/// # Errors
+/// As [`reads`].
+pub fn joint(j: &Json) -> Result<(String, What, Json), Refusal> {
+    only(j, "what this is given", &["address", "what", "with"])?;
+    let address = said(j, "address")?.ok_or_else(|| unread("`address` says which concept"))?;
+    let what = said(j, "what")?.and_then(What::of);
+    let what = what.ok_or_else(|| unread("`what` is one of: read, list, referring"))?;
+    let with = j.get("with").cloned();
+    let with = with.unwrap_or(Json::Object(Vec::new()));
+    Ok((address.to_owned(), what, with))
+}
+
+/// The points of asking an answer was read at (D-198), as a page says them.
+#[derive(Clone, Copy, Debug)]
+pub struct Head<'a> {
+    pub valid: &'a str,
+    pub known: &'a str,
+    /// Whether both are the time it was asked.
+    pub now: bool,
+    /// The number of the request, told of what failed (D-240).
+    pub request: u64,
+}
+
+/// "As far as you may see": of every answer (D-186).
+pub fn scope() -> Json {
+    words_of("As far as you may see.")
+}
+
+fn words_of(of: &str) -> Json {
+    object([("text", text(of))])
+}
+
+impl Head<'_> {
+    fn over(&self, of: Scope, parts: Vec<(&str, Json)>) -> Json {
+        let times = object([
+            ("valid", text(self.valid)),
+            ("known", text(self.known)),
+            ("now", Some(Json::YesNo(self.now))),
+        ]);
+        let Scope::AsFarAsYouMaySee = of;
+        let head = [("times", times), ("scope", scope())];
+        let all = head.into_iter().chain(parts);
+        Json::Object(all.map(|(k, v)| (k.to_owned(), v)).collect())
+    }
+
+    /// One entity.
+    pub fn one(&self, of: &Entity, scope: Scope) -> Json {
+        self.over(scope, vec![("entity", self.entity(of))])
+    }
+
+    /// A page of a list. `on`: whether there is a next page to ask for.
+    pub fn list(&self, of: &List, on: bool) -> Json {
+        self.over(of.scope, self.listed(of, on))
+    }
+
+    /// What refers to an entity, by each property.
+    pub fn referring(&self, entity: &Id, by: &[(&str, List)]) -> Json {
+        let scope = by.first().map_or(Scope::AsFarAsYouMaySee, |(_, l)| l.scope);
+        let by = by.iter().map(|(property, list)| {
+            let property = Json::Text((*property).to_owned());
+            let parts = std::iter::once(("property", property)).chain(self.listed(list, true));
+            Json::Object(parts.map(|(k, v)| (k.to_owned(), v)).collect())
+        });
+        let of = vec![
+            ("entity", Json::Text(entity.as_str().to_owned())),
+            ("by", Json::List(by.collect())),
+        ];
+        self.over(scope, of)
+    }
+
+    fn listed(&self, of: &List, on: bool) -> Vec<(&'static str, Json)> {
+        let all = of.of.iter().map(|e| self.entity(e)).collect();
+        let mut parts = vec![
+            ("entities", Json::List(all)),
+            ("more", Json::YesNo(of.more)),
+        ];
+        let last = of.of.last().filter(|_| of.more && on);
+        parts.extend(last.map(|e| ("after", Json::Text(e.id.as_str().to_owned()))));
+        if of.closed {
+            // Never told as nothing found (F-66, 2).
+            let why = "What this was asked by is closed to you, in part or whole.";
+            parts.push(("signal", signal("closed", "person_needed", why, None)));
+        }
+        parts
+    }
+
+    fn entity(&self, of: &Entity) -> Json {
+        let concepts = of.concepts.iter().map(|c| Json::Text(c.clone()));
+        let properties = of.properties.iter();
+        let properties = properties.map(|(p, c)| (p.clone(), self.cell(c)));
+        object([
+            ("id", text(of.id.as_str())),
+            ("concepts", Some(Json::List(concepts.collect()))),
+            ("properties", Some(Json::Object(properties.collect()))),
+        ])
+    }
+
+    /// **Never empty in silence** (D-25, D-102): values, that there are none,
+    /// or a signal: closed, not computable and why, or a fault.
+    fn cell(&self, of: &Cell) -> Json {
+        let fault = || {
+            let why = "Could not be computed: a fault of the system.";
+            let of = signal("system_error", "as_is", why, None);
+            let Json::Object(mut of) = of else { return of };
+            let number = Json::Text(self.request.to_string());
+            of.push(("request".into(), number));
+            object([("signal", Some(Json::Object(of)))])
+        };
+        match of {
+            Cell::Closed => {
+                let of = signal("closed", "person_needed", "Closed to you.", None);
+                object([("signal", Some(of))])
+            }
+            Cell::NotComputable(reason) => {
+                let why = format!("Cannot be computed: {}.", reason.written());
+                let reason = Some(reason.written());
+                let of = signal("not_computable", "person_needed", &why, reason);
+                object([("signal", Some(of))])
+            }
+            Cell::Failed => fault(),
+            Cell::Shown(shown) => {
+                let mut all = Vec::new();
+                match values(shown, &mut all) {
+                    // No value of a property is of such a form.
+                    None => fault(),
+                    Some(()) if all.is_empty() => object([("empty", Some(Json::YesNo(true)))]),
+                    Some(()) => object([("values", Some(Json::List(all)))]),
+                }
+            }
+        }
+    }
+}
+
+fn signal(code: &str, again: &str, why: &str, reason: Option<&str>) -> Json {
+    object([
+        ("code", text(code)),
+        ("again", text(again)),
+        ("reason", reason.and_then(text)),
+        ("text", Some(words_of(why))),
+    ])
+}
+
+fn values(of: &Shown, out: &mut Vec<Json>) -> Option<()> {
+    match of {
+        Shown::Value(v) => out.extend(value(v)?),
+        // It refers to something, and not to what.
+        Shown::Closed => {
+            let of = signal("closed", "person_needed", "Closed to you.", None);
+            out.push(object([("signal", Some(of))]));
+        }
+        Shown::List { of, .. } => {
+            for v in of {
+                values(v, out)?;
+            }
+        }
+        Shown::Record(_) => return None,
+    }
+    Some(())
+}
+
+/// `IDR/day`, as a call writes it.
+fn unit(shown: &str) -> Option<Json> {
+    let parts = shared::unit::shown(shown)?.into_iter();
+    let parts = parts.map(|(code, p)| (code.to_owned(), Json::Text(p.to_string())));
+    Some(Json::Object(parts.collect()))
+}
+
+/// A value as it is written in a call (F-50), so that what is read can be
+/// sent back as it is. `Some(None)`: there is none.
+fn value(of: &Value) -> Option<Option<Json>> {
+    let one = |kind: &str, of: String| Json::Object(vec![(kind.to_owned(), Json::Text(of))]);
+    Some(Some(match of {
+        Value::Empty => return Some(None),
+        Value::Text { text, .. } if text.is_empty() => return Some(None),
+        Value::Text { text: of, lang } => object([
+            ("text", text(&**of)),
+            ("lang", lang.as_ref().and_then(|l| text(&**l))),
+        ]),
+        Value::YesNo(x) => object([("yes_no", Some(Json::YesNo(*x)))]),
+        Value::Number(n) => {
+            let unit = match n.unit.is_none() {
+                true => None,
+                false => Some(unit(&n.unit.to_string())?),
+            };
+            object([("number", text(n.value.to_string())), ("unit", unit)])
+        }
+        Value::Time(t) => {
+            let kind = match t {
+                read_gate::door_1::Time::Date(_) => "date",
+                read_gate::door_1::Time::Instant(_) => "instant",
+            };
+            one(kind, t.to_string())
+        }
+        Value::Choice(address) | Value::Kind(address) => one("choice", address.to_string()),
+        Value::Entity(id) => one("entity", id.as_str().to_owned()),
+        Value::Range(_) | Value::Record(_) | Value::Collection(_) | Value::Action => return None,
+    }))
+}
+
+/// What would be known at a time that has not come (D-101).
+pub fn in_future() -> Refusal {
+    Refusal {
+        code: Code::TimeInFuture,
+        why: "`known` is after the present: what will be known then is not known yet".into(),
+    }
+}
+
+/// Nothing is there, or it is closed: which of the two is never told (D-186).
+pub fn not_there() -> (u16, Json) {
+    crate::answer::nothing("it is not there, or it is closed to you")
+}
+
+#[cfg(test)]
+mod tests;

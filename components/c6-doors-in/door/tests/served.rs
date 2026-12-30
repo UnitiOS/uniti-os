@@ -8,6 +8,8 @@
 mod agents;
 #[path = "../../../c7-identity/passkey/tests/device.rs"]
 mod device;
+#[path = "served/readings.rs"]
+mod readings;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
