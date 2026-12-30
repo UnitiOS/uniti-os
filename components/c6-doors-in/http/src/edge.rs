@@ -37,6 +37,9 @@ const MOST: usize = 10 * 1024 * 1024;
 /// And of one whose sender is not known yet: what a page of identity sends,
 /// many times over.
 const MOST_UNKNOWN: usize = 64 * 1024;
+/// What an agent sends is read where everybody waits, and it sends no file
+/// yet: a body of 10 MB there made the pages of all wait for seconds (F-92, 8).
+const MOST_OF_AGENT: usize = 256 * 1024;
 
 pub struct Edge {
     build: &'static str,
@@ -740,9 +743,11 @@ async fn agent(State(edge): Asked, mut request: Request) -> Response {
         }
     }
     let inside = let_by.and_then(|()| Inside::new(&edge, (&caller, from), Asks::default()));
-    if inside.is_err() {
-        DefaultBodyLimit::max(MOST_UNKNOWN).apply(&mut request);
-    }
+    let most = match inside {
+        Ok(_) => MOST_OF_AGENT,
+        Err(_) => MOST_UNKNOWN,
+    };
+    DefaultBodyLimit::max(most).apply(&mut request);
     let heard = heard(request.headers());
     let body = match whole(request, connection::BODY).await {
         Ok(body) => body,
@@ -827,7 +832,7 @@ async fn whole(request: Request, within: Duration) -> Result<Bytes, Refusal> {
         Ok(Ok(body)) => Ok(body),
         Ok(Err(e)) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => refused(
             Code::TooLarge,
-            "a request holds at most 10 MB, and 64 kB before you are known here",
+            "a request holds at most 10 MB, an agent's 256 kB, and 64 kB before you are known here",
         ),
         Ok(Err(_)) => refused(Code::NotReadable, "the body did not arrive whole"),
         Err(_) => refused(Code::NotReadable, "the body took too long to arrive"),
@@ -838,7 +843,8 @@ async fn whole(request: Request, within: Duration) -> Result<Bytes, Refusal> {
 /// the network's thread. `None`: it was broken off, or nothing is open there.
 ///
 /// **What is done there is done whether the caller waits or not**, so what is
-/// counted and logged of it is done there too.
+/// counted and logged of it is done there too. **One whose caller has left
+/// is not begun** (F-92, 9), so that who leaves keeps nobody waiting.
 async fn in_line<T: Send + 'static>(
     edge: &Arc<Edge>,
     inside: Inside,
@@ -850,6 +856,9 @@ async fn in_line<T: Send + 'static>(
     let (tell, told) = oneshot::channel();
     let at = edge.clone();
     let job: Job = Box::new(move |behind| {
+        if tell.is_closed() {
+            return;
+        }
         let answer = ask(&at, behind);
         behind.look();
         drop(counted);

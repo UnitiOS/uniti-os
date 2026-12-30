@@ -19,8 +19,6 @@ use crate::envelope::{message, ours, text, whole};
 pub const NEWEST: &str = "2026-07-28";
 /// And the one before it, which begins with `initialize`.
 pub const BEFORE: &str = "2025-11-25";
-/// What a request is of that says no version, by the rule of the latter.
-const UNSAID: &str = "2025-03-26";
 
 const VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
@@ -220,6 +218,7 @@ fn version(
     first: bool,
 ) -> Result<bool, Told> {
     let differ = |why: &str| error((400, HEADER_MISMATCH), id, why, &[]);
+    let supported = ("supported", format!(r#"["{NEWEST}","{BEFORE}"]"#));
     let of = match (&heard.version, body) {
         (Said::Wrong, _) => return Err(differ("`MCP-Protocol-Version` is said once, readably")),
         (Said::Nothing, Some(_)) => return Err(differ("`MCP-Protocol-Version` is missing")),
@@ -229,16 +228,17 @@ fn version(
         }
         (Said::Once(header), _) => header.as_str(),
         (Said::Nothing, None) if first => BEFORE,
-        (Said::Nothing, None) => UNSAID,
+        // Older clients, which knew no such header, are not spoken with.
+        (Said::Nothing, None) => {
+            let why = "`MCP-Protocol-Version` is missing";
+            return Err(error((400, HEADER_MISMATCH), id, why, &[supported]));
+        }
     };
     match of {
         NEWEST => Ok(true),
         BEFORE => Ok(false),
         other => {
-            let data = [
-                ("supported", format!(r#"["{NEWEST}","{BEFORE}"]"#)),
-                ("requested", quoted(other)),
-            ];
+            let data = [supported, ("requested", quoted(other))];
             let why = "this version of MCP is not spoken here";
             Err(error((400, UNSUPPORTED), id, why, &data))
         }

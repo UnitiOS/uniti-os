@@ -235,19 +235,24 @@ fn a_version_not_spoken_is_told_with_those_that_are() {
         ..newest("tools/list", Said::Nothing)
     };
     let bare = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
-    // One that says none is of the revision that first said none (MCP).
-    for (heard, body_of, requested) in [
-        (heard(once("1900-01-01")), newer.as_str(), "1900-01-01"),
-        (heard(once("2025-06-18")), bare, "2025-06-18"),
-        (Heard::default(), bare, "2025-03-26"),
+    // One that names none is told so, with the same versions.
+    for (heard, body_of, code, requested) in [
+        (
+            heard(once("1900-01-01")),
+            newer.as_str(),
+            -32022,
+            Some("1900-01-01"),
+        ),
+        (heard(once("2025-06-18")), bare, -32022, Some("2025-06-18")),
+        (Heard::default(), bare, -32020, None),
     ] {
         let said = read(&heard, body_of.as_bytes()).expect_err("not spoken");
-        assert_eq!(told(&said), is(400, -32022));
+        assert_eq!(told(&said), is(400, code));
         let said = body(&said);
         let data = said.get("error").and_then(|e| e.get("data")).expect("data");
         let both = [NEWEST, BEFORE].map(|v| Json::Text(v.into()));
         assert_eq!(data.get("supported"), Some(&Json::List(both.into())));
-        assert_eq!(data.get("requested").and_then(text), Some(requested));
+        assert_eq!(data.get("requested").and_then(text), requested);
     }
 }
 
