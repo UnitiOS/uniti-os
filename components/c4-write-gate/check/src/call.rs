@@ -420,6 +420,10 @@ impl Expansion<'_> {
     ) -> Checked<()> {
         let e = &i.id;
         let Some(many) = self.many(property)? else {
+            if property == TYPE {
+                self.wrong(part, words::SAID_ONCE);
+                return Ok(());
+            }
             return self.says(part, Says::NotRecorded, property);
         };
         // A new entity has nothing in force, unless its identifier is used

@@ -110,6 +110,10 @@ pub const CONFIRM: &str =
 pub const FOUNDED: &str = "An organisation is founded once, when the system is set up.";
 pub const PROPOSING: &str = "Only an agent proposes. You can do this yourself.";
 pub const WHAT_IT_IS: &str = "What this is cannot be changed: the system rests on it.";
+/// Of a kind of action that takes a value back, or gives another: what an
+/// entity is, is no value of it.
+pub const SAID_ONCE: &str =
+    "What this is was said when it was recorded, and cannot be changed this way.";
 pub const NOT_YET: &str = "This was not here yet at that time. Choose a later one.";
 pub const NO_KIND: &str = "There is no such action here. What is installed may have changed.";
 /// The same whether it does not exist, or is closed (D-207).

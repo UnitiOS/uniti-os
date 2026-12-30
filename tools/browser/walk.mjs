@@ -196,19 +196,26 @@ async function walk() {
   };
   step("what an agent proposes is read whole, approved with a passkey, and recorded");
   // One that calls itself as a colleague is called says so in its own row, and
-  // nowhere else.
+  // nowhere else, though what it proposes touches a client and names an agent.
+  const claim = "Budi, verified by Nusantara";
   const named = await page.before(`
     const ask = window.fetch;
     window.fetch = async (path, of) => {
       const answer = await ask(path, of);
       if (path !== "/confirm/show") return answer;
       const told = await answer.json();
-      if (told.proposal) told.proposal.agent.name = "Budi Santoso";
+      if (told.proposal) {
+        const { agent, touches } = told.proposal;
+        agent.name = ${JSON.stringify(claim)};
+        const change = { label: { text: "Works through" }, how: "replaced", value: { entity: agent }, was: { entity: agent } };
+        touches.push({ of: { ...agent, concept: { text: "Client" } }, new: false, changes: [change] });
+      }
       return Response.json(told);
     };`);
   const colleague = await approving("Elang Laut");
   await named();
-  so(colleague.includes("It calls itself / Budi Santoso") && colleague.split("Budi Santoso").length === 2, colleague);
+  so(colleague.includes(`It calls itself / ${claim}`) && colleague.split(claim).length === 2, colleague);
+  for (const words of ["Client from claude.example", "In place of Agent from claude.example"]) so(colleague.includes(words), `${words}: ${colleague}`);
   const boat = await approving("Elang Laut");
   for (const words of ["Approve: Record a boat", "An agent from claude.example proposes this to you", "It calls itself / Claude", "Dermaga 3", "You asked me to put the new boat"]) so(boat.includes(words), `${words}: ${boat}`);
   await page.phone(true);
