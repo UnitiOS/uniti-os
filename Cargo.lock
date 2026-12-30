@@ -600,7 +600,9 @@ version = "0.0.0"
 dependencies = [
  "identity",
  "kernel",
+ "model-store",
  "presentation",
+ "read-gate",
  "shared",
  "unicode-normalization",
  "write-gate",

@@ -366,7 +366,7 @@ pub fn refused(heard: &Heard, body: &[u8], (status, told): &(u16, Json), build: 
         Ok(Some(asked)) if matches!(asked.what, What::Call { .. }) => {
             asked.told((*status, told), build)
         }
-        Ok(Some(asked)) => turned(Some(&asked.id), *status, told),
+        Ok(Some(asked)) => asked.refused(*status, told),
         _ => turned(None, *status, told),
     }
 }
@@ -412,6 +412,11 @@ impl Asked {
         self.result(of, true, build)
     }
 
+    /// Refused by a door, though it is no answer of a tool.
+    pub fn refused(&self, status: u16, told: &Json) -> Told {
+        turned(Some(&self.id), status, told)
+    }
+
     pub fn pong(&self, build: &str) -> Told {
         self.result(Vec::new(), false, build)
     }
@@ -453,6 +458,12 @@ fn tool(of: &Tool) -> String {
         ("title", quoted(&of.title)),
         ("description", quoted(&of.description)),
         ("inputSchema", written(&of.input)),
+        // Every one reads, and of this organisation alone: a client may ask
+        // its person less.
+        (
+            "annotations",
+            r#"{"readOnlyHint":true,"openWorldHint":false}"#.to_owned(),
+        ),
     ];
     let address = of.address.as_deref();
     all.extend(address.map(|a| ("_meta", parts(&[(ADDRESS, quoted(a))]))));

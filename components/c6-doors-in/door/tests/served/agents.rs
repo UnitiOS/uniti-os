@@ -4,27 +4,32 @@
 
 use super::*;
 
-/// The trial with agents let in, and one client known.
-fn with_agents(name: &str) -> Option<(SocketAddr, String, &'static Faults)> {
-    began_by(start::trial_with_agents, name, |opened, _| {
+/// The trial with agents let in, one client known, and Sari logged in.
+pub(super) fn with_sari(name: &str) -> Option<(Desk, &'static Faults)> {
+    with_sari_and(name, |_, _| {})
+}
+
+/// The same, after something was done before it was served.
+pub(super) fn with_sari_and(
+    name: &str,
+    first: impl FnOnce(&mut Opened<'static>, (&kernel::Id, i64)),
+) -> Option<(Desk, &'static Faults)> {
+    let begun = began_by(start::trial_with_agents, name, |opened, founder| {
         let document = format!(
             r#"{{"client_id": "{AGENT}", "client_name": "C", "redirect_uris": ["{BACK}"]}}"#
         );
         let known = identity::start::knows(&mut opened.people, AGENT, &document);
         assert_eq!(known, Ok(()));
-    })
-}
-
-/// The same, and Sari logged in.
-fn with_sari(name: &str) -> Option<(Desk, &'static Faults)> {
-    let (to, invitation, faults) = with_agents(name)?;
+        first(opened, founder);
+    });
+    let (to, invitation, faults) = begun?;
     let (phone, session) = joined(to, &invitation);
     Some((Desk { to, phone, session }, faults))
 }
 
 /// A person allows the client, and it is given a token: for `/mcp`, or for
 /// the organisation's address.
-fn token_of(of: &Desk, address: &str) -> String {
+pub(super) fn token_of(of: &Desk, address: &str) -> String {
     // What an allowing says of the client is replaced from a later second on
     // (FACT-10).
     std::thread::sleep(Duration::from_millis(1100));
@@ -74,7 +79,7 @@ fn agent(to: SocketAddr, more: &str, body: &str) -> (u16, String, String) {
     by(to, ("POST", "/mcp"), more, body)
 }
 
-fn shows(token: &str) -> String {
+pub(super) fn shows(token: &str) -> String {
     format!("authorization: Bearer {token}\r\n")
 }
 
@@ -87,7 +92,12 @@ fn asks_was(to: SocketAddr, token: &str, method: &str, params: &str) -> (u16, St
 }
 
 /// And one of the newest, that says all of itself.
-fn asks_now(to: SocketAddr, token: &str, method: &str, name: &str) -> (u16, String, String) {
+pub(super) fn asks_now(
+    to: SocketAddr,
+    token: &str,
+    method: &str,
+    name: &str,
+) -> (u16, String, String) {
     let (named, says) = match name {
         "" => Default::default(),
         name => (
@@ -245,6 +255,23 @@ fn nothing_an_agent_sends_is_in_the_log() {
         );
         for body in [call, &method, r#"{"zanzibar": "zanzibar"}"#, "zanzibar", ""] {
             by(to, path, &more, body);
+        }
+        // And of tools that are there, wherever it stands.
+        for (name, given) in [
+            (
+                "search",
+                r#""concept":"demo/boat-hire/Boat","text":"zanzibar""#,
+            ),
+            ("search", r#""concept":"zanzibar","text":"zanzibar""#),
+            ("find-tools", r#""words":"zanzibar""#),
+            ("read", r#""address":"zanzibar","what":"zanzibar""#),
+            ("demo_boat-hire_Boat-list", r#""properties":["zanzibar"]"#),
+            ("demo_boat-hire_Boat-list", r#""after":"zanzibar""#),
+        ] {
+            let named = format!(r#""name":"{name}","arguments":{{{given}}}"#);
+            let body =
+                format!(r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{{named}}}}}"#);
+            by(to, path, &more, &body);
         }
         // Broken off, the log says so, and no more; the agent is told it as
         // a tool's own error once it is known.

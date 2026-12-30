@@ -4,20 +4,26 @@
 //! at `/mcp`** (door 1): who it is, for whom, and under which task are the
 //! token's alone, and nothing the agent sends says so (F-72).
 
-use doors_in_shape::mcp::{self, Heard, Told, Tool, What};
+use std::time::Instant;
+
+use doors_in_shape::mcp::{self, Heard, Told, What};
+use doors_in_shape::tools::SEARCH;
 use doors_in_shape::{Refusal, agents as shape};
 use identity::Refused;
 use identity::door_1::{self, Address, Agent};
 use identity::door_7::{self, NotGiven, OAuthError};
 use identity::door_9::{self, Allowed};
 use kernel::Id;
+use read_gate::door_1::OnBehalf;
 use shared::json::Json;
 
+use crate::readings::Reader;
 use crate::session::Reply;
-use crate::{Answered, Behind, fault, stranger};
+use crate::{Answered, BEAT, BEAT_OF_SEARCH, Behind, beat, fault, stranger};
 
-/// What carries out one tool, with what it is given.
-type Ask = fn(&mut Behind<'_>, &Agent, &Json, u64) -> Answered;
+/// What an agent is told, what the log says of it, and when it leaves: on a
+/// beat, as a page (F-60).
+type Spoken = (Told, Option<&'static str>, Option<Instant>);
 
 /// What the page asks.
 #[derive(Clone, Copy)]
@@ -55,49 +61,57 @@ impl Behind<'_> {
         }
     }
 
-    /// What an agent asks in MCP's words, and what the log says of it.
+    /// What an agent asks in MCP's words.
+    ///
+    /// **Its tools are those that read.** No kind of action is one until
+    /// F-71 is decided (F-85, point 2): it would be added here, to the list
+    /// and to what is called, judged by the write gate, and counted by the
+    /// limits as writing.
     pub fn mcp(
         &mut self,
         agent: &Agent,
         (heard, body): (&Heard, &[u8]),
         build: &str,
         request: u64,
-    ) -> (Told, Option<&'static str>) {
+    ) -> Spoken {
         let asked = match mcp::read(heard, body) {
             Ok(Some(asked)) => asked,
-            Ok(None) => return (mcp::nothing(), None),
-            Err(told) => return (told, None),
+            Ok(None) => return (mcp::nothing(), None, None),
+            Err(told) => return (told, None, None),
         };
-        let told = match &asked.what {
-            What::Speaks => asked.speaks(build),
-            What::Ping => asked.pong(build),
-            What::List => asked.listed(&self.tools(agent), build),
-            What::Call { name, arguments } => {
-                let Some(tool) = self.tool(agent, name) else {
-                    return (asked.no_tool(), None);
+        // Once it is read, as a page.
+        let began = Instant::now();
+        let (name, given) = match &asked.what {
+            What::Speaks => return (asked.speaks(build), None, None),
+            What::Ping => return (asked.pong(build), None, None),
+            What::List => (None, Ok(&Json::Object(Vec::new()))),
+            What::Call { name, arguments } => (Some(name.as_str()), arguments.as_ref()),
+        };
+        // The task is the login's, and never what is sent (F-72).
+        let by = Reader {
+            is: &agent.agent,
+            on_behalf: OnBehalf::Task(&agent.task),
+            now: self.now(),
+        };
+        let (told, failed) = match (self.offered(&by, request), name) {
+            (Ok(offered), None) => (asked.listed(&offered.tools().listed(), build), None),
+            (Err(((status, why), failed)), None) => (asked.refused(status, &why), failed),
+            (offered, Some(name)) => {
+                let answered = match offered {
+                    Ok(offered) => self.reading(&by, (&offered, name), given, request),
+                    Err(why) => Some(why),
                 };
-                let (answer, failed) = match arguments {
-                    Ok(given) => tool(self, agent, given, request),
-                    Err(r) => (doors_in_shape::refused(r, request), None),
-                };
-                return (asked.told((answer.0, &answer.1), build), failed);
+                match answered {
+                    Some(((status, told), failed)) => (asked.told((status, &told), build), failed),
+                    None => (asked.no_tool(), None),
+                }
             }
         };
-        (told, None)
-    }
-
-    /// The tools of this agent. *Not yet:* those that read (step 3 of slice
-    /// 4). **No kind of action is one until F-71 is decided** (F-85, point
-    /// 2): it would be added here and in [`Behind::tool`], judged by the
-    /// write gate, and counted by the limits as writing.
-    fn tools(&mut self, _: &Agent) -> Vec<Tool> {
-        Vec::new()
-    }
-
-    /// The tool of this name, whether the list held it or not (F-82). `None`:
-    /// not there, or closed; which of the two is told to nobody.
-    fn tool(&mut self, _: &Agent, _: &str) -> Option<Ask> {
-        None
+        let of = match name {
+            Some(SEARCH) => BEAT_OF_SEARCH,
+            _ => BEAT,
+        };
+        (told, failed, Some(began + beat(of, began.elapsed())))
     }
 
     /// The page "allow this client", for the person logged in.

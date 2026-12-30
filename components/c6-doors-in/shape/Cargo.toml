@@ -12,7 +12,9 @@ workspace = true
 [dependencies]
 identity = { path = "../../c7-identity/door" }
 kernel = { path = "../../c1-kernel/door" }
+model-store = { path = "../../c2-model-store/door" }
 presentation = { path = "../../c13-presentation/door" }
+read-gate = { path = "../../c12-read-gate/door" }
 shared = { path = "../../../shared" }
 unicode-normalization = { version = "0.1.26", default-features = false }
 write-gate = { path = "../../c4-write-gate/door" }
