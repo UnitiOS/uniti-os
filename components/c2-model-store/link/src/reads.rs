@@ -204,6 +204,10 @@ mod tests {
               "b":{"op":"call","name":"any_match","args":[{"op":"contributions"},{"bind":["c"],"body":{"op":"name","name":"c"}}]}}},
           "also_on_duty":{"form":"contribution","to":{"concept":"Nurse","property":"on_duty"},
             "formula":{"op":"call","name":"exists","args":[{"op":"get","name":"ends","from":{"op":"this"}}]}},
+          "deep":{"form":"computed","concept":"Nurse","personal":false,"result":{"type":"yes_no"},
+            "formula":{"op":"get","name":"on_duty","from":{"op":"this"}}},
+          "with_other":{"form":"computed","concept":"Nurse","parameters":["other"],"personal":false,"result":{"type":"yes_no"},
+            "formula":{"op":"equal","a":{"op":"this"},"b":{"op":"name","name":"other"}}},
           "same":{"form":"helper","concept":"Nurse","parameters":["other"],"result":{"type":"yes_no"},
             "formula":{"op":"equal","a":{"op":"this"},"b":{"op":"name","name":"other"}}},
           "always":{"form":"helper","parameters":[],"result":{"type":"yes_no"},
@@ -243,7 +247,17 @@ mod tests {
         assert!(!asks("", r#"{"op":"helper","name":"always","args":[]}"#));
         assert!(!asks("", r#"{"op":"value","value":{"yes_no":false}}"#));
 
-        // Of the entity, and of the date asked about.
+        // And read through another.
+        assert!(!asks(
+            "",
+            r#"{"op":"get","name":"deep","from":{"op":"reader"}}"#
+        ));
+
+        // Of the entity, given to a property of the reader too, and of the
+        // date asked about.
+        let with =
+            r#"{"op":"get","name":"with_other","from":{"op":"reader"},"args":[{"op":"this"}]}"#;
+        assert!(asks("", with));
         assert!(asks(
             "",
             r#"{"op":"get","name":"on_duty","from":{"op":"this"}}"#

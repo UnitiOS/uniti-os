@@ -241,7 +241,7 @@ fn a_person_reads_whole_sentences() {
         "system/retract_value",
         value("standard/type", None),
         why,
-        "This is not filled in by hand: type. The system works it out, or does not know it.",
+        "What this is was said when it was recorded, and cannot be changed this way.",
     );
     let subject = |part, of, v| vec![with("subject", &here, part, Some(of), v)];
     meets(
