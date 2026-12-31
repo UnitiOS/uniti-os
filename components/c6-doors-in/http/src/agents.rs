@@ -7,7 +7,7 @@
 use std::time::Instant;
 
 use doors_in_shape::mcp::{self, Heard, Told, What};
-use doors_in_shape::tools::SEARCH;
+use doors_in_shape::tools::{FIND, SEARCH};
 use doors_in_shape::{Refusal, agents as shape};
 use identity::Refused;
 use identity::door_1::{self, Address, Agent};
@@ -24,6 +24,9 @@ use crate::{Answered, BEAT, BEAT_OF_SEARCH, Behind, beat, fault, stranger};
 /// What an agent is told, what the log says of it, and when it leaves: on a
 /// beat, as a page (F-60).
 type Spoken = (Told, Option<&'static str>, Option<Instant>);
+
+/// What only an agent whose task no longer stands is told: 401.
+const ENDED: u16 = 401;
 
 /// What the page asks.
 #[derive(Clone, Copy)]
@@ -63,6 +66,9 @@ impl Behind<'_> {
 
     /// What an agent asks in MCP's words.
     ///
+    /// # Errors
+    /// Its task has ended, though its token was taken.
+    ///
     /// **Its tools are those that read.** No kind of action is one until
     /// F-71 is decided (F-85, point 2): it would be added here, to the list
     /// and to what is called, judged by the write gate, and counted by the
@@ -73,17 +79,17 @@ impl Behind<'_> {
         (heard, body): (&Heard, &[u8]),
         build: &str,
         request: u64,
-    ) -> Spoken {
+    ) -> Result<Spoken, Refused> {
         let asked = match mcp::read(heard, body) {
             Ok(Some(asked)) => asked,
-            Ok(None) => return (mcp::nothing(), None, None),
-            Err(told) => return (told, None, None),
+            Ok(None) => return Ok((mcp::nothing(), None, None)),
+            Err(told) => return Ok((told, None, None)),
         };
         // Once it is read, as a page.
         let began = Instant::now();
         let (name, given) = match &asked.what {
-            What::Speaks => return (asked.speaks(build), None, None),
-            What::Ping => return (asked.pong(build), None, None),
+            What::Speaks => return Ok((asked.speaks(build), None, None)),
+            What::Ping => return Ok((asked.pong(build), None, None)),
             What::List => (None, Ok(&Json::Object(Vec::new()))),
             What::Call { name, arguments } => (Some(name.as_str()), arguments.as_ref()),
         };
@@ -96,6 +102,9 @@ impl Behind<'_> {
         };
         let (told, failed) = match (self.offered(&by, request), name) {
             (Ok(offered), None) => (asked.listed(&offered.tools().listed(), build), None),
+            // Its task has ended, as is recorded: told as the door tells it,
+            // by the list and by a call alike (F-94, 5).
+            (Err(((ENDED, _), _)), _) => return Err(Refused::NotRecognised),
             (Err(((status, why), failed)), None) => (asked.refused(status, &why), failed),
             (offered, Some(name)) => {
                 let answered = match offered {
@@ -106,6 +115,10 @@ impl Behind<'_> {
                     Err(why) => Some(why),
                 };
                 match answered {
+                    Some(((ENDED, _), _)) => return Err(Refused::NotRecognised),
+                    Some(((200, told), failed)) if name == FIND => {
+                        (asked.found(&told, build), failed)
+                    }
                     Some(((status, told), failed)) => (asked.told((status, &told), build), failed),
                     None => (asked.no_tool(), None),
                 }
@@ -115,7 +128,7 @@ impl Behind<'_> {
             Some(SEARCH) => BEAT_OF_SEARCH,
             _ => BEAT,
         };
-        (told, failed, Some(began + beat(of, began.elapsed())))
+        Ok((told, failed, Some(began + beat(of, began.elapsed()))))
     }
 
     /// The page "allow this client", for the person logged in.

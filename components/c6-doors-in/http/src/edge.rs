@@ -802,6 +802,7 @@ async fn agent(State(edge): Asked, mut request: Request) -> Response {
             let ask = move |edge: &Edge, b: &mut Behind<'_>| {
                 let message = (&heard, &body[..]);
                 let told = b.agent(&token, |b, agent| b.mcp(agent, message, edge.build, n));
+                let told = told.and_then(|told| told);
                 let (told, failed, held) = match told {
                     Ok((told, failed, held)) => (Some(told), failed, held),
                     Err(Refused::NotRecognised) => {
