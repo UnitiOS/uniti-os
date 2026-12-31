@@ -7,6 +7,9 @@
 #             server, or the installation's own operations
 #   sheet     callers the table does not name, and the build sheet of the
 #             caller does (docs/guide/components/)
+#   finding   the door is not in the tables yet: a finding (docs/findings.md)
+#             adds it, until the specification holds it. Its callers are all
+#             under `sheet`
 #
 # A door with no caller is one whose caller the specification does not state,
 # or that no component calls. A change here follows a change there.
@@ -97,6 +100,7 @@
 1 = { name = "Submit", callers = ["c5", "c6", "c7", "c10", "c11", "c13"] }
 2 = { name = "The result by request key", callers = ["c6"] }
 3 = { name = "Check only", callers = ["c7", "c10", "c13"], sheet = ["c6"] }  # for persons
+4 = { name = "What this person may not do", callers = [], sheet = ["c6"], finding = "F-96" }
 
 [c5-reactions-and-clock]
 1 = { name = "The instant", callers = ["c4", "c6", "c10", "c11", "c12", "c13"] }

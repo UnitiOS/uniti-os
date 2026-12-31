@@ -26,3 +26,5 @@ pub use run::{Differs, Outcome, run};
 mod fits;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod who;

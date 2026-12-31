@@ -122,3 +122,44 @@ pub mod door_3 {
         write_gate_check::check_only(kernel, graph, sets, clock, of)
     }
 }
+
+/// **Door 4 — what this person may not do**, whatever they send (F-96, 4): before anything
+/// is sent, the kinds of action that would be refused **whatever** they send,
+/// each with why, as a rejection says it. **Every other kind they may do, as
+/// far as is known**: one is not named where a rule looks at what is sent, or
+/// at what it is about, nor where a rule cannot tell.
+///
+/// It is for a list to be clear, and never the guard (C6, MCP tools, point
+/// 2): a call is judged by door 1 whatever is said here. It follows what is
+/// recorded, so it is asked for each request, and nothing of it is kept. *It
+/// does not say* by which way a kind is done: the acts of identity
+/// ([`CONFIRMED`](crate::door_1::CONFIRMED)) are judged as it would submit
+/// them, and the founding and proposing are not named.
+pub mod door_4 {
+    use std::collections::BTreeMap;
+
+    use kernel::{Id, Kernel};
+    use model_store::ModelStore;
+    use model_store::door_1::SetResolver;
+    use reactions_and_clock::Clock;
+
+    use crate::{Fault, Reason};
+
+    /// By the address of the kind. `actor`: who would send it — a person; or
+    /// an agent, with the task of its login, which is judged as when it
+    /// proposes: by the rights of its person. An agent whose task has ended,
+    /// or is not its own, may do nothing, and is told nothing here.
+    ///
+    /// # Errors
+    /// What is recorded, or the set, cannot be read: then nothing is known,
+    /// and a list leaves nothing out.
+    pub fn may_not<R: SetResolver<Kernel>>(
+        kernel: &Kernel,
+        graph: &ModelStore,
+        sets: &R,
+        clock: &Clock,
+        (actor, task): (&Id, Option<&Id>),
+    ) -> Result<BTreeMap<String, Vec<Reason>>, Fault> {
+        write_gate_check::may_not(kernel, graph, sets, clock, (actor, task))
+    }
+}

@@ -157,6 +157,15 @@ impl Made {
         submit(kernel, graph, &self.uses, &clock, by, &sent, After::Stop).pop()
     }
 
+    /// The kinds this actor may surely not do, at `at`.
+    #[cfg(test)]
+    pub(crate) fn may_not(&self, graph: &ModelStore, at: i64, actor: &Id) -> Vec<String> {
+        let clock = the_clock::set(at);
+        let of = (actor, None);
+        let told = write_gate::door_4::may_not(&self.kernel, graph, &self.uses, &clock, of);
+        told.expect("known").into_keys().collect()
+    }
+
     /// Why something is closed to a reader, who reads at `at`; `None` where
     /// it is visible.
     pub fn why(

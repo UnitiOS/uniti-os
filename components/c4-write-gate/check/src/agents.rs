@@ -73,22 +73,22 @@ pub fn works_for(
 /// `None` for whoever is no agent. **An agent acts under a task that lives,
 /// and is its own** (D-95, points 1 and 2); that none is, is told in the same
 /// words whatever is missing.
-pub fn standing(frame: &Frame<'_>, sent: &Sent) -> Checked<Option<Standing>> {
-    let types = frame.types(&sent.actor, &frame.recorded, None)?;
+pub fn standing(frame: &Frame<'_>, actor: &Id, task: Option<&Id>) -> Checked<Option<Standing>> {
+    let types = frame.types(actor, &frame.recorded, None)?;
     let types: Vec<&str> = types.iter().map(String::as_str).collect();
     if door_13::actor(frame.graph, &frame.set, &types)? != Some(door_13::Actor::Agent) {
-        return match &sent.task {
+        return match task {
             None => Ok(None),
             Some(_) => Err(Stop::Door("a task is an agent's".into())),
         };
     }
     let ended = || refuse(Code::TaskLife, "it has no task that has not ended");
-    let task = sent.task.as_ref().ok_or_else(ended)?;
+    let task = task.ok_or_else(ended)?;
     let one = |property| -> Checked<Option<Value>> {
         let held = frame.holds(task, property, &frame.recorded, None)?;
         Ok(held.into_iter().next().and_then(|h| h.fact.value))
     };
-    let own = one(AGENT)? == Some(Value::Reference(sent.actor.clone()));
+    let own = one(AGENT)? == Some(Value::Reference(actor.clone()));
     let lives = match one(LIVES_UNTIL)? {
         Some(Value::Instant(until)) => {
             shared::written::instant_seconds(&until) > Some(frame.seconds(&frame.recorded))
