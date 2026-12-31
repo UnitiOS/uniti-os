@@ -8,6 +8,8 @@
 mod agents;
 #[path = "../../../c7-identity/passkey/tests/device.rs"]
 mod device;
+#[path = "served/over_http.rs"]
+mod over_http;
 #[path = "served/readings.rs"]
 mod readings;
 

@@ -62,6 +62,14 @@ fn json(body: &[u8]) -> Result<Json, Refusal> {
     shared::json::read(text).map_err(|e| unread(e.to_string()))
 }
 
+/// What a door that reads is given: the same, whole, as a tool of MCP.
+///
+/// # Errors
+/// It is no JSON of ours, or too much.
+pub fn given(body: &[u8]) -> Result<Json, Refusal> {
+    json(body)
+}
+
 /// An object with these parts and no other: one not known is refused, so
 /// that nothing sent is passed over in silence.
 pub(crate) fn object<'j>(

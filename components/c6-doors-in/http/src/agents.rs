@@ -99,7 +99,10 @@ impl Behind<'_> {
             (Err(((status, why), failed)), None) => (asked.refused(status, &why), failed),
             (offered, Some(name)) => {
                 let answered = match offered {
-                    Ok(offered) => self.reading(&by, (&offered, name), given, request),
+                    Ok(offered) => {
+                        let door = offered.called(name);
+                        door.map(|door| self.reading(&by, (&offered, &door), given, request))
+                    }
                     Err(why) => Some(why),
                 };
                 match answered {
