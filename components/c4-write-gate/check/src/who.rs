@@ -10,6 +10,13 @@
 //! For an agent it is asked as of a proposal: the agent acts, and its person
 //! approves. So the rights are the person's, and a rule on the actor itself
 //! is held against the agent.
+//!
+//! **A person is asked about with no approver**, and a rule that asks who is
+//! responsible is held against them alone. *This holds only while the gate
+//! refuses every approver a person names* (`fences::may_try`,
+//! `approval_missing`). With approval by another person (stage 3) it must
+//! change: what they may not do alone may then pass with another's yes, and
+//! would be named here wrongly.
 
 use std::collections::BTreeMap;
 
@@ -84,6 +91,7 @@ pub fn may_not<R: SetResolver<Kernel>>(
 }
 
 /// Who acts, and when: of an action nothing else is known yet.
+/// Of a person, no approver: to be changed in stage 3, as said above.
 fn as_if_sent(frame: &Frame<'_>, (actor, task): (&Id, Option<&Id>), person: Option<&Id>) -> Action {
     Action {
         // Read by nothing: it is not recorded.
