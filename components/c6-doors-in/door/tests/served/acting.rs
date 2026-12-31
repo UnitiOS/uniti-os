@@ -64,6 +64,15 @@ fn an_agent_proposes_its_person_approves_and_it_reads_it_back() {
 
     // The page is hers: whose it is, what it would record, and why.
     let act = act(&sari, &told);
+    // Its answer lost, it sends it again with its key: not proposed twice, and
+    // the link is given again.
+    let again = claude.reads(PROPOSE, &asked);
+    assert_eq!(outcome(&again), "first_result");
+    assert_eq!(self::act(&sari, &again), act);
+    assert_eq!(
+        at(&again, &["new", "0", "id"]),
+        at(&told, &["new", "0", "id"])
+    );
     let page = sari.shown(&act);
     assert_eq!(at(&page, &["proposal", "agent", "name"]), "C");
     assert_eq!(at(&page, &["proposal", "reason"]), "you asked");
@@ -75,11 +84,12 @@ fn an_agent_proposes_its_person_approves_and_it_reads_it_back() {
     );
     assert!(boats(&claude), "it reads it back");
 
-    // Sent again with its key, it is not proposed twice; and by its own name
-    // as by the joint way.
+    // Sent again once approved, there is no link to give; and by its own name
+    // it is proposed as by the joint way.
     let again = claude.reads(PROPOSE, &asked);
     assert_eq!(outcome(&again), "first_result");
-    assert!(at(&again, &["approve", "text"]).contains("already"));
+    assert!(at(&again, &["approve", "text"]).contains("has approved it"));
+    assert!(again.get("approve").expect("told").get("link").is_none());
     let own = format!(
         r#"{{"request_key": "{}", "entities": {}}}"#,
         key(2),
@@ -95,6 +105,49 @@ fn an_agent_proposes_its_person_approves_and_it_reads_it_back() {
         theirs.code("/confirm/show", &show),
         (404, "closed".to_owned())
     );
+}
+
+/// Twenty links of theirs wait for her, and the oldest makes room: what she
+/// began herself stays, and the proposal has a new link when it is asked for.
+#[test]
+fn proposals_push_out_no_act_of_hers_and_one_without_a_link_gets_another() {
+    let Some((sari, _)) = with_sari("proposes-many") else {
+        return;
+    };
+    let claude = Agent::of(&sari);
+    let eko = sari.records(42, "Eko");
+    let hers = sari.to_invite(40, &eko);
+    let asked = with(RECORD_BOAT, 1, &a_boat("Camar"));
+    let told = claude.reads(PROPOSE, &asked);
+    let first = act(&sari, &told);
+    for n in 2..=21 {
+        std::thread::sleep(Duration::from_millis(60));
+        let told = claude.reads(
+            PROPOSE,
+            &with(RECORD_BOAT, n, &a_boat(&format!("Boat {n}"))),
+        );
+        assert_eq!(outcome(&told), "recorded", "{told:?}");
+    }
+    sari.shown(&hers);
+    let show = format!(r#"{{"act": "{first}"}}"#);
+    assert_eq!(
+        sari.code("/confirm/show", &show),
+        (404, "closed".to_owned())
+    );
+
+    // Its agent sends it again; or she opens it and approves it there.
+    let again = act(&sari, &claude.reads(PROPOSE, &asked));
+    assert_eq!(at(&sari.shown(&again), &["proposal", "agent", "name"]), "C");
+    let body = format!(
+        r#"{{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c41",
+            "entities": {{"proposal": [{{"id": "{}"}}]}}}}"#,
+        at(&told, &["new", "0", "id"])
+    );
+    let (status, link) = sari.say(APPROVE, &body);
+    assert_eq!(status, 200, "{link:?}");
+    let own = at(&link, &["link"]).strip_prefix("/confirm#act=");
+    let (_, done) = sari.confirms(own.expect("its own page"));
+    assert_eq!(at(&done, &["carried_out", "outcome"]), "recorded");
 }
 
 #[test]
@@ -238,4 +291,6 @@ fn a_proposal_broken_off_is_not_known_and_recorded_once() {
         )
     });
     assert_eq!(outcome(&again), "first_result");
+    // The link it never got is in the answer to the second.
+    sari.shown(&act(&sari, &again));
 }

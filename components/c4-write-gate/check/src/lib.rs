@@ -49,8 +49,8 @@ mod structure;
 mod words;
 
 pub use answer::{
-    Again, Answer, Cause, Code, Fault, NotComputable, Place, Reason, Recorded, Rejection, Source,
-    Warning,
+    Again, Answer, Cause, Code, Fault, Made, NotComputable, Place, Reason, Recorded, Rejection,
+    Source, Warning,
 };
 pub use fences::{APPROVE, CONFIRMED, FOUND};
 pub use gate::{After, Waiting, by_key, check_only, identifier, submit};
