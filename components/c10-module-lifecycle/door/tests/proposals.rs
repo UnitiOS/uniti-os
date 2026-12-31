@@ -1628,13 +1628,17 @@ fn whether_one_of_many_holds_after_it_is_said_beforehand() {
 }
 
 /// F-65: a value of the past is judged at its own time, as in a history (the
-/// read rule, rule 7): a proposal does not open what a rule keeps closed.
+/// read rule, rule 7): a proposal does not open what a rule keeps closed, also
+/// where it was open when it was proposed. E-mails of before ten are closed
+/// here for whoever had a language of their own by then.
 #[test]
 fn a_past_value_closed_at_its_time_is_not_shown() {
     const CLOSED_BEFORE_TEN: &str = r#"{"form":"read_rule","closes":true,
         "applies_to":{"concept":"uniti/party/Person","properties":["uniti-base/system/email"]},
-        "condition":{"op":"at_most","a":{"op":"question_time"},
-        "b":{"op":"value","value":{"instant":"2026-12-01T09:59:59+07:00"}}}}"#;
+        "condition":{"op":"and","a":{"op":"at_most","a":{"op":"question_time"},
+        "b":{"op":"value","value":{"instant":"2026-12-01T09:59:59+07:00"}}},
+        "b":{"op":"call","name":"exists","args":[{"op":"get","from":{"op":"this"},
+        "name":"uniti-base/system/own_language"}]}}}"#;
     let change = |package: &mut Vec<String>| {
         let it = |d: &&mut String| d.contains("\"module\": \"uniti-base/permissions\"");
         let document = package.iter_mut().find(it).expect("Permissions");
@@ -1663,25 +1667,44 @@ fn a_past_value_closed_at_its_time_is_not_shown() {
     w.n.now += 2 * HOUR;
     let new = change_of(&joko, "email", "new@else.example");
     w.recorded(&sari, None, &By::Doors, new);
-    // Nor does an agent name a value of then (F-71), right or wrong.
+    let past = [
+        w.proposes(repair(&joko, EMAIL, None, Some(&then))),
+        w.proposes(repair(
+            &joko,
+            EMAIL,
+            Some("older@else.example"),
+            Some(&then),
+        )),
+        // Taken back, the one of today lets the old one stand again: it would
+        // be told as what holds afterwards.
+        w.proposes(repair(&joko, EMAIL, None, None)),
+    ];
+    let present = w.proposes(repair(&joko, EMAIL, Some("newer@else.example"), None));
+    for of in past.iter().chain([&present]) {
+        assert!(w.page(of, &sari).is_some());
+    }
+
+    // Closed since: it is recorded that he had a language of his own then.
+    let Content::Call(mut spoke) = change_of(&joko, "own_language", "id") else {
+        panic!()
+    };
+    spoke.valid = Time::parse(&then);
+    w.recorded(&sari, None, &By::Doors, Content::Call(spoke));
+    for of in &past {
+        assert_eq!(w.page(of, &sari), None);
+    }
+    assert!(w.page(&present, &sari).is_some());
+
+    // Nor does an agent name a value of then any more (F-71), right or wrong.
     let for_sari = w.for_sari.clone();
     for value in [None, Some("old@else.example"), Some("wrong@else.example")] {
         let part = Part::Of(EMAIL.to_owned(), value.map(text));
         let one = of(Some(&joko), vec![("value", part)]);
         let mut call = call("uniti-base/system/retract_value", vec![("subject", one)]);
         call.valid = Time::parse(&then);
-        assert_eq!(
-            w.refused(&for_sari, proposes(call)),
-            ["closed"],
-            "{value:?}"
-        );
+        let refused = w.refused(&for_sari, proposes(call));
+        assert_eq!(refused, ["closed"], "{value:?}");
     }
-    let present = w.proposes(repair(&joko, EMAIL, Some("newer@else.example"), None));
-    // Taken back, the one of today lets the old one stand again: it would
-    // be told as what holds afterwards.
-    let back = w.proposes(repair(&joko, EMAIL, None, None));
-    assert_eq!(w.page(&back, &sari), None);
-    assert!(w.page(&present, &sari).is_some());
     w.end();
 }
 
