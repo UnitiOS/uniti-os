@@ -326,6 +326,8 @@ async function walk() {
   await key("Enter");
   const within = await see("I am in");
   so(/opens for (7 hours and 59|8 hours and 0) minutes/.test(within), within);
+  // Until agents are let in, it says so; then it tells what it read.
+  so(within.includes("The door where agents read is closed here") || /I work for you until \S+\. I found these boats: .*Camar/.test(within), within);
 
   step("allowed again, its end stands, and it comes in once more");
   await press("Send me there again");
