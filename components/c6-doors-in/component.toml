@@ -10,6 +10,7 @@ judges = "none"
 # The content addresses it relies on (D-84).
 addresses = [
     "uniti-base/approvals/propose",
+    "uniti-base/system/correct_time_zone",
     "uniti-base/system/register_passkey",
 ]
 
@@ -34,7 +35,7 @@ doors = [22, 23]
 
 [[uses]]
 component = "c4-write-gate"
-doors = [1]
+doors = [1, 4]
 
 [[uses]]
 component = "c5-reactions-and-clock"

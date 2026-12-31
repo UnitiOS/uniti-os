@@ -294,3 +294,62 @@ fn a_proposal_broken_off_is_not_known_and_recorded_once() {
     // The link it never got is in the answer to the second.
     sari.shown(&act(&sari, &again));
 }
+
+/// The kinds of action "find tools" finds for an agent, by their addresses.
+fn kinds(of: &Agent) -> Vec<String> {
+    let mut all = of.finds();
+    all.retain(|t| t["what"] == "propose");
+    let all = all.iter().map(|t| t["address"].as_str());
+    all.map(|a| a.expect("an address").to_owned()).collect()
+}
+
+/// A list tells only of what may be asked for: what its person may surely not
+/// do is left out (F-96), and follows what is recorded.
+#[test]
+fn an_agent_is_told_of_the_kinds_its_person_may_do() {
+    let Some((sari, _)) = with_sari("kinds") else {
+        return;
+    };
+    let budi = budi_too(&sari);
+    let theirs = Agent::of(&budi);
+    let member = ["demo/boat-hire/record_return", "demo/boat-hire/rent_out"];
+    assert_eq!(kinds(&theirs), member);
+    // The list is no guard: what is not in it is judged when it is sent.
+    let told = theirs.refused(PROPOSE, &with(RECORD_BOAT, 1, &a_boat("Camar")));
+    assert_eq!(outcome(&told), "rejected", "{told:?}");
+
+    let all = [
+        "demo/boat-hire/change_boat_state",
+        "demo/boat-hire/record_boat",
+        "demo/boat-hire/record_return",
+        "demo/boat-hire/rent_out",
+        "uniti-base/permissions/add_member",
+        "uniti-base/permissions/allow_direct_writing",
+        "uniti-base/permissions/appoint_administrator",
+        "uniti-base/permissions/end_direct_writing",
+        "uniti-base/permissions/end_membership",
+        "uniti-base/permissions/remove_administrator",
+        "uniti-base/permissions/withdraw_appointment",
+        "uniti-base/permissions/withdraw_direct_writing",
+        "uniti-base/permissions/withdraw_membership",
+        "uniti-base/system/change_setting",
+        "uniti-base/system/correct_value",
+        "uniti-base/system/record_person",
+        "uniti-base/system/retract_value",
+    ];
+    assert_eq!(kinds(&Agent::of(&sari)), all);
+    // An administrator from now on, they may do the same, and at once.
+    let page = r#"{"page": {"model": "uniti-base/system/Organisation"}}"#;
+    let (_, page) = sari.say("/api/page", page);
+    let organisation = at(&page, &["regions", "rows", "0", "entity"]);
+    let appoints = format!(
+        r#"{{"request_key": "{}", "entities": {{"organisation": [{{"id": "{organisation}"}}],
+            "person": [{{"id": "{}"}}]}}}}"#,
+        key(2),
+        budi.is()
+    );
+    let path = "/api/action/uniti-base/permissions/appoint_administrator";
+    let (_, told) = sari.say(path, &appoints);
+    assert_eq!(outcome(&told), "recorded", "{told:?}");
+    assert_eq!(kinds(&theirs), all);
+}
