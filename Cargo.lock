@@ -1050,6 +1050,7 @@ dependencies = [
  "module-lifecycle",
  "reactions-and-clock",
  "read-gate",
+ "serde_json",
  "write-gate",
 ]
 

@@ -323,23 +323,26 @@ pub mod door_12 {
 }
 
 /// **Door 13 — found an organisation** (D-345, D-354, D-364): by the
-/// operator, a command on the server. *Not yet:* any but a trial (B-13).
+/// operator, a command on the server. *Not yet:* any but a trial (B-13):
+/// nothing of it is in a release, and what follows the founding is refused of
+/// any kernel but a test kernel.
+#[cfg(feature = "trial")]
 pub mod door_13 {
     pub use identity_people::{Corrected, Founded, Founding, NotFounded, Proposed};
 
     use std::path::Path;
 
-    use kernel::Id;
+    use kernel::{Id, Kernel};
     use model_store::ModelStore;
     use module_lifecycle::Sets;
     use reactions_and_clock::Clock;
 
-    use crate::{People, Refused, With};
+    use crate::{People, With};
 
     /// The founder's link once more, for a trial stopped before it was used;
     /// it ends when the first would have. `None` once someone can log in.
-    pub fn invite_again(people: &mut People) -> Result<Option<String>, Refused> {
-        people.0.invite_again()
+    pub fn invite_again(people: &mut People, of: &Kernel) -> Result<Option<String>, String> {
+        people.0.invite_again(of)
     }
 
     /// In a trial: an agent the founder allowed, and what it proposes, each
