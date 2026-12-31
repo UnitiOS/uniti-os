@@ -146,12 +146,9 @@ impl<'a> Check<'a> {
             if reads_action {
                 for t in &self.touched {
                     let of = &Env::at(t.clone(), false);
-                    for entity in self.evaluator.entities(of, concept)?.iter() {
-                        if !entities.contains(entity) {
-                            continue;
-                        }
+                    for entity in self.evaluator.among(of, concept, &entities)? {
                         out.by_recorded_time |= reads_recorded;
-                        if let Some(n) = self.not_met(address, rule, entity, t, false)? {
+                        if let Some(n) = self.not_met(address, rule, &entity, t, false)? {
                             out.refused.push(n);
                         }
                     }
