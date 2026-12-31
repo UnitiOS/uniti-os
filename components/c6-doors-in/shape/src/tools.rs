@@ -18,6 +18,7 @@ use crate::mcp::Tool;
 pub const SEARCH: &str = "search";
 pub const FIND: &str = "find-tools";
 pub const READ: &str = "read";
+pub const MY_TASK: &str = "my-task";
 
 /// More tools than these in one list, and they are asked by the joint way
 /// (D-200, point 3; F-82).
@@ -106,6 +107,8 @@ pub struct Tools<'a> {
     pub names: &'a Names,
     /// As the read gate cut it for them.
     pub open: &'a Schema,
+    /// Whether they work under a task, as an agent does.
+    pub task: bool,
     pub language: &'a str,
 }
 
@@ -217,12 +220,13 @@ impl<'a> Tools<'a> {
 
     /// The list, in an order of its own that is the same each time.
     pub fn listed(&self) -> Vec<Tool> {
-        let search = self.search();
-        if self.all().count() + search.iter().len() > MOST {
-            return [find(), read()].into_iter().chain(search).collect();
+        let own = self.task.then(my_task).into_iter().chain(self.search());
+        let own: Vec<Tool> = own.collect();
+        if self.all().count() + own.len() > MOST {
+            return [find(), read()].into_iter().chain(own).collect();
         }
         let all = self.all().map(|(n, c, w)| self.reading(n, c, w));
-        search.into_iter().chain(all).collect()
+        own.into_iter().chain(all).collect()
     }
 
     /// Whether the texts of a concept are searched, for this reader.
@@ -475,6 +479,19 @@ pub struct Finds {
     pub words: Option<String>,
     /// The name of the last one of the page before.
     pub after: Option<String>,
+}
+
+fn my_task() -> Tool {
+    Tool {
+        name: MY_TASK.into(),
+        title: "My task".into(),
+        description: "Tells the task you work under: for which person, until when, and what you \
+                      may do in it. It is taken from your login, so nothing is given. Ask it \
+                      first."
+            .into(),
+        input: input(Vec::new(), &[]),
+        address: None,
+    }
 }
 
 fn find() -> Tool {

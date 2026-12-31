@@ -204,6 +204,28 @@ fn an_agent_lists_reads_follows_and_searches() {
     ];
     assert_eq!(at(&first, &to), camar);
 
+    // Its task: its person, its end, and nothing of anybody else's.
+    let told = agent.reads("my-task", "{}");
+    let of = |part: &str| {
+        let of = ["task", "properties", part, "values", "0"];
+        of.iter().try_fold(&told, |j, k| match j {
+            Json::List(of) => of.first(),
+            _ => j.get(k),
+        })
+    };
+    let person = of("uniti-base/system/for_person").and_then(|v| v.get("entity"));
+    assert_eq!(person.and_then(Json::as_text), Some(sari.is().as_str()));
+    let ends = of("uniti-base/system/lives_until").and_then(|v| v.get("instant"));
+    let ends = ends.and_then(Json::as_text).expect("its end");
+    let read = |s: &str| shared::written::instant_seconds(s).expect("an instant");
+    assert_eq!(read(ends), read(at(&told, &["ends", "at"])));
+    let left: i64 = at(&told, &["ends", "seconds_left"])
+        .parse()
+        .expect("a number");
+    assert!(left > 0);
+    let other = agent.refused("my-task", &format!(r#"{{"task": "{camar}"}}"#));
+    assert_eq!(code(&other), "not_readable");
+
     // A search: the whole text first; and on its own beat.
     let began = Instant::now();
     let given = r#"{"concept": "demo/boat-hire/Boat", "text": "camar"}"#;

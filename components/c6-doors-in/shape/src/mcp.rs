@@ -15,6 +15,12 @@ use shared::json::Json;
 use crate::Refusal;
 use crate::envelope::{message, ours, text, whole};
 
+/// What an agent is told before anything else.
+const FIRST: &str = "Uniti OS holds what an organisation knows, in its own words. Ask `my-task` \
+                     first: for whom you work, until when, and what you may do. An answer says \
+                     what is closed to you or cannot be computed, and it is never empty or 0 \
+                     instead: tell your person so too.";
+
 /// The revision of 28 July 2026, whose every request says all of itself.
 pub const NEWEST: &str = "2026-07-28";
 /// And the one before it, which begins with `initialize`.
@@ -402,12 +408,13 @@ impl Asked {
     /// list changes (F-84, point 4).
     pub fn speaks(&self, build: &str) -> Told {
         let offers = ("capabilities", parts(&[("tools", parts(&[]))]));
+        let first = ("instructions", quoted(FIRST));
         let of = if self.newest {
             let versions = format!(r#"["{NEWEST}","{BEFORE}"]"#);
-            vec![("supportedVersions", versions), offers]
+            vec![("supportedVersions", versions), offers, first]
         } else {
             let version = ("protocolVersion", quoted(BEFORE));
-            vec![version, offers, ("serverInfo", server(build))]
+            vec![version, offers, ("serverInfo", server(build)), first]
         };
         self.result(of, true, build)
     }

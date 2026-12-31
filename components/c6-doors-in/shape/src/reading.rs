@@ -5,6 +5,7 @@
 use kernel::{Id, Time};
 use read_gate::door_1::{Cell, Entity, List, Scope, Shown, Value};
 use shared::json::Json;
+use shared::written::write_instant;
 
 use crate::answer::{object, text};
 use crate::call::{object as only, text as said, words};
@@ -156,6 +157,12 @@ pub fn reads(what: What, j: &Json) -> Result<Reads, Refusal> {
 
 /// # Errors
 /// As [`reads`].
+pub fn nothing(j: &Json) -> Result<(), Refusal> {
+    only(j, "what this is given", &[]).map(|_| ())
+}
+
+/// # Errors
+/// As [`reads`].
 pub fn searches(j: &Json) -> Result<Searches, Refusal> {
     only(j, "a search", &["concept", "text", "properties"])?;
     let concept = said(j, "concept")?.ok_or_else(|| unread("`concept` says of which concept"))?;
@@ -201,6 +208,12 @@ pub struct Head<'a> {
     pub request: u64,
 }
 
+/// What an agent in a chat may do, with no workflow (D-180, F-66).
+const MAY: &str = "You read what your person may see, but never the value of a property that is \
+                   personal: it is told as closed. You record nothing here. No brief and no limits \
+                   are set for a task in a chat. At its end you are no longer recognised, and your \
+                   person allows you again.";
+
 /// "As far as you may see": of every answer (D-186).
 pub fn scope() -> Json {
     words_of("As far as you may see.")
@@ -226,6 +239,26 @@ impl Head<'_> {
     /// One entity.
     pub fn one(&self, of: &Entity, scope: Scope) -> Json {
         self.over(scope, vec![("entity", self.entity(of))])
+    }
+
+    /// The task an agent works under (D-200, point 4), its end, and how long
+    /// it still lives. `None`: the task itself is closed to it, which says
+    /// nothing of its end.
+    ///
+    /// *Not yet:* a brief, a subject, and limits with their use so far. They
+    /// are of a workflow, and a task in a chat has none.
+    pub fn my_task(&self, of: Option<&Entity>, (until, now): (i64, i64)) -> Json {
+        let task = of.map_or_else(|| self.cell(&Cell::Closed), |of| self.entity(of));
+        let left = (until - now).max(0).to_string();
+        let end = write_instant(until, 0).unwrap_or_default();
+        let ends = [("at", text(&end)), ("seconds_left", text(&left))];
+        let parts = vec![
+            ("task", task),
+            ("ends", object(ends)),
+            ("limits", Json::List(Vec::new())),
+            ("may", words_of(MAY)),
+        ];
+        self.over(Scope::AsFarAsYouMaySee, parts)
     }
 
     /// A page of a list. `on`: whether there is a next page to ask for.
