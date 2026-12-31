@@ -32,6 +32,8 @@ const VAULT: usize = 4;
 const NOTICE: usize = 5;
 const CANNOT_TELL: usize = 6;
 const LATER: usize = 7;
+/// An employee too, for a nurse is one.
+const NURSE: usize = 12;
 /// Employees with the alias "Sa", and one of them called "Adewina".
 const OTHERS: [usize; 4] = [8, 9, 10, 11];
 
@@ -262,6 +264,7 @@ fn kernel(at: &std::path::Path, kind: door_9::Kind) -> Kernel {
         (LATER, "type", is("Notice")),
         (LATER, "about", number("4")),
         (LATER, "whose", Value::Reference(id(BOTH))),
+        (NURSE, "type", is("Nurse")),
     ];
     let mut rows = rows.to_vec();
     for other in OTHERS {
@@ -359,6 +362,21 @@ fn a_rule_for_one_concept_opens_nothing_of_another() {
     let record = w.record();
     assert!(record.contains("illness") && !record.contains("notes"));
     assert!(!record.contains("test/ward/ward"), "{record}");
+}
+
+/// Who is of a concept below it is in the list of the one above, though the
+/// kernel is asked for the entities of concepts by name (F-97).
+#[test]
+fn a_list_holds_those_of_a_concept_below() {
+    let mut w = Ward::new("below");
+    let employees: Vec<Id> = [DOCTOR, BOTH]
+        .iter()
+        .chain(&OTHERS)
+        .map(|n| id(*n))
+        .collect();
+    let all = [&employees[..], &[id(NURSE)]].concat();
+    assert_eq!(w.list(DOCTOR, "Employee"), all);
+    assert_eq!(w.list(DOCTOR, "Nurse"), [id(NURSE)]);
 }
 
 /// D-119, D-183: what is closed to them is not found, nor said to be more,
