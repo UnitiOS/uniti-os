@@ -267,6 +267,11 @@ fn tools_are_found_by_what_people_call_them() {
     let (first, _) = found(Some("PERAHU 17th"), None);
     assert_eq!(first[..2], ["a_b_C17-list", "a_b_C17-read"]);
     assert_eq!(found(Some("aeroplane"), None), (Vec::new(), None));
+    // What it is called, before what is said of others; and a word as short
+    // as "a" is none.
+    let (first, _) = found(Some("what a c05"), None);
+    assert_eq!(first[..2], ["a_b_C05-list", "a_b_C05-read"]);
+    assert_eq!(found(Some("a aeroplane"), None), (Vec::new(), None));
     // Every one, page by page, each once.
     let (mut all, mut after) = found(None, None);
     assert_eq!(all.len(), 10);
