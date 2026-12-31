@@ -335,8 +335,23 @@ async function walk() {
   so(await js(`document.querySelector("#ends-when").hidden`), "an end is asked for");
   await fits();
   await press("Allow with your passkey");
-  await see("I am in");
+  const came = await see("I am in");
   await page.phone(false);
+
+  // Where agents are let in: the whole way of what one proposes (F-85).
+  if (came.includes("I proposed to record a boat, Cucut")) {
+    step("what the agent proposes is approved where its link leads, and it reads it back");
+    so(!/I found these boats: [^.]*Cucut/.test(came), `it is there already: ${came}`);
+    const agents = await js("location.origin");
+    await press("Approve it on the system's page");
+    const cucut = await see("Nothing is done until you confirm");
+    for (const words of ["Approve: Record a boat", "stand-in.example", "It calls itself / Stand-in agent", "Cucut", "Dermaga 7"]) so(cucut.includes(words), `${words}: ${cucut}`);
+    await press("Confirm with your passkey");
+    await see("Done: Record a boat");
+    await go(`${agents}/again`);
+    const read = await see("I read again");
+    so(/I found these boats: [^.]*Cucut/.test(read), read);
+  }
 
   step("an address that is not the agent's own leads nowhere");
   await go(system.agent.replace(/redirect_uri=[^&]+/, "redirect_uri=https://evil.example/back"));
