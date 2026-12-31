@@ -13,7 +13,7 @@ workspace = true
 doors-in-http = { path = "../http" }
 
 [dev-dependencies]
-identity = { path = "../../c7-identity/door" }
+identity = { path = "../../c7-identity/door", features = ["trial"] }
 kernel = { path = "../../c1-kernel/door" }
 model-store = { path = "../../c2-model-store/door" }
 module-lifecycle = { path = "../../c10-module-lifecycle/door" }

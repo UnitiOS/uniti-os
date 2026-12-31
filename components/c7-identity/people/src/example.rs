@@ -8,6 +8,7 @@ use shared::written::write_instant;
 use write_gate::door_1::{After, By, Call, Content, One, Part, Proposes, Sent, submit};
 use write_gate::{Answer, Recorded};
 
+use crate::founding::of_a_trial;
 use crate::{SOURCE, With, submitted};
 
 const ALLOW: &str = "uniti-base/system/allow_client";
@@ -79,6 +80,7 @@ pub fn example(
     all: Vec<Proposed>,
     corrected: Vec<Corrected>,
 ) -> Result<Vec<Id>, String> {
+    of_a_trial(with.kernel)?;
     let sent = |actor: &Id, task: Option<&Id>, content| -> Result<Sent, String> {
         let key = write_gate::door_1::identifier().map_err(|e| format!("{e:?}"))?;
         Ok(Sent {

@@ -3,11 +3,12 @@
 //! invitation, which the operator hands over.
 //!
 //! *Not yet:* an organisation of its own, in a main kernel, with the keys
-//! made at founding; only a trial (B-13).
+//! made at founding; only a trial (B-13), so that nothing of this file is in
+//! a release: the feature `trial`.
 
 use std::path::Path;
 
-use kernel::{Id, Kernel, door_9};
+use kernel::{Id, Kernel, door_9, door_13};
 use model_store::ModelStore;
 use module_lifecycle::Sets;
 use module_lifecycle::door_2::{self, NotBorn};
@@ -54,6 +55,25 @@ impl std::fmt::Display for NotFounded {
 }
 
 impl std::error::Error for NotFounded {}
+
+/// Whatever is a trial's alone is refused of any other kernel: the feature
+/// keeps it out of a release, and this out of a true organisation that a
+/// program built for trials would open.
+pub(crate) fn of_a_trial(kernel: &Kernel) -> Result<(), String> {
+    match door_13::state(kernel).kind {
+        door_13::Kind::Test => Ok(()),
+        _ => Err("this is done in a trial alone, and its kernel is no test kernel".into()),
+    }
+}
+
+impl People {
+    /// The founder's link once more, in a trial stopped before it was used.
+    pub fn invite_again(&mut self, kernel: &Kernel) -> Result<Option<String>, String> {
+        of_a_trial(kernel)?;
+        let again = self.logins.invite_again();
+        again.map_err(|e| format!("the logins: {e}"))
+    }
+}
 
 /// A trial organisation, in a test kernel made in `at`.
 pub fn trial(

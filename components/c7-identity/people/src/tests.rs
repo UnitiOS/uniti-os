@@ -199,6 +199,33 @@ impl Trial {
 const ENTITY: &str = "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c12";
 const KEY: &str = "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11";
 
+/// The founder's link once more, and an agent let in on the founder's word,
+/// would be ways into a true organisation: a trial's kernel alone has them.
+#[test]
+fn what_a_trial_alone_does_is_refused_of_any_other_kernel() {
+    use kernel::door_9::{Kind, birth};
+    let Some(mut t) = Trial::new("alone") else {
+        return;
+    };
+    // Of a trial's it is done: the link before ends.
+    let (people, with) = t.with();
+    let again = people.invite_again(with.kernel).expect("made");
+    t.invitation = again.expect("a link");
+    let sari = t.in_with(&mut Device::new(1, HERE)).1;
+    for (n, kind) in [Kind::Main, Kind::Example].into_iter().enumerate() {
+        let other = birth(&t.at.join(format!("other-{n}")), kind, "+07:00").expect("a kernel");
+        let own = std::mem::replace(&mut t.kernel, other);
+        let since = t.now;
+        let (people, mut with) = t.with();
+        let link = people.invite_again(with.kernel).expect_err("no trial");
+        let agent = example(&mut with, (&sari, since), Vec::new(), Vec::new());
+        assert_eq!(agent.expect_err("no trial"), link);
+        assert!(link.contains("in a trial alone"), "{link}");
+        assert_eq!(t.last(), 0, "nothing is recorded");
+        t.kernel = own;
+    }
+}
+
 #[test]
 fn a_passkey_kept_before_a_crash_is_registered_at_the_next_start() {
     let Some(mut t) = Trial::new("crash") else {

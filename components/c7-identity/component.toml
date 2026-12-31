@@ -64,7 +64,7 @@ name = "Found an organisation"
 
 [[uses]]
 component = "c1-kernel"
-doors = [9]
+doors = [9, 13]
 
 [[uses]]
 component = "c2-model-store"

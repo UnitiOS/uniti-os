@@ -30,7 +30,9 @@ mod agents;
 mod allowing;
 mod approving;
 mod confirming;
+#[cfg(any(test, feature = "trial"))]
 mod example;
+#[cfg(any(test, feature = "trial"))]
 mod founding;
 mod passkeys;
 #[cfg(test)]
@@ -56,7 +58,9 @@ use confirming::Awaiting;
 pub use agents::{Agent, NotGiven, Published};
 pub use allowing::{Allowed, Comes, Until, Wants};
 pub use confirming::{Done, STATED, Shown, Stands, Words, confirms};
+#[cfg(any(test, feature = "trial"))]
 pub use example::{Corrected, Proposed, example};
+#[cfg(any(test, feature = "trial"))]
 pub use founding::{Founded, Founding, NotFounded, trial};
 pub use identity_clients::{Address, Error as OAuthError, Goes, NotFit, SCOPE, Wrong};
 pub use identity_logins::{Held, Token};
@@ -234,11 +238,6 @@ impl People {
             awaiting: HashMap::new(),
             links: HashMap::new(),
         })
-    }
-
-    /// The founder's link once more, in a trial stopped before it was used.
-    pub fn invite_again(&mut self) -> Result<Option<String>, Refused> {
-        self.logins.invite_again().map_err(fault(LOGINS))
     }
 
     pub fn pages(&self) -> &Pages {

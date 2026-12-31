@@ -9,6 +9,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# What a trial alone needs, and no release has: founding one, the founder's
+# link once more, and what its agent proposes.
+trial = ["identity-people/trial"]
+
 [dependencies]
 identity-people = { path = "../people" }
 kernel = { path = "../../c1-kernel/door" }
@@ -19,3 +24,4 @@ write-gate = { path = "../../c4-write-gate/door" }
 
 [dev-dependencies]
 read-gate = { path = "../../c12-read-gate/door" }
+serde_json = "1"

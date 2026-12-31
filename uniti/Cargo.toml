@@ -16,6 +16,7 @@ trial = [
     "dep:doors-in",
     "dep:evaluator",
     "dep:identity",
+    "identity/trial",
     "dep:kernel",
     "dep:model-store",
     "dep:module-lifecycle",

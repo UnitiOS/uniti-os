@@ -1,22 +1,24 @@
 //! **What is for a trial alone is not in the program as it is released**: the
-//! stand-in for an agent, whose client a trial knows (F-75).
+//! stand-in for an agent, whose client a trial knows (F-75), and the agent that
+//! has proposed something already (B-32).
 
 use std::path::Path;
 use std::process::Command;
 
-/// Of the stand-in's identifier.
-const STAND_IN: &[u8] = b"stand-in.example";
+/// Of the stand-in's identifier, and of the client of the agent identity
+/// makes in a trial.
+const ALONE: [&str; 2] = ["stand-in.example", "https://claude.example"];
 
-fn holds(program: &Path) -> bool {
+fn holds(program: &Path) -> [bool; 2] {
     let program = std::fs::read(program).expect("the program, built");
-    program.windows(STAND_IN.len()).any(|w| w == STAND_IN)
+    ALONE.map(|of| program.windows(of.len()).any(|w| w == of.as_bytes()))
 }
 
 #[test]
-fn the_stand_in_is_in_a_trial_alone() {
+fn what_a_trial_has_is_in_a_trial_alone() {
     // Looked for where it is first, or not finding it would say nothing.
     let this = Path::new(env!("CARGO_BIN_EXE_uniti"));
-    assert_eq!(holds(this), cfg!(feature = "trial"));
+    assert_eq!(holds(this), [cfg!(feature = "trial"); 2]);
     // As `scripts/ci/build.sh` builds it: with nothing said of features. It
     // uses no library then.
     let at = std::env::temp_dir().join(format!("uniti-ordinary-{}", std::process::id()));
@@ -28,6 +30,6 @@ fn the_stand_in_is_in_a_trial_alone() {
         .arg(&at)
         .status();
     assert!(built.expect("cargo").success());
-    assert!(!holds(&at.join("debug/uniti")));
+    assert_eq!(holds(&at.join("debug/uniti")), [false; 2]);
     let _ = std::fs::remove_dir_all(&at);
 }

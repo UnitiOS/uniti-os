@@ -252,7 +252,7 @@ fn run(build: &'static str, given: &[String]) -> Result<(), String> {
     let mut people = people(folder, &address, &pages)?;
     let (kernel, founder_is, link) = if again {
         let kernel = kernel::start::open(&at).map_err(|e| e.to_string())?;
-        let again = door_13::invite_again(&mut people).map_err(|e| format!("{e:?}"))?;
+        let again = door_13::invite_again(&mut people, &kernel)?;
         let link = again.map_or(format!("{address}/"), |i| founder(&address, &i));
         (kernel, None, link)
     } else {

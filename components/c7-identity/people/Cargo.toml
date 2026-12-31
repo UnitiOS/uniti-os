@@ -9,6 +9,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# What a trial alone needs, and no release has: founding one, the founder's
+# link once more, and what its agent proposes.
+trial = []
+
 [dependencies]
 identity-clients = { path = "../clients" }
 identity-logins = { path = "../logins" }
