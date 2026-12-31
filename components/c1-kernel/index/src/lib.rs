@@ -12,7 +12,8 @@
 //! |---|---|---|
 //! | `indexed_action` | Action: its position, identifier, actor, request key, recorded time, and its frame — the action without its facts and what it proposes, written as in the journal | Provenance; the guard's knowledge of actions; finding an action by actor and request key |
 //! | `indexed_fact` | Fact, keyed by entity, property, position, place — **the per-entity index** | Doors 2, 4, 5; the guard's knowledge of facts and entities |
-//! | — its index by property | The same, keyed by property, then entity | Door 3 |
+//! | — its indexes by property | The same, keyed by property, then entity; and by property, then position | Door 3; the last fact of a property (door 2) |
+//! | `indexed_type` | Type fact, keyed by the concept it names, then its entity; by none where what it names is not known | Door 3, the entities of a concept: what is of another costs nothing (F-97) |
 //! | `indexed_reference` | Fact whose value refers to an entity, keyed by the entity referred to | Door 10 |
 //! | `indexed_named` | Entity an action names as its actor, its approver, the one acted for, or its task | The guard: one identifier, one thing (F-1, 2) |
 //! | `indexed_proposed` | Fact proposed, by its identifier alone (F-61) | The guard: one identifier, one thing. **Of what is proposed, only these and the files it names are here**, so no door that reads what holds finds it |
@@ -21,9 +22,10 @@
 //! | `indexed_unread` | Fact whose value the value store did not give, unless redacted | Doors 10 and 11 refuse rather than leave it out in silence (F-21) |
 //! | `indexed_mark` | The format of these tables, and the last position taken | Catching up, rebuilding |
 //!
-//! **No value is kept here** but the identifier a reference names and the
-//! text of a searchable property: the rest stays in the value store (D-42).
-//! A redaction removes the reference and the text of the fact it redacts,
+//! **No value is kept here** but the identifier a reference names, the
+//! concept a type names, and the text of a searchable property: the rest
+//! stays in the value store (D-42). A redaction removes the reference, the
+//! concept, and the text of the fact it redacts,
 //! overwritten in the file (`secure_delete`), and empties the file's log,
 //! which held them too (D-55). **The tables that held them are then written
 //! anew** (physical form, row 4; F-30): SQLite moves the rows of a page as
@@ -31,7 +33,7 @@
 //! not reach — 35 of 55,000 texts were found again —; a table dropped is
 //! overwritten whole. This takes time with the number of texts held, at every
 //! group that redacts, and with the number of references when one of them was
-//! redacted; once for all the groups taken in catching up ([`Index::finish`]).
+//! redacted, or a type; once for all the groups taken in catching up ([`Index::finish`]).
 //!
 //! **It follows the journal**: a group is added once its records are on the
 //! disk, with no wait of its own for the disk (path 1). What it lacks after a
@@ -47,15 +49,19 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, Time, Value};
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, TYPE_PROPERTY, Time, Value};
+use rusqlite::{Connection, OptionalExtension, Statement, Transaction, params};
 
 pub use held::Snapshot;
 pub use rusqlite::Error;
 pub use search::{Candidate, Match, matches};
 
 /// The version of these tables. Another one is dropped and built again.
-pub const FORMAT: &str = "10";
+pub const FORMAT: &str = "11";
+
+/// Under what a type fact stands whose concept is not known: not read, or
+/// redacted. Its entity may be of any (F-97).
+const NOT_KNOWN: &str = "";
 
 /// The mark of what is still to be written anew.
 const ANEW: &str = "anew";
@@ -67,6 +73,12 @@ const REFERENCES: &str = "
         property TEXT NOT NULL,
         fact TEXT NOT NULL,
         PRIMARY KEY (referred, entity, property, fact)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS indexed_type (
+        concept TEXT NOT NULL,
+        entity TEXT NOT NULL,
+        fact TEXT NOT NULL,
+        PRIMARY KEY (concept, entity, fact)
     ) WITHOUT ROWID;";
 
 const TABLES: &str = "
@@ -98,8 +110,10 @@ const TABLES: &str = "
         PRIMARY KEY (entity, property, position, place)
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS indexed_fact_property ON indexed_fact (property);
+    CREATE INDEX IF NOT EXISTS indexed_fact_last ON indexed_fact (property, position, place);
     CREATE INDEX IF NOT EXISTS indexed_fact_valid ON indexed_fact (valid);
     CREATE INDEX IF NOT EXISTS indexed_reference_fact ON indexed_reference (fact);
+    CREATE INDEX IF NOT EXISTS indexed_type_fact ON indexed_type (fact);
     CREATE TABLE IF NOT EXISTS indexed_named (
         entity TEXT PRIMARY KEY NOT NULL
     ) WITHOUT ROWID;
@@ -123,6 +137,7 @@ const DROP: &str = "
     DROP TABLE IF EXISTS indexed_action;
     DROP TABLE IF EXISTS indexed_fact;
     DROP TABLE IF EXISTS indexed_reference;
+    DROP TABLE IF EXISTS indexed_type;
     DROP TABLE IF EXISTS indexed_named;
     DROP TABLE IF EXISTS indexed_proposed;
     DROP TABLE IF EXISTS indexed_attachment;
@@ -148,7 +163,7 @@ pub struct Building<'a> {
 
 /// What was redacted, so what is to be written anew: the texts — one taken
 /// out before, by a correction, may have left a copy too —, or the
-/// references with them.
+/// references and the types with them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Anew {
     Texts,
@@ -196,6 +211,23 @@ pub struct Index {
     /// Redacted while catching up, and not yet written anew; noted in the
     /// indexes too, so that a crash does not lose it.
     due: Option<Anew>,
+}
+
+/// Gives frames, one after another ([`Index::framing`]).
+pub struct Framing<'a>(Statement<'a>);
+
+impl Framing<'_> {
+    /// The frame of the action at `position`: the action with no fact; each of
+    /// its own words, which the value store holds, an empty text.
+    pub fn frame(&mut self, position: u64) -> Result<Option<Action>, Error> {
+        let bytes: Option<Vec<u8>> = self
+            .0
+            .query_row(params![int(position)?], |row| row.get(0))
+            .optional()?;
+        bytes
+            .map(|b| kernel_journal::read_frame(&b).map_err(|why| bad(why.to_owned())))
+            .transpose()
+    }
 }
 
 /// An entity and a property, with its facts that refer to the one asked.
@@ -421,36 +453,42 @@ impl Index {
     pub fn each_with(
         &self,
         property: &str,
-        mut each: impl FnMut(Id, Vec<Row>) -> bool,
+        each: impl FnMut(Id, Vec<Row>) -> bool,
     ) -> Result<(), Error> {
         let mut q = self.db.prepare(
             "SELECT id, kind, valid, target, version, position, place, recorded, entity
              FROM indexed_fact WHERE property = ?1
              ORDER BY entity, position, place",
         )?;
-        let mut rows = q.query(params![property])?;
-        let mut now: Option<(Id, Vec<Row>)> = None;
-        while let Some(row) = rows.next()? {
-            let entity = row.get_ref(8)?.as_str()?;
-            match &mut now {
-                Some((e, held)) if e.as_str() == entity => {
-                    held.push(read_row(row, e, property)?);
-                }
-                _ => {
-                    let entity = id(entity)?;
-                    let first = read_row(row, &entity, property)?;
-                    if let Some((e, held)) = now.replace((entity, vec![first]))
-                        && !each(e, held)
-                    {
-                        return Ok(());
-                    }
-                }
-            }
-        }
-        if let Some((e, held)) = now {
-            each(e, held);
-        }
-        Ok(())
+        each_entity(q.query(params![property])?, property, each)
+    }
+
+    /// The types, as [`Index::each_with`] gives them, only of the entities
+    /// that a type fact, in force or not, says are of one of these concepts,
+    /// of those with a type not known, and of `also`: reading decides.
+    /// **Nothing is read of the others**.
+    pub fn each_of(
+        &self,
+        concepts: &[String],
+        also: &[Id],
+        each: impl FnMut(Id, Vec<Row>) -> bool,
+    ) -> Result<(), Error> {
+        let marks = |n: usize| vec!["?"; n].join(", ");
+        let mut q = self.db.prepare(&format!(
+            "SELECT id, kind, valid, target, version, position, place, recorded, entity
+             FROM indexed_fact WHERE property = ? AND entity IN (
+                 SELECT entity FROM indexed_type WHERE concept IN ({})
+                 UNION SELECT entity FROM indexed_type WHERE entity IN ({}))
+             ORDER BY entity, position, place",
+            marks(1 + concepts.len()),
+            marks(also.len()),
+        ))?;
+        let all = [TYPE_PROPERTY, NOT_KNOWN]
+            .into_iter()
+            .chain(concepts.iter().map(String::as_str))
+            .chain(also.iter().map(Id::as_str));
+        let rows = q.query(rusqlite::params_from_iter(all))?;
+        each_entity(rows, TYPE_PROPERTY, each)
     }
 
     /// The properties an entity has facts of, in order of address.
@@ -503,17 +541,18 @@ impl Index {
         Ok(out)
     }
 
-    /// The frame of the action at `position`: the action with no fact; each of
-    /// its own words, which the value store holds, an empty text.
+    /// One frame ([`Framing::frame`]).
     pub fn frame(&self, position: u64) -> Result<Option<Action>, Error> {
-        let bytes: Option<Vec<u8>> = self
+        self.framing()?.frame(position)
+    }
+
+    /// The frames of actions, one after another: the question is written once
+    /// for all of them.
+    pub fn framing(&self) -> Result<Framing<'_>, Error> {
+        let one = self
             .db
-            .prepare("SELECT frame FROM indexed_action WHERE position = ?1")?
-            .query_row(params![int(position)?], |row| row.get(0))
-            .optional()?;
-        bytes
-            .map(|b| kernel_journal::read_frame(&b).map_err(|why| bad(why.to_owned())))
-            .transpose()
+            .prepare("SELECT frame FROM indexed_action WHERE position = ?1")?;
+        Ok(Framing(one))
     }
 
     /// The action of `actor` that holds `key`: its position and identifier
@@ -559,6 +598,36 @@ impl Index {
             .prepare("SELECT EXISTS (SELECT 1 FROM indexed_fact WHERE instr(valid, 'T') = 0)")?
             .query_row([], |row| row.get(0))
     }
+}
+
+/// The rows of one property, ordered by entity, given entity by entity.
+fn each_entity(
+    mut rows: rusqlite::Rows<'_>,
+    property: &str,
+    mut each: impl FnMut(Id, Vec<Row>) -> bool,
+) -> Result<(), Error> {
+    let mut now: Option<(Id, Vec<Row>)> = None;
+    while let Some(row) = rows.next()? {
+        let entity = row.get_ref(8)?.as_str()?;
+        match &mut now {
+            Some((e, held)) if e.as_str() == entity => {
+                held.push(read_row(row, e, property)?);
+            }
+            _ => {
+                let entity = id(entity)?;
+                let first = read_row(row, &entity, property)?;
+                if let Some((e, held)) = now.replace((entity, vec![first]))
+                    && !each(e, held)
+                {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    if let Some((e, held)) = now {
+        each(e, held);
+    }
+    Ok(())
 }
 
 /// A fact from its row: its identifier, kind, valid time, target, version,
@@ -609,16 +678,22 @@ fn write_anew(tx: &Transaction<'_>, what: Option<Anew>) -> Result<(), Error> {
     if what == Some(Anew::All) {
         tx.execute_batch(
             "ALTER TABLE indexed_reference RENAME TO before_reference;
-             DROP INDEX indexed_reference_fact;",
+             DROP INDEX indexed_reference_fact;
+             ALTER TABLE indexed_type RENAME TO before_type;
+             DROP INDEX indexed_type_fact;",
         )?;
         tx.execute_batch(REFERENCES)?;
         tx.execute_batch(
             "INSERT INTO indexed_reference (referred, entity, property, fact)
                  SELECT referred, entity, property, fact FROM before_reference
                  ORDER BY referred, entity, property, fact;
-             DROP TABLE before_reference;",
+             DROP TABLE before_reference;
+             INSERT INTO indexed_type (concept, entity, fact)
+                 SELECT concept, entity, fact FROM before_type
+                 ORDER BY concept, entity, fact;
+             DROP TABLE before_type;",
         )?;
-        // Its index, made once it is full.
+        // Their indexes, made once they are full.
         tx.execute_batch(TABLES)?;
     }
     if what.is_some() {
@@ -672,6 +747,10 @@ fn add_action(
          VALUES (?1, ?2, ?3, ?4)",
     )?;
     let mut forget = tx.prepare("DELETE FROM indexed_reference WHERE fact = ?1")?;
+    let mut typed =
+        tx.prepare("INSERT INTO indexed_type (concept, entity, fact) VALUES (?1, ?2, ?3)")?;
+    let mut untyped =
+        tx.prepare("UPDATE indexed_type SET concept = ?2 WHERE fact = ?1 AND concept <> ?2")?;
     let mut unread = tx.prepare(
         "INSERT INTO indexed_unread (fact, position, entity, property) VALUES (?1, ?2, ?3, ?4)",
     )?;
@@ -698,6 +777,13 @@ fn add_action(
                 f.id.as_str()
             ])?;
         }
+        if f.kind.has_value() && f.property == TYPE_PROPERTY {
+            let concept = match &f.value {
+                Some(Value::Choice(concept)) => concept,
+                _ => NOT_KNOWN,
+            };
+            typed.execute(params![concept, f.entity.as_str(), f.id.as_str()])?;
+        }
         if f.kind.has_value() && f.value.is_none() {
             unread.execute(params![
                 f.id.as_str(),
@@ -707,7 +793,9 @@ fn add_action(
             ])?;
         }
         if let (FactKind::Redaction, Some(target)) = (f.kind, &f.target) {
-            let referred = forget.execute(params![target.as_str()])? > 0;
+            let referred = forget.execute(params![target.as_str()])?
+                + untyped.execute(params![target.as_str(), NOT_KNOWN])?
+                > 0;
             anew = anew.max(Some(if referred { Anew::All } else { Anew::Texts }));
             redacted.execute(params![target.as_str()])?;
         }

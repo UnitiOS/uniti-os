@@ -104,20 +104,28 @@ impl Index {
         Ok(None)
     }
 
-    /// Every fact of a property, of any entity, the last recorded first:
-    /// its identifier, its order number, and when it was recorded.
-    pub fn of_property(&self, property: &str) -> Result<Vec<(Id, u64, i64)>, Error> {
+    /// The facts of a property, of any entity, recorded up to a position,
+    /// the last first, each given to `each` — its identifier and when it was
+    /// recorded — until `each` answers `false`.
+    pub fn last_of(
+        &self,
+        property: &str,
+        up_to: u64,
+        mut each: impl FnMut(Id, i64) -> bool,
+    ) -> Result<(), Error> {
         let mut q = self.db.prepare(
-            "SELECT id, position, recorded FROM indexed_fact WHERE property = ?1
+            "SELECT id, recorded FROM indexed_fact
+             WHERE property = ?1 AND position <= ?2
              ORDER BY position DESC, place DESC",
         )?;
-        let mut rows = q.query(params![property])?;
-        let mut out = Vec::new();
+        let up_to = i64::try_from(up_to).unwrap_or(i64::MAX);
+        let mut rows = q.query(params![property, up_to])?;
         while let Some(row) = rows.next()? {
-            let (fact, position): (String, i64) = (row.get(0)?, row.get(1)?);
-            out.push((id(&fact)?, position.unsigned_abs(), row.get(2)?));
+            if !each(id(row.get_ref(0)?.as_str()?)?, row.get(1)?) {
+                break;
+            }
         }
-        Ok(out)
+        Ok(())
     }
 }
 

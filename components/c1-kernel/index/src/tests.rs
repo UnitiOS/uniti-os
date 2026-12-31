@@ -340,10 +340,10 @@ fn a_text_redacted_is_in_no_file() {
     }
 }
 
-/// Where the tables that hold texts and references begin in the file: one
-/// written anew begins elsewhere.
-fn roots(ix: &Index) -> [i64; 2] {
-    ["indexed_searched", "indexed_reference"].map(|table| {
+/// Where the tables that hold texts, references, and types begin in the file:
+/// one written anew begins elsewhere.
+fn roots(ix: &Index) -> [i64; 3] {
+    ["indexed_searched", "indexed_reference", "indexed_type"].map(|table| {
         let sql = "SELECT rootpage FROM sqlite_master WHERE name = ?1";
         ix.db.query_row(sql, [table], |row| row.get(0)).unwrap()
     })
@@ -370,10 +370,10 @@ fn what_redacts_writes_the_tables_anew() {
     let before = roots(&ix);
     ix.add(&[(3, &action(112, None, Vec::new()))]).unwrap();
     assert_eq!(roots(&ix), before, "nothing redacted");
-    // A text redacted: the references stay where they are.
+    // A text redacted: the references and the types stay where they are.
     ix.add(&[(4, &gone)]).unwrap();
     let texts = roots(&ix);
-    assert!(texts[0] != before[0] && texts[1] == before[1]);
+    assert!(texts[0] != before[0] && texts[1..] == before[1..]);
     // In a batch: with the last of them, also after a crash.
     ix.add_batch(&[(5, &redact)]).unwrap();
     ix.add_batch(&[(6, &action(113, None, Vec::new()))])
@@ -383,7 +383,7 @@ fn what_redacts_writes_the_tables_anew() {
     let mut ix = Index::open(&p).unwrap();
     ix.finish().unwrap();
     let all = roots(&ix);
-    assert!(all[0] != texts[0] && all[1] != texts[1]);
+    assert!(all.iter().zip(&texts).all(|(a, b)| a != b));
     ix.finish().unwrap();
     assert_eq!(roots(&ix), all, "once");
     assert!(ix.referring(&id(40)).unwrap().is_empty());

@@ -96,7 +96,7 @@ use kernel_form::{
 };
 use kernel_index::Index;
 use kernel_journal::{Failed, Fault, Journal, Record, proposed_word_key, value, word_key};
-use kernel_values::{Entry, Kept, Values};
+use kernel_values::{Entry, Getting, Kept, Values};
 use shared::canonical::canonical;
 use shared::json::Json;
 
@@ -485,7 +485,7 @@ impl Kernel {
             return Ok(());
         }
         for u in self.index.unread().map_err(Error::Index)? {
-            if value_of(&self.values, &u.fact)?.is_some() {
+            if value_of(&mut self.values.getting()?, &u.fact)?.is_some() {
                 let followed = self.index.searchable().clone();
                 return self.build_again(&followed);
             }
@@ -914,7 +914,7 @@ impl Kernel {
     fn whole(&self, r: Record) -> Result<(u64, Action), Error> {
         let position = r.position;
         let mut a = r.content;
-        self.put_words_back(position, &mut a)?;
+        words_back(&mut self.values.getting()?, position, &mut a)?;
         let proposed = a.proposed.iter_mut().flat_map(|p| &mut p.facts);
         for f in a.facts.iter_mut().chain(proposed) {
             if f.kind.has_value() && !self.withheld(&f.id) {
@@ -927,13 +927,8 @@ impl Kernel {
         Ok((position, a))
     }
 
-    /// The action's own words, from the value store.
-    fn put_words_back(&self, position: u64, a: &mut Action) -> Result<(), Error> {
-        words_back(&self.values, position, a)
-    }
-
     fn value(&self, position: u64, fact: &Id) -> Result<kernel_form::Value, Error> {
-        value_of(&self.values, fact)?.ok_or_else(|| damaged(position, fact))
+        value_of(&mut self.values.getting()?, fact)?.ok_or_else(|| damaged(position, fact))
     }
 
     /// Whether the value of a fact was destroyed by a redaction.
@@ -975,7 +970,7 @@ fn entry(position: u64, key: String, json: &Json) -> Entry {
 
 /// What is kept under a key; `None` once destroyed. One missing or damaged is
 /// refused, never passed over (F-21).
-fn kept(values: &Values, position: u64, key: String) -> Result<Option<Json>, Error> {
+fn kept(values: &mut Getting<'_>, position: u64, key: String) -> Result<Option<Json>, Error> {
     let read = match values.get(&key)? {
         Some(Kept::Redacted) => return Ok(None),
         Some(Kept::Value(text)) => shared::json::read(&text).ok(),
@@ -986,7 +981,7 @@ fn kept(values: &Values, position: u64, key: String) -> Result<Option<Json>, Err
 
 /// Its own words, and those of what it proposes, for each it is marked to
 /// have.
-fn words_back(values: &Values, position: u64, a: &mut Action) -> Result<(), Error> {
+fn words_back(values: &mut Getting<'_>, position: u64, a: &mut Action) -> Result<(), Error> {
     let id = a.id.clone();
     let mut proposed = a.proposed.take();
     let own = WORDS.iter().zip(a.words_mut());
@@ -1021,7 +1016,7 @@ fn damaged(position: u64, fact: &Id) -> Error {
 
 /// The value of a fact; `None` if the store lacks it, or holds what is no
 /// value. A store that cannot be read is an error, never a missing value.
-fn value_of(values: &Values, fact: &Id) -> Result<Option<kernel_form::Value>, Error> {
+fn value_of(values: &mut Getting<'_>, fact: &Id) -> Result<Option<kernel_form::Value>, Error> {
     let Some(Kept::Value(text)) = values.get(&kernel_journal::value_key(fact))? else {
         return Ok(None);
     };
@@ -1033,6 +1028,7 @@ fn value_of(values: &Values, fact: &Id) -> Result<Option<kernel_form::Value>, Er
 /// its own words they keep only which it has.
 fn with_values_found(values: &Values, r: Record) -> Result<Action, Error> {
     let mut a = r.content;
+    let values = &mut values.getting()?;
     for f in &mut a.facts {
         if f.kind.has_value() {
             f.value = value_of(values, &f.id)?;
@@ -1093,6 +1089,8 @@ fn flush(
 
 #[cfg(test)]
 mod attachment_tests;
+#[cfg(test)]
+mod concept_tests;
 #[cfg(test)]
 mod discard_tests;
 #[cfg(test)]

@@ -146,18 +146,19 @@ impl Rejections {
         read.map_err(of_reading)?;
         let missing = |key: String| Error::ValueMissing { position, key };
         let mut of = found.ok_or_else(|| missing("the record".to_owned()))?;
-        words_back(&self.values, position, &mut of.tried)?;
+        let values = &mut self.values.getting()?;
+        words_back(values, position, &mut of.tried)?;
         let proposed = of.tried.proposed.iter_mut().flat_map(|p| &mut p.facts);
         let facts = of.tried.facts.iter_mut().chain(proposed);
         for f in facts.filter(|f| f.value.is_some()) {
             let key = value_key(&f.id);
-            f.value = match kept(&self.values, position, key.clone())? {
+            f.value = match kept(values, position, key.clone())? {
                 None => None,
                 Some(json) => Some(value::read_tried(&json).ok_or_else(|| missing(key))?),
             };
         }
         if of.told.is_some() {
-            of.told = kept(&self.values, position, told(&of.tried.id))?;
+            of.told = kept(values, position, told(&of.tried.id))?;
         }
         Ok(of)
     }

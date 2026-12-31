@@ -168,7 +168,7 @@ pub mod door_2 {
 pub mod door_3 {
     pub use kernel_store::{Filter, Match, Scan};
 
-    use crate::{Action, Error, Holding, Id, Kernel};
+    use crate::{Action, AsOf, Error, Holding, Id, Kernel, Time};
 
     /// In order of the entities' identifiers; an entity with nothing in
     /// force, or let through, is left out.
@@ -178,6 +178,18 @@ pub mod door_3 {
         plus: Option<&Action>,
     ) -> Result<Vec<(Id, Vec<Holding>)>, Error> {
         kernel.0.with_property(scan, plus)
+    }
+
+    /// The entities whose type in force names one of these concepts, each
+    /// with every type in force of it (F-97): what is recorded of others
+    /// costs nothing.
+    pub fn of_concepts(
+        kernel: &Kernel,
+        concepts: &[String],
+        (t, r): (&Time, AsOf),
+        plus: Option<&Action>,
+    ) -> Result<Vec<(Id, Vec<Holding>)>, Error> {
+        kernel.0.of_concepts(concepts, t, r, plus)
     }
 }
 
