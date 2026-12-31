@@ -63,5 +63,8 @@ fn each_kind_with_the_entities_and_the_parts_of_its_call() {
     // Within one that does not repeat, there is nothing to ask.
     let one = DOCUMENT.replace(r#""is":"new","repeats":true"#, r#""is":"new""#);
     let one = of(&one);
-    assert_eq!(one.kinds["u/clinic/open_wards"].entities["bed"].within, None);
+    assert_eq!(
+        one.kinds["u/clinic/open_wards"].entities["bed"].within,
+        None
+    );
 }
