@@ -6,13 +6,13 @@ use super::agents::{asks_now, shows, token_of, with_sari};
 use super::*;
 
 /// A person's agent, with its token.
-struct Agent {
+pub(super) struct Agent {
     to: SocketAddr,
-    token: String,
+    pub(super) token: String,
 }
 
 impl Agent {
-    fn of(desk: &Desk) -> Agent {
+    pub(super) fn of(desk: &Desk) -> Agent {
         Agent {
             to: desk.to,
             token: token_of(desk, "/mcp"),
@@ -41,7 +41,7 @@ impl Agent {
     }
 
     /// What the tool told, whole.
-    fn told(&self, name: &str, given: &str) -> (bool, Json) {
+    pub(super) fn told(&self, name: &str, given: &str) -> (bool, Json) {
         let answer = self.calls(name, given);
         let told = &answer["result"]["content"][0]["text"];
         let told = told.as_str().unwrap_or_else(|| panic!("{answer}"));
@@ -61,13 +61,13 @@ impl Agent {
         told
     }
 
-    fn tools(&self) -> serde_json::Value {
+    pub(super) fn tools(&self) -> serde_json::Value {
         let (_, _, body) = asks_now(self.to, &self.token, "tools/list", "");
         let told: serde_json::Value = serde_json::from_str(&body).expect("JSON");
         told["result"]["tools"].clone()
     }
 
-    fn has(&self, name: &str) -> bool {
+    pub(super) fn has(&self, name: &str) -> bool {
         let tools = self.tools();
         let mut tools = tools.as_array().expect("a list").iter();
         tools.any(|t| t["name"] == name)
@@ -89,7 +89,7 @@ fn acts(desk: &Desk, kind: &str, key: u8, entities: &str) -> Json {
     told
 }
 
-fn boat(desk: &Desk, key: u8, name: &str) -> String {
+pub(super) fn boat(desk: &Desk, key: u8, name: &str) -> String {
     let given = format!(
         r#"{{"boat": [{{"given": {{"name": {{"text": "{name}"}}, "berth": {{"text": "A{key}"}},
             "seats": {{"number": "6"}}}}}}]}}"#

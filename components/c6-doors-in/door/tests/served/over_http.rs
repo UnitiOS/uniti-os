@@ -1,0 +1,175 @@
+//! **What reads, over HTTP with JSON** (D-195, D-198): the same doors as an
+//! agent's tools, with the same answers, for the person logged in; and the
+//! OpenAPI document that says so.
+
+use serde_json::Value;
+
+use super::agents::{shows, with_sari};
+use super::readings::{Agent, boat};
+use super::*;
+
+fn as_value(of: &Json) -> Value {
+    let written = shared::canonical::canonical(of);
+    serde_json::from_slice(&written).expect("JSON")
+}
+
+/// Whether an answer is as the document has it: of JSON Schema, what the
+/// document uses.
+fn is_of(document: &Value, schema: &Value, answer: &Value, at: &str) {
+    if let Some(named) = schema["$ref"].as_str() {
+        let named = document.pointer(&named[1..]).expect("a part of it");
+        return is_of(document, named, answer, at);
+    }
+    let kind = match answer {
+        Value::Object(_) => "object",
+        Value::Array(_) => "array",
+        Value::String(_) => "string",
+        Value::Bool(_) => "boolean",
+        _ => "never",
+    };
+    assert_eq!(schema["type"], kind, "{at}: {answer}");
+    for of in schema["required"].as_array().into_iter().flatten() {
+        assert!(
+            answer.get(of.as_str().expect("a name")).is_some(),
+            "{at}: {of}"
+        );
+    }
+    if let Some(any) = schema["oneOf"].as_array() {
+        let of = any.iter().filter(|s| {
+            let name = s["required"][0].as_str().expect("a name");
+            answer.get(name).is_some()
+        });
+        let of: Vec<_> = of.collect();
+        assert_eq!(of.len(), 1, "{at}: {answer}");
+        let mut of = of[0].clone();
+        of["type"] = "object".into();
+        is_of(document, &of, answer, at);
+    }
+    for (name, part) in answer.as_object().into_iter().flatten() {
+        let schema = &schema["properties"][name];
+        if !schema.is_null() {
+            is_of(document, schema, part, &format!("{at}/{name}"));
+        }
+    }
+    if let Some(each) = schema.get("additionalProperties").filter(|s| s.is_object()) {
+        for (name, part) in answer.as_object().into_iter().flatten() {
+            is_of(document, each, part, &format!("{at}/{name}"));
+        }
+    }
+    for part in answer.as_array().into_iter().flatten() {
+        is_of(document, &schema["items"], part, at);
+    }
+}
+
+#[test]
+fn a_person_reads_over_http_what_their_agent_reads_by_its_tools() {
+    let Some((sari, _)) = with_sari("over-http") else {
+        return;
+    };
+    let agent = Agent::of(&sari);
+    let camar = boat(&sari, 1, "Camar");
+    boat(&sari, 2, "Elang");
+    let get = |more: &str| {
+        let session = format!("cookie: uniti_{}={}\r\n", sari.to.port(), sari.session);
+        let head = format!(
+            "GET /api/openapi.json HTTP/1.1\r\nhost: localhost:{}\r\nconnection: close\r\n{}\r\n",
+            sari.to.port(),
+            more.replace("SESSION", &session)
+        );
+        send(sari.to, &head)
+    };
+    let (status, _, document) = get("SESSION");
+    assert_eq!(status, 200, "{document}");
+    let document: Value = serde_json::from_str(&document).expect("JSON");
+    let of = |tool: &str| {
+        let paths = document["paths"].as_object().expect("paths");
+        let mut found = paths
+            .iter()
+            .filter(|(_, d)| d["post"]["operationId"] == tool);
+        let (path, door) = found.next().unwrap_or_else(|| panic!("{tool}"));
+        (path.clone(), door["post"].clone())
+    };
+
+    // One answer, but for the time of each; and as the document has it. (What
+    // is no JSON of ours is told in the words of each protocol's reader.)
+    let one = format!(r#"{{"entity": "{camar}"}}"#);
+    let boats = "demo_boat-hire_Boat";
+    let search = r#"{"concept": "demo/boat-hire/Boat", "text": "cam"}"#;
+    for (tool, given, right) in [
+        (format!("{boats}-read"), &*one, true),
+        (format!("{boats}-list"), r#"{"most": "1"}"#, true),
+        (format!("{boats}-referring"), &*one, true),
+        ("search".into(), search, true),
+        (format!("{boats}-read"), "{}", false),
+        (format!("{boats}-list"), r#"{"most": "501"}"#, false),
+        (
+            format!("{boats}-read"),
+            r#"{"entity": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c99"}"#,
+            false,
+        ),
+    ] {
+        let (path, door) = of(&tool);
+        let (status, over_http) = sari.say(&path, given);
+        let (refused, by_tool) = agent.told(&tool, given);
+        assert_eq!(
+            (status == 200, !refused),
+            (right, right),
+            "{tool}: {over_http:?}"
+        );
+        let [mut a, mut b] = [&over_http, &by_tool].map(as_value);
+        let answers = match right {
+            true => &door["responses"]["200"],
+            false => &door["responses"]["default"],
+        };
+        let schema = &answers["content"]["application/json"]["schema"];
+        is_of(&document, schema, &a, &path);
+        for told in [&mut a, &mut b] {
+            told.as_object_mut().expect("an object").remove("times");
+        }
+        assert_eq!(a, b, "{tool} {given}");
+    }
+
+    // The same tools, in the same words; but the task, which is an agent's.
+    let tools = agent.tools();
+    let tools = tools.as_array().expect("a list");
+    assert!(tools.len() > 20 && agent.has("my-task"));
+    for tool in tools.iter().filter(|t| t["name"] != "my-task") {
+        let name = tool["name"].as_str().expect("a name");
+        let (_, door) = of(name);
+        assert_eq!(door["summary"], tool["title"]);
+        let [hers, its] = [&door, tool].map(|t| t["description"].as_str().expect("words"));
+        // Each is made for who reads it: what is personal is a person's to
+        // read, and so to look for, and never an agent's.
+        let personal = [
+            ", `uniti/party/Person` (Person)",
+            "\n- `uniti-base/system/email` (E-mail): text",
+            "\n- `uniti-base/system/own_language` (Own language): text",
+            "\n- `uniti-base/system/person_name` (Name): text",
+        ];
+        let less = personal
+            .iter()
+            .fold(hers.to_owned(), |s, p| s.replace(p, ""));
+        match name {
+            "search" | "uniti_party_Person-list" => assert!(hers != its && less == its),
+            "uniti_party_Person-read" => assert!(hers.len() > its.len()),
+            _ => assert_eq!(hers, its, "{name}"),
+        }
+        let asks = &door["requestBody"]["content"]["application/json"]["schema"];
+        assert_eq!(asks, &tool["inputSchema"], "{name}");
+    }
+    let closed = (404, "closed".to_owned());
+    for path in ["/api/read/a/b/C", "/api/list/demo/boat-hire/boat"] {
+        assert_eq!(sari.code(path, "{}"), closed, "{path}");
+    }
+
+    // To nobody else: with no session, nor with the token of an agent.
+    let token = shows(&agent.token);
+    for more in ["", &token] {
+        assert_eq!(get(more).0, 401);
+        let path = "/api/read/demo/boat-hire/Boat";
+        assert_eq!(browser(sari.to, (path, &one), None, more).0, 401);
+    }
+    let began = Instant::now();
+    assert_eq!(sari.say("/api/list/demo/boat-hire/Boat", "{}").0, 200);
+    assert!(began.elapsed() >= Duration::from_millis(50));
+}

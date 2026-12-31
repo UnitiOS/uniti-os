@@ -229,6 +229,24 @@ impl<'a> Tools<'a> {
         own.into_iter().chain(all).collect()
     }
 
+    /// Every door over HTTP that reads, for this reader: its path, the tool it
+    /// is, and which part of the document it answers with. However many:
+    /// finding tools, and the joint way, are of a list that is too long.
+    pub(crate) fn doors(&self) -> Vec<(String, Tool, &'static str)> {
+        let search = self.search();
+        let search = search.map(|tool| (format!("/api/{}", tool.name), tool, "List"));
+        let all = self.all().map(|(name, concept, what)| {
+            let answers = match what {
+                What::Read => "One",
+                What::List => "List",
+                What::Referring => "Referring",
+            };
+            let path = format!("/api/{}/{concept}", what.word());
+            (path, self.reading(name, concept, what), answers)
+        });
+        search.into_iter().chain(all).collect()
+    }
+
     /// Whether the texts of a concept are searched, for this reader.
     fn searched(&self, concept: &str) -> bool {
         let mut of = self.open.concepts[concept].properties.keys();

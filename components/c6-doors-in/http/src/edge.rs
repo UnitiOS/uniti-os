@@ -17,6 +17,7 @@ use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{MethodRouter, get, post};
 use doors_in_shape::mcp::{self, Heard, Said, Told};
+use doors_in_shape::tools::What;
 use doors_in_shape::{Code, Refusal, refused};
 use identity::door_7::{OAuthError, Published, SCOPE};
 use identity::{Pages, Refused};
@@ -29,6 +30,7 @@ use crate::agents::{Allow, no_token};
 use crate::connection::{self, Origin};
 use crate::limits::{Asks, Caller, Limits};
 use crate::line::Job;
+use crate::readings::{Door, Reader};
 use crate::session::{self, Reply, Session, Shown, Who};
 use crate::{Agents, Answered, Behind, Confirm, Login, Own, Shell};
 
@@ -138,6 +140,7 @@ pub fn serve(
     let confirm = |door| post(move |s, r| confirm_door(s, door, r));
     let own = |door| post(move |s, r| own_door(s, door, r));
     let allow = |door| post(move |s, r| allow_door(s, door, r));
+    let of = |what| post(move |s, concept, r| reads_concept(s, concept, what, r));
     let told = |of| file("application/json", &canonical(of));
     let edge = Arc::new(Edge {
         build,
@@ -218,6 +221,14 @@ pub fn serve(
         .route("/passkeys/link", own(Own::Link))
         .route("/api/confirm/{owner}/{module}/{kind}", post(to_confirm))
         .route("/api/page", post(page))
+        .route("/api/openapi.json", get(described))
+        .route("/api/search", post(|s, r| reads(s, Door::Search, r)))
+        .route("/api/read/{owner}/{module}/{concept}", of(What::Read))
+        .route("/api/list/{owner}/{module}/{concept}", of(What::List))
+        .route(
+            "/api/referring/{owner}/{module}/{concept}",
+            of(What::Referring),
+        )
         .route("/api/action/{owner}/{module}/{kind}", post(action))
         .fallback(no_door)
         .method_not_allowed_fallback(no_door)
@@ -467,6 +478,38 @@ async fn page(State(edge): Asked, request: Request) -> Response {
     let broken = |n| crate::fault("page: broken off, or not open, behind the doors", n);
     let ask = |b: &mut Behind<'_>, shown: &Shown, body: &[u8], n| {
         b.person(shown, n, |b, who| b.page(who, body, n))
+    };
+    behind(edge, Asks::default(), request, ask, broken).await
+}
+
+/// What an agent reads by a tool, a person reads here (D-195, point 1).
+async fn reads(State(edge): Asked, door: Door, request: Request) -> Response {
+    let broken = |n| crate::fault("reading: broken off, or not open, behind the doors", n);
+    let ask = move |b: &mut Behind<'_>, shown: &Shown, body: &[u8], n| {
+        b.person(shown, n, |b, who| {
+            let by = Reader::person(who, b.now());
+            b.reads(&by, &door, body, n)
+        })
+    };
+    behind(edge, Asks::default(), request, ask, broken).await
+}
+
+async fn reads_concept(s: Asked, of: Kind, what: What, request: Request) -> Response {
+    let Ok(Path((owner, module, concept))) = of else {
+        return no_door().await;
+    };
+    let door = Door::Concept(format!("{owner}/{module}/{concept}"), what);
+    reads(s, door, request).await
+}
+
+async fn described(State(edge): Asked, request: Request) -> Response {
+    let broken = |n| crate::fault("the document: broken off, or not open, behind the doors", n);
+    let (build, session) = (edge.build, edge.cookie.clone());
+    let ask = move |b: &mut Behind<'_>, shown: &Shown, _: &[u8], n| {
+        b.person(shown, n, |b, who| {
+            let by = Reader::person(who, b.now());
+            b.described(&by, (build, &session), n)
+        })
     };
     behind(edge, Asks::default(), request, ask, broken).await
 }

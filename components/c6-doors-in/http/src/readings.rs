@@ -2,16 +2,19 @@
 //! reads, whoever comes by it. The schema and each answer are the read
 //! gate's (C12, doors 1 and 2); here they are asked for, and handed on.
 
+use std::time::Instant;
+
 use doors_in_shape::reading::{self as shape, Asks, Head, Reads};
 use doors_in_shape::tools::{FIND, MY_TASK, Names, READ, SEARCH, Tools, What};
-use doors_in_shape::{Code, Refusal};
+use doors_in_shape::{Code, Refusal, openapi};
 use kernel::{AsOf, Id};
 use model_store::door_22::{self, Schema};
 use read_gate::door_1::{self as release, Asked, OnBehalf, Page};
 use read_gate::{Error, door_2};
 use shared::json::Json;
 
-use crate::{Answered, Behind, LANGUAGE, fault, refused};
+use crate::session::Reply;
+use crate::{Answered, BEAT, BEAT_OF_SEARCH, Behind, LANGUAGE, beat, fault, refused};
 
 /// How many a search finds at most (F-60).
 const FOUND: usize = 25;
@@ -27,6 +30,16 @@ pub(crate) struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    /// A person, for themselves.
+    pub fn person(who: &'a Id, now: i64) -> Reader<'a> {
+        Reader {
+            is: who,
+            on_behalf: OnBehalf::Themselves,
+            now,
+            task: None,
+        }
+    }
+
     fn asks(&self) -> Asked<'a> {
         Asked {
             reader: self.is,
@@ -36,6 +49,18 @@ impl<'a> Reader<'a> {
             r: None,
         }
     }
+}
+
+/// One door that reads: as a tool of MCP by its name, or over HTTP by its
+/// path.
+#[derive(Clone, Debug)]
+pub(crate) enum Door {
+    Concept(String, What),
+    Search,
+    MyTask,
+    /// Of MCP alone, whose list may be too long.
+    Find,
+    Joint,
 }
 
 /// What there is to read, for one reader.
@@ -56,6 +81,21 @@ impl Offered {
             task: self.task,
             language: LANGUAGE,
         }
+    }
+
+    /// The tool of this name. `None`: not there, or closed; which of the two
+    /// is told to nobody.
+    pub fn called(&self, name: &str) -> Option<Door> {
+        Some(match name {
+            SEARCH => Door::Search,
+            FIND => Door::Find,
+            READ => Door::Joint,
+            MY_TASK if self.task => Door::MyTask,
+            name => {
+                let (concept, what) = self.tools().called(name)?;
+                Door::Concept(concept.to_owned(), what)
+            }
+        })
     }
 
     /// Whether one of these is of the concept, or of one below it.
@@ -137,39 +177,76 @@ impl Behind<'_> {
         })
     }
 
-    /// The reading of this name. `None`: not there, or closed; which of the
-    /// two is told to nobody.
+    /// What is read at one door, whoever comes and by which protocol (B-36).
     pub fn reading(
         &mut self,
         by: &Reader<'_>,
-        (offered, name): (&Offered, &str),
+        (offered, door): (&Offered, &Door),
         given: Result<&Json, &Refusal>,
         request: u64,
-    ) -> Option<Answered> {
-        let tools = offered.tools();
-        let of = match name {
-            SEARCH | FIND | READ => None,
-            MY_TASK if by.task.is_some() => None,
-            name => Some(tools.called(name)?),
-        };
+    ) -> Answered {
         let wrong = |r: &Refusal| (doors_in_shape::refused(r, request), None);
         let given = match given {
             Ok(given) => given,
-            Err(r) => return Some(wrong(r)),
+            Err(r) => return wrong(r),
         };
-        let done = match (name, of) {
-            (_, Some(of)) => self.read(by, offered, of, given, request),
-            (FIND, _) => shape::finds(given).map(|f| ((200, tools.found(&f)), None)),
-            (SEARCH, _) => self.search(by, offered, given, request),
-            (MY_TASK, _) => self.my_task(by, offered, given, request),
-            _ => shape::joint(given).and_then(|(concept, what, with)| {
-                match tools.open(&concept, what) {
-                    true => self.read(by, offered, (&concept, what), &with, request),
-                    false => Ok(not_there()),
-                }
-            }),
+        let tools = offered.tools();
+        let mut of = |concept: &str, what, given: &Json| match tools.open(concept, what) {
+            true => self.read(by, offered, (concept, what), given, request),
+            false => Ok(not_there()),
         };
-        Some(done.unwrap_or_else(|r| wrong(&r)))
+        let done = match door {
+            Door::Concept(concept, what) => of(concept, *what, given),
+            Door::Joint => {
+                shape::joint(given).and_then(|(concept, what, with)| of(&concept, what, &with))
+            }
+            Door::Find => shape::finds(given).map(|f| ((200, tools.found(&f)), None)),
+            Door::Search => self.search(by, offered, given, request),
+            Door::MyTask => self.my_task(by, offered, given, request),
+        };
+        done.unwrap_or_else(|r| wrong(&r))
+    }
+
+    /// The same over HTTP.
+    pub fn reads(&mut self, by: &Reader<'_>, door: &Door, body: &[u8], request: u64) -> Reply {
+        let given = doors_in_shape::given(body);
+        // Once it is read, as a page.
+        let began = Instant::now();
+        let answered = match self.offered(by, request) {
+            Ok(offered) => self.reading(by, (&offered, door), given.as_ref(), request),
+            Err(why) => why,
+        };
+        let of = match door {
+            Door::Search => BEAT_OF_SEARCH,
+            _ => BEAT,
+        };
+        let held = Some(began + beat(of, began.elapsed()));
+        Reply {
+            held,
+            ..answered.into()
+        }
+    }
+
+    /// The doors that read, as this reader may ask them, in one document.
+    pub fn described(
+        &mut self,
+        by: &Reader<'_>,
+        (build, session): (&str, &str),
+        request: u64,
+    ) -> Reply {
+        let began = Instant::now();
+        let answered = match self.offered(by, request) {
+            Ok(offered) => {
+                let told = openapi::document(&offered.tools(), build, session);
+                ((200, told), None)
+            }
+            Err(why) => why,
+        };
+        let held = Some(began + beat(BEAT, began.elapsed()));
+        Reply {
+            held,
+            ..answered.into()
+        }
     }
 
     /// One reading of a concept that is open to the reader.
