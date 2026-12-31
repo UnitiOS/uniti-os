@@ -195,8 +195,7 @@ impl Again for Faults {
         }
         let graph = model_store::start::open(&self.at.join("models")).expect("the store");
         let people = identity::start::open(&self.at, &self.address, pages());
-        let kernel =
-            kernel::start::open_again(&self.at.join("kernel")).expect("the kernel, let go");
+        let kernel = free(|| kernel::start::open_again(&self.at.join("kernel")));
         let releases = read_gate::start::releases(&kernel).expect("the releases, let go");
         self.stuck.store(false, SeqCst);
         self.opened.fetch_add(1, SeqCst);
@@ -1547,6 +1546,20 @@ fn flood(
 /// Every session made long enough ago to be given a new value.
 fn aged(name: &str) {
     in_logins(name, "UPDATE session SET made = made - 1000");
+}
+
+/// Opened once it is free: a program another test starts just then holds, for a
+/// moment until it has begun, every file open here, a kernel's lock among them.
+fn free(open: impl Fn() -> Result<kernel::Kernel, kernel::Error>) -> kernel::Kernel {
+    for _ in 0..100 {
+        match open() {
+            Err(kernel::Error::InUse) => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            other => return other.expect("open"),
+        }
+    }
+    panic!("the kernel was never let go");
 }
 
 /// What identity keeps is changed beside it, as time would.
