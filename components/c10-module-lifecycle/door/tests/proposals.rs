@@ -306,7 +306,7 @@ impl Work {
                 std::fs::remove_file(folder.join(file)).expect("lost");
             }
         }
-        self.n.kernel = kernel::start::open(&folder).expect("open");
+        self.n.kernel = free(|| kernel::start::open(&folder));
         assert!(door_13::state(&self.n.kernel).writing_closed.is_some());
     }
 
@@ -324,6 +324,20 @@ impl Work {
     fn end(self) {
         let _ = std::fs::remove_dir_all(&self.n.at);
     }
+}
+
+/// Opened once it is free: a program another test starts just then holds, for a
+/// moment until it has begun, every file open here, a kernel's lock among them.
+fn free(open: impl Fn() -> Result<kernel::Kernel, kernel::Error>) -> kernel::Kernel {
+    for _ in 0..100 {
+        match open() {
+            Err(kernel::Error::InUse) => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            other => return other.expect("open"),
+        }
+    }
+    panic!("the kernel was never let go");
 }
 
 /// What refused, in order; one that fails at several times, once.
