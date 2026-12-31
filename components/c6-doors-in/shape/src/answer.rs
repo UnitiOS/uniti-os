@@ -117,12 +117,19 @@ pub fn answer(answer: &Answer, open: &[bool], language: &str, request: u64) -> (
             action,
             position,
             recorded,
+            made,
         } => {
+            // As the first answer named it.
+            let new = made.as_ref().map(|m| {
+                let id = text(m.proposal.as_str());
+                Json::List(vec![object([("entity", text("proposal")), ("id", id)])])
+            });
             let body = object([
                 ("outcome", text("first_result")),
                 ("action", text(action.as_str())),
                 ("position", text(position.to_string())),
                 ("recorded", text(recorded)),
+                ("new", new),
             ]);
             (200, body)
         }
@@ -191,9 +198,13 @@ pub fn answer(answer: &Answer, open: &[bool], language: &str, request: u64) -> (
 /// The answer to a proposal (F-85): beside what the write gate said, that
 /// nothing of it is recorded yet, and where its person approves it. `link`:
 /// whole, for an agent stands on no page of ours; `None`: none was made.
-pub fn proposed((status, mut told): (u16, Json), link: Option<&str>) -> (u16, Json) {
-    let why = match told.get("outcome").and_then(Json::as_text) {
-        Some("recorded") => match link {
+pub fn proposed(
+    (status, mut told): (u16, Json),
+    answer: &Answer,
+    link: Option<&str>,
+) -> (u16, Json) {
+    let why = match answer {
+        Answer::Recorded(_) => match link {
             Some(_) => {
                 "Only your proposal is recorded: what it asks for waits for your person, who \
                  sees all of it at this link and approves it there with their passkey. Give \
@@ -204,10 +215,22 @@ pub fn proposed((status, mut told): (u16, Json), link: Option<&str>) -> (u16, Js
                  to where they approve it could not be made now."
             }
         },
-        Some("first_result") => {
-            "You proposed this already, under this request key: it is not proposed twice, and \
-             the link was in the first answer."
-        }
+        Answer::First { made, .. } => match (made, link) {
+            (_, Some(_)) => {
+                "You proposed this already, under this request key: it is not proposed twice, \
+                 and still waits for your person. Give them this link: it opens for them alone, \
+                 for a day, and holds no secret."
+            }
+            (Some(made), None) if !made.waits => {
+                "You proposed this already, under this request key: it is not proposed twice. \
+                 Your person has approved it since; read what it was about to see what became of \
+                 it."
+            }
+            _ => {
+                "You proposed this already, under this request key: it is not proposed twice. A \
+                 link to where your person approves it could not be made now."
+            }
+        },
         _ => return (status, told),
     };
     if let Json::Object(parts) = &mut told {

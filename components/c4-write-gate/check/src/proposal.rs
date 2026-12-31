@@ -17,11 +17,12 @@
 
 use std::collections::BTreeMap;
 
-use kernel::{Action, AsOf, Fact, FactKind, Holding, Id, Time, Value, door_1, door_2, door_10};
+use kernel::{Action, AsOf, Fact, FactKind, Holding, Id, Kernel, Time, Value};
+use kernel::{door_1, door_2, door_10, door_13};
 use model_store::door_8;
 
 use crate::agents::{PROPOSE, Standing, created, reference, still_there};
-use crate::answer::{Checked, Code, Reason, Source, Stop, Warning, fault};
+use crate::answer::{Checked, Code, Made, Reason, Source, Stop, Warning, fault};
 use crate::call::misfit;
 use crate::fences::{APPROVE, may_change, may_repair};
 use crate::gate::{Beside, rest, stages};
@@ -279,6 +280,31 @@ fn still_fits(frame: &Frame<'_>, facts: &[Fact], since: &Since) -> Checked<()> {
     }
 }
 
+/// The proposal made by the action at this position, if it made one: it alone
+/// names an approver there, so the last named by then is its own.
+pub(crate) fn made(kernel: &Kernel, position: u64) -> Result<Option<Made>, kernel::Error> {
+    let named = door_2::last_of(kernel, APPROVER, AsOf::Position(position))?;
+    let Some(named) = named.filter(|h| h.position == position) else {
+        return Ok(None);
+    };
+    let proposal = named.fact.entity;
+    let state = door_13::state(kernel);
+    let now = door_13::last_recorded(kernel)?
+        .zip(shared::written::offset_seconds(&state.zone))
+        .and_then(|(now, offset)| shared::written::write_instant(now, offset))
+        .and_then(|now| Time::parse(&now));
+    let Some(now) = now else { return Ok(None) };
+    let waits = !is_approved(kernel, &proposal, &now, AsOf::Position(state.last))?;
+    Ok(Some(Made { proposal, waits }))
+}
+
+fn is_approved(kernel: &Kernel, of: &Id, t: &Time, r: AsOf) -> Result<bool, kernel::Error> {
+    let by = [APPROVES.to_owned()];
+    let of = std::slice::from_ref(of);
+    let approvals = door_10::referring(kernel, of, t, r, Some(&by), None)?;
+    Ok(approvals.iter().any(|of| !of.is_empty()))
+}
+
 /// What waits for this person's yes: `None` where the proposal is of no one
 /// or of another, or is approved already.
 pub(crate) fn waits(frame: &Frame<'_>, proposal: &Id, person: &Id) -> Checked<Option<Id>> {
@@ -287,15 +313,7 @@ pub(crate) fn waits(frame: &Frame<'_>, proposal: &Id, person: &Id) -> Checked<Op
         let approver = h.fact.value.as_ref().and_then(reference);
         approver.as_ref() == Some(person)
     });
-    let approvals = door_10::referring(
-        frame.kernel,
-        std::slice::from_ref(proposal),
-        &frame.recorded,
-        frame.known(None),
-        Some(&[APPROVES.to_owned()]),
-        None,
-    )?;
-    let approved = approvals.iter().any(|of| !of.is_empty());
+    let approved = is_approved(frame.kernel, proposal, &frame.recorded, frame.known(None))?;
     Ok(theirs.filter(|_| !approved).map(|h| h.action.id))
 }
 

@@ -2,6 +2,8 @@
 //! action called as a tool. The write gate judges it, whatever a list held
 //! (C6, MCP tools, point 2); its answer passes the read gate, with the agent
 //! as reader; and it hands on the link to the page where its person approves.
+//! **Sent again under its request key, it is given a link again**, while the
+//! proposal waits: the first answer may be lost, and its link gone.
 //!
 //! **Whose it is comes from the login alone** (F-72): the agent, its task,
 //! and so the person who approves, whom the write gate reads from the task.
@@ -66,13 +68,17 @@ impl Behind<'_> {
             Answer::Recorded(r) => r.new.iter().find(|(name, _)| name == "proposal"),
             _ => None,
         };
-        let link = proposal.map(|(_, id)| self.link_to_approve(id, &agent.person));
+        let proposal = proposal.map(|(_, id)| id).or(match &answer {
+            Answer::First { made: Some(m), .. } if m.waits => Some(&m.proposal),
+            _ => None,
+        });
+        let link = proposal.map(|id| self.link_to_approve(id, &agent.person));
         let (link, no_link) = match link {
             Some(Err(why)) => (None, Some(why)),
             Some(Ok(link)) => (Some(link), None),
             None => (None, None),
         };
-        let told = doors_in_shape::proposed(told, link.as_deref());
+        let told = doors_in_shape::proposed(told, &answer, link.as_deref());
         (told, failed.or(no_link))
     }
 
@@ -86,7 +92,7 @@ impl Behind<'_> {
         let here = here.get("resource").and_then(Json::as_text);
         let here = here.ok_or(failed)?.trim_end_matches('/').to_owned();
         let sent = doors_in_shape::approval(proposal, person, SOURCE);
-        let act = door_11::link(people, sent, clock::instant(&self.opened.clock));
+        let act = door_11::handed(people, sent, clock::instant(&self.opened.clock));
         let act = act.map_err(|_| failed)?;
         Ok(format!("{here}/confirm#act={act}"))
     }

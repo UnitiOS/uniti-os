@@ -141,16 +141,24 @@ fn first(
     // another's.
     let done = door_1::done_for(kernel, &action).map_err(failed)?;
     let done = done.ok_or_else(|| Fault::System("an action found is not there".into()))?;
+    let by_agent = done.person.is_some();
     if !is_for(kernel, actor, person, (done.person, done.task))? {
         return Ok(Some((Answer::KeyReused, None)));
     }
     let sent = door_1::sent(kernel, &action).map_err(failed)?;
+    // Theirs, from here on. That it is recorded is known, and told also where
+    // what it proposed cannot be read: past a break of the chain.
+    let made = match by_agent {
+        true => proposal::made(kernel, position).ok().flatten(),
+        false => None,
+    };
     let offset = shared::written::offset_seconds(&door_13::state(kernel).zone);
     let recorded = offset.and_then(|o| shared::written::write_instant(at, o));
     let answer = Answer::First {
         action,
         position,
         recorded: recorded.ok_or_else(|| Fault::System("a time not of a date".into()))?,
+        made,
     };
     Ok(Some((answer, sent)))
 }

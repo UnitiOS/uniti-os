@@ -345,6 +345,13 @@ impl Fault {
     }
 }
 
+/// A proposal made before, and whether it waits still: nobody approved it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Made {
+    pub proposal: Id,
+    pub waits: bool,
+}
+
 /// The outcome of one action sent.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
@@ -356,6 +363,10 @@ pub enum Answer {
         action: Id,
         position: u64,
         recorded: String,
+        /// What an agent proposed with it, for the one it sent it for alone,
+        /// so that a lost answer costs them nothing; `None` where it proposed
+        /// nothing, or that cannot be read now.
+        made: Option<Made>,
     },
     /// An action before it was rejected, and the writer chose to stop.
     NotTried,

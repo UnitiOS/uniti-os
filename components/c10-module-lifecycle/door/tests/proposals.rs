@@ -999,8 +999,14 @@ fn a_request_key_sent_again_proposes_and_approves_once() {
     let (claude, task) = (w.claude.clone(), w.for_sari.clone());
     w.n.key = Some("one".into());
     let done = w.recorded(&claude, Some(&task), &By::Doors, proposes(record("Budi")));
+    // It names the proposal it made then, for the one it sent it for alone.
+    let made = |waits| Some((done.new[0].1.clone(), waits));
+    let named = |answer: &Answer| match answer {
+        Answer::First { made, .. } => made.as_ref().map(|m| (m.proposal.clone(), m.waits)),
+        _ => panic!("{answer:?}"),
+    };
     let answer = w.send(&claude, Some(&task), &By::Doors, proposes(record("Budi")));
-    assert!(matches!(answer, Answer::First { .. }), "{answer:?}");
+    assert_eq!(named(&answer), made(true));
     let answer = w.send(&claude, Some(&task), &By::Doors, proposes(record("Eko")));
     assert!(matches!(answer, Answer::KeyReused), "{answer:?}");
     // For Rina, whose agent it is too, it is another's: neither told nor
@@ -1017,15 +1023,23 @@ fn a_request_key_sent_again_proposes_and_approves_once() {
         .allows(&w.sari.clone(), "Claude", Some((&known.0, &known.1)))
         .2;
     w.n.key = key;
+    // With another proposal after it, it names its own.
+    w.n.key = Some("between".into());
+    w.recorded(&claude, Some(&again), &By::Doors, proposes(record("Joko")));
+    w.n.key = Some("one".into());
     let answer = w.send(&claude, Some(&again), &By::Doors, proposes(record("Budi")));
-    assert!(matches!(answer, Answer::First { .. }), "{answer:?}");
+    assert_eq!(named(&answer), made(true));
     // The approver's own key; sent again, nothing is carried out again.
     let proposal = done.new[0].1.clone();
     assert!(matches!(w.approved(&proposal), Answer::Recorded(_)));
     let (sari, before) = (w.sari.clone(), w.all().len());
     let answer = w.approve(&sari, &proposal, &By::Identity);
-    assert!(matches!(answer, Answer::First { .. }), "{answer:?}");
+    assert_eq!(named(&answer), None, "she proposed nothing");
     assert_eq!(w.all().len(), before);
+    // Approved, it waits no longer: there is no link to give.
+    w.n.key = Some("one".into());
+    let asked = results::by_key(&w.n.kernel, &claude, Some(&sari), "one");
+    assert_eq!(named(&asked.expect("read").expect("hers")), made(false));
 
     // Refused, its first result is told again too: what is not installed is
     // no label that stays.

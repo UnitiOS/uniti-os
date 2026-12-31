@@ -160,6 +160,7 @@ fn an_organisation_is_born_and_a_person_recorded() {
         action: first.action.clone(),
         position: 2,
         recorded: first.recorded.clone(),
+        made: None,
     };
     assert_eq!(second, same);
     assert_eq!(
