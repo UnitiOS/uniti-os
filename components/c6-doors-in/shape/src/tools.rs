@@ -523,7 +523,12 @@ impl<'a> Tools<'a> {
     /// not there** (F-82).
     pub fn found(&self, by: &Finds) -> Json {
         let words = by.words.as_deref().unwrap_or_default().to_lowercase();
-        let words: Vec<&str> = words.split_whitespace().collect();
+        let mut words: Vec<&str> = words.split_whitespace().collect();
+        // "a", "to": they are in every text, and say nothing beside others.
+        let says = |w: &&str| w.chars().count() > 2;
+        if words.iter().any(says) {
+            words.retain(says);
+        }
         let of = |address: &'a str| {
             let parts: Vec<&str> = match self.open.concepts.get(address) {
                 Some(c) => c
@@ -539,15 +544,21 @@ impl<'a> Tools<'a> {
                     given.chain(of).collect()
                 }
             };
+            // What it is called counts most, then what is said of it, then
+            // what is said of its parts.
+            let labels = self.card(address).into_iter();
+            let labels = labels.flat_map(|c| c.label.values().map(String::as_str));
+            let last = address.rsplit('/').next();
+            let called: Vec<&str> = labels.chain(last).collect();
+            let called = called.join("\n").to_lowercase();
             let own = self.says(std::iter::once(address));
             let parts = self.says(parts.into_iter());
-            let worth = words
-                .iter()
-                .map(|w| match (own.contains(w), parts.contains(w)) {
-                    (true, _) => 3,
-                    (_, true) => 1,
-                    _ => 0,
-                });
+            let worth = words.iter().map(|w| match w {
+                w if called.contains(w) => 5,
+                w if own.contains(w) => 3,
+                w if parts.contains(w) => 1,
+                _ => 0,
+            });
             worth.sum::<usize>()
         };
         let mut worth: BTreeMap<&str, usize> = BTreeMap::new();
