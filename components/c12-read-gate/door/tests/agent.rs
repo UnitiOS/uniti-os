@@ -210,6 +210,33 @@ fn an_agent_is_told_nothing_made_of_what_is_personal_or_closed_to_agents() {
     assert_eq!(why(kept, from, &asked, &secret, None).expect("told"), None);
     let touches = touching::there(kept, from, (&agent, &person), NOW, &[&secret, &item]);
     assert_eq!(touches.expect("told"), [false, true]);
+    // And of what it may name a value at all (F-71): as reading it is, one of
+    // no card, or of nobody, as one closed; at the time of the change too.
+    let of = [
+        (LARGE, "lead", true),
+        (ITEM, "doubled", true),
+        (buyer, "salary", false),
+        (seller, "nickname", false),
+        (LARGE, "total", false),
+        (ITEM, "margin", false),
+        (ITEM, "cost", false),
+        (ITEM, "zzz", false),
+        (ITEM, "type", false),
+        (SECRET, "lead", false),
+        (0x7777, "lead", false),
+    ];
+    let named: Vec<_> = of.iter().map(|(e, p, _)| (id(*e), address(p))).collect();
+    let named: Vec<(&Id, &str)> = named.iter().map(|(e, p)| (e, p.as_str())).collect();
+    let open = |whom: (&Id, &Id), t: Option<&Time>| {
+        touching::open(kept, from, whom, (NOW, t), &named).expect("told")
+    };
+    let told = of.map(|(.., open)| open);
+    assert_eq!(open((&agent, &person), None), told);
+    let then = |t| Time::parse(t).expect("a date");
+    assert_eq!(open((&agent, &person), Some(&then("2026-11-15"))), told);
+    let none = [false; 11];
+    assert_eq!(open((&agent, &person), Some(&then("2026-10-15"))), none);
+    assert_eq!(open((&person, &person), None), none);
     // For one that is no agent, nothing is.
     let none = touching::there(kept, from, (&person, &person), NOW, &[&secret, &item]);
     assert_eq!(none.expect("told"), [false, false]);

@@ -881,6 +881,47 @@ where
     entities.iter().map(there).collect()
 }
 
+/// Which of these properties, of whom, are open to an agent and the person it
+/// works for, asked before a value it names is compared with one recorded
+/// (F-71). **Nothing of a value is read.** One of no card is not open: what
+/// it is called tells nothing else.
+///
+/// `t`: the time the change is of, where it names one: open now, and at that
+/// time as well, since a value of the past is judged at its own (rule 7).
+pub fn open_for_agent<S>(
+    at: (&Kernel, &ModelStore),
+    from: (&S, &Clock),
+    (agent, person): (&Id, &Id),
+    (now, t): (i64, Option<&Time>),
+    of: &[(&Id, &str)],
+) -> Result<Vec<bool>, Error>
+where
+    S: SetResolver<Kernel>,
+    S::Error: Display,
+{
+    let mut out = vec![true; of.len()];
+    for t in [None].into_iter().chain(t.map(Some)) {
+        let asked = Asked {
+            reader: agent,
+            on_behalf: OnBehalf::Themselves,
+            now: Some(now),
+            t,
+            r: None,
+        };
+        let Some(request) = Request::made(at, from, &asked, None, Some(person))? else {
+            return Ok(vec![false; of.len()]);
+        };
+        let cards = &request.judge.readable.of;
+        for (open, (entity, property)) in out.iter_mut().zip(of) {
+            let known = cards.values().any(|all| all.contains(*property));
+            let concepts = request.concepts(entity)?;
+            let judged = request.open(entity, &concepts, property)?;
+            *open &= known && judged.is_ok();
+        }
+    }
+    Ok(out)
+}
+
 /// Of what an answer to a writer names — an entity, or one property of it —,
 /// whether this reader may be told of it (D-98, point 4): one that does not
 /// exist is as one closed (D-186), so an entity an action refused would have

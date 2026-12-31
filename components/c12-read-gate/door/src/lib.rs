@@ -324,7 +324,8 @@ pub mod door_8 {
     }
 }
 
-/// **Door 9 — is this entity there for this agent** (D-186, D-201, D-207),
+/// **Door 9 — is this entity there for this agent, and this property of it
+/// open to it** (D-186, D-201, D-207; F-71),
 /// as far as slice 4 of stage 1: an agent in a chat, with no workflow, to
 /// whom an entity is there exactly where it is there for the person it works
 /// for (D-180, point 1) — the reader asked here. One that does not exist is
@@ -332,7 +333,7 @@ pub mod door_8 {
 pub mod door_9 {
     use std::fmt::Display;
 
-    use kernel::{Id, Kernel};
+    use kernel::{Id, Kernel, Time};
     use model_store::ModelStore;
     use model_store::door_1::SetResolver;
     use reactions_and_clock::Clock;
@@ -355,5 +356,23 @@ pub mod door_9 {
         S::Error: Display,
     {
         read_gate_judge::there_for_agent(at, from, agent, now, entities)
+    }
+
+    /// The same of properties, each with whom it is of: whether the agent may
+    /// name a value of it, which would be compared with the one recorded.
+    /// `when`: the time it is asked at, and the one the change is of, where
+    /// it names one.
+    pub fn open<S>(
+        at: (&Kernel, &ModelStore),
+        from: (&S, &Clock),
+        agent: ForPerson<'_>,
+        when: (i64, Option<&Time>),
+        of: &[(&Id, &str)],
+    ) -> Result<Vec<bool>, Error>
+    where
+        S: SetResolver<Kernel>,
+        S::Error: Display,
+    {
+        read_gate_judge::open_for_agent(at, from, agent, when, of)
     }
 }

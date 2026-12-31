@@ -62,6 +62,14 @@ fn proposes(call: Call) -> Content {
     }))
 }
 
+fn unmark(package: &mut [String]) {
+    let it = |d: &&mut String| d.contains("\"module\": \"uniti-base/system\"");
+    let system = package.iter_mut().find(it).expect("System");
+    let marked = "\"personal\": true";
+    assert!(system.contains(marked));
+    *system = system.replace(marked, "\"personal\": false");
+}
+
 /// Claude, allowed by Sari for eight hours, and by Rina.
 struct Work {
     n: Nusantara,
@@ -76,6 +84,13 @@ struct Work {
 impl Work {
     fn begun(name: &str) -> Option<Work> {
         Work::begun_with(name, |_| ())
+    }
+
+    /// Where a name and an e-mail are not marked as personal, so that an agent
+    /// may propose a change of them (F-71): for what is the same of any
+    /// value it may change.
+    fn unmarked(name: &str) -> Option<Work> {
+        Work::begun_with(name, |package| unmark(package))
     }
 
     fn begun_with(name: &str, change: impl Fn(&mut Vec<String>)) -> Option<Work> {
@@ -571,19 +586,137 @@ fn an_agent_may_what_its_person_may_and_no_more() {
     ];
     let member = proposes(call("uniti-base/permissions/add_member", parts));
     assert_eq!(w.refused(&for_sari, member), ["not_there"]);
-    let _ = w.proposes(call(
-        "uniti-base/system/change_person",
-        vec![(
-            "person",
-            of(Some(&joko), vec![("name", Part::Value(text("Djoko")))]),
-        )],
+    // Sari may see Joko, and change him; an agent in a chat may not (F-71).
+    assert_eq!(w.refused(&for_sari, renamed(&joko)), ["closed"]);
+    w.end();
+}
+
+/// F-71: what is closed to an agent, or to its person, it proposes no change
+/// of; and what it is told, and what is kept, are the same whatever it named.
+#[test]
+fn a_guess_at_what_is_closed_is_told_nothing() {
+    let Some(mut w) = Work::begun("guesses") else {
+        return;
+    };
+    let (sari, claude) = (w.sari.clone(), w.claude.clone());
+    let (for_sari, for_rina) = (w.for_sari.clone(), w.for_rina.clone());
+    let joko = w.n.person("Joko", "joko@else.example");
+    let done = w.recorded(&sari, None, &By::Doors, Content::Call(record("Dewi")));
+    let dewi = done.new[0].1.clone();
+    const RIGHT: &str = "joko@else.example";
+    const WRONG: &str = "wrong@else.example";
+
+    // All that is told but of whom, and when.
+    let told = |w: &mut Work, task: &Id, call: Call| {
+        let answer = w.send(&claude, Some(task), &By::Doors, proposes(call));
+        let Answer::Rejected(r) = answer else {
+            panic!("{answer:?}")
+        };
+        assert!(r.new.is_empty() && r.warnings.is_empty());
+        let [reason] = &r.reasons[..] else {
+            panic!("{:?}", r.reasons)
+        };
+        assert_eq!(reason.by, Source::Code(write_gate::Code::Closed));
+        assert_eq!((reason.stage, &reason.not_computable), (3, &None));
+        (reason.part.clone(), reason.message.clone())
+    };
+    let named = |kind: &str, who: &Id, property: &str, value: Option<&str>| {
+        let part = Part::Of(property.to_owned(), value.map(text));
+        let one = of(Some(who), vec![("value", part)]);
+        call(&format!("uniti-base/system/{kind}"), vec![("subject", one)])
+    };
+    for kind in ["retract_value", "correct_value"] {
+        let cases = [
+            // Right, wrong, none named; none recorded; of no card, or not
+            // written as an address; and what an entity is.
+            (&joko, EMAIL, Some(RIGHT)),
+            (&joko, EMAIL, Some(WRONG)),
+            (&joko, EMAIL, None),
+            (&dewi, EMAIL, Some(RIGHT)),
+            (&dewi, EMAIL, None),
+            (&joko, "uniti-base/system/e_mail", Some(RIGHT)),
+            (&joko, "\u{202e} ", Some(RIGHT)),
+            (&joko, TYPE, Some(PERSON)),
+        ];
+        let all = cases.map(|(who, property, value)| {
+            told(&mut w, &for_sari, named(kind, who, property, value))
+        });
+        assert!(all.iter().all(|one| *one == all[0]), "{all:?}");
+        // At another time as now.
+        let mut before = named(kind, &joko, EMAIL, Some(RIGHT));
+        before.valid = Time::parse("2026-12-01");
+        assert_eq!(told(&mut w, &for_sari, before), all[0]);
+    }
+
+    // By the part of a kind that names its property itself, whatever is said
+    // beside it: as a new one, as a list, or as the value of a property.
+    let changes = |one: One| call("uniti-base/system/change_person", vec![("person", one)]);
+    let email = |part: Part| of(Some(&joko), vec![("email", part)]);
+    let as_new = |value: &str| {
+        let mut one = email(Part::Value(text(value)));
+        one.new = true;
+        one
+    };
+    let list = |value: &str| email(Part::List(vec![text(value), text("another")]));
+    let of_another = |value: &str| email(Part::Of(NAME.to_owned(), Some(text(value))));
+    let ways: [&dyn Fn(&str) -> One; 4] = [
+        &|value| email(Part::Value(text(value))),
+        &as_new,
+        &list,
+        &of_another,
+    ];
+    let first = told(&mut w, &for_sari, changes(email(Part::Value(text(RIGHT)))));
+    for way in ways {
+        for value in [RIGHT, WRONG] {
+            assert_eq!(told(&mut w, &for_sari, changes(way(value))), first);
+        }
+        // Closed to Rina herself, who may see that Sari is there.
+        for value in ["sari@nusantara.example", WRONG] {
+            let mut one = way(value);
+            one.id = Some(sari.clone());
+            assert_eq!(told(&mut w, &for_rina, changes(one)), first);
+        }
+    }
+
+    // What is kept of it holds no value: not even that one was named.
+    for (n, value) in [RIGHT, WRONG].into_iter().enumerate() {
+        let key = format!("guess-{n}");
+        w.n.key = Some(key.clone());
+        let mut call = proposes(named("retract_value", &joko, EMAIL, Some(value)));
+        if let Content::Propose(of) = &mut call {
+            of.reason = None;
+        }
+        assert_eq!(w.refused(&for_sari, call), ["closed"]);
+        let kept = kernel::door_8::by_request_key(&w.n.kernel, &claude, &key);
+        let (_, kept) = kept.expect("read").expect("kept");
+        let proposed = kept.tried.proposed.as_ref().expect("what it proposed");
+        assert!(proposed.facts.is_empty() && kept.tried.facts.is_empty());
+        let kept = format!("{kept:?}");
+        assert!(!kept.contains(value) && !kept.contains(EMAIL), "{kept}");
+    }
+    w.n.key = None;
+
+    // One it would make is new, and nothing is asked of it; and what is not
+    // closed is changed as before.
+    let mut new = record("Budi");
+    let ones = new.entities.get_mut("person").expect("a person");
+    let given = Part::Value(text("budi@nusantara.example"));
+    ones[0].given.insert("email".into(), given);
+    w.proposes(new);
+    let organisation = w.n.born.organisation.clone();
+    w.proposes(call(
+        "uniti-base/permissions/add_member",
+        vec![
+            ("organisation", of(Some(&organisation), vec![])),
+            ("person", of(Some(&joko), vec![])),
+        ],
     ));
     w.end();
 }
 
 #[test]
 fn changed_in_between_it_is_refused_and_ended() {
-    let Some(mut w) = Work::begun("between") else {
+    let Some(mut w) = Work::unmarked("between") else {
         return;
     };
     let (sari, rina) = (w.sari.clone(), w.rina.clone());
@@ -1089,7 +1222,7 @@ fn an_agents_key_is_told_that_writing_is_closed() {
 /// F-65: the one who approves sees every fact of it, or nothing.
 #[test]
 fn it_is_shown_whole_to_the_one_who_approves_or_not_at_all() {
-    let Some(mut w) = Work::begun("page") else {
+    let Some(mut w) = Work::unmarked("page") else {
         return;
     };
     let (sari, rina) = (w.sari.clone(), w.rina.clone());
@@ -1221,7 +1354,7 @@ fn change_of(who: &Id, name: &str, to: &str) -> Content {
 /// there now; and the gate's warning is told before it is approved.
 #[test]
 fn a_repair_says_which_value_it_is_of_and_warns_beforehand() {
-    let Some(mut w) = Work::begun("repairs") else {
+    let Some(mut w) = Work::unmarked("repairs") else {
         return;
     };
     let sari = w.sari.clone();
@@ -1267,7 +1400,7 @@ fn a_repair_says_which_value_it_is_of_and_warns_beforehand() {
 /// beforehand, and it is what holds then.
 #[test]
 fn what_holds_after_it_is_said_beforehand() {
-    let Some(mut w) = Work::begun("leaves") else {
+    let Some(mut w) = Work::unmarked("leaves") else {
         return;
     };
     let sari = w.sari.clone();
@@ -1411,30 +1544,30 @@ fn whether_one_of_many_holds_after_it_is_said_beforehand() {
 /// read rule, rule 7): a proposal does not open what a rule keeps closed.
 #[test]
 fn a_past_value_closed_at_its_time_is_not_shown() {
-    const SINCE: &str = r#"{"op":"at_least","a":{"op":"question_time"},
-        "b":{"op":"value","value":{"instant":"2026-12-01T10:00:00+07:00"}}}"#;
-    fn part<'j>(x: &'j mut Json, name: &str) -> &'j mut Json {
-        let Json::Object(parts) = x else {
-            panic!("not an object")
-        };
-        let found = parts.iter_mut().find(|(k, _)| k == name);
-        &mut found.unwrap_or_else(|| panic!("no {name}")).1
-    }
+    const CLOSED_BEFORE_TEN: &str = r#"{"form":"read_rule","closes":true,
+        "applies_to":{"concept":"uniti/party/Person","properties":["uniti-base/system/email"]},
+        "condition":{"op":"at_most","a":{"op":"question_time"},
+        "b":{"op":"value","value":{"instant":"2026-12-01T09:59:59+07:00"}}}}"#;
     let change = |package: &mut Vec<String>| {
         let it = |d: &&mut String| d.contains("\"module\": \"uniti-base/permissions\"");
         let document = package.iter_mut().find(it).expect("Permissions");
         let mut module = shared::json::read(document).expect("a document");
-        let rule = part(part(&mut module, "content"), "administrators_see_details");
-        let condition = part(rule, "condition");
-        let since = shared::json::read(SINCE).expect("a formula");
-        *condition = Json::Object(vec![
-            ("op".into(), Json::Text("and".into())),
-            ("a".into(), condition.clone()),
-            ("b".into(), since),
-        ]);
+        let Json::Object(parts) = &mut module else {
+            panic!("not an object")
+        };
+        let content = parts.iter_mut().find(|(k, _)| k == "content");
+        let Some((_, Json::Object(content))) = content else {
+            panic!("no content")
+        };
+        let rule = shared::json::read(CLOSED_BEFORE_TEN).expect("a rule");
+        content.push(("emails_of_before_ten".into(), rule));
         *document = String::from_utf8(shared::canonical::canonical(&module)).expect("text");
     };
-    let Some(mut w) = Work::begun_with("question-time", change) else {
+    let both = |package: &mut Vec<String>| {
+        unmark(package);
+        change(package);
+    };
+    let Some(mut w) = Work::begun_with("question-time", both) else {
         return;
     };
     let sari = w.sari.clone();
@@ -1443,12 +1576,23 @@ fn a_past_value_closed_at_its_time_is_not_shown() {
     w.n.now += 2 * HOUR;
     let new = change_of(&joko, "email", "new@else.example");
     w.recorded(&sari, None, &By::Doors, new);
-    let past = w.proposes(repair(&joko, EMAIL, None, Some(&then)));
+    // Nor does an agent name a value of then (F-71), right or wrong.
+    let for_sari = w.for_sari.clone();
+    for value in [None, Some("old@else.example"), Some("wrong@else.example")] {
+        let part = Part::Of(EMAIL.to_owned(), value.map(text));
+        let one = of(Some(&joko), vec![("value", part)]);
+        let mut call = call("uniti-base/system/retract_value", vec![("subject", one)]);
+        call.valid = Time::parse(&then);
+        assert_eq!(
+            w.refused(&for_sari, proposes(call)),
+            ["closed"],
+            "{value:?}"
+        );
+    }
     let present = w.proposes(repair(&joko, EMAIL, Some("newer@else.example"), None));
     // Taken back, the one of today lets the old one stand again: it would
     // be told as what holds afterwards.
     let back = w.proposes(repair(&joko, EMAIL, None, None));
-    assert_eq!(w.page(&past, &sari), None);
     assert_eq!(w.page(&back, &sari), None);
     assert!(w.page(&present, &sari).is_some());
     w.end();
@@ -1457,7 +1601,7 @@ fn a_past_value_closed_at_its_time_is_not_shown() {
 /// F-65: what refuses the approval itself is told beforehand too.
 #[test]
 fn one_who_is_no_member_any_more_is_told_before_approving() {
-    let Some(mut w) = Work::begun("left") else {
+    let Some(mut w) = Work::unmarked("left") else {
         return;
     };
     let (claude, rina, task) = (w.claude.clone(), w.rina.clone(), w.for_rina.clone());

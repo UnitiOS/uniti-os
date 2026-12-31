@@ -31,7 +31,7 @@ pub use judge::Why;
 pub use proposal::{Change, How, Leaves, Proposal, Put, Touches, proposal};
 pub use reading::{
     Asked, Cell, Claims, Entity, List, Model, OnBehalf, One, Page, Scope, Shown, list, model, one,
-    referring, search, there_for_agent, told, why,
+    open_for_agent, referring, search, there_for_agent, told, why,
 };
 pub use releases::Releases;
 pub use schema::schema;
