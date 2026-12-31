@@ -26,7 +26,7 @@ use std::path::Path;
 
 mod register;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Statement, Transaction, params};
 
 pub use register::{Kind, Property, Refused};
 pub use rusqlite::Error;
@@ -93,6 +93,23 @@ pub struct Entry {
 
 fn position(p: u64) -> Result<i64, Error> {
     i64::try_from(p).map_err(|_| Error::IntegralValueOutOfRange(1, i64::MAX))
+}
+
+/// Gets values, one after another ([`Values::getting`]).
+pub struct Getting<'a>(Statement<'a>);
+
+impl Getting<'_> {
+    /// As [`Values::get`].
+    pub fn get(&mut self, key: &str) -> Result<Option<Kept>, Error> {
+        let kept = self.0.query_row(params![key], |row| {
+            if row.get(0)? {
+                return Ok(Some(Kept::Redacted));
+            }
+            let text = row.get_ref(1)?.as_str().ok().map(str::to_owned);
+            Ok(text.map(Kept::Value))
+        });
+        Ok(kept.optional()?.flatten())
+    }
 }
 
 impl Values {
@@ -168,21 +185,17 @@ impl Values {
     /// What is kept under a key; `None` if there is nothing, or if it is not
     /// text any more: one value damaged, not the store (F-21).
     pub fn get(&self, key: &str) -> Result<Option<Kept>, Error> {
-        let kept = self
-            .db
-            .prepare(
-                "SELECT k.redacted, v.value FROM held_key k
-                 LEFT JOIN held_value v ON v.row = k.row WHERE k.key = ?1",
-            )?
-            .query_row(params![key], |row| {
-                if row.get(0)? {
-                    return Ok(Some(Kept::Redacted));
-                }
-                let text = row.get_ref(1)?.as_str().ok().map(str::to_owned);
-                Ok(text.map(Kept::Value))
-            })
-            .optional()?;
-        Ok(kept.flatten())
+        self.getting()?.get(key)
+    }
+
+    /// To get many, one after another: the question is written once for all
+    /// of them, which costs more than each answer.
+    pub fn getting(&self) -> Result<Getting<'_>, Error> {
+        let one = self.db.prepare(
+            "SELECT k.redacted, v.value FROM held_key k
+             LEFT JOIN held_value v ON v.row = k.row WHERE k.key = ?1",
+        )?;
+        Ok(Getting(one))
     }
 
     /// The position of the action that wrote a key, destroyed or not.
