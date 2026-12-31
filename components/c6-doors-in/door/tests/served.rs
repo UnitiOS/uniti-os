@@ -810,7 +810,8 @@ fn a_second_person_is_invited_on_the_confirmation_page_and_comes_in() {
 
 const APPROVE: &str = "/api/confirm/uniti-base/approvals/approve";
 
-/// What Claude proposes to Sari: a person recorded, and her name changed.
+/// What Claude proposes to Sari: a person recorded, and a boat's berth
+/// corrected.
 fn proposing(opened: &mut Opened<'static>, founder: (&kernel::Id, i64)) -> Vec<kernel::Id> {
     // A value is replaced from a later second on (FACT-10).
     std::thread::sleep(std::time::Duration::from_millis(1100));
@@ -821,24 +822,34 @@ fn proposing(opened: &mut Opened<'static>, founder: (&kernel::Id, i64)) -> Vec<k
         clock: &opened.clock,
         releases: &mut opened.releases,
     };
-    let of = |founder, name: &str| door_13::Proposed {
-        kind: match founder {
-            true => "uniti-base/system/change_person",
-            false => "uniti-base/system/record_person",
-        },
+    let text = |of: &str| kernel::Value::Text {
+        text: of.into(),
+        lang: None,
+    };
+    let seats = kernel::Value::Number {
+        number: "8".into(),
+        unit: None,
+    };
+    let dewi = door_13::Proposed {
+        kind: "uniti-base/system/record_person",
         entity: "person",
-        founder,
-        given: vec![(
-            "name",
-            kernel::Value::Text {
-                text: name.into(),
-                lang: None,
-            },
-        )],
+        founder: false,
+        given: vec![("name", text("Dewi"))],
         reason: "you asked for it",
     };
-    let all = vec![of(false, "Dewi"), of(true, "Sari W")];
-    door_13::example(&mut with, founder, all).expect("proposed")
+    let berth = door_13::Corrected {
+        kind: "demo/boat-hire/record_boat",
+        entity: "boat",
+        given: vec![
+            ("name", text("Camar")),
+            ("seats", seats),
+            ("berth", text("North pier")),
+        ],
+        property: "demo/boat-hire/berth",
+        to: text("South pier"),
+        reason: "you asked for it",
+    };
+    door_13::example_correcting(&mut with, founder, vec![dewi], vec![berth]).expect("proposed")
 }
 
 #[test]
@@ -850,10 +861,11 @@ fn what_an_agent_proposes_is_approved_on_the_confirmation_page() {
     let Some((to, invitation, _)) = began("approving", first) else {
         return;
     };
-    let [dewi, own] = &waiting[..] else { panic!() };
+    let [dewi, berth] = &waiting[..] else {
+        panic!()
+    };
     let (phone, session) = joined(to, &invitation);
     let sari = Desk { to, phone, session };
-    let me = sari.is();
     let body = |key: u8, proposal: &str, more: &str| {
         format!(
             r#"{{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c{key:02}", "entities": {{
@@ -941,19 +953,21 @@ fn what_an_agent_proposes_is_approved_on_the_confirmation_page() {
         "{kept}"
     );
 
-    // What stands there now, beside what would. Her name is changed while
-    // the page is open: what she confirms then is not what she was shown.
-    let act = to_approve(&sari, 53, own.as_str());
+    // What stands there now, beside what would. The berth is corrected
+    // while the page is open: what she confirms then is not what she was shown.
+    let act = to_approve(&sari, 53, berth.as_str());
     let page = sari.shown(&act);
-    assert_eq!(at(&page, &of(&["how"])), "replaced");
-    assert_eq!(at(&page, &of(&["value", "text"])), "Sari W");
-    assert_eq!(at(&page, &of(&["was", "text"])), "Sari Wulandari");
+    assert_eq!(at(&page, &of(&["how"])), "corrected");
+    assert_eq!(at(&page, &of(&["value", "text"])), "South pier");
+    assert_eq!(at(&page, &of(&["was", "text"])), "North pier");
     let asked = sari.asked(&act);
-    let named = format!(
-        r#"{{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c54", "entities": {{"person":
-            [{{"id": "{me}", "given": {{"name": {{"text": "Sari Putri"}}}}}}]}}}}"#
+    let camar = at(&page, &["proposal", "touches", "0", "of", "id"]);
+    let moved = format!(
+        r#"{{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c54", "reason": "moved again",
+            "entities": {{"subject": [{{"id": "{camar}", "given": {{"value":
+            {{"property": "demo/boat-hire/berth", "value": {{"text": "East pier"}}}}}}}}]}}}}"#
     );
-    let (_, told) = sari.say("/api/action/uniti-base/system/change_person", &named);
+    let (_, told) = sari.say("/api/action/uniti-base/system/correct_value", &moved);
     assert_eq!(at(&told, &["outcome"]), "recorded", "{told:?}");
     let answer = answered(&asked, &sari.phone.show(at(&asked, &["ask"])));
     let changed = (409, "confirmation_changed".to_owned());
