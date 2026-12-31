@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use model_store::door_1::SetFingerprint;
 use model_store::door_22::{Concept, LinkedType};
 use shared::canonical::canonical;
@@ -224,6 +226,8 @@ fn every_schema_is_whole_in_itself() {
             open: &of,
             language: "en",
         };
+        let titles: BTreeSet<_> = tools.listed().into_iter().map(|t| t.title).collect();
+        assert_eq!(titles.len(), tools.listed().len(), "{titles:?}");
         for t in tools.listed() {
             assert!(fits(&t.name), "{}", t.name);
             assert_eq!(t.name.contains('_'), t.address.is_some(), "{}", t.name);

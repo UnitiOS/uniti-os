@@ -278,6 +278,11 @@ impl<'a> Tools<'a> {
                  each property that may, a page of each."
             ),
         };
+        let title = match what {
+            What::Read => format!("{label}: read one"),
+            What::List => format!("{label}: list them"),
+            What::Referring => format!("{label}: find what refers to one"),
+        };
         let mut lines = vec![does];
         let is = self.definition(concept);
         lines.extend((!is.is_empty()).then(|| format!("{label}: {is}")));
@@ -328,7 +333,7 @@ impl<'a> Tools<'a> {
         };
         Tool {
             name: name.into(),
-            title: label.into(),
+            title,
             description: lines.join("\n"),
             input: input(parts, required),
             address: Some(concept.into()),
