@@ -337,10 +337,21 @@ impl Head<'_> {
         let concepts = of.concepts.iter().map(|c| Json::Text(c.clone()));
         let properties = of.properties.iter();
         let properties = properties.map(|(p, c)| (p.clone(), self.cell(c)));
+        // The name of an agent, or of its client, is never told as anything
+        // but its own claim (F-74, F-90).
+        let claims = of.claims.as_ref().map(|c| {
+            object([
+                ("property", text(&*c.name)),
+                ("from", c.from.as_deref().and_then(text)),
+                ("signal", c.from.is_none().then(closed)),
+                ("text", text("This is what it calls itself.")),
+            ])
+        });
         object([
             ("id", text(of.id.as_str())),
             ("concepts", Some(Json::List(concepts.collect()))),
             ("properties", Some(Json::Object(properties.collect()))),
+            ("claims", claims),
         ])
     }
 
@@ -356,10 +367,7 @@ impl Head<'_> {
             object([("signal", Some(Json::Object(of)))])
         };
         match of {
-            Cell::Closed => {
-                let of = signal("closed", "person_needed", "Closed to you.", None);
-                object([("signal", Some(of))])
-            }
+            Cell::Closed => object([("signal", Some(closed()))]),
             Cell::NotComputable(reason) => {
                 let why = format!("Cannot be computed: {}.", reason.written());
                 let reason = Some(reason.written());
@@ -380,6 +388,10 @@ impl Head<'_> {
     }
 }
 
+fn closed() -> Json {
+    signal("closed", "person_needed", "Closed to you.", None)
+}
+
 fn signal(code: &str, again: &str, why: &str, reason: Option<&str>) -> Json {
     object([
         ("code", text(code)),
@@ -393,10 +405,7 @@ fn values(of: &Shown, out: &mut Vec<Json>) -> Option<()> {
     match of {
         Shown::Value(v) => out.extend(value(v)?),
         // It refers to something, and not to what.
-        Shown::Closed => {
-            let of = signal("closed", "person_needed", "Closed to you.", None);
-            out.push(object([("signal", Some(of))]));
-        }
+        Shown::Closed => out.push(object([("signal", Some(closed()))])),
         Shown::List { of, .. } => {
             for v in of {
                 values(v, out)?;

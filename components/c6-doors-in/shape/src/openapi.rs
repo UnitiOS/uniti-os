@@ -155,6 +155,18 @@ fn parts() -> Vec<(&'static str, Json)> {
                             ("description", text("By the address of each.")),
                         ]),
                     ),
+                    (
+                        "claims",
+                        shape(
+                            vec![
+                                ("property", said("The property that holds the name.")),
+                                ("from", said("Where it comes from.")),
+                                ("signal", part("Signal")),
+                                ("text", said("That the name is only what it calls itself.")),
+                            ],
+                            &["property", "text"],
+                        ),
+                    ),
                 ],
                 &["id", "concepts", "properties"],
             ),
