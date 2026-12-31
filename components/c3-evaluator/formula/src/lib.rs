@@ -11,6 +11,7 @@ mod facts;
 mod operations;
 mod outcome;
 mod value;
+mod who;
 mod written;
 
 pub use ask::{
@@ -22,6 +23,7 @@ pub use compute::with_room;
 pub use facts::Read;
 pub use outcome::{Differs, Meant, Refusal, misfit, recorded, rejected};
 pub use value::{Fault, Members, Place, Value};
+pub use who::may_not;
 
 #[cfg(test)]
 mod tests;

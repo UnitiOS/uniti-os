@@ -304,7 +304,9 @@ pub mod door_13 {
 pub mod door_14 {
     pub use model_store_ir::{BinaryOp, Direction, Powers, TypeKind, Value};
     pub use model_store_link::Address;
-    pub use model_store_link::plan::{Combine, Node, Operation, Plans, Read, Rule, RuleKind, Type};
+    pub use model_store_link::plan::{
+        Combine, Node, Operation, Plans, Read, Rule, RuleKind, Sure, Type, WhoActs,
+    };
 
     use std::sync::Arc;
 
