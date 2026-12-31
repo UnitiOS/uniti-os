@@ -134,6 +134,7 @@ fn listed(whole: &Schema, open: &Schema) -> Vec<String> {
     let tools = Tools {
         names: &names,
         open,
+        task: false,
         language: "en",
     };
     tools.listed().into_iter().map(|t| t.name).collect()
@@ -153,6 +154,24 @@ fn above_forty_tools_they_are_found_and_read_by_the_joint_way() {
     let of = set(&lent(&all));
     assert_eq!(listed(&of, &of), [FIND, READ, SEARCH]);
 
+    // Who works under a task is told of it too, and it counts as one.
+    let own = |of: &Schema| {
+        let names = Names::of(of);
+        let tools = Tools {
+            names: &names,
+            open: of,
+            task: true,
+            language: "en",
+        };
+        let list = tools.listed().into_iter().map(|t| t.name);
+        list.collect::<Vec<_>>()
+    };
+    assert_eq!(own(&of), [FIND, READ, MY_TASK, SEARCH]);
+    let forty = set(&lent(&many(19)));
+    assert_eq!(own(&forty), [FIND, READ, MY_TASK, SEARCH]);
+    let less = own(&set(&lent(&many(18))));
+    assert_eq!((less.len(), &*less[0], &*less[1]), (39, MY_TASK, SEARCH));
+
     // It is the reader's own list that is counted; and a tool the list does
     // not hold is there all the same.
     let few = set(&lent(&all[..3]));
@@ -161,6 +180,7 @@ fn above_forty_tools_they_are_found_and_read_by_the_joint_way() {
     let tools = |open| Tools {
         names: &names,
         open,
+        task: false,
         language: "en",
     };
     assert_eq!(
@@ -181,6 +201,7 @@ fn tools_are_found_by_what_people_call_them() {
     let tools = Tools {
         names: &names,
         open: &of,
+        task: false,
         language: "en",
     };
     let found = |words: Option<&str>, after: Option<&str>| {
@@ -224,6 +245,7 @@ fn every_schema_is_whole_in_itself() {
         let tools = Tools {
             names: &names,
             open: &of,
+            task: false,
             language: "en",
         };
         let titles: BTreeSet<_> = tools.listed().into_iter().map(|t| t.title).collect();
@@ -272,6 +294,7 @@ fn what_a_tool_is_given_is_judged_by_its_schema() {
     let tools = Tools {
         names: &names,
         open: &few,
+        task: false,
         language: "en",
     };
     let mut all = tools.listed();
@@ -323,6 +346,7 @@ fn a_reference_to_what_is_cut_says_that_it_refers_and_not_to_what() {
     let tools = Tools {
         names: &names,
         open: &open,
+        task: false,
         language: "en",
     };
     let all = tools.listed();

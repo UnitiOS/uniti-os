@@ -41,6 +41,21 @@ fn text_of(of: &str) -> Value {
     }
 }
 
+#[test]
+fn a_task_tells_its_end_though_the_rest_is_closed() {
+    let told = HEAD.my_task(None, (1_798_600_000, 1_798_599_940));
+    let of = |part: &str| written(told.get(part).expect("told"));
+    assert_eq!(
+        of("ends"),
+        r#"{"at":"2026-12-30T03:06:40+00:00","seconds_left":"60"}"#
+    );
+    assert!(of("task").contains(r#""code":"closed""#));
+    assert_eq!(of("limits"), "[]");
+    // Nothing is sent, so that nobody thinks another could be asked for.
+    assert!(nothing(&json("{}")).is_ok());
+    assert!(nothing(&json(&format!(r#"{{"task": "{ONE}"}}"#))).is_err());
+}
+
 /// D-25, D-102: never empty, nor 0, in silence.
 #[test]
 fn every_kind_of_cell_says_what_it_is() {

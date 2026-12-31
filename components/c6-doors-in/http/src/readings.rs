@@ -3,7 +3,7 @@
 //! gate's (C12, doors 1 and 2); here they are asked for, and handed on.
 
 use doors_in_shape::reading::{self as shape, Asks, Head, Reads};
-use doors_in_shape::tools::{FIND, Names, READ, SEARCH, Tools, What};
+use doors_in_shape::tools::{FIND, MY_TASK, Names, READ, SEARCH, Tools, What};
 use doors_in_shape::{Code, Refusal};
 use kernel::{AsOf, Id};
 use model_store::door_22::{self, Schema};
@@ -22,6 +22,8 @@ pub(crate) struct Reader<'a> {
     pub is: &'a Id,
     pub on_behalf: OnBehalf<'a>,
     pub now: i64,
+    /// The task they work under, and its end.
+    pub task: Option<(&'a Id, i64)>,
 }
 
 impl<'a> Reader<'a> {
@@ -43,6 +45,7 @@ pub(crate) struct Offered {
     whole: Schema,
     open: Schema,
     names: Names,
+    task: bool,
 }
 
 impl Offered {
@@ -50,6 +53,7 @@ impl Offered {
         Tools {
             names: &self.names,
             open: &self.open,
+            task: self.task,
             language: LANGUAGE,
         }
     }
@@ -129,6 +133,7 @@ impl Behind<'_> {
             names: Names::of(&whole),
             whole,
             open,
+            task: by.task.is_some(),
         })
     }
 
@@ -144,6 +149,7 @@ impl Behind<'_> {
         let tools = offered.tools();
         let of = match name {
             SEARCH | FIND | READ => None,
+            MY_TASK if by.task.is_some() => None,
             name => Some(tools.called(name)?),
         };
         let wrong = |r: &Refusal| (doors_in_shape::refused(r, request), None);
@@ -155,6 +161,7 @@ impl Behind<'_> {
             (_, Some(of)) => self.read(by, offered, of, given, request),
             (FIND, _) => shape::finds(given).map(|f| ((200, tools.found(&f)), None)),
             (SEARCH, _) => self.search(by, offered, given, request),
+            (MY_TASK, _) => self.my_task(by, offered, given, request),
             _ => shape::joint(given).and_then(|(concept, what, with)| {
                 match tools.open(&concept, what) {
                     true => self.read(by, offered, (&concept, what), &with, request),
@@ -257,6 +264,36 @@ impl Behind<'_> {
         Ok(match told {
             Ok(Some(told)) => ((200, told), None),
             Ok(None) => not_there(),
+            Err(why) => unanswered(&why, request),
+        })
+    }
+
+    /// The task of the login, and no other, whatever is sent (F-72).
+    fn my_task(
+        &mut self,
+        by: &Reader<'_>,
+        offered: &Offered,
+        given: &Json,
+        request: u64,
+    ) -> Result<Answered, Refusal> {
+        shape::nothing(given)?;
+        let Some((task, until)) = by.task else {
+            return Ok(not_there());
+        };
+        let o = &mut self.opened;
+        let (at, from) = ((&o.kernel, o.graph), (&o.sets, &o.clock));
+        let found = release::one(at, from, &mut o.releases, &by.asks(), task, None);
+        let head = Head {
+            valid: &offered.at,
+            known: &offered.at,
+            now: true,
+            request,
+        };
+        Ok(match found {
+            Ok(found) => {
+                let told = head.my_task(found.of.as_ref(), (until, by.now));
+                ((200, told), None)
+            }
             Err(why) => unanswered(&why, request),
         })
     }

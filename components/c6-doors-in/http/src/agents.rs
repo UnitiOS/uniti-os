@@ -92,6 +92,7 @@ impl Behind<'_> {
             is: &agent.agent,
             on_behalf: OnBehalf::Task(&agent.task),
             now: self.now(),
+            task: Some((&agent.task, agent.until)),
         };
         let (told, failed) = match (self.offered(&by, request), name) {
             (Ok(offered), None) => (asked.listed(&offered.tools().listed(), build), None),
