@@ -52,6 +52,7 @@ pub fn plans(set: &Set, store: &[&Module]) -> Plans {
             }
         }
     }
+    out.who = crate::who::who_acts(set, &out);
     out
 }
 

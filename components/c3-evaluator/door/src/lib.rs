@@ -142,7 +142,7 @@ pub mod door_1 {
 pub mod door_3 {
     pub use evaluator_formula::{Checked, NotMet, Touched};
 
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use kernel::{Action, Id, Kernel};
     use model_store::ModelStore;
@@ -181,6 +181,45 @@ pub mod door_3 {
             action,
             touched,
         )?)
+    }
+
+    /// **Which kinds of action the one who acts may surely not do** (F-96),
+    /// each with the rules that say no, by their addresses and their words:
+    /// asked before anything is sent, of the parts of the rules that say the
+    /// same whatever it is. Of `action`, only who acts, for whom, under which
+    /// task, approved by whom, and when.
+    pub fn may_not(
+        kernel: &Kernel,
+        graph: &ModelStore,
+        set: &SetFingerprint,
+        action: &Action,
+    ) -> Result<BTreeMap<String, Vec<Refusing>>, Error> {
+        let plans = plans(graph, set)?;
+        let found = evaluator_formula::may_not(kernel, &plans, action)?;
+        let told = |address: String| {
+            let rule = plans.rules.get(&address);
+            Refusing {
+                of_changing: plans.changes.contains_key(&address),
+                module: rule.map(|r| r.module.clone()).unwrap_or_default(),
+                message: rule.map(|r| r.message.clone()).unwrap_or_default(),
+                address,
+            }
+        };
+        let of =
+            |(kind, by): (String, BTreeSet<String>)| (kind, by.into_iter().map(told).collect());
+        Ok(found.into_iter().map(of).collect())
+    }
+
+    /// A rule that says no.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Refusing {
+        pub address: String,
+        /// A change rule (F-56); else a constraint.
+        pub of_changing: bool,
+        /// The module it comes from, with its exact version.
+        pub module: String,
+        /// By language.
+        pub message: BTreeMap<String, String>,
     }
 }
 
