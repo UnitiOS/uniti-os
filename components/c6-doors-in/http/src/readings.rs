@@ -2,6 +2,7 @@
 //! reads, whoever comes by it. The schema and each answer are the read
 //! gate's (C12, doors 1 and 2); here they are asked for, and handed on.
 
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use doors_in_shape::reading::{self as shape, Asks, Head, Reads};
@@ -154,6 +155,17 @@ fn lent(of: &[String]) -> Vec<&str> {
     of.iter().map(String::as_str).collect()
 }
 
+/// The kinds that stand in no list of this reader's: those of nobody's, and
+/// what the write gate says of them, whose reasons go no further. Where it
+/// cannot tell, nothing more is left out: the list is no guard (F-96).
+fn unlisted<Why, E>(refused: &Result<BTreeMap<String, Why>, E>) -> Vec<&str> {
+    let refused = refused.iter().flat_map(BTreeMap::keys);
+    never()
+        .into_iter()
+        .chain(refused.map(String::as_str))
+        .collect()
+}
+
 fn not_there() -> Answered {
     (shape::not_there(), None)
 }
@@ -207,13 +219,10 @@ impl Behind<'_> {
                 let person = person.transpose().map_err(not)?;
                 let task = by.task.map(|(task, _, _)| task);
                 // What they surely may not do is not offered (F-96). Asked
-                // anew each time, for it follows what is recorded; where it
-                // cannot be told, nothing is left out: the list is no guard.
+                // anew each time, for it follows what is recorded, and only of
+                // a login that stands, as was asked above.
                 let refused = may_not(&o.kernel, o.graph, &o.sets, &o.clock, (by.is, task));
-                let refused = refused.unwrap_or_default();
-                let mut unlisted = never();
-                unlisted.extend(refused.keys().map(String::as_str));
-                Acts::of(kinds, (&open, person.as_ref()), &unlisted)
+                Acts::of(kinds, (&open, person.as_ref()), &unlisted(&refused))
             }
         };
         Ok(Offered {
@@ -458,5 +467,19 @@ impl Behind<'_> {
             Ok(found) => ((200, head.list(&found, false)), None),
             Err(why) => unanswered(&why, request),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn where_the_gate_cannot_tell_nothing_more_is_left_out() {
+        let kind = "demo/boat-hire/record_boat";
+        let refused = Ok::<_, ()>(BTreeMap::from([(kind.to_owned(), "why")]));
+        let of_nobody = never();
+        assert_eq!(unlisted(&refused), [&of_nobody[..], &[kind]].concat());
+        assert_eq!(unlisted(&Err::<BTreeMap<_, ()>, _>("a fault")), of_nobody);
     }
 }
