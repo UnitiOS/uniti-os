@@ -2,9 +2,13 @@
 //! that a person can meet the page "allow this client" (F-74) before a real
 //! one is known (F-75). It sends them there, listens on this machine for
 //! where they come back, exchanges its code for a token (F-73) as any client
-//! does, reads a little over MCP where agents are let in (F-84), says how it
-//! went, and throws the token away. *Goes away when real agents log in.*
+//! does, and says how it went. Where agents are let in (F-84), it reads a
+//! little over MCP, proposes a boat (F-62), hands on the link to where the
+//! person approves it, and reads again when they come back; its token it keeps
+//! in memory alone. *Goes away when real agents log in.*
 
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::time::Duration;
@@ -23,9 +27,11 @@ const WAITS: Duration = Duration::from_secs(10);
 /// The most read of a request, and of an answer.
 const MOST: u64 = 16 * 1024;
 const MOST_TOLD: u64 = 1024 * 1024;
-/// What it reads, of the modules a trial holds.
+/// What it reads and proposes, of the modules a trial holds.
 const BOATS: &str = "demo_boat-hire_Boat-list";
 const NAME: &str = "demo/boat-hire/boat_name";
+const RECORD: &str = "demo_boat-hire_record_boat";
+const PROPOSED: &str = "Cucut";
 
 /// The document a real client publishes at its address.
 pub fn document() -> String {
@@ -48,14 +54,38 @@ pub fn listen(port: u16) -> std::io::Result<String> {
     );
     let again = link.clone();
     std::thread::spawn(move || {
+        // The token of who came last, while agents are let in.
+        let mut held = None;
         for stream in listener.incoming().flatten() {
-            let _ = answer(stream, (port, &back, &again));
+            let _ = answer(stream, (port, &back, &again), &mut held);
         }
     });
     Ok(link)
 }
 
-fn answer(mut stream: TcpStream, of: (u16, &str, &str)) -> std::io::Result<()> {
+/// What it says, and where one goes from there: to approve what it proposed,
+/// or back to it, to read again.
+#[derive(Default)]
+struct Said {
+    words: String,
+    approve: Option<String>,
+    reads: bool,
+}
+
+impl From<&str> for Said {
+    fn from(words: &str) -> Said {
+        Said {
+            words: words.to_owned(),
+            ..Said::default()
+        }
+    }
+}
+
+fn answer(
+    mut stream: TcpStream,
+    of: (u16, &str, &str),
+    held: &mut Option<String>,
+) -> std::io::Result<()> {
     stream.set_read_timeout(Some(WAITS))?;
     stream.set_write_timeout(Some(WAITS))?;
     let mut first = Vec::new();
@@ -67,9 +97,15 @@ fn answer(mut stream: TcpStream, of: (u16, &str, &str)) -> std::io::Result<()> {
         first.push(byte[0]);
     }
     let first = String::from_utf8_lossy(&first);
-    let asks = first.strip_prefix("GET /back?");
-    let (status, body) = match asks.and_then(|r| r.split(' ').next()) {
-        Some(query) => ("200 OK", page(&came_back(query, of), of.2)),
+    let asks = first.strip_prefix("GET /");
+    let asks = asks.and_then(|r| r.split(' ').next());
+    let said = match asks.map(|a| a.split_once('?').unwrap_or((a, ""))) {
+        Some(("back", query)) => Some(came_back(query, of, held)),
+        Some(("again", "")) => Some(again(of.0, held.as_deref())),
+        _ => None,
+    };
+    let (status, body) = match said {
+        Some(said) => ("200 OK", page(&said, of.2)),
         None => ("404 Not Found", String::new()),
     };
     write!(
@@ -89,7 +125,7 @@ fn resource(port: u16) -> String {
 
 /// What the stand-in says: nothing of what its link was sent, but in its own
 /// words.
-fn came_back(query: &str, (port, back, _): (u16, &str, &str)) -> String {
+fn came_back(query: &str, (port, back, _): (u16, &str, &str), held: &mut Option<String>) -> Said {
     let one = |name: &str| {
         let mut all = query.split('&').filter_map(|p| p.split_once('='));
         all.find(|(k, _)| *k == name).map(|(_, v)| v)
@@ -105,14 +141,30 @@ fn came_back(query: &str, (port, back, _): (u16, &str, &str)) -> String {
         return "I was told that I asked in a wrong way.".into();
     };
     match exchanged(port, back, code) {
-        Ok(Some((token, seconds))) => format!(
-            "I am in: I was given a token that opens for {} hours and {} minutes. {} \
-             I throw it away now.",
-            seconds / 3600,
-            seconds % 3600 / 60,
-            reads(|tool| asked(port, &token, tool))
-        ),
-        Ok(None) => "My code was refused: it is used once, within a minute.".into(),
+        Ok(Some((token, seconds))) => {
+            let within = format!(
+                "I am in: I was given a token that opens for {} hours and {} minutes.",
+                seconds / 3600,
+                seconds % 3600 / 60
+            );
+            let said = works(port, |tool, given| asked(port, &token, (tool, given)));
+            // Of no use where agents are not let in.
+            let end = match said.reads {
+                true => "",
+                false => " I throw it away now.",
+            };
+            *held = said.reads.then_some(token);
+            Said {
+                words: format!("{within} {}{end}", said.words),
+                ..said
+            }
+        }
+        // As where one goes back to this page.
+        Ok(None) => Said {
+            words: "My code was refused: it is used once, within a minute.".into(),
+            approve: None,
+            reads: held.is_some(),
+        },
         Err(_) => "The system did not answer me.".into(),
     }
 }
@@ -155,9 +207,9 @@ fn posted(port: u16, (path, more): (&str, &str), body: &str) -> std::io::Result<
 }
 
 /// What a tool told, over MCP; `None`: the door is closed to it.
-fn asked(port: u16, token: &str, tool: &str) -> Option<Json> {
+fn asked(port: u16, token: &str, (tool, given): (&str, &str)) -> Option<Json> {
     let body = format!(
-        r#"{{"jsonrpc":"2.0","id":"1","method":"tools/call","params":{{"name":"{tool}","arguments":{{}}}}}}"#
+        r#"{{"jsonrpc":"2.0","id":"1","method":"tools/call","params":{{"name":"{tool}","arguments":{given}}}}}"#
     );
     let more = format!(
         "content-type: application/json\r\nmcp-protocol-version: 2025-11-25\r\n\
@@ -168,47 +220,103 @@ fn asked(port: u16, token: &str, tool: &str) -> Option<Json> {
     told.get("result")?.get("structuredContent").cloned()
 }
 
-/// Its task, and the boats it finds: what an agent is told, as it is told.
-fn reads(asks: impl Fn(&str) -> Option<Json>) -> String {
-    let until = asks("my-task").and_then(|told| {
+/// Its task, the boats it finds, and one it proposes: what an agent is told,
+/// as it is told.
+fn works(port: u16, asks: impl Fn(&str, &str) -> Option<Json>) -> Said {
+    let until = asks("my-task", "{}").and_then(|told| {
         let at = told.get("ends")?.get("at")?.as_text()?;
         Some(at.to_owned())
     });
     let Some(until) = until else {
         return "The door where agents read is closed here, so I read nothing.".into();
     };
-    let told = asks(BOATS);
+    let boats = boats(asks(BOATS, "{}").as_ref());
+    let key = request_key();
+    let given = format!(
+        r#"{{"request_key": "{key}",
+            "reason": "You allowed the stand-in agent, which shows how an agent proposes.",
+            "entities": {{"boat": [{{"given": {{"name": {{"text": "{PROPOSED}"}},
+            "berth": {{"text": "Dermaga 7"}}, "seats": {{"number": "8"}}}}}}]}}}}"#
+    );
+    let link = asks(RECORD, &given).and_then(|told| {
+        let link = told.get("approve")?.get("link")?.as_text()?;
+        let page = format!("http://localhost:{port}/confirm#act=");
+        link.starts_with(&page).then(|| link.to_owned())
+    });
+    let proposed = match link {
+        Some(_) => "nothing of it is there until you approve it.",
+        None => "it was not taken.",
+    };
+    Said {
+        words: format!(
+            "I asked for my task: I work for you until {until}. {boats} \
+             I proposed to record a boat, {PROPOSED}: {proposed}"
+        ),
+        approve: link,
+        reads: true,
+    }
+}
+
+/// With the token of before, once the person comes back.
+fn again(port: u16, held: Option<&str>) -> Said {
+    let Some(token) = held else {
+        return "I hold no token, so I read nothing.".into();
+    };
+    match asked(port, token, (BOATS, "{}")) {
+        Some(told) => Said {
+            words: format!("I read again. {}", boats(Some(&told))),
+            approve: None,
+            reads: true,
+        },
+        None => "I read nothing now: my time is over, or you ended it.".into(),
+    }
+}
+
+fn boats(told: Option<&Json>) -> String {
     let named = |boat: &Json| {
         let of = boat.get("properties")?.get(NAME)?.get("values")?;
         let Json::List(of) = of else { return None };
         Some(of.first()?.get("text")?.as_text()?.to_owned())
     };
-    let boats = match told.as_ref().and_then(|told| told.get("entities")) {
+    let boats: Vec<String> = match told.and_then(|told| told.get("entities")) {
         Some(Json::List(boats)) => boats.iter().filter_map(named).collect(),
         _ => Vec::new(),
     };
-    let boats = match boats.is_empty() {
+    match boats.is_empty() {
         true => "I looked for boats and found none.".into(),
         false => format!("I found these boats: {}.", boats.join(", ")),
-    };
-    format!("I asked for my task: I work for you until {until}. {boats}")
+    }
 }
 
-fn page(words: &str, again: &str) -> String {
+/// A UUID of version 4. It need only be new here, not hard to guess.
+fn request_key() -> String {
+    let [a, b] = [0, 1].map(|n: u8| RandomState::new().hash_one(n));
+    let hex = format!("{a:016x}{b:016x}");
+    let [one, two, three, four, five] = [0..8, 8..12, 13..16, 17..20, 20..32].map(|r| &hex[r]);
+    format!("{one}-{two}-4{three}-8{four}-{five}")
+}
+
+fn page(said: &Said, first: &str) -> String {
     let plain = |s: &str| {
         s.replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('"', "&quot;")
     };
-    let [words, again] = [words, again].map(plain);
+    let link = |to: &str, words: &str| format!("<p><a href=\"{}\">{words}</a></p>", plain(to));
+    let approve = said.approve.as_deref();
+    let approve = approve.map(|to| link(to, "Approve it on the system's page"));
+    let again = said.reads.then(|| link("/again", "Read again"));
+    let links = [approve, again, Some(link(first, "Send me there again"))];
+    let links: String = links.into_iter().flatten().collect();
     format!(
         "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <title>The stand-in agent</title>\
          <style>body{{font:1rem/1.5 sans-serif;max-width:27rem;margin:3rem auto;padding:0 1rem}}</style>\
-         <h1>The stand-in agent</h1><p>{words}</p>\
+         <h1>The stand-in agent</h1><p>{}</p>\
          <p>This is no page of the system: it stands in the place of an agent's own, in a trial \
-         only.</p><p><a href=\"{again}\">Send me there again</a></p>"
+         only.</p>{links}",
+        plain(&said.words)
     )
 }
 
@@ -218,24 +326,44 @@ mod tests {
 
     #[test]
     fn it_says_what_it_read_and_that_a_door_is_closed() {
-        let told = |tool: &str| {
+        let act = "http://localhost:8081/confirm#act=a1";
+        let told = |link: &str, tool: &str, given: &str| {
+            assert!(shared::json::read(given).is_ok(), "{given}");
             let told = match tool {
-                "my-task" => r#"{"ends": {"at": "2026-12-31T17:00:00+00:00"}}"#,
+                "my-task" => r#"{"ends": {"at": "2026-12-31T17:00:00+00:00"}}"#.to_owned(),
+                RECORD => format!(r#"{{"approve": {{"link": "{link}"}}}}"#),
                 _ => {
                     r#"{"entities": [
                         {"properties": {"demo/boat-hire/boat_name": {"values": [{"text": "Camar"}]}}},
                         {"properties": {"demo/boat-hire/boat_name": {"signal": {"code": "closed"}}}},
                         {"properties": {"demo/boat-hire/boat_name": {"values": [{"text": "<b>"}]}}}]}"#
+                        .to_owned()
                 }
             };
-            shared::json::read(told).ok()
+            shared::json::read(&told).ok()
         };
-        let said = reads(told);
-        assert!(said.contains("until 2026-12-31T17:00:00+00:00"), "{said}");
-        assert!(said.contains("I found these boats: Camar, <b>."), "{said}");
+        let said = works(8081, |tool, given| told(act, tool, given));
+        let words = &said.words;
+        assert!(words.contains("until 2026-12-31T17:00:00+00:00"), "{words}");
+        assert!(
+            words.contains("I found these boats: Camar, <b>."),
+            "{words}"
+        );
         // What another wrote is shown as it is written, and does nothing.
-        assert!(page(&said, "").contains("Camar, &lt;b>."));
-        assert!(reads(|_| None).contains("closed here"));
+        let shown = page(&said, "");
+        assert!(shown.contains("Camar, &lt;b>."));
+        assert!(shown.contains(&format!("href=\"{act}\"")) && shown.contains("/again"));
+        // It leads nowhere but to the system.
+        let evil = works(8081, |tool, given| {
+            told("https://evil.example/", tool, given)
+        });
+        assert!(evil.approve.is_none() && evil.words.contains("was not taken"));
+
+        let closed = works(8081, |_, _| None);
+        assert!(closed.words.contains("closed here") && !closed.reads);
+        assert!(again(8081, None).words.contains("no token"));
+        let key = request_key();
+        assert!(key.len() == 36 && &key[14..15] == "4" && key != request_key());
     }
 
     #[test]
@@ -248,13 +376,19 @@ mod tests {
             "code=a&state=stand-in&iss=https%3A%2F%2Fevil.example".to_owned(),
         ] {
             assert!(
-                came_back(&query, of).starts_with("I did not ask"),
+                came_back(&query, of, &mut None)
+                    .words
+                    .starts_with("I did not ask"),
                 "{query}"
             );
         }
         let denied = format!("error=access_denied&state=stand-in&{from}");
-        assert!(came_back(&denied, of).starts_with("You did not allow"));
+        assert!(
+            came_back(&denied, of, &mut None)
+                .words
+                .starts_with("You did not allow")
+        );
         let evil = format!("error=<b>&state=stand-in&{from}");
-        assert!(!came_back(&evil, of).contains('<'));
+        assert!(!came_back(&evil, of, &mut None).words.contains('<'));
     }
 }
