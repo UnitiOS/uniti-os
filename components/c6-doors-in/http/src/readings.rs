@@ -20,6 +20,9 @@ use crate::acting::never;
 use crate::session::Reply;
 use crate::{Answered, BEAT, BEAT_OF_SEARCH, Behind, LANGUAGE, beat, fault, refused};
 
+/// What the log says where a list is given whole.
+const CANNOT_TELL: &str = "the doors: the write gate cannot tell what may not be done";
+
 /// How many a search finds at most (F-60).
 const FOUND: usize = 25;
 
@@ -79,6 +82,8 @@ pub(crate) struct Offered {
     acts: Acts,
     names: Names,
     task: bool,
+    /// What could not be asked for it, for the operator's log.
+    pub failed: Option<&'static str>,
 }
 
 impl Offered {
@@ -157,13 +162,18 @@ fn lent(of: &[String]) -> Vec<&str> {
 
 /// The kinds that stand in no list of this reader's: those of nobody's, and
 /// what the write gate says of them, whose reasons go no further. Where it
-/// cannot tell, nothing more is left out: the list is no guard (F-96).
-fn unlisted<Why, E>(refused: &Result<BTreeMap<String, Why>, E>) -> Vec<&str> {
+/// cannot tell, nothing more is left out, for the list is no guard (F-96);
+/// and the operator's log says so, but not of whom.
+fn unlisted<Why, E>(
+    refused: &Result<BTreeMap<String, Why>, E>,
+) -> (Vec<&str>, Option<&'static str>) {
+    let failed = refused.is_err().then_some(CANNOT_TELL);
     let refused = refused.iter().flat_map(BTreeMap::keys);
-    never()
-        .into_iter()
-        .chain(refused.map(String::as_str))
-        .collect()
+    let of_nobody = never().into_iter();
+    (
+        of_nobody.chain(refused.map(String::as_str)).collect(),
+        failed,
+    )
 }
 
 fn not_there() -> Answered {
@@ -206,6 +216,7 @@ impl Behind<'_> {
         let whole = door_22::schema(o.graph, &set);
         let whole = whole.map_err(|_| fault("reading: the graph", request))?;
         let open = door_2::schema(at, from, &by.asks(), &whole).map_err(not)?;
+        let mut failed = None;
         let acts = match acts {
             false => Acts::default(),
             true => {
@@ -222,7 +233,9 @@ impl Behind<'_> {
                 // anew each time, for it follows what is recorded, and only of
                 // a login that stands, as was asked above.
                 let refused = may_not(&o.kernel, o.graph, &o.sets, &o.clock, (by.is, task));
-                Acts::of(kinds, (&open, person.as_ref()), &unlisted(&refused))
+                let (unlisted, cannot_tell) = unlisted(&refused);
+                failed = cannot_tell;
+                Acts::of(kinds, (&open, person.as_ref()), &unlisted)
             }
         };
         Ok(Offered {
@@ -232,6 +245,7 @@ impl Behind<'_> {
             whole,
             open,
             task: by.task.is_some(),
+            failed,
         })
     }
 
@@ -299,7 +313,7 @@ impl Behind<'_> {
         let answered = match self.all_offered(by, true, request) {
             Ok(offered) => {
                 written = Some(openapi::document(&offered.tools(), build, session));
-                ((200, Json::Object(Vec::new())), None)
+                ((200, Json::Object(Vec::new())), offered.failed)
             }
             Err(why) => why,
         };
@@ -479,7 +493,9 @@ mod tests {
         let kind = "demo/boat-hire/record_boat";
         let refused = Ok::<_, ()>(BTreeMap::from([(kind.to_owned(), "why")]));
         let of_nobody = never();
-        assert_eq!(unlisted(&refused), [&of_nobody[..], &[kind]].concat());
-        assert_eq!(unlisted(&Err::<BTreeMap<_, ()>, _>("a fault")), of_nobody);
+        let without = [&of_nobody[..], &[kind]].concat();
+        assert_eq!(unlisted(&refused), (without, None));
+        let fault = Err::<BTreeMap<_, ()>, _>("a fault");
+        assert_eq!(unlisted(&fault), (of_nobody, Some(CANNOT_TELL)));
     }
 }
