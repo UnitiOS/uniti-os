@@ -68,6 +68,10 @@ door = 22
 name = "The schema per concept"
 
 [[offers]]
+door = 23
+name = "One tool and endpoint per kind of action"
+
+[[offers]]
 door = 33
 name = "Effective read rules"
 
