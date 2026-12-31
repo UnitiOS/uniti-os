@@ -100,6 +100,7 @@ fn a_person_reads_over_http_what_their_agent_reads_by_its_tools() {
         (format!("{boats}-list"), r#"{"most": "1"}"#, true),
         (format!("{boats}-referring"), &*one, true),
         ("search".into(), search, true),
+        ("uniti-base_system_Agent-list".into(), "{}", true),
         (format!("{boats}-read"), "{}", false),
         (format!("{boats}-list"), r#"{"most": "501"}"#, false),
         (
@@ -127,6 +128,12 @@ fn a_person_reads_over_http_what_their_agent_reads_by_its_tools() {
             told.as_object_mut().expect("an object").remove("times");
         }
         assert_eq!(a, b, "{tool} {given}");
+        if tool.ends_with("Agent-list") {
+            // The name it gave itself, never without where it comes from.
+            let claims = &a["entities"][0]["claims"];
+            assert_eq!(claims["property"], "uniti-base/system/name", "{a}");
+            assert_eq!(claims["from"], "agent.example", "{a}");
+        }
     }
 
     // The same tools, in the same words; but the task, which is an agent's.

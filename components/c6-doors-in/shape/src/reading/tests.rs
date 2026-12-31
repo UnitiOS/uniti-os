@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use read_gate::door_1::{Number, Reason};
+use read_gate::door_1::{Claims, Number, Reason};
 use shared::canonical::canonical;
 
 use super::*;
@@ -127,6 +127,7 @@ fn list(more: bool, closed: bool) -> List {
         id: id(),
         concepts: vec!["a/b/C".into()],
         properties: BTreeMap::new(),
+        claims: None,
     };
     List {
         of: vec![entity],
@@ -134,6 +135,26 @@ fn list(more: bool, closed: bool) -> List {
         closed,
         scope: Scope::AsFarAsYouMaySee,
     }
+}
+
+/// F-74, F-90: any other could choose the same name.
+#[test]
+fn the_name_an_agent_gave_itself_is_told_as_its_claim() {
+    let mut of = list(false, false);
+    assert!(!written(&HEAD.list(&of, true)).contains("claims"));
+    let mut told = |from: Option<&str>| {
+        of.of[0].claims = Some(Claims {
+            name: "a/b/name".into(),
+            from: from.map(str::to_owned),
+        });
+        written(&HEAD.one(&of.of[0], of.scope))
+    };
+    let is = concat!(
+        r#""claims":{"from":"claude.example","property":"a/b/name","#,
+        r#""text":"This is what it calls itself."}"#
+    );
+    assert!(told(Some("claude.example")).contains(is));
+    assert!(told(None).contains(r#"a/b/name","signal":{"again":"person_needed""#));
 }
 
 #[test]
