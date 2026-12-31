@@ -255,12 +255,12 @@ fn an_action_is_checked_for_the_entities_that_reading_all_of_them_finds() {
         set,
         kernel,
     } = there("check");
-    let (first, later) = ("2026-10-01", "2026-11-01");
+    let (first, between, later) = ("2026-10-01", "2026-10-05", "2026-11-01");
     let new = action(
         3,
         vec![
             is(321, 58, "SailBoat", first),
-            is(322, 57, "Boat", first),
+            is(322, 57, "Boat", between),
             is(323, 55, "Boat", later),
             is(324, 59, "House", first),
             touching(FactKind::Correction, 312, is(325, 51, "House", first)),
@@ -275,12 +275,17 @@ fn an_action_is_checked_for_the_entities_that_reading_all_of_them_finds() {
         let all = all.filter(|n| n.at.to_string() == t);
         all.map(|n| n.entity.clone()).collect()
     };
-    for t in [first, later] {
+    for t in [first, between, later] {
         let with = by_all(&kernel, t, AsOf::Position(3), Some(&new));
         let without = by_all(&kernel, t, AsOf::Position(2), None);
         let mut wanted: Vec<Id> = with.intersection(&touched).cloned().collect();
-        // 55 is a craft from the first day, recorded before the others.
-        wanted.sort_by_key(|e| (*e != id(55), e.clone()));
+        // The tie-breaker: what it is from the earliest day comes first,
+        // whatever its identifier; 57 is a boat only from the fifth.
+        wanted.sort_by_key(|e| (*e == id(57), e.clone()));
+        assert!(
+            t == first || wanted.ends_with(&[id(58), id(57)]),
+            "{wanted:?}"
+        );
         assert_eq!(of(&checked.refused, "by_a_kind", t), wanted, "at {t}");
         assert!(of(&checked.old, "by_a_kind", t).is_empty());
         let set = |of: Vec<Id>| of.into_iter().collect::<BTreeSet<_>>();
