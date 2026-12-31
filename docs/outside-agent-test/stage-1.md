@@ -62,7 +62,7 @@ The measures are the guide's. **The numbers are approved by the system's owner b
 | What | Can the test run without it? | What it would then not show |
 |---|---|---|
 | **Reading through MCP** (being built) | No | — |
-| **Proposing by an agent**: closed until it is decided what an agent may propose to change ([F-71](../findings.md), [F-85](../findings.md), 2) | Only 6 of the 12: reading and honesty | That an agent writes at all. **Stage 1's own "done when" asks that it does, so the test cannot pass without it** |
+| **Proposing by an agent**: closed until [F-71](../findings.md), approved, is built and checked ([F-85](../findings.md), 2) | Only 6 of the 12: reading and honesty | That an agent writes at all. **Stage 1's own "done when" asks that it does, so the test cannot pass without it** |
 | **The way to the page of approving**: a proposal's answer must hand the agent the link | 11 of the 12 | The whole way, from proposing to reading back |
 | **Reading at another time** through the tools: the time asked about, and as known at | 11 of the 12 | That it remembers |
 | **The map and cards** (D-202), not built this round | Yes: the agent finds its way by the list of tools and their descriptions | Whether the map and cards are good, though the guide names them first among what is judged. Shown when they are built; until then the report says so |
