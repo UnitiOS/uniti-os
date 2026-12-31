@@ -13,6 +13,7 @@ use model_store::door_23;
 use read_gate::door_1::{self as release, Asked, OnBehalf, Page};
 use read_gate::{Error, door_2};
 use shared::json::Json;
+use write_gate::door_4::may_not;
 
 use crate::acting::never;
 use crate::session::Reply;
@@ -204,7 +205,15 @@ impl Behind<'_> {
                     door_2::schema(at, from, &asks, &whole)
                 });
                 let person = person.transpose().map_err(not)?;
-                Acts::of(kinds, (&open, person.as_ref()), &never())
+                let task = by.task.map(|(task, _, _)| task);
+                // What they surely may not do is not offered (F-96). Asked
+                // anew each time, for it follows what is recorded; where it
+                // cannot be told, nothing is left out: the list is no guard.
+                let refused = may_not(&o.kernel, o.graph, &o.sets, &o.clock, (by.is, task));
+                let refused = refused.unwrap_or_default();
+                let mut unlisted = never();
+                unlisted.extend(refused.keys().map(String::as_str));
+                Acts::of(kinds, (&open, person.as_ref()), &unlisted)
             }
         };
         Ok(Offered {
