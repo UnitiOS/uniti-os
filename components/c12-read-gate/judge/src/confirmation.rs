@@ -88,7 +88,9 @@ impl Request<'_> {
             return Ok(None);
         };
         let (kernel, graph) = (self.judge.kernel, self.judge.graph);
-        for (id, concepts) in ask::entities(kernel, &self.judge.t, self.r)? {
+        for (id, concepts) in
+            ask::entities(kernel, &self.judge.t, self.r, &[ORGANISATION.to_owned()])?
+        {
             if !concepts.iter().any(|c| c == ORGANISATION) {
                 continue;
             }

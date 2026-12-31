@@ -10,7 +10,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use evaluator_value::{Reason, Time};
@@ -231,6 +231,19 @@ impl<'a> Evaluator<'a> {
         Ok(types.iter().any(|f| self.plans.is_a(&f.concept, concept)))
     }
 
+    /// Those of these entities that [`Evaluator::entities`] would give, in
+    /// the same order, without reading the others.
+    pub fn among(&self, env: &Env<'_>, concept: &str, these: &BTreeSet<&Id>) -> Computed<Vec<Id>> {
+        let mut out = Vec::new();
+        for entity in these {
+            if self.is_a(env, entity, concept)? {
+                out.push(self.facts(env)?.tie(entity, &env.t)?);
+            }
+        }
+        out.sort();
+        Ok(out.into_iter().map(|(_, _, e)| e).collect())
+    }
+
     /// The entities of a concept or one below it at *T*, by the tie-breaker.
     pub fn entities(&self, env: &Env<'_>, concept: &str) -> Computed<Rc<Vec<Id>>> {
         let facts = self.facts(env)?;
@@ -238,12 +251,9 @@ impl<'a> Evaluator<'a> {
         if let Some(found) = facts.of.borrow().get(&key) {
             return Ok(found.clone());
         }
-        let every = facts.every(&env.t)?;
         let mut out = Vec::new();
-        for (entity, types) in every.iter() {
-            if types.iter().any(|f| self.plans.is_a(&f.concept, concept)) {
-                out.push(facts.tie(entity, &env.t)?);
-            }
+        for entity in facts.of_concepts(&self.plans.below(concept), &env.t)? {
+            out.push(facts.tie(&entity, &env.t)?);
         }
         out.sort();
         let out: Rc<Vec<Id>> = Rc::new(out.into_iter().map(|(_, _, e)| e).collect());

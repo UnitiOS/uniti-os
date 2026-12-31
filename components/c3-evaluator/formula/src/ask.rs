@@ -156,16 +156,19 @@ pub fn concepts(
     Ok(names(&known(facts.types(entity, &time(t.as_str())?))?))
 }
 
-/// Every entity there is at `t`, as known at `r`, with its concepts.
+/// The entities of one of these concepts at `t`, as known at `r`, each with
+/// every concept it is of.
 pub fn entities(
     kernel: &Kernel,
     t: &kernel::Time,
     r: AsOf,
+    of: &[String],
 ) -> Result<BTreeMap<Id, Vec<String>>, Fault> {
     let facts = Facts::new(kernel, r, None, zone(kernel)?);
-    let every = known(facts.every(&time(t.as_str())?))?;
-    let of = every.iter().filter(|(_, types)| !types.is_empty());
-    Ok(of.map(|(id, types)| (id.clone(), names(types))).collect())
+    let t = time(t.as_str())?;
+    let of = known(facts.of_concepts(of, &t))?;
+    let named = |id: Id| Ok((id.clone(), names(&known(facts.types(&id, &t))?)));
+    of.into_iter().map(named).collect()
 }
 
 fn names(types: &[TypeFact]) -> Vec<String> {
