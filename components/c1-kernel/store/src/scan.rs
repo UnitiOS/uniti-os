@@ -13,11 +13,11 @@ use std::collections::BTreeMap;
 use std::ops::Bound;
 
 use kernel_form::{Action, Id, TYPE_PROPERTY, Time, Value};
-use kernel_index::{Match, Row};
+use kernel_index::{Match, Row, Typed};
 use shared::written;
 
 use crate::reading::{Frames, Plus};
-use crate::{AsOf, Error, Holding, Kernel};
+use crate::{AsOf, Error, Holding, Kernel, damaged};
 
 /// Which values a scan gives.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,7 +139,9 @@ impl Kernel {
     /// type in force of it — what a scan of the property *type* gives, those
     /// of no such concept left out. **They are not read, so what else is
     /// recorded costs nothing**. One whose type is not known, or not to be
-    /// read, may be of any of them, and is given.
+    /// read, may be of any of them, and is given. One whose value does not
+    /// say what the indexes took from it is damaged: whoever asks for what it
+    /// was is refused, as at door 10 (F-21).
     pub fn of_concepts(
         &self,
         concepts: &[String],
@@ -176,8 +178,8 @@ impl Kernel {
         for (entity, row) in plus.map_or_else(Vec::new, |p| p.rows(&scan.property, None)) {
             added.entry(entity).or_default().push(row);
         }
-        let mut entity = |entity: Id, mut rows: Vec<Row>, more: Option<Vec<Row>>| {
-            rows.extend(more.into_iter().flatten());
+        // `said`: the concept the indexes took from each of the first rows.
+        let mut entity = |entity: Id, rows: Vec<Row>, said: &[Option<String>]| {
             let mut held = Vec::new();
             for (i, redacted) in self.in_force(&rows, &scan.t, scan.r, many) {
                 let row = &rows[i];
@@ -191,7 +193,17 @@ impl Kernel {
                         Err(e) => Err(e),
                     },
                 };
+                let said = said.get(i).and_then(Option::as_ref);
+                let sound = |h: &Holding| match (said, &h.fact.value) {
+                    (Some(said), Some(Value::Choice(c))) => said == c,
+                    (Some(_), Some(_)) => false,
+                    _ => true,
+                };
                 match holding {
+                    Ok(h) if !sound(&h) => {
+                        failed = Some(damaged(row.position, &row.fact.id));
+                        return false;
+                    }
                     Ok(h) => held.push(h),
                     Err(e) => {
                         failed = Some(e);
@@ -209,21 +221,41 @@ impl Kernel {
             true
         };
         let mut whole = true;
-        let new: Vec<Id> = added.keys().cloned().collect();
-        let each = |e: Id, rows: Vec<Row>| {
-            let more = added.remove(&e);
-            whole = entity(e, rows, more);
-            whole
-        };
         match concepts {
             // Of what is withheld the indexes may still say what it was.
-            Some(of) if self.withheld.is_empty() => self.index.each_of(of, &new, each),
-            _ => self.index.each_with(&scan.property, each),
+            Some(of) if self.withheld.is_empty() => {
+                let mut typed = |e: Id, held: Vec<Typed>, more: Option<Vec<Row>>| {
+                    let of = held.into_iter().map(|t| (t.row, t.concept));
+                    let (mut rows, said): (Vec<Row>, Vec<_>) = of.unzip();
+                    rows.extend(more.into_iter().flatten());
+                    whole = entity(e, rows, &said);
+                    whole
+                };
+                let asked = self.index.each_of(of, |e, held| {
+                    let more = added.remove(&e);
+                    typed(e, held, more)
+                });
+                asked.map_err(Error::Index)?;
+                // Of another concept so far, or new.
+                let others: Vec<Id> = added.keys().cloned().collect();
+                let asked = self.index.types_of(&others, |e, held| {
+                    let more = added.remove(&e);
+                    typed(e, held, more)
+                });
+                asked.map_err(Error::Index)?;
+            }
+            _ => {
+                let asked = self.index.each_with(&scan.property, |e, mut rows| {
+                    rows.extend(added.remove(&e).into_iter().flatten());
+                    whole = entity(e, rows, &[]);
+                    whole
+                });
+                asked.map_err(Error::Index)?;
+            }
         }
-        .map_err(Error::Index)?;
         // What only the action speaks of.
         for (e, rows) in added {
-            whole = whole && entity(e, rows, None);
+            whole = whole && entity(e, rows, &[]);
         }
         if let Some(e) = failed {
             return Err(e);
