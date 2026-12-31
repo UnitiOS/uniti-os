@@ -549,6 +549,7 @@ fn a_task_ended_as_recorded_is_told_as_at_the_door() {
         ("tools/list", ""),
         ("tools/call", r#""name":"demo_boat-hire_Boat-list""#),
         ("tools/call", r#""name":"my-task""#),
+        ("tools/call", r#""name":"find-tools""#),
         ("tools/call", r#""name":"not_there""#),
     ] {
         let token = token_of(&sari, "/mcp");
