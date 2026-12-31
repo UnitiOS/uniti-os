@@ -120,7 +120,9 @@ impl Behind<'_> {
             task: Some((&agent.task, agent.until, &agent.person)),
         };
         let mut rejected = false;
-        let (told, failed) = match (self.offered(&by, request), name) {
+        let offered = self.offered(&by, request);
+        let in_part = offered.as_ref().ok().and_then(|o| o.failed);
+        let (told, failed) = match (offered, name) {
             (Ok(offered), None) => (asked.listed(&offered.tools().listed(), build), None),
             // Its task has ended, as is recorded: told as the door tells it,
             // by the list and by a call alike (F-94, 5).
@@ -158,7 +160,7 @@ impl Behind<'_> {
         };
         Ok(Spoken {
             told,
-            failed,
+            failed: failed.or(in_part),
             held: Some(began + beat(of, began.elapsed())),
             rejected,
         })
