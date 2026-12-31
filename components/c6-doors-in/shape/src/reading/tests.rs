@@ -193,6 +193,15 @@ fn what_is_asked_is_read_strictly() {
         (What::List, one("")),
         // Of which property, where each has a page of its own?
         (What::Referring, one(&format!(r#", "after": "{ONE}""#))),
+        (What::Referring, one(r#", "most": "500""#)),
+        // More than an answer is to hold, or a line to wait for.
+        (
+            What::Read,
+            one(&format!(
+                r#", "properties": [{}"a/b/c"]"#,
+                r#""a/b/c","#.repeat(100)
+            )),
+        ),
         (What::List, "[]".to_owned()),
     ];
     for (what, given) in wrong {
@@ -200,6 +209,9 @@ fn what_is_asked_is_read_strictly() {
         assert_eq!(why.code, Code::NotReadable);
         assert!(!why.why.contains("Camar"), "what was sent is not repeated");
     }
+    let long = format!(r#"{{"words": "{}"}}"#, "é ".repeat(101));
+    assert!(finds(&json(&long)).is_err());
+    assert!(finds(&json(&long.replacen("é é", "é", 1))).is_ok());
     for given in [
         r#"{"concept": "a/b/C"}"#,
         r#"{"text": "a"}"#,

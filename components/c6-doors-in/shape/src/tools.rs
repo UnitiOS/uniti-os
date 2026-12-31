@@ -311,8 +311,8 @@ impl<'a> Tools<'a> {
                 (vec![properties, after, most, valid, known], &[])
             }
             What::Referring => {
-                let by = "By which property alone, by address; needed with `after`. Left out: by \
-                          each of them.";
+                let by = "By which property alone, by address; needed with `after` and `most`. \
+                          Left out: by each of them.";
                 let why = format!("{of_each} Left out: the one that names it.");
                 let parts = vec![
                     ("entity", entity),
