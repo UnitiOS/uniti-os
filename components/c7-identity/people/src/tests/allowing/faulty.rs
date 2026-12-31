@@ -22,6 +22,20 @@ fn index(folder: &Path, statement: &str) {
     assert!(of.arg(statement).status().expect("python3").success());
 }
 
+/// Opened once it is free: a program another test starts just then holds, for a
+/// moment until it has begun, every file open here, a kernel's lock among them.
+fn free(open: impl Fn() -> Result<kernel::Kernel, kernel::Error>) -> kernel::Kernel {
+    for _ in 0..100 {
+        match open() {
+            Err(kernel::Error::InUse) => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            other => return other.expect("open"),
+        }
+    }
+    panic!("the kernel was never let go");
+}
+
 impl Trial {
     fn folder(&self) -> PathBuf {
         door_13::state(&self.kernel).folder
@@ -35,7 +49,7 @@ impl Trial {
         let away = door_9::birth(&away, door_9::Kind::Main, "+00:00").expect("a kernel");
         drop(std::mem::replace(&mut self.kernel, away));
         meanwhile(&folder);
-        self.kernel = kernel::start::open(&folder).expect("open");
+        self.kernel = free(|| kernel::start::open(&folder));
     }
 
     /// Submitted, and the program stopped before the logins were told.
