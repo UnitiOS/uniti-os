@@ -283,6 +283,12 @@ fn every_schema_is_whole_in_itself() {
         };
         let titles: BTreeSet<_> = tools.listed().into_iter().map(|t| t.title).collect();
         assert_eq!(titles.len(), tools.listed().len(), "{titles:?}");
+        if of.concepts.len() == 3 {
+            // What it does stands in the title (F-94, 2).
+            for does in ["read one", "list them", "find what refers to one"] {
+                assert!(titles.contains(&format!("Boat 0: {does}")), "{titles:?}");
+            }
+        }
         for t in tools.listed() {
             assert!(fits(&t.name), "{}", t.name);
             assert_eq!(t.name.contains('_'), t.address.is_some(), "{}", t.name);
