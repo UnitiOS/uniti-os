@@ -20,7 +20,13 @@ impl Agent {
     }
 
     /// The whole of MCP's answer to one tool called.
-    fn calls(&self, name: &str, given: &str) -> serde_json::Value {
+    pub(super) fn calls(&self, name: &str, given: &str) -> serde_json::Value {
+        let (status, body) = self.sends(name, given);
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str(&body).expect("JSON")
+    }
+
+    pub(super) fn sends(&self, name: &str, given: &str) -> (u16, String) {
         let head = format!(
             "POST /mcp HTTP/1.1\r\nhost: localhost:{}\r\ncontent-type: application/json\r\n\
              connection: close\r\nmcp-protocol-version: 2026-07-28\r\nmcp-method: tools/call\r\n\
@@ -36,8 +42,7 @@ impl Agent {
         );
         let request = format!("{head}content-length: {}\r\n\r\n{body}", body.len());
         let (status, _, body) = send(self.to, &request);
-        assert_eq!(status, 200, "{body}");
-        serde_json::from_str(&body).expect("JSON")
+        (status, body)
     }
 
     /// What the tool told, whole.
@@ -54,13 +59,13 @@ impl Agent {
         (refused, told)
     }
 
-    fn reads(&self, name: &str, given: &str) -> Json {
+    pub(super) fn reads(&self, name: &str, given: &str) -> Json {
         let (refused, told) = self.told(name, given);
         assert!(!refused, "{name} {given}: {told:?}");
         told
     }
 
-    fn refused(&self, name: &str, given: &str) -> Json {
+    pub(super) fn refused(&self, name: &str, given: &str) -> Json {
         let (refused, told) = self.told(name, given);
         assert!(refused, "{name} {given}: {told:?}");
         told
@@ -76,6 +81,25 @@ impl Agent {
         let tools = self.tools();
         let mut tools = tools.as_array().expect("a list").iter();
         tools.any(|t| t["name"] == name)
+    }
+
+    /// Every tool that "find tools" finds, page by page: its own list is of
+    /// the joint ways, for there are more than forty (F-82).
+    pub(super) fn finds(&self) -> Vec<serde_json::Value> {
+        let (mut all, mut after) = (Vec::new(), String::new());
+        loop {
+            let answer = self.calls("find-tools", &format!("{{{after}}}"));
+            let told = answer["result"]["structuredContent"].clone();
+            all.extend(told["tools"].as_array().expect("tools").iter().cloned());
+            match told["after"].as_str() {
+                Some(last) => after = format!(r#""after": "{last}""#),
+                None => return all,
+            }
+        }
+    }
+
+    pub(super) fn found(&self, name: &str) -> bool {
+        self.finds().iter().any(|t| t["name"] == name)
     }
 }
 
@@ -153,11 +177,8 @@ fn an_agent_lists_reads_follows_and_searches() {
     boats.sort();
     rentals.sort();
     let agent = Agent::of(&sari);
-    assert!(
-        [BOATS, BOAT, OF_BOAT, "search"]
-            .iter()
-            .all(|n| agent.has(n))
-    );
+    assert!([BOATS, BOAT, OF_BOAT].iter().all(|n| agent.found(n)));
+    assert!(agent.has("search") && !agent.has(BOATS));
 
     // A list, page by page.
     let first = agent.reads(BOATS, r#"{"most": "2"}"#);
@@ -286,12 +307,12 @@ fn an_agent_lists_reads_follows_and_searches() {
     let later = at_time(r#""known": "2099-01-01T00:00:00+07:00""#);
     assert_eq!(code(&agent.refused(BOAT, &later)), "time_in_future");
 
-    // The joint way, though the list does not need it: the same answer.
+    // The joint way: the same answer.
     let same = |told: &Json| told.get("entity").cloned().expect("an entity");
     let joint = format!(r#"{{"address": "demo/boat-hire/Boat", "what": "read", "with": {one}}}"#);
     let by_name = agent.reads(BOAT, &one);
     assert_eq!(same(&agent.reads("read", &joint)), same(&by_name));
-    assert!(!agent.has("read") && !agent.has("find-tools"));
+    assert!(agent.has("read") && agent.has("find-tools"));
     let found = agent.reads("find-tools", r#"{"words": "boat rents"}"#);
     assert_eq!(
         at(&found, &["tools", "0", "address"]),
@@ -434,11 +455,9 @@ fn a_tool_closed_meanwhile_is_refused_at_once() {
     // Each reads by the rights of its own person: who may write directly is
     // told of to administrators alone.
     let writers = "uniti-base/permissions/direct_writers";
-    assert!(hers.tools().to_string().contains(writers));
-    assert!(!his.tools().to_string().contains(writers));
-
-    let listed = his.tools();
-    assert!(his.has(BOATS));
+    let tells = |of: &Agent| of.finds().iter().any(|t| t.to_string().contains(writers));
+    assert!(tells(&hers) && !tells(&his));
+    assert!(his.found(BOATS));
     assert_eq!(all(&his.reads(BOATS, "{}"), &["entities"]), [&*boat]);
     let person = budi.is();
     let organisation = at(
@@ -453,8 +472,7 @@ fn a_tool_closed_meanwhile_is_refused_at_once() {
     );
     acts(&sari, "uniti-base/permissions/end_membership", 9, &given);
 
-    // Its client may hold the list a minute longer; what it holds is no key.
-    assert!(listed.to_string().contains(BOATS));
+    // Its client may hold what it found; that is no key.
     let nothing = his.calls("uniti-base_system_Nothing-list", "{}");
     assert!(nothing["error"]["code"] == -32602, "{nothing}");
     for name in [BOATS, BOAT, OF_BOAT] {
@@ -468,6 +486,10 @@ fn a_tool_closed_meanwhile_is_refused_at_once() {
     );
     let found = his.reads("find-tools", r#"{"words": "seats"}"#);
     assert_eq!(found.get("tools"), Some(&Json::List(Vec::new())));
-    assert!(!his.tools().to_string().contains("boat-hire"));
-    assert!(hers.has(BOATS));
+    let boats = |of: &Agent| {
+        of.finds()
+            .iter()
+            .any(|t| t.to_string().contains("boat-hire"))
+    };
+    assert!(!boats(&his) && boats(&hers));
 }

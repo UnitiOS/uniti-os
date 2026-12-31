@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use kernel::{Id, Time};
 use presentation::door_1::{Address, Link};
 use shared::json::Json;
-use write_gate::door_1::{Call, Content, One, Part, Sent};
+use write_gate::door_1::{APPROVE, Call, Content, One, Part, Proposes, Sent};
 
 use crate::envelope::{message, ours};
 use crate::value::{entity, nfc, value};
@@ -124,27 +124,80 @@ pub(crate) fn words(j: &Json, key: &str) -> Result<Option<String>, Refusal> {
 /// point 1), with a reason and its request key. `actor` and `source` come
 /// from who was recognised, never from the body. `most`: how much it may
 /// hold ([`FACTS`]), counted before any of it is looked at.
-pub fn action(
+pub fn action(kind: &str, body: &[u8], who: (&Id, &str), most: usize) -> Result<Sent, Refusal> {
+    called(kind, &json(body)?, who, most)
+}
+
+/// The same action, proposed by an agent under its task, both from its login
+/// (F-62, F-72): its person approves it, and nobody it names. `given`: as a
+/// tool is given it, and it holds as much as one of an agent may (F-95).
+///
+/// # Errors
+/// As [`action`].
+pub fn proposal(
     kind: &str,
-    body: &[u8],
+    given: &Json,
+    (agent, task): (&Id, &Id),
+    source: &str,
+) -> Result<Sent, Refusal> {
+    let mut sent = called(kind, given, (agent, source), FACTS_OF_AGENT)?;
+    sent.task = Some(task.clone());
+    if let Content::Call(call) = sent.content {
+        sent.content = Content::Propose(Box::new(Proposes {
+            call,
+            reason: sent.reason.take(),
+            ..Proposes::default()
+        }));
+    }
+    Ok(sent)
+}
+
+/// The approval of what waits, as its person's client asks for a link to it:
+/// it says which, and nothing else.
+pub fn approval(proposal: &Id, person: &Id, source: &str) -> Sent {
+    let of = One {
+        id: Some(proposal.clone()),
+        ..One::default()
+    };
+    Sent {
+        actor: person.clone(),
+        task: None,
+        approver: None,
+        source: source.to_owned(),
+        request_key: None,
+        name: None,
+        reason: None,
+        confidence: None,
+        authority: None,
+        attachments: Vec::new(),
+        content: Content::Call(Call {
+            kind: APPROVE.to_owned(),
+            valid: None,
+            entities: [("proposal".to_owned(), vec![of])].into(),
+        }),
+    }
+}
+
+fn called(
+    kind: &str,
+    j: &Json,
     (actor, source): (&Id, &str),
     most: usize,
 ) -> Result<Sent, Refusal> {
-    let j = json(body)?;
     let known = ["request_key", "valid", "reason", "entities"];
-    object(&j, "an action", &known)?;
-    if facts(&j) > most {
+    object(j, "an action", &known)?;
+    if facts(j) > most {
         return Err(large(format!(
             "one action holds at most {most} entities and values together"
         )));
     }
     // A key made at random, so that no one's name stands in the journal,
     // where nothing is ever erased (F-31).
-    let key = text(&j, "request_key")?.filter(|k| Id::parse(k).is_some());
+    let key = text(j, "request_key")?.filter(|k| Id::parse(k).is_some());
     let key = key.ok_or_else(|| {
         unread("`request_key` is a new random UUID (version 4, small letters), one per action")
     })?;
-    let valid = text(&j, "valid")?.map(|v| {
+    let valid = text(j, "valid")?.map(|v| {
         Time::parse(v).ok_or_else(|| unread("`valid` is a date, or an instant with its offset"))
     });
     let mut entities = BTreeMap::new();
@@ -165,7 +218,7 @@ pub fn action(
         source: source.to_owned(),
         request_key: Some(key.to_owned()),
         name: None,
-        reason: text(&j, "reason")?.map(nfc),
+        reason: text(j, "reason")?.map(nfc),
         confidence: None,
         authority: None,
         attachments: Vec::new(),

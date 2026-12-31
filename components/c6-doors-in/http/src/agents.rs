@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use doors_in_shape::mcp::{self, Heard, Told, What};
 use doors_in_shape::tools::{FIND, SEARCH};
-use doors_in_shape::{Refusal, agents as shape};
+use doors_in_shape::{Refusal, agents as shape, reading};
 use identity::Refused;
 use identity::door_1::{self, Address, Agent};
 use identity::door_7::{self, NotGiven, OAuthError};
@@ -17,13 +17,33 @@ use kernel::Id;
 use read_gate::door_1::OnBehalf;
 use shared::json::Json;
 
-use crate::readings::Reader;
+use crate::acting::MayAct;
+use crate::readings::{Door, Offered, Reader};
 use crate::session::Reply;
 use crate::{Answered, BEAT, BEAT_OF_SEARCH, Behind, beat, fault, stranger};
 
-/// What an agent is told, what the log says of it, and when it leaves: on a
-/// beat, as a page (F-60).
-type Spoken = (Told, Option<&'static str>, Option<Instant>);
+/// What an agent is told.
+pub(crate) struct Spoken {
+    pub told: Told,
+    /// What the log says of it.
+    pub failed: Option<&'static str>,
+    /// When it leaves: on a beat, as a page (F-60).
+    pub held: Option<Instant>,
+    /// The write gate rejected what it proposed, which is counted (C6, limits
+    /// of mechanism).
+    pub rejected: bool,
+}
+
+impl From<Told> for Spoken {
+    fn from(told: Told) -> Spoken {
+        Spoken {
+            told,
+            failed: None,
+            held: None,
+            rejected: false,
+        }
+    }
+}
 
 /// What only an agent whose task no longer stands is told: 401.
 const ENDED: u16 = 401;
@@ -69,27 +89,26 @@ impl Behind<'_> {
     /// # Errors
     /// Its task has ended, though its token was taken.
     ///
-    /// **Its tools are those that read.** No kind of action is one until
-    /// F-71 is decided (F-85, point 2): it would be added here, to the list
-    /// and to what is called, judged by the write gate, and counted by the
-    /// limits as writing.
+    /// **Whatever acts is a proposal** (F-62), judged by the write gate and
+    /// counted as writing: `may` asks its limits, right before it is
+    /// submitted.
     pub fn mcp(
         &mut self,
         agent: &Agent,
         (heard, body): (&Heard, &[u8]),
         build: &str,
-        request: u64,
+        (may, request): (MayAct<'_>, u64),
     ) -> Result<Spoken, Refused> {
         let asked = match mcp::read(heard, body) {
             Ok(Some(asked)) => asked,
-            Ok(None) => return Ok((mcp::nothing(), None, None)),
-            Err(told) => return Ok((told, None, None)),
+            Ok(None) => return Ok(mcp::nothing().into()),
+            Err(told) => return Ok(told.into()),
         };
         // Once it is read, as a page.
         let began = Instant::now();
         let (name, given) = match &asked.what {
-            What::Speaks => return Ok((asked.speaks(build), None, None)),
-            What::Ping => return Ok((asked.pong(build), None, None)),
+            What::Speaks => return Ok(asked.speaks(build).into()),
+            What::Ping => return Ok(asked.pong(build).into()),
             What::List => (None, Ok(&Json::Object(Vec::new()))),
             What::Call { name, arguments } => (Some(name.as_str()), arguments.as_ref()),
         };
@@ -98,8 +117,9 @@ impl Behind<'_> {
             is: &agent.agent,
             on_behalf: OnBehalf::Task(&agent.task),
             now: self.now(),
-            task: Some((&agent.task, agent.until)),
+            task: Some((&agent.task, agent.until, &agent.person)),
         };
+        let mut rejected = false;
         let (told, failed) = match (self.offered(&by, request), name) {
             (Ok(offered), None) => (asked.listed(&offered.tools().listed(), build), None),
             // Its task has ended, as is recorded: told as the door tells it,
@@ -110,7 +130,15 @@ impl Behind<'_> {
                 let answered = match offered {
                     Ok(offered) => {
                         let door = offered.called(name);
-                        door.map(|door| self.reading(&by, (&offered, &door), given, request))
+                        door.map(|door| match door {
+                            Door::Act(_) | Door::Propose => {
+                                let of = (&offered, &door, given);
+                                let told = self.acts((agent, &by), of, may, request);
+                                rejected = doors_in_shape::rejected(&told.0.1);
+                                told
+                            }
+                            door => self.reading(&by, (&offered, &door), given, request),
+                        })
                     }
                     Err(why) => Some(why),
                 };
@@ -128,7 +156,33 @@ impl Behind<'_> {
             Some(SEARCH) => BEAT_OF_SEARCH,
             _ => BEAT,
         };
-        Ok((told, failed, Some(began + beat(of, began.elapsed()))))
+        Ok(Spoken {
+            told,
+            failed,
+            held: Some(began + beat(of, began.elapsed())),
+            rejected,
+        })
+    }
+
+    /// A kind of action, by its own name or by the joint way.
+    fn acts(
+        &mut self,
+        who: (&Agent, &Reader<'_>),
+        (offered, door, given): (&Offered, &Door, Result<&Json, &Refusal>),
+        may: MayAct<'_>,
+        request: u64,
+    ) -> Answered {
+        let kind = match door {
+            Door::Act(kind) => return self.propose(who, (kind, given), may, request),
+            _ => given.map_err(Clone::clone).and_then(reading::proposes),
+        };
+        match kind {
+            Ok((kind, with)) if offered.tools().may_call(&kind) => {
+                self.propose(who, (&kind, Ok(&with)), may, request)
+            }
+            Ok(_) => (reading::not_there(), None),
+            Err(r) => (doors_in_shape::refused(&r, request), None),
+        }
     }
 
     /// The page "allow this client", for the person logged in.

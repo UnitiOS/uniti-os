@@ -69,7 +69,10 @@ fn set(concepts: &[&str]) -> Schema {
 
 fn named(of: &[&str]) -> Vec<String> {
     let of = set(of);
-    Names::of(&of).listed.into_keys().collect()
+    Names::of(&of, &Acts::default())
+        .listed
+        .into_keys()
+        .collect()
 }
 
 fn fits(name: &str) -> bool {
@@ -132,10 +135,11 @@ fn two_names_that_differ_in_large_letters_alone_are_both_told_apart() {
 
 /// The list of one reader, of what is open to them.
 fn listed(whole: &Schema, open: &Schema) -> Vec<String> {
-    let names = Names::of(whole);
+    let names = Names::of(whole, &Acts::default());
     let tools = Tools {
         names: &names,
         open,
+        acts: &Acts::default(),
         task: false,
         language: "en",
     };
@@ -157,16 +161,21 @@ fn a_twin_is_told_of_only_where_both_are_open() {
     let marked = format!("a_b_BoatHire-read-{}", &signs("a_b_BoatHire-read")[..16]);
     assert!(listed(&both, &both).contains(&marked));
     for open in [&both, &one] {
-        let names = Names::of(open);
+        let names = Names::of(open, &Acts::default());
         let tools = Tools {
             names: &names,
             open,
+            acts: &Acts::default(),
             task: false,
             language: "en",
         };
         for name in ["a_b_BoatHire-read", &marked] {
             let found = tools.called(name);
-            assert_eq!(found, Some(("a/b/BoatHire", What::Read)), "{name}");
+            assert_eq!(
+                found,
+                Some(("a/b/BoatHire", Does::Reads(What::Read))),
+                "{name}"
+            );
         }
         let twin = tools.called("a_b_Boathire-read").is_some();
         assert_eq!(twin, open.concepts.len() == 2);
@@ -189,10 +198,11 @@ fn above_forty_tools_they_are_found_and_read_by_the_joint_way() {
 
     // Who works under a task is told of it too, and it counts as one.
     let own = |of: &Schema| {
-        let names = Names::of(of);
+        let names = Names::of(of, &Acts::default());
         let tools = Tools {
             names: &names,
             open: of,
+            acts: &Acts::default(),
             task: true,
             language: "en",
         };
@@ -209,16 +219,18 @@ fn above_forty_tools_they_are_found_and_read_by_the_joint_way() {
     // not hold is there all the same.
     let few = set(&lent(&all[..3]));
     assert_eq!(listed(&of, &few).len(), 8);
-    let names = Names::of(&of);
+    let names = Names::of(&of, &Acts::default());
+    let none = Acts::default();
     let tools = |open| Tools {
         names: &names,
         open,
+        acts: &none,
         task: false,
         language: "en",
     };
     assert_eq!(
         tools(&of).called("a_b_C19-list"),
-        Some(("a/b/C19", What::List))
+        Some(("a/b/C19", Does::Reads(What::List)))
     );
     // Closed, or not there: the same.
     for not in ["a_b_C19-list", "a_b_C99-list", "a_b_C01-referring", "read"] {
@@ -230,10 +242,11 @@ fn above_forty_tools_they_are_found_and_read_by_the_joint_way() {
 fn tools_are_found_by_what_people_call_them() {
     let all = many(20);
     let of = set(&lent(&all));
-    let names = Names::of(&of);
+    let names = Names::of(&of, &Acts::default());
     let tools = Tools {
         names: &names,
         open: &of,
+        acts: &Acts::default(),
         task: false,
         language: "en",
     };
@@ -274,10 +287,11 @@ fn every_schema_is_whole_in_itself() {
     let few = many(3);
     let many = many(20);
     for of in [set(&lent(&few)), set(&lent(&many))] {
-        let names = Names::of(&of);
+        let names = Names::of(&of, &Acts::default());
         let tools = Tools {
             names: &names,
             open: &of,
+            acts: &Acts::default(),
             task: false,
             language: "en",
         };
@@ -342,10 +356,11 @@ fn what_a_tool_is_given_is_judged_by_its_schema() {
         _ => text("a/b/c"),
     };
     let few = set(&["a/b/C"]);
-    let names = Names::of(&few);
+    let names = Names::of(&few, &Acts::default());
     let tools = Tools {
         names: &names,
         open: &few,
+        acts: &Acts::default(),
         task: false,
         language: "en",
     };
@@ -356,7 +371,7 @@ fn what_a_tool_is_given_is_judged_by_its_schema() {
         let takes = |of: &[(String, Json)]| {
             let of = Json::Object(of.to_vec());
             match (tools.called(&t.name), t.name.as_str()) {
-                (Some((_, what)), _) => reads(what, &of).is_ok(),
+                (Some((_, Does::Reads(what))), _) => reads(what, &of).is_ok(),
                 (_, FIND) => finds(&of).is_ok(),
                 (_, READ) => joint(&of).is_ok(),
                 _ => searches(&of).is_ok(),
@@ -401,10 +416,11 @@ fn a_reference_to_what_is_cut_says_that_it_refers_and_not_to_what() {
     open.words.remove("a/b/Vault");
     let refers = open.properties.get_mut("a/b/refers_1").expect("it");
     refers.of.as_mut().expect("its type").to = None;
-    let names = Names::of(&whole);
+    let names = Names::of(&whole, &Acts::default());
     let tools = Tools {
         names: &names,
         open: &open,
+        acts: &Acts::default(),
         task: false,
         language: "en",
     };

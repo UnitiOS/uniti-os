@@ -1,13 +1,16 @@
-//! **The tools that read, for one reader** (D-198, D-200): made from the
-//! schema of the doors, as the read gate cuts it (C12, door 2). Nothing here
-//! knows a module.
+//! **The tools of one reader** (D-198, D-200), those that read and those that
+//! act ([`acts`]): made from the schema of the doors, as the read gate cuts it
+//! (C12, door 2). Nothing here knows a module.
 //!
 //! **The list is clarity, not the guard**: what a tool gives is judged when
 //! it is asked. A tool of a concept that is closed is as one that is not
 //! there (D-186, F-82).
 
+mod acts;
+
 use std::collections::BTreeMap;
 
+pub use acts::Acts;
 use model_store::door_22::{Address, CardWords, Property, Schema, TypeKind};
 use shared::canonical::sha256;
 use shared::json::Json;
@@ -22,6 +25,7 @@ pub const SEARCH: &str = "search";
 pub const FIND: &str = "find-tools";
 pub const READ: &str = "read";
 pub const MY_TASK: &str = "my-task";
+pub const PROPOSE: &str = "propose";
 
 /// More tools than these in one list, and they are asked by the joint way
 /// (D-200, point 3; F-82).
@@ -60,27 +64,53 @@ impl What {
     }
 }
 
-/// The names of the readings of one reader (F-81). Looked up, never taken
+/// What a tool does with what it names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Does {
+    Reads(What),
+    /// It is a kind of action.
+    Acts,
+}
+
+impl Does {
+    fn word(self) -> &'static str {
+        match self {
+            Does::Reads(what) => what.word(),
+            Does::Acts => PROPOSE,
+        }
+    }
+}
+
+/// The names of the tools of one reader (F-81). Looked up, never taken
 /// apart.
 ///
 /// Two that are alike when a client folds their letters are told apart by a
 /// fingerprint **only where both are open to this reader** (F-94, 6), or the
 /// name of one would tell of the other. So a name may change with what is
-/// open; each reading answers to its other names too.
+/// open; each tool answers to its other names too.
 pub struct Names {
-    listed: BTreeMap<String, (Address, What)>,
-    others: BTreeMap<String, (Address, What)>,
+    listed: BTreeMap<String, (Address, Does)>,
+    others: BTreeMap<String, (Address, Does)>,
 }
 
 impl Names {
-    pub fn of(open: &Schema) -> Names {
+    pub fn of(open: &Schema, acts: &Acts) -> Names {
         let all = open.concepts.keys();
-        let all = all.flat_map(|a| What::ALL.map(|w| (a.clone(), w)));
-        Names::made(all.filter(|(a, w)| is_open(open, a, *w)).collect())
+        let all = all.flat_map(|a| What::ALL.map(|w| (a, w)));
+        let all = all.filter(|(a, w)| is_open(open, a, *w));
+        let all = all.map(|(a, w)| (a.clone(), Does::Reads(w)));
+        let kinds = acts.kinds.keys().map(|a| (a.clone(), Does::Acts));
+        Names::made(all.chain(kinds).collect())
     }
 
-    fn made(all: Vec<(Address, What)>) -> Names {
-        let uncut = |a: &str, w: What| format!("{}-{}", a.replace('/', "_"), w.word());
+    fn made(all: Vec<(Address, Does)>) -> Names {
+        let uncut = |a: &str, does: Does| {
+            let a = a.replace('/', "_");
+            match does {
+                Does::Reads(what) => format!("{a}-{}", what.word()),
+                Does::Acts => a,
+            }
+        };
         let mut alike: BTreeMap<String, usize> = BTreeMap::new();
         for (a, w) in &all {
             *alike.entry(uncut(a, *w).to_lowercase()).or_default() += 1;
@@ -126,6 +156,7 @@ pub struct Tools<'a> {
     pub names: &'a Names,
     /// As the read gate cut it for them.
     pub open: &'a Schema,
+    pub acts: &'a Acts,
     /// Whether they work under a task, as an agent does.
     pub task: bool,
     pub language: &'a str,
@@ -221,7 +252,8 @@ fn words<'w>(by: &'w BTreeMap<String, String>, language: &str) -> Option<&'w str
 
 impl<'a> Tools<'a> {
     fn card(&self, address: &str) -> Option<&'a CardWords> {
-        self.open.words.get(address)
+        let of = self.open.words.get(address);
+        of.or_else(|| self.acts.words.get(address))
     }
 
     /// What people call it: its label, or its own name where it has none.
@@ -242,17 +274,41 @@ impl<'a> Tools<'a> {
         is_open(self.open, concept, what)
     }
 
-    /// The reading of this name, whether the list holds it or not.
-    pub fn called(&self, name: &str) -> Option<(&'a str, What)> {
-        let of = self.names.listed.get(name);
-        let (concept, what) = of.or_else(|| self.names.others.get(name))?;
-        self.open(concept, *what).then_some((concept, *what))
+    /// Whether this kind of action is one this reader may be told of; what
+    /// comes of it, the write gate says.
+    pub fn may_call(&self, kind: &str) -> bool {
+        self.acts.kinds.contains_key(kind)
     }
 
-    fn all(&self) -> impl Iterator<Item = (&'a str, &'a str, What)> + '_ {
+    fn there(&self, address: &str, does: Does) -> bool {
+        match does {
+            Does::Reads(what) => self.open(address, what),
+            Does::Acts => self.may_call(address),
+        }
+    }
+
+    /// The tool of this name, whether the list holds it or not.
+    pub fn called(&self, name: &str) -> Option<(&'a str, Does)> {
+        let of = self.names.listed.get(name);
+        let (address, does) = of.or_else(|| self.names.others.get(name))?;
+        self.there(address, *does).then_some((address, *does))
+    }
+
+    /// Those that a list holds.
+    fn all(&self) -> impl Iterator<Item = (&'a str, &'a str, Does)> + '_ {
         let all = self.names.listed.iter();
-        let all = all.map(|(name, (concept, what))| (name.as_str(), concept.as_str(), *what));
-        all.filter(|(_, concept, what)| self.open(concept, *what))
+        let all = all.map(|(name, (address, does))| (name.as_str(), address.as_str(), *does));
+        all.filter(|(_, address, does)| match does {
+            Does::Reads(what) => self.open(address, *what),
+            Does::Acts => self.acts.listed.contains(*address),
+        })
+    }
+
+    fn tool(&self, name: &str, address: &'a str, does: Does) -> Tool {
+        match does {
+            Does::Reads(what) => self.reading(name, address, what),
+            Does::Acts => self.acting(name, address),
+        }
     }
 
     /// The list, in an order of its own that is the same each time.
@@ -260,26 +316,29 @@ impl<'a> Tools<'a> {
         let own = self.task.then(my_task).into_iter().chain(self.search());
         let own: Vec<Tool> = own.collect();
         if self.all().count() + own.len() > MOST {
-            return [find(), read()].into_iter().chain(own).collect();
+            let acts = !self.acts.listed.is_empty();
+            let joint = [find(), read()].into_iter();
+            return joint.chain(acts.then(acts::propose)).chain(own).collect();
         }
-        let all = self.all().map(|(n, c, w)| self.reading(n, c, w));
+        let all = self.all().map(|(n, a, does)| self.tool(n, a, does));
         own.into_iter().chain(all).collect()
     }
 
-    /// Every door over HTTP that reads, for this reader: its path, the tool it
-    /// is, and which part of the document it answers with. However many:
-    /// finding tools, and the joint way, are of a list that is too long.
+    /// Every door over HTTP for this reader: its path, the tool it is, and
+    /// which part of the document it answers with. However many: finding
+    /// tools, and the joint ways, are of a list that is too long.
     pub(crate) fn doors(&self) -> Vec<(String, Tool, &'static str)> {
         let search = self.search();
         let search = search.map(|tool| (format!("/api/{}", tool.name), tool, "List"));
-        let all = self.all().map(|(name, concept, what)| {
-            let answers = match what {
-                What::Read => "One",
-                What::List => "List",
-                What::Referring => "Referring",
+        let all = self.all().map(|(name, address, does)| {
+            let (door, answers) = match does {
+                Does::Reads(what @ What::Read) => (what.word(), "One"),
+                Does::Reads(what @ What::List) => (what.word(), "List"),
+                Does::Reads(what @ What::Referring) => (what.word(), "Referring"),
+                Does::Acts => ("action", "Outcome"),
             };
-            let path = format!("/api/{}/{concept}", what.word());
-            (path, self.reading(name, concept, what), answers)
+            let path = format!("/api/{door}/{address}");
+            (path, self.tool(name, address, does), answers)
         });
         search.into_iter().chain(all).collect()
     }
@@ -318,6 +377,7 @@ impl<'a> Tools<'a> {
             description: format!("{why}\nConcepts with texts to search: {}.", all.join(", ")),
             input: input(parts, &["concept", "text"]),
             address: None,
+            acts: false,
         })
     }
 
@@ -403,6 +463,7 @@ impl<'a> Tools<'a> {
             description: lines.join("\n"),
             input,
             address: Some(concept.into()),
+            acts: false,
         }
     }
 
@@ -457,18 +518,29 @@ impl<'a> Tools<'a> {
         Some(said)
     }
 
-    /// "Find tools": the readings whose words hold these, the best first,
+    /// "Find tools": the tools whose words hold these, the best first,
     /// with their schemas. **One that is closed is not found, as one that is
     /// not there** (F-82).
     pub fn found(&self, by: &Finds) -> Json {
         let words = by.words.as_deref().unwrap_or_default().to_lowercase();
         let words: Vec<&str> = words.split_whitespace().collect();
-        let of = |concept: &'a str| {
-            let c = &self.open.concepts[concept];
-            let own = std::iter::once(concept);
-            let parts = c.properties.keys().chain(&c.referring);
-            let own = self.says(own);
-            let parts = self.says(parts.map(String::as_str));
+        let of = |address: &'a str| {
+            let parts: Vec<&str> = match self.open.concepts.get(address) {
+                Some(c) => c
+                    .properties
+                    .keys()
+                    .chain(&c.referring)
+                    .map(String::as_str)
+                    .collect(),
+                None => {
+                    let kind = &self.acts.kinds[address];
+                    let given = kind.given.values().filter_map(|g| g.property.as_deref());
+                    let of = kind.entities.values().filter_map(|e| e.concept.as_deref());
+                    given.chain(of).collect()
+                }
+            };
+            let own = self.says(std::iter::once(address));
+            let parts = self.says(parts.into_iter());
             let worth = words
                 .iter()
                 .map(|w| match (own.contains(w), parts.contains(w)) {
@@ -481,9 +553,9 @@ impl<'a> Tools<'a> {
         let mut worth: BTreeMap<&str, usize> = BTreeMap::new();
         let mut all: Vec<_> = self
             .all()
-            .map(|(name, concept, what)| {
-                let worth = *worth.entry(concept).or_insert_with(|| of(concept));
-                (usize::MAX - worth, name, concept, what)
+            .map(|(name, address, does)| {
+                let worth = *worth.entry(address).or_insert_with(|| of(address));
+                (usize::MAX - worth, name, address, does)
             })
             .filter(|(worth, ..)| words.is_empty() || *worth != usize::MAX)
             .collect();
@@ -497,12 +569,12 @@ impl<'a> Tools<'a> {
         };
         let rest = &all[from..];
         let page = &rest[..rest.len().min(FOUND)];
-        let tools = page.iter().map(|(_, name, concept, what)| {
-            let t = self.reading(name, concept, *what);
+        let tools = page.iter().map(|(_, name, address, does)| {
+            let t = self.tool(name, address, *does);
             object(vec![
                 ("name", text(t.name)),
-                ("address", text(*concept)),
-                ("what", text(what.word())),
+                ("address", text(*address)),
+                ("what", text(does.word())),
                 ("title", text(t.title)),
                 ("description", text(t.description)),
                 ("input", t.input),
@@ -553,23 +625,27 @@ fn my_task() -> Tool {
             .into(),
         input: input(Vec::new(), &[]),
         address: None,
+        acts: false,
     }
 }
 
 fn find() -> Tool {
-    let words = "What to look for: words of what is to be read, as people call it. Left out: \
-                 every tool.";
+    let words = "What to look for: words of what is to be read or done, as people call it. Left \
+                 out: every tool.";
     let after = "For the next page: the `after` of the page before.";
     let parts = vec![("words", sought(words)), ("after", said(after))];
     Tool {
         name: FIND.into(),
         title: "Find tools".into(),
-        description: "Finds the tools for reading: too many to be listed here. Each is told with \
-                      what it reads and the schema of what it is given. Ask it by its own name, \
-                      or through the tool `read`."
+        description: "Finds the tools for reading and for proposing actions: too many to be \
+                      listed here. Each is told with what it does and the schema of what it is \
+                      given. Call it by its own name; or, by its `address`, through the tool \
+                      `propose` where its `what` is `propose`, and through `read` where it is \
+                      another."
             .into(),
         input: input(parts, &[]),
         address: None,
+        acts: false,
     }
 }
 
@@ -608,6 +684,7 @@ fn read() -> Tool {
             .into(),
         input: input(parts, &["address", "what"]),
         address: None,
+        acts: false,
     }
 }
 

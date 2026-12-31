@@ -30,7 +30,7 @@ doors = []
 
 [[uses]]
 component = "c2-model-store"
-doors = [22]
+doors = [22, 23]
 
 [[uses]]
 component = "c4-write-gate"

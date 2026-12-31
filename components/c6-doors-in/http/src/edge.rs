@@ -3,7 +3,7 @@
 
 use std::net::IpAddr;
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -796,15 +796,30 @@ async fn agent(State(edge): Asked, mut request: Request) -> Response {
         Ok(body) => body,
         Err(r) => return unread(&r, n),
     };
+    // Broken off after it was submitted, an action may be recorded (F-32).
+    let acted = Arc::new(AtomicBool::new(false));
     let asked = match inside {
         Ok(inside) => {
-            let (heard, body) = (heard.clone(), body.clone());
+            let (heard, body, acted) = (heard.clone(), body.clone(), acted.clone());
             let ask = move |edge: &Edge, b: &mut Behind<'_>| {
                 let message = (&heard, &body[..]);
-                let told = b.agent(&token, |b, agent| b.mcp(agent, message, edge.build, n));
+                let may = || {
+                    let within = edge.limits().writes(&caller, edge.now());
+                    within.inspect_err(|over| edge.met(over.code.word()))?;
+                    acted.store(true, Ordering::Relaxed);
+                    Ok(())
+                };
+                let told = b.agent(&token, |b, agent| {
+                    b.mcp(agent, message, edge.build, (&may, n))
+                });
                 let told = told.and_then(|told| told);
                 let (told, failed, held) = match told {
-                    Ok((told, failed, held)) => (Some(told), failed, held),
+                    Ok(of) => {
+                        if of.rejected {
+                            edge.limits().rejected(&caller, edge.now());
+                        }
+                        (Some(of.told), of.failed, of.held)
+                    }
                     Err(Refused::NotRecognised) => {
                         edge.limits().learn_token(&token, None);
                         (None, None, None)
@@ -832,6 +847,12 @@ async fn agent(State(edge): Asked, mut request: Request) -> Response {
             return spoken(told);
         }
         Ok(Some((None, _))) => return not_let_in(&edge, true, n),
+        Ok(None) if acted.load(Ordering::Relaxed) => {
+            let (told, failed) = crate::unknown(n);
+            let of = failed.unwrap_or_default();
+            eprintln!("uniti: request {n}: an agent: {of}");
+            told
+        }
         Ok(None) => broken(),
         Err(over) => {
             edge.met(over.code.word());
