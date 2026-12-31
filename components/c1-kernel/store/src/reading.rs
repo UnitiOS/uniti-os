@@ -12,10 +12,11 @@
 use std::collections::HashMap;
 
 use kernel_form::{Action, Fact, Id, Time, Use, Value};
-use kernel_index::Row;
+use kernel_index::{Framing, Row};
 use kernel_read::{AsOf, Entry, Question, holds};
+use kernel_values::Getting;
 
-use crate::{Error, Kernel};
+use crate::{Error, Kernel, damaged, value_of, words_back};
 
 /// One question of door 2: which facts hold for `property` of `entity`, at
 /// valid time `t`, as known at `r`?
@@ -56,8 +57,59 @@ const LATEST: AsOf = AsOf::Position(u64::MAX);
 /// redacted.
 pub(crate) type InForce = Vec<(usize, bool)>;
 
-/// The actions met while answering, read once each.
-pub(crate) type Frames = HashMap<u64, Action>;
+/// What one question reads of the values and the actions, each action once;
+/// the store and the indexes are asked with one writing for all of them.
+pub(crate) struct Frames<'a> {
+    kernel: &'a Kernel,
+    of: HashMap<u64, Action>,
+    values: Option<Getting<'a>>,
+    frames: Option<Framing<'a>>,
+}
+
+impl<'a> Frames<'a> {
+    pub(crate) fn new(kernel: &'a Kernel) -> Frames<'a> {
+        Frames {
+            kernel,
+            of: HashMap::new(),
+            values: None,
+            frames: None,
+        }
+    }
+
+    fn values(&mut self) -> Result<&mut Getting<'a>, Error> {
+        let values = match self.values.take() {
+            Some(values) => values,
+            None => self.kernel.values.getting()?,
+        };
+        Ok(self.values.insert(values))
+    }
+
+    /// The value of a fact recorded.
+    pub(crate) fn value(&mut self, position: u64, fact: &Id) -> Result<Value, Error> {
+        value_of(self.values()?, fact)?.ok_or_else(|| damaged(position, fact))
+    }
+
+    /// The action at `position`, with its words, without its facts and what
+    /// it proposes.
+    fn provenance(&mut self, position: u64) -> Result<Action, Error> {
+        if let Some(a) = self.of.get(&position) {
+            return Ok(a.clone());
+        }
+        let framing = match self.frames.take() {
+            Some(framing) => framing,
+            None => self.kernel.index.framing().map_err(Error::Index)?,
+        };
+        let found = self.frames.insert(framing).frame(position);
+        let missing = || Error::ValueMissing {
+            position,
+            key: "the action's frame".to_owned(),
+        };
+        let mut a = found.map_err(Error::Index)?.ok_or_else(missing)?;
+        words_back(self.values()?, position, &mut a)?;
+        self.of.insert(position, a.clone());
+        Ok(a)
+    }
+}
 
 /// What one question reads beside what is recorded: an action not yet
 /// recorded, as if it followed the last one.
@@ -164,7 +216,7 @@ impl Kernel {
         &self,
         row: &Row,
         redacted: bool,
-        frames: &mut Frames,
+        frames: &mut Frames<'_>,
         plus: Option<&Plus<'_>>,
     ) -> Result<Holding, Error> {
         let added = plus.filter(|p| p.position == row.position);
@@ -172,22 +224,15 @@ impl Kernel {
         if redacted {
             fact.value = None;
         } else if fact.kind.has_value() && added.is_none() {
-            fact.value = Some(self.value(row.position, &fact.id)?);
+            fact.value = Some(frames.value(row.position, &fact.id)?);
         }
-        let action = match frames.get(&row.position) {
-            Some(a) => a.clone(),
-            None => {
-                let a = match added {
-                    Some(p) => Action {
-                        facts: Vec::new(),
-                        proposed: None,
-                        ..p.action.clone()
-                    },
-                    None => self.provenance(row.position)?,
-                };
-                frames.insert(row.position, a.clone());
-                a
-            }
+        let action = match added {
+            Some(p) => Action {
+                facts: Vec::new(),
+                proposed: None,
+                ..p.action.clone()
+            },
+            None => frames.provenance(row.position)?,
         };
         Ok(Holding {
             fact,
@@ -197,29 +242,13 @@ impl Kernel {
         })
     }
 
-    /// The action at `position`, with its words, without its facts and what
-    /// it proposes.
-    fn provenance(&self, position: u64) -> Result<Action, Error> {
-        let missing = || Error::ValueMissing {
-            position,
-            key: "the action's frame".to_owned(),
-        };
-        let mut a = self
-            .index
-            .frame(position)
-            .map_err(Error::Index)?
-            .ok_or_else(missing)?;
-        self.put_words_back(position, &mut a)?;
-        Ok(a)
-    }
-
     fn answer(
         &self,
         rows: &[Row],
         t: &Time,
         r: AsOf,
         many: bool,
-        frames: &mut Frames,
+        frames: &mut Frames<'_>,
         plus: Option<&Plus<'_>>,
     ) -> Result<Vec<Holding>, Error> {
         self.in_force(rows, t, r, many)
@@ -235,7 +264,7 @@ impl Kernel {
             self.ready_at(a.r)?;
         }
         let plus = self.plus(plus)?;
-        let mut frames = Frames::new();
+        let mut frames = Frames::new(self);
         asks.iter()
             .map(|a| {
                 let many = self.many(&a.property)?;
@@ -249,7 +278,7 @@ impl Kernel {
     /// its provenance; `None` for one not recorded (B-8).
     pub fn facts(&self, named: &[Id]) -> Result<Vec<Option<Holding>>, Error> {
         self.ready_at(LATEST)?;
-        let mut frames = Frames::new();
+        let mut frames = Frames::new(self);
         let mut one = |fact: &Id| {
             let Some(row) = self.index.fact(fact).map_err(Error::Index)? else {
                 return Ok(None);
@@ -278,20 +307,23 @@ impl Kernel {
     /// module set needs (D-65).
     pub fn last_of(&self, property: &str, r: AsOf) -> Result<Option<Holding>, Error> {
         self.ready_at(r)?;
-        for (fact, position, recorded) in self.index.of_property(property).map_err(Error::Index)? {
-            let known = match r {
-                AsOf::Position(p) => position <= p,
-                AsOf::Instant(i) => recorded <= i,
-            };
-            if !known {
-                continue;
+        let up_to = match r {
+            AsOf::Position(p) => p,
+            AsOf::Instant(_) => u64::MAX,
+        };
+        let mut last = Ok(None);
+        let one = |fact, recorded| {
+            if matches!(r, AsOf::Instant(i) if recorded > i) {
+                return true;
             }
-            let found = self.facts(&[fact])?.pop().flatten();
-            if let Some(h) = found.filter(|h| h.fact.kind.has_value()) {
-                return Ok(Some(h));
-            }
-        }
-        Ok(None)
+            let found = self.facts(&[fact]).map(|mut of| of.pop().flatten());
+            last = found.map(|h| h.filter(|h| h.fact.kind.has_value()));
+            matches!(last, Ok(None))
+        };
+        self.index
+            .last_of(property, up_to, one)
+            .map_err(Error::Index)?;
+        last
     }
 
     /// **Door 13, the last recorded time**, in seconds since 1970 UTC; `None`
@@ -332,7 +364,7 @@ impl Kernel {
     ) -> Result<Vec<(String, Vec<Holding>)>, Error> {
         self.ready_at(r)?;
         let plus = self.plus(plus)?;
-        let mut frames = Frames::new();
+        let mut frames = Frames::new(self);
         let mut out = Vec::new();
         let mut properties = self.index.properties(entity).map_err(Error::Index)?;
         if let Some(p) = &plus {
@@ -389,7 +421,7 @@ impl Kernel {
             s.cmp(u).then_with(|| key(t).cmp(&key(v)))
         });
         points.dedup_by_key(|p| p.0);
-        let mut frames = Frames::new();
+        let mut frames = Frames::new(self);
         let mut out = Vec::new();
         let mut before: Option<InForce> = None;
         for (_, t) in points {
@@ -424,7 +456,7 @@ impl Kernel {
         self.ready_at(r)?;
         let plus = self.plus(plus)?;
         self.every_value_read(t, r, properties)?;
-        let mut frames = Frames::new();
+        let mut frames = Frames::new(self);
         let mut out = Vec::new();
         for target in referred {
             let mut found = Vec::new();

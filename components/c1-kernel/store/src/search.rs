@@ -71,7 +71,7 @@ impl Kernel {
             .map_err(Error::Index)?;
         let r = AsOf::Position(self.last());
         self.every_value_read(&s.t, r, Some(&s.properties))?;
-        let mut frames = Frames::new();
+        let mut frames = Frames::new(self);
         let mut of_concept: HashMap<Id, bool> = HashMap::new();
         for c in candidates {
             let placed = out.iter().position(|f| f.entity == c.entity);

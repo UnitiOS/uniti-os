@@ -12,7 +12,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::ops::Bound;
 
-use kernel_form::{Action, Id, Time, Value};
+use kernel_form::{Action, Id, TYPE_PROPERTY, Time, Value};
 use kernel_index::{Match, Row};
 use shared::written;
 
@@ -131,6 +131,37 @@ impl Kernel {
         scan: &Scan,
         plus: Option<&Action>,
     ) -> Result<Vec<(Id, Vec<Holding>)>, Error> {
+        self.scanned(scan, None, plus)
+    }
+
+    /// **Door 3, of concepts** (F-97): the entities whose type in force names
+    /// one of `concepts`, in the order of their identifiers, each with every
+    /// type in force of it — what a scan of the property *type* gives, those
+    /// of no such concept left out. **They are not read, so what else is
+    /// recorded costs nothing**. One whose type is not known, or not to be
+    /// read, may be of any of them, and is given.
+    pub fn of_concepts(
+        &self,
+        concepts: &[String],
+        t: &Time,
+        r: AsOf,
+        plus: Option<&Action>,
+    ) -> Result<Vec<(Id, Vec<Holding>)>, Error> {
+        let scan = Scan {
+            property: TYPE_PROPERTY.to_owned(),
+            t: t.clone(),
+            r,
+            filter: None,
+        };
+        self.scanned(&scan, Some(concepts), plus)
+    }
+
+    fn scanned(
+        &self,
+        scan: &Scan,
+        concepts: Option<&[String]>,
+        plus: Option<&Action>,
+    ) -> Result<Vec<(Id, Vec<Holding>)>, Error> {
         self.ready_at(scan.r)?;
         let plus = self.plus(plus)?;
         let plus = plus.as_ref();
@@ -138,7 +169,7 @@ impl Kernel {
             f.check()?;
         }
         let many = self.many(&scan.property)?;
-        let mut frames = Frames::new();
+        let mut frames = Frames::new(self);
         let mut out = Vec::new();
         let mut failed = None;
         let mut added: BTreeMap<Id, Vec<Row>> = BTreeMap::new();
@@ -154,7 +185,7 @@ impl Kernel {
                     Some(_) if redacted => continue,
                     None => self.holding(row, redacted, &mut frames, plus),
                     // The value first: the provenance only of what is given.
-                    Some(f) => match self.value_in(row, plus) {
+                    Some(f) => match value_in(row, &mut frames, plus) {
                         Ok(v) if !f.lets(&v) => continue,
                         Ok(_) => self.holding(row, redacted, &mut frames, plus),
                         Err(e) => Err(e),
@@ -168,20 +199,28 @@ impl Kernel {
                     }
                 }
             }
-            if !held.is_empty() {
+            let of = |h: &Holding| match (concepts, &h.fact.value) {
+                (Some(of), Some(Value::Choice(c))) => of.contains(c),
+                _ => true,
+            };
+            if held.iter().any(of) {
                 out.push((entity, held));
             }
             true
         };
         let mut whole = true;
+        let new: Vec<Id> = added.keys().cloned().collect();
         let each = |e: Id, rows: Vec<Row>| {
             let more = added.remove(&e);
             whole = entity(e, rows, more);
             whole
         };
-        self.index
-            .each_with(&scan.property, each)
-            .map_err(Error::Index)?;
+        match concepts {
+            // Of what is withheld the indexes may still say what it was.
+            Some(of) if self.withheld.is_empty() => self.index.each_of(of, &new, each),
+            _ => self.index.each_with(&scan.property, each),
+        }
+        .map_err(Error::Index)?;
         // What only the action speaks of.
         for (e, rows) in added {
             whole = whole && entity(e, rows, None);
@@ -192,12 +231,12 @@ impl Kernel {
         out.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(out)
     }
+}
 
-    /// The value of a row in force, of the action not yet recorded or not.
-    fn value_in(&self, row: &Row, plus: Option<&Plus<'_>>) -> Result<Value, Error> {
-        match (plus, &row.fact.value) {
-            (Some(p), Some(v)) if p.position == row.position => Ok(v.clone()),
-            _ => self.value(row.position, &row.fact.id),
-        }
+/// The value of a row in force, of the action not yet recorded or not.
+fn value_in(row: &Row, frames: &mut Frames<'_>, plus: Option<&Plus<'_>>) -> Result<Value, Error> {
+    match (plus, &row.fact.value) {
+        (Some(p), Some(v)) if p.position == row.position => Ok(v.clone()),
+        _ => frames.value(row.position, &row.fact.id),
     }
 }
