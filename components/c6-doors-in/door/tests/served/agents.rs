@@ -14,7 +14,17 @@ pub(super) fn with_sari_and(
     name: &str,
     first: impl FnOnce(&mut Opened<'static>, (&kernel::Id, i64)),
 ) -> Option<(Desk, &'static Faults)> {
-    let begun = began_by(start::trial_with_agents, name, |opened, founder| {
+    Some(with_sari_of(documents()?, name, first))
+}
+
+/// The same, with these modules.
+pub(super) fn with_sari_of(
+    documents: Vec<String>,
+    name: &str,
+    first: impl FnOnce(&mut Opened<'static>, (&kernel::Id, i64)),
+) -> (Desk, &'static Faults) {
+    let serve = (start::trial_with_agents as Serve, documents);
+    let begun = began_by(serve, name, |opened, founder| {
         let document = format!(
             r#"{{"client_id": "{AGENT}", "client_name": "C", "redirect_uris": ["{BACK}"]}}"#
         );
@@ -22,9 +32,9 @@ pub(super) fn with_sari_and(
         assert_eq!(known, Ok(()));
         first(opened, founder);
     });
-    let (to, invitation, faults) = begun?;
+    let (to, invitation, faults) = begun;
     let (phone, session) = joined(to, &invitation);
-    Some((Desk { to, phone, session }, faults))
+    (Desk { to, phone, session }, faults)
 }
 
 /// A person allows the client, and it is given a token: for `/mcp`, or for
