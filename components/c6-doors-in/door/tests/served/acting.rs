@@ -354,6 +354,50 @@ fn an_agent_is_told_of_the_kinds_its_person_may_do() {
     assert_eq!(kinds(&theirs), all);
 }
 
+/// A list of a concept holds those of one below it, for a person and for
+/// their agent.
+#[test]
+fn a_list_at_the_doors_holds_those_of_a_concept_below() {
+    let Some(mut documents) = documents() else {
+        return;
+    };
+    let hire = r#""module": "demo/boat-hire""#;
+    let hire = documents.iter_mut().find(|d| d.contains(hire));
+    let hire = hire.expect("the boat hire");
+    let mut of: serde_json::Value = serde_json::from_str(hire).expect("JSON");
+    let content = &mut of["content"];
+    let mut sails = content["Boat"].clone();
+    sails["parent"] = "Boat".into();
+    sails.as_object_mut().expect("a concept").remove("title");
+    let mut records = content["record_boat"].clone();
+    records["entities"]["boat"]["concept"] = "SailBoat".into();
+    content["SailBoat"] = sails;
+    content["record_sail_boat"] = records;
+    *hire = of.to_string();
+    let (sari, _) = with_sari_of(documents, "below", |_, _| {});
+    let camar = super::readings::boat(&sari, 1, "Camar");
+    let sent = with("demo/boat-hire/record_sail_boat", 2, &a_boat("Layar"));
+    let sent: serde_json::Value = serde_json::from_str(&sent).expect("JSON");
+    let path = "/api/action/demo/boat-hire/record_sail_boat";
+    let (_, told) = sari.say(path, &sent["with"].to_string());
+    assert_eq!(outcome(&told), "recorded", "{told:?}");
+    let layar = at(&told, &["new", "0", "id"]).to_owned();
+
+    let claude = Agent::of(&sari);
+    let page = r#"{"page": {"model": "demo/boat-hire/Boat"}}"#;
+    for list in [
+        claude.reads(BOATS, "{}"),
+        sari.say("/api/list/demo/boat-hire/Boat", "{}").1,
+        sari.say("/api/page", page).1,
+    ] {
+        let list = format!("{list:?}");
+        assert!(list.contains(&camar) && list.contains(&layar), "{list}");
+    }
+    let below = claude.reads("demo_boat-hire_SailBoat-list", "{}");
+    let below = format!("{below:?}");
+    assert!(!below.contains(&camar) && below.contains(&layar), "{below}");
+}
+
 /// What is told of a proposal is judged for its agent, not for the person: no
 /// installed rule closes to agents alone what a kind fixes, so one is added.
 #[test]
