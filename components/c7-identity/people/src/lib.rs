@@ -56,7 +56,7 @@ use confirming::Awaiting;
 pub use agents::{Agent, NotGiven, Published};
 pub use allowing::{Allowed, Comes, Until, Wants};
 pub use confirming::{Done, STATED, Shown, Stands, Words, confirms};
-pub use example::{Proposed, example};
+pub use example::{Corrected, Proposed, example};
 pub use founding::{Founded, Founding, NotFounded, trial};
 pub use identity_clients::{Address, Error as OAuthError, Goes, NotFit, SCOPE, Wrong};
 pub use identity_logins::{Held, Token};

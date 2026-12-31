@@ -11,6 +11,7 @@ use write_gate::{Answer, Recorded};
 use crate::{SOURCE, With, submitted};
 
 const ALLOW: &str = "uniti-base/system/allow_client";
+const CORRECT: &str = "uniti-base/system/correct_value";
 /// How long its task lives; what it proposed waits on after that (D-95).
 const LIVES: i64 = 8 * 60 * 60;
 
@@ -39,6 +40,12 @@ fn call(kind: &str, entities: Vec<(&str, Vec<One>)>) -> Call {
     }
 }
 
+/// A kind of action called with one entity, and what is given of it.
+fn called(kind: &str, entity: &str, on: Option<&Id>, given: Vec<(&'static str, Value)>) -> Call {
+    let given = given.into_iter().map(|(k, v)| (k, Part::Value(v)));
+    call(kind, vec![(entity, one(on, given.collect()))])
+}
+
 /// One action it proposes: a kind of action, the one entity of its call, and
 /// what is given of it.
 #[derive(Clone, Debug)]
@@ -51,6 +58,18 @@ pub struct Proposed {
     pub reason: &'static str,
 }
 
+/// What the founder records first, by one kind of action; and the value of it
+/// that the agent then proposes to correct, one that is open to it (F-71).
+#[derive(Clone, Debug)]
+pub struct Corrected {
+    pub kind: &'static str,
+    pub entity: &'static str,
+    pub given: Vec<(&'static str, Value)>,
+    pub property: &'static str,
+    pub to: Value,
+    pub reason: &'static str,
+}
+
 /// The founder allows the agent, and it proposes; called at a later second
 /// than the founding, since a value is replaced from then on (FACT-10).
 /// `since`: when its task begins. The proposals, in their order.
@@ -58,6 +77,7 @@ pub fn example(
     with: &mut With<'_>,
     (founder, since): (&Id, i64),
     all: Vec<Proposed>,
+    corrected: Vec<Corrected>,
 ) -> Result<Vec<Id>, String> {
     let sent = |actor: &Id, task: Option<&Id>, content| -> Result<Sent, String> {
         let key = write_gate::door_1::identifier().map_err(|e| format!("{e:?}"))?;
@@ -106,14 +126,25 @@ pub fn example(
     let allowing = sent(founder, None, Content::Call(allowing))?;
     let allowed = done(Some(submitted(with, allowing)))?;
     let (agent, task) = (new(&allowed, "agent")?, new(&allowed, "task")?);
-    let mut out = Vec::new();
+    // Each a call, and why.
+    let mut calls = Vec::new();
     for of in all {
-        let given = of.given.into_iter().map(|(k, v)| (k, Part::Value(v)));
-        let of_founder = of.founder.then_some(founder);
-        let entity = one(of_founder, given.collect());
+        let on = of.founder.then_some(founder);
+        calls.push((called(of.kind, of.entity, on, of.given), of.reason));
+    }
+    for of in corrected {
+        let recorded = Content::Call(called(of.kind, of.entity, None, of.given));
+        let recorded = done(Some(submitted(with, sent(founder, None, recorded)?)))?;
+        let on = new(&recorded, of.entity)?;
+        let value = Part::Of(of.property.to_owned(), Some(of.to));
+        let subject = one(Some(&on), vec![("value", value)]);
+        calls.push((call(CORRECT, vec![("subject", subject)]), of.reason));
+    }
+    let mut out = Vec::new();
+    for (call, reason) in calls {
         let proposes = Content::Propose(Box::new(Proposes {
-            call: call(of.kind, vec![(of.entity, entity)]),
-            reason: Some(of.reason.to_owned()),
+            call,
+            reason: Some(reason.to_owned()),
             ..Proposes::default()
         }));
         let sent = [sent(&agent, Some(&task), proposes)?];

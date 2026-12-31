@@ -12,6 +12,7 @@ addresses = [
     "uniti-base/system/Passkey",
     "uniti-base/system/allow_client",
     "uniti-base/system/can_log_in",
+    "uniti-base/system/correct_value",
     "uniti-base/system/holder",
     "uniti-base/system/invite",
     "uniti-base/system/invited",

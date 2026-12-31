@@ -127,8 +127,8 @@ fn example(opened: &mut Opened<'_>, founder: (&Id, i64)) -> Result<(), String> {
         text: of.to_owned(),
         lang: None,
     };
-    let seats = Value::Number {
-        number: "8".into(),
+    let seats = |of: &str| Value::Number {
+        number: of.into(),
         unit: None,
     };
     let all = vec![
@@ -139,7 +139,7 @@ fn example(opened: &mut Opened<'_>, founder: (&Id, i64)) -> Result<(), String> {
             given: vec![
                 ("name", text("Elang Laut")),
                 ("berth", text("Dermaga 3")),
-                ("seats", seats),
+                ("seats", seats("8")),
             ],
             reason: "You asked me to put the new boat on the list.",
         },
@@ -153,14 +153,20 @@ fn example(opened: &mut Opened<'_>, founder: (&Id, i64)) -> Result<(), String> {
             ],
             reason: "You told me that Budi begins next week.",
         },
-        door_13::Proposed {
-            kind: "uniti-base/system/change_person",
-            entity: "person",
-            founder: true,
-            given: vec![("name", text("Sari Wulandari Putri"))],
-            reason: "Your name is written this way on the letter you showed me.",
-        },
     ];
+    // Nothing personal, which an agent in a chat proposes no change of (F-71).
+    let berth = door_13::Corrected {
+        kind: "demo/boat-hire/record_boat",
+        entity: "boat",
+        given: vec![
+            ("name", text("Bintang Timur")),
+            ("berth", text("Dermaga 1")),
+            ("seats", seats("6")),
+        ],
+        property: "demo/boat-hire/berth",
+        to: text("Dermaga 5"),
+        reason: "The harbour's letter you showed me gives this berth.",
+    };
     let mut with = With {
         kernel: &mut opened.kernel,
         graph: opened.graph,
@@ -168,7 +174,7 @@ fn example(opened: &mut Opened<'_>, founder: (&Id, i64)) -> Result<(), String> {
         clock: &opened.clock,
         releases: &mut opened.releases,
     };
-    door_13::example(&mut with, founder, all).map(drop)
+    door_13::example_correcting(&mut with, founder, all, vec![berth]).map(drop)
 }
 
 /// All of it on a thread with the room the deepest answer takes (F-39).
