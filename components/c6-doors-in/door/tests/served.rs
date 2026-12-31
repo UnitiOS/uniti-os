@@ -77,7 +77,10 @@ fn opened(name: &str, port: u16) -> Option<(Opened<'static>, String)> {
 type Begun = (Opened<'static>, String, (kernel::Id, i64));
 
 fn founded(name: &str, port: u16) -> Option<Begun> {
-    let documents = documents()?;
+    Some(founded_with(documents()?, name, port))
+}
+
+fn founded_with(documents: Vec<String>, name: &str, port: u16) -> Begun {
     let at = kept_in(name);
     let _ = std::fs::remove_dir_all(&at);
     let graph = model_store::start::open(&at.join("models")).expect("a store");
@@ -108,7 +111,7 @@ fn founded(name: &str, port: u16) -> Option<Begun> {
         releases,
         people,
     };
-    Some((opened, founded.invitation, (founded.founder, founded.at)))
+    (opened, founded.invitation, (founded.founder, founded.at))
 }
 
 fn shell() -> Shell {
@@ -221,22 +224,22 @@ fn began(
     name: &str,
     first: impl FnOnce(&mut Opened<'static>, (&kernel::Id, i64)),
 ) -> Option<(SocketAddr, String, &'static Faults)> {
-    began_by(start::trial, name, first)
+    Some(began_by((start::trial, documents()?), name, first))
 }
 
 fn began_by(
-    serve: Serve,
+    (serve, documents): (Serve, Vec<String>),
     name: &str,
     first: impl FnOnce(&mut Opened<'static>, (&kernel::Id, i64)),
-) -> Option<(SocketAddr, String, &'static Faults)> {
+) -> (SocketAddr, String, &'static Faults) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let to = listener.local_addr().expect("an address");
-    let (mut opened, invitation, (founder, at)) = founded(name, to.port())?;
+    let (mut opened, invitation, (founder, at)) = founded_with(documents, name, to.port());
     first(&mut opened, (&founder, at));
     let faults: &'static Faults = Box::leak(Box::new(Faults::none(name, to.port())));
     let serve = move || serve(listener, "7", opened, faults, &shell());
     std::thread::spawn(move || serve().expect("served"));
-    Some((to, invitation, faults))
+    (to, invitation, faults)
 }
 
 fn served(name: &str) -> Option<(SocketAddr, String)> {
