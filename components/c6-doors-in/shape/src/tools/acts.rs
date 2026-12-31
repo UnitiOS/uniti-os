@@ -46,7 +46,7 @@ fn has(schema: &Schema, concept: Option<&Address>, property: &Address) -> bool {
 
 impl Acts {
     /// `open`: what the read gate opens to the reader; `person`: to the one an
-    /// agent works for. `never`: kinds that stand in no list.
+    /// agent works for. `never`: kinds that stand in no list of this reader's.
     pub fn of(all: Kinds, (open, person): (&Schema, Option<&Schema>), never: &[&str]) -> Acts {
         let mut out = Acts::default();
         let personal = |p: &Address, concept: Option<&Address>| {

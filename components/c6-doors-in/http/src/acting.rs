@@ -20,10 +20,15 @@ use write_gate::door_1::{After, By, CONFIRMED, FOUND, submit};
 use crate::readings::Reader;
 use crate::{Answered, Behind, PROPOSE, SOURCE};
 
-/// Kinds that stand in no list: identity's acts, the founding, and proposing
-/// itself, which is how each of the others is called.
+/// The write gate refuses it to everybody until stage 3.
+const CORRECT_TIME_ZONE: &str = "uniti-base/system/correct_time_zone";
+
+/// Kinds that stand in no list, whoever asks: identity's acts, the founding,
+/// what is refused to everybody, and proposing itself, which is how each of
+/// the others is called.
 pub(crate) fn never() -> Vec<&'static str> {
-    CONFIRMED.into_iter().chain([FOUND, PROPOSE]).collect()
+    let others = [FOUND, CORRECT_TIME_ZONE, PROPOSE];
+    CONFIRMED.into_iter().chain(others).collect()
 }
 
 /// What an agent's limits say of one more action, asked right before it is
