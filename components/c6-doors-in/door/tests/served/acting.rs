@@ -1,0 +1,241 @@
+//! **What an agent proposes at `/mcp`** (F-62, F-71, F-85, F-95; D-200): the
+//! link to where its person approves it, that it is read back once they have;
+//! what no list tells of, and what holds back an agent that guesses.
+
+use super::agents::with_sari;
+use super::readings::Agent;
+use super::*;
+
+const PROPOSE: &str = "propose";
+const RECORD_BOAT: &str = "demo/boat-hire/record_boat";
+const BOATS: &str = "demo_boat-hire_Boat-list";
+
+/// Of its own request key, as each action has.
+fn key(n: u32) -> String {
+    format!("00000000-0000-4000-9100-{n:012x}")
+}
+
+/// What `propose` is given for this kind.
+fn with(address: &str, n: u32, entities: &str) -> String {
+    format!(
+        r#"{{"address": "{address}", "with": {{"request_key": "{}", "reason": "you asked",
+            "entities": {entities}}}}}"#,
+        key(n)
+    )
+}
+
+fn a_boat(name: &str) -> String {
+    format!(
+        r#"{{"boat": [{{"given": {{"name": {{"text": "{name}"}}, "berth": {{"text": "A1"}},
+            "seats": {{"number": "6"}}}}}}]}}"#
+    )
+}
+
+/// The act of the link an answer hands on, which is whole.
+fn act(sari: &Desk, told: &Json) -> String {
+    let link = at(told, &["approve", "link"]);
+    let page = format!("http://localhost:{}/confirm#act=", sari.to.port());
+    link.strip_prefix(&page).expect("a whole link").to_owned()
+}
+
+fn outcome(told: &Json) -> &str {
+    at(told, &["outcome"])
+}
+
+#[test]
+fn an_agent_proposes_its_person_approves_and_it_reads_it_back() {
+    let Some((sari, _)) = with_sari("proposes") else {
+        return;
+    };
+    let claude = Agent::of(&sari);
+    let found = claude.reads("find-tools", r#"{"words": "record boat"}"#);
+    let found = format!("{found:?}");
+    assert!(found.contains("demo_boat-hire_record_boat"), "{found}");
+    assert!(claude.has(PROPOSE));
+
+    let asked = with(RECORD_BOAT, 1, &a_boat("Camar"));
+    let told = claude.reads(PROPOSE, &asked);
+    assert_eq!(outcome(&told), "recorded", "{told:?}");
+    let why = at(&told, &["approve", "text"]);
+    assert!(why.starts_with("Only your proposal is recorded"), "{why}");
+    // Nothing of it is there yet, for either of them.
+    let boats = |of: &Agent| format!("{:?}", of.reads(BOATS, "{}")).contains("Camar");
+    assert!(!boats(&claude));
+
+    // The page is hers: whose it is, what it would record, and why.
+    let act = act(&sari, &told);
+    let page = sari.shown(&act);
+    assert_eq!(at(&page, &["proposal", "agent", "name"]), "C");
+    assert_eq!(at(&page, &["proposal", "reason"]), "you asked");
+    let (_, done) = sari.confirms(&act);
+    assert_eq!(
+        at(&done, &["carried_out", "outcome"]),
+        "recorded",
+        "{done:?}"
+    );
+    assert!(boats(&claude), "it reads it back");
+
+    // Sent again with its key, it is not proposed twice; and by its own name
+    // as by the joint way.
+    let again = claude.reads(PROPOSE, &asked);
+    assert_eq!(outcome(&again), "first_result");
+    assert!(at(&again, &["approve", "text"]).contains("already"));
+    let own = format!(
+        r#"{{"request_key": "{}", "entities": {}}}"#,
+        key(2),
+        a_boat("Elang")
+    );
+    let told = claude.reads("demo_boat-hire_record_boat", &own);
+    assert_eq!(outcome(&told), "recorded", "{told:?}");
+
+    // Another person's client opens nothing of it.
+    let theirs = budi_too(&sari);
+    let show = format!(r#"{{"act": "{}"}}"#, self::act(&sari, &told));
+    assert_eq!(
+        theirs.code("/confirm/show", &show),
+        (404, "closed".to_owned())
+    );
+}
+
+#[test]
+fn a_new_persons_name_is_proposed_and_one_there_is_not_changed() {
+    let Some((sari, _)) = with_sari("proposes-person") else {
+        return;
+    };
+    let claude = Agent::of(&sari);
+    let dewi = r#"{"person": [{"given": {"name": {"text": "Dewi"}}}]}"#;
+    let told = claude.reads(PROPOSE, &with("uniti-base/system/record_person", 1, dewi));
+    let (_, done) = sari.confirms(&act(&sari, &told));
+    let dewi = at(&done, &["carried_out", "new", "0", "id"]).to_owned();
+
+    // F-71: rejected as closed, whether the value is what is there or not, so
+    // that it learns nothing by guessing.
+    let change = "uniti-base/system/change_person";
+    let renames = |n, name: &str| {
+        let of = format!(
+            r#"{{"person": [{{"id": "{dewi}", "given": {{"name": {{"text": "{name}"}}}}}}]}}"#
+        );
+        let told = claude.refused(PROPOSE, &with(change, n, &of));
+        assert_eq!(outcome(&told), "rejected", "{told:?}");
+        assert!(told.get("approve").is_none());
+        assert_eq!(at(&told, &["reasons", "0", "name"]), "closed");
+        at(&told, &["reasons", "0", "message", "text"]).to_owned()
+    };
+    let (right, wrong) = (renames(2, "Dewi"), renames(3, "Ayu"));
+    assert_eq!(right, wrong);
+    assert!(!right.contains("Dewi"), "{right}");
+    assert!(claude.finds().iter().all(|t| t["address"] != change));
+}
+
+#[test]
+fn what_no_agent_may_do_is_rejected_and_what_is_not_there_is_not_told_of() {
+    let Some((sari, _)) = with_sari("proposes-not") else {
+        return;
+    };
+    let claude = Agent::of(&sari);
+    let told = claude.reads(PROPOSE, &with(RECORD_BOAT, 1, &a_boat("Camar")));
+    let waits = at(&told, &["new", "0", "id"]).to_owned();
+
+    // It approves nothing (F-62): that kind holds what no reader is shown
+    // (F-66), and is as one that is not there. The others, the write gate
+    // rejects.
+    let all = claude.finds();
+    let approve = format!(r#"{{"proposal": [{{"id": "{waits}"}}]}}"#);
+    let kinds = [
+        ("uniti-base/approvals/approve", &*approve, "closed"),
+        ("uniti-base/approvals/propose", "{}", "rejected"),
+        ("uniti-base/system/revoke_passkey", "{}", "rejected"),
+        ("uniti-base/permissions/found", "{}", "rejected"),
+    ];
+    for (n, (kind, entities, is)) in (2..).zip(kinds) {
+        assert!(all.iter().all(|t| t["address"] != kind), "{kind} is listed");
+        let told = claude.refused(PROPOSE, &with(kind, n, entities));
+        assert_eq!(outcome(&told), is, "{kind}: {told:?}");
+    }
+    let boats = format!("{:?}", claude.reads(BOATS, "{}"));
+    assert!(!boats.contains("Camar"), "{boats}");
+
+    // One that is not there is as one closed to it; and by a name of its own
+    // it is no tool.
+    let none = claude.refused(PROPOSE, &with("demo/boat-hire/sink", 9, "{}"));
+    assert_eq!(at(&none, &["code"]), "closed");
+    let none = claude.calls("demo_boat-hire_sink", "{}");
+    assert_eq!(none["error"]["code"], -32602, "{none}");
+
+    // A thousand facts, and no more (F-95).
+    let one = r#"{"id": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c99", "given": {"name": {"text": "x"}}}"#;
+    let many = format!(r#"{{"boat": [{}]}}"#, vec![one; 1001].join(","));
+    let over = claude.refused(PROPOSE, &with(RECORD_BOAT, 10, &many));
+    assert_eq!(at(&over, &["code"]), "too_large");
+    let not = claude.refused(PROPOSE, &format!(r#"{{"address": "{RECORD_BOAT}"}}"#));
+    assert_eq!(at(&not, &["code"]), "not_readable");
+}
+
+/// The limits of mechanism (C6): what slows guessing through a rule.
+#[test]
+fn an_agent_rejected_again_and_again_is_held_back_and_its_person_is_not() {
+    let Some((sari, _)) = with_sari("proposes-held") else {
+        return;
+    };
+    // Two of her agents are counted as one.
+    let agents = [Agent::of(&sari), Agent::of(&sari)];
+    let wrong = r#"{"boat": [{"given": {"name": {"text": "x"}, "seats": {"text": "six"}}}]}"#;
+    let (mut rejected, mut n, since) = (0, 0, Instant::now());
+    let held = loop {
+        n += 1;
+        assert!(rejected <= 100, "never held back");
+        let claude = &agents[n as usize % 2];
+        let (refused, told) = claude.told(PROPOSE, &with(RECORD_BOAT, n, wrong));
+        match told.get("code").and_then(Json::as_text) {
+            None => {
+                assert!(refused, "an error of the tool's");
+                assert_eq!(outcome(&told), "rejected");
+                rejected += 1;
+            }
+            Some("rate_limit") => {}
+            Some("held_back") => break told,
+            _ => panic!("{told:?}"),
+        }
+        assert!(since.elapsed() < Duration::from_secs(300), "too slow");
+        std::thread::sleep(Duration::from_millis(60));
+    };
+    assert_eq!(rejected, 100);
+    assert!(held.get("wait").is_some(), "{held:?}");
+    // A right one too; but it still reads, and she still records.
+    for claude in &agents {
+        let told = claude.refused(PROPOSE, &with(RECORD_BOAT, 900, &a_boat("Camar")));
+        assert_eq!(at(&told, &["code"]), "held_back");
+        claude.reads(BOATS, "{}");
+    }
+    super::readings::boat(&sari, 1, "Hers");
+}
+
+#[test]
+fn a_proposal_broken_off_is_not_known_and_recorded_once() {
+    let Some((sari, faults)) = with_sari("proposes-broken") else {
+        return;
+    };
+    let claude = Agent::of(&sari);
+    let asked = with(RECORD_BOAT, 1, &a_boat("Camar"));
+    // Its token is known by then, which is asked of identity first.
+    claude.reads("my-task", "{}");
+    faults.breaks.store(true, SeqCst);
+    // It was recorded, and the server cannot say so (F-32).
+    let (status, answer) = claude.sends(PROPOSE, &asked);
+    assert_eq!(status, 503);
+    assert!(answer.contains("recording_unknown"), "{answer}");
+    let again = until_open(|| {
+        let (status, answer) = claude.sends(PROPOSE, &asked);
+        let answer: serde_json::Value = serde_json::from_str(&answer).expect("JSON");
+        if status != 200 {
+            let of = answer["error"]["data"].to_string();
+            return (status, shared::json::read(&of).expect("our JSON"));
+        }
+        let told = answer["result"]["content"][0]["text"].as_str();
+        (
+            status,
+            shared::json::read(told.expect("told")).expect("our JSON"),
+        )
+    });
+    assert_eq!(outcome(&again), "first_result");
+}

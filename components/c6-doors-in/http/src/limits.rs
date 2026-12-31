@@ -179,6 +179,13 @@ impl Count {
         }
     }
 
+    /// One more action of theirs.
+    fn writes(&mut self, now: Duration) -> Result<(), Refusal> {
+        let why = "too many actions in a short time";
+        let taken = self.writing.take(WRITING, now);
+        taken.map_err(|wait| over(Code::RateLimit, wait, why))
+    }
+
     /// Whether anything of it is still counted.
     fn counts(&self, now: Duration) -> bool {
         let forgotten = |t: Duration, after: Duration| t + after <= now;
@@ -410,12 +417,18 @@ impl Limits {
             if !asks.may_revoke {
                 of.not_held(now)?;
             }
-            let why = "too many actions in a short time";
-            let taken = of.writing.take(WRITING, now);
-            taken.map_err(|wait| over(Code::RateLimit, wait, why))?;
+            of.writes(now)?;
         }
         of.waiting += 1;
         Ok(())
+    }
+
+    /// One more action of an agent's: only once what it sent is read is it
+    /// known that it acts, and it is inside then.
+    pub fn writes(&mut self, caller: &Caller, now: Duration) -> Result<(), Refusal> {
+        let of = self.of(caller, now);
+        of.not_held(now)?;
+        of.writes(now)
     }
 
     /// Whether this person's recording is held back.

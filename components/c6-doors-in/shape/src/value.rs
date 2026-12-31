@@ -8,7 +8,9 @@ use unicode_normalization::UnicodeNormalization;
 use crate::{Refusal, unread};
 
 /// Every text that comes in is put in the normal form NFC: a change of
-/// shape, not of content (D-197, point 6).
+/// shape, not of content (D-197, point 6). **Every value and every reason
+/// passes here**: a longest text, once the system's owner has settled it
+/// (F-95), is refused here.
 pub fn nfc(s: &str) -> String {
     s.nfc().collect()
 }

@@ -17,7 +17,9 @@ use crate::envelope::{message, ours, schemas, text, whole};
 
 /// What an agent is told before anything else.
 const FIRST: &str = "Uniti OS holds what an organisation knows, in its own words. Ask `my-task` \
-                     first: for whom you work, until when, and what you may do. An answer says \
+                     first: for whom you work, until when, and what you may do. You record nothing \
+                     yourself: an action is a proposal, and its answer holds the link where your \
+                     person approves it, which you give them. An answer says \
                      what is closed to you or cannot be computed, and it is never empty or 0 \
                      instead: tell your person so too.";
 
@@ -106,6 +108,8 @@ pub struct Tool {
     pub input: Json,
     /// The whole address, of what has one.
     pub address: Option<String>,
+    /// It proposes an action, or records one; every other reads.
+    pub acts: bool,
 }
 
 /// One message. `Ok(None)`: it asks for no answer.
@@ -348,7 +352,11 @@ fn turned(id: Option<&str>, status: u16, told: &Json) -> Told {
     let data: Vec<_> = data.collect();
     let data: Vec<_> = data.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
     let why = told.get("message").and_then(|m| m.get("text"));
-    let why = why.and_then(Json::as_text).unwrap_or_default();
+    let code = || told.get("code").and_then(Json::as_text);
+    let why = why
+        .and_then(Json::as_text)
+        .or_else(code)
+        .unwrap_or_default();
     let code = if status >= 500 {
         FAULT
     } else {
@@ -443,21 +451,23 @@ impl Asked {
         if status >= 500 {
             return self.refused(status, told);
         }
-        self.answered((status, written(told)), build)
+        let outcome = told.get("outcome").and_then(Json::as_text);
+        let wrong = status >= 400 || outcome == Some("rejected");
+        self.answered((wrong, written(told)), build)
     }
 
     /// The same, of tools found, with their schemas.
     pub fn found(&self, told: &Json, build: &str) -> Told {
-        self.answered((200, schemas(told)), build)
+        self.answered((false, schemas(told)), build)
     }
 
-    fn answered(&self, (status, told): (u16, String), build: &str) -> Told {
+    fn answered(&self, (wrong, told): (bool, String), build: &str) -> Told {
         let words = parts(&[("type", quoted("text")), ("text", quoted(&told))]);
         let mut of = vec![("content", format!("[{words}]"))];
-        if status < 400 {
+        if !wrong {
             of.push(("structuredContent", told));
         }
-        of.push(("isError", (status >= 400).to_string()));
+        of.push(("isError", wrong.to_string()));
         self.result(of, false, build)
     }
 
@@ -479,11 +489,18 @@ fn tool(of: &Tool) -> String {
         ("title", quoted(&of.title)),
         ("description", quoted(&of.description)),
         ("inputSchema", schemas(&of.input)),
-        // Every one reads, and of this organisation alone: a client may ask
-        // its person less.
+        // All of this organisation alone. Of one that reads, a client may ask
+        // its person less; one that acts ends nothing by itself, for it is
+        // approved first, and is not done twice for one request key.
         (
             "annotations",
-            r#"{"readOnlyHint":true,"openWorldHint":false}"#.to_owned(),
+            match of.acts {
+                false => r#"{"openWorldHint":false,"readOnlyHint":true}"#,
+                true => {
+                    r#"{"destructiveHint":false,"idempotentHint":true,"openWorldHint":false,"readOnlyHint":false}"#
+                }
+            }
+            .to_owned(),
         ),
     ];
     let address = of.address.as_deref();

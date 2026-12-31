@@ -5,14 +5,16 @@
 use std::time::Instant;
 
 use doors_in_shape::reading::{self as shape, Asks, Head, Reads};
-use doors_in_shape::tools::{FIND, MY_TASK, Names, READ, SEARCH, Tools, What};
+use doors_in_shape::tools::{Acts, Does, FIND, MY_TASK, Names, PROPOSE, READ, SEARCH, Tools, What};
 use doors_in_shape::{Code, Refusal, openapi};
 use kernel::{AsOf, Id};
 use model_store::door_22::{self, Schema};
+use model_store::door_23;
 use read_gate::door_1::{self as release, Asked, OnBehalf, Page};
 use read_gate::{Error, door_2};
 use shared::json::Json;
 
+use crate::acting::never;
 use crate::session::Reply;
 use crate::{Answered, BEAT, BEAT_OF_SEARCH, Behind, LANGUAGE, beat, fault, refused};
 
@@ -25,8 +27,8 @@ pub(crate) struct Reader<'a> {
     pub is: &'a Id,
     pub on_behalf: OnBehalf<'a>,
     pub now: i64,
-    /// The task they work under, and its end.
-    pub task: Option<(&'a Id, i64)>,
+    /// The task they work under, its end, and whom it is for.
+    pub task: Option<(&'a Id, i64, &'a Id)>,
 }
 
 impl<'a> Reader<'a> {
@@ -40,7 +42,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn asks(&self) -> Asked<'a> {
+    pub fn asks(&self) -> Asked<'a> {
         Asked {
             reader: self.is,
             on_behalf: self.on_behalf,
@@ -51,8 +53,8 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// One door that reads: as a tool of MCP by its name, or over HTTP by its
-/// path.
+/// One door: as a tool of MCP by its name, or, of those that read, over HTTP
+/// by its path.
 #[derive(Clone, Debug)]
 pub(crate) enum Door {
     Concept(String, What),
@@ -61,6 +63,9 @@ pub(crate) enum Door {
     /// Of MCP alone, whose list may be too long.
     Find,
     Joint,
+    /// A kind of action, proposed; and the joint way to propose one.
+    Act(String),
+    Propose,
 }
 
 /// What there is to read, for one reader.
@@ -69,6 +74,7 @@ pub(crate) struct Offered {
     at: String,
     whole: Schema,
     open: Schema,
+    acts: Acts,
     names: Names,
     task: bool,
 }
@@ -78,6 +84,7 @@ impl Offered {
         Tools {
             names: &self.names,
             open: &self.open,
+            acts: &self.acts,
             task: self.task,
             language: LANGUAGE,
         }
@@ -91,9 +98,13 @@ impl Offered {
             FIND => Door::Find,
             READ => Door::Joint,
             MY_TASK if self.task => Door::MyTask,
+            PROPOSE if self.task => Door::Propose,
             name => {
-                let (concept, what) = self.tools().called(name)?;
-                Door::Concept(concept.to_owned(), what)
+                let (address, does) = self.tools().called(name)?;
+                match does {
+                    Does::Reads(what) => Door::Concept(address.to_owned(), what),
+                    Does::Acts => Door::Act(address.to_owned()),
+                }
             }
         })
     }
@@ -166,6 +177,12 @@ impl Behind<'_> {
     /// # Errors
     /// What they are told instead.
     pub fn offered(&self, by: &Reader<'_>, request: u64) -> Result<Offered, Answered> {
+        self.all_offered(by, by.task.is_some(), request)
+    }
+
+    /// `acts`: with the kinds of action, which a door that reads is not asked
+    /// for.
+    fn all_offered(&self, by: &Reader<'_>, acts: bool, request: u64) -> Result<Offered, Answered> {
         let o = &self.opened;
         let (at, from) = ((&o.kernel, o.graph), (&o.sets, &o.clock));
         let not = |why: Error| unanswered(&why, request);
@@ -176,9 +193,24 @@ impl Behind<'_> {
         let whole = door_22::schema(o.graph, &set);
         let whole = whole.map_err(|_| fault("reading: the graph", request))?;
         let open = door_2::schema(at, from, &by.asks(), &whole).map_err(not)?;
+        let acts = match acts {
+            false => Acts::default(),
+            true => {
+                let kinds = door_23::kinds(o.graph, &set);
+                let kinds = kinds.map_err(|_| fault("the doors: the graph", request))?;
+                // What is personal is open to the person an agent works for.
+                let person = by.task.map(|(_, _, person)| {
+                    let asks = Reader::person(person, by.now).asks();
+                    door_2::schema(at, from, &asks, &whole)
+                });
+                let person = person.transpose().map_err(not)?;
+                Acts::of(kinds, (&open, person.as_ref()), &never())
+            }
+        };
         Ok(Offered {
             at: time,
-            names: Names::of(&open),
+            names: Names::of(&open, &acts),
+            acts,
             whole,
             open,
             task: by.task.is_some(),
@@ -211,6 +243,8 @@ impl Behind<'_> {
             Door::Find => shape::finds(given).map(|f| ((200, tools.found(&f)), None)),
             Door::Search => self.search(by, offered, given, request),
             Door::MyTask => self.my_task(by, offered, given, request),
+            // Asked where an agent comes in, and by no reader.
+            Door::Act(_) | Door::Propose => Ok(not_there()),
         };
         done.unwrap_or_else(|r| wrong(&r))
     }
@@ -244,7 +278,7 @@ impl Behind<'_> {
     ) -> Reply {
         let began = Instant::now();
         let mut written = None;
-        let answered = match self.offered(by, request) {
+        let answered = match self.all_offered(by, true, request) {
             Ok(offered) => {
                 written = Some(openapi::document(&offered.tools(), build, session));
                 ((200, Json::Object(Vec::new())), None)
@@ -365,7 +399,7 @@ impl Behind<'_> {
         request: u64,
     ) -> Result<Answered, Refusal> {
         shape::nothing(given)?;
-        let Some((task, until)) = by.task else {
+        let Some((task, until, _)) = by.task else {
             return Ok(not_there());
         };
         let o = &mut self.opened;

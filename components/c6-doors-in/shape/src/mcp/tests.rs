@@ -346,6 +346,7 @@ fn a_tool() -> Tool {
         description: "The boats, \"all\" of them".into(),
         input: Json::Object(vec![("type".into(), Json::Text("object".into()))]),
         address: Some("demo/boat-hire/Boat".into()),
+        acts: false,
     }
 }
 
@@ -520,4 +521,29 @@ fn only_codes_given_by_mcp_or_ours_are_used() {
     let ours = [Code::NotRecognised, Code::RateLimit(1), Code::TooLarge];
     assert_eq!(ours.map(code), ["401", "429", "413"]);
     assert_eq!(code(Code::SystemError), "-32603");
+}
+
+/// C6, *writing in*, point 4: a rejection is an answer, and the model sees
+/// that nothing was done.
+#[test]
+fn a_rejection_is_marked_as_an_error_and_what_acts_is_not_said_to_read() {
+    let asked = right(
+        &newest("tools/call", once("a")),
+        &asks("1", "tools/call", r#""name":"a","#),
+    );
+    for (outcome, wrong) in [
+        ("recorded", false),
+        ("first_result", false),
+        ("rejected", true),
+    ] {
+        let told = Json::Object(vec![("outcome".into(), Json::Text(outcome.into()))]);
+        let told = asked.told((200, &told), BUILD);
+        assert_eq!(result(&told, "isError"), Some(Json::YesNo(wrong)));
+    }
+    for acts in [false, true] {
+        let tool = Tool { acts, ..a_tool() };
+        let list = asked.listed(&[tool], BUILD).body.expect("a list");
+        assert!(list.contains(&format!(r#""readOnlyHint":{}"#, !acts)));
+        assert_eq!(list.contains(r#""destructiveHint":false"#), acts);
+    }
 }

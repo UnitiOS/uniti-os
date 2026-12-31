@@ -267,6 +267,19 @@ fn nothing_an_agent_sends_is_in_the_log() {
             ("read", r#""address":"zanzibar","what":"zanzibar""#),
             ("demo_boat-hire_Boat-list", r#""properties":["zanzibar"]"#),
             ("demo_boat-hire_Boat-list", r#""after":"zanzibar""#),
+            ("propose", r#""address":"zanzibar","with":{}"#),
+            (
+                "propose",
+                r#""address":"demo/boat-hire/record_boat","with":{
+                    "request_key":"8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11","reason":"zanzibar",
+                    "entities":{"boat":[{"given":{"name":{"text":"zanzibar"}}}]}}"#,
+            ),
+            (
+                "demo_boat-hire_record_boat",
+                r#""request_key":"8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c12","reason":"zanzibar",
+                    "entities":{"boat":[{"given":{"name":{"text":"zanzibar"},
+                    "berth":{"text":"zanzibar"},"seats":{"number":"6"}}}]}"#,
+            ),
         ] {
             let named = format!(r#""name":"{name}","arguments":{{{given}}}"#);
             let body =
@@ -322,12 +335,8 @@ fn mcp_is_spoken_in_both_revisions() {
     let (status, _, body) = agent(to, &shows(&token), PING);
     assert!(status == 400 && body.contains("-32020"), "{body}");
 
-    // No kind of action is a tool yet (F-85, point 2), and what is told of
-    // one there, one closed, and one that is not is the same.
-    let names = [
-        "uniti-base_system_record_person",
-        "uniti-base_nothing_at_all",
-    ];
+    // What is told of one closed, and of one that is not there, is the same.
+    let names = ["uniti-base_approvals_approve", "uniti-base_nothing_at_all"];
     let [there, not] = names.map(|name| ok(asks_now(to, &token, "tools/call", name)));
     assert!(there.contains("-32602"), "{there}");
     assert_eq!(there, not);

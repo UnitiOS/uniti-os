@@ -1,11 +1,10 @@
-//! **The doors that read, over HTTP, as an OpenAPI document** (D-195): for
-//! one reader, made from the same list of tools that MCP is told, with the
-//! same names, words, and schemas, so that the two never drift apart.
+//! **The doors over HTTP, as an OpenAPI document** (D-195): for one reader,
+//! made from the same list of tools that MCP is told, with the same names,
+//! words, and schemas, so that the two never drift apart.
 //!
-//! *Not yet:* the kinds of action. They are served over HTTP to a person,
-//! and get their schemas with the tools of an agent that acts (F-71). And an agent by a
-//! token for the organisation's address (F-85, 1), with its task: it comes at
-//! `/mcp` alone.
+//! *Not yet:* the acts a person confirms on the system's own pages, whose
+//! door gives a link. And an agent by a token for the organisation's address
+//! (F-85, 1), with its task: it comes at `/mcp` alone.
 
 use shared::json::Json;
 
@@ -21,7 +20,8 @@ const ABOUT: &str = "What this organisation knows, as far as you may read it: th
                      value is written as text, so that no digit of a number is lost. A property is \
                      never left empty in silence: it has `values`, is `empty`, or carries a \
                      `signal` that says why. What is not there and what is closed to you are \
-                     answered alike.";
+                     answered alike. An action is recorded only where its `outcome` says so: \
+                     rejected, it is answered 200 too, with every reason.";
 
 fn object(parts: Vec<(&str, Json)>) -> Json {
     Json::Object(parts.into_iter().map(|(k, v)| (k.into(), v)).collect())
@@ -180,6 +180,7 @@ fn parts() -> Vec<(&'static str, Json)> {
                 &["entity", "by"],
             ),
         ),
+        ("Outcome", outcome(said(again), id())),
         (
             "Refusal",
             shape(
@@ -195,6 +196,41 @@ fn parts() -> Vec<(&'static str, Json)> {
             ),
         ),
     ]
+}
+
+/// The write gate's answer to a writer (D-98).
+fn outcome(again: Json, id: Json) -> Json {
+    let new = shape(
+        vec![("entity", said("What the action calls it.")), ("id", id)],
+        &["entity", "id"],
+    );
+    let of = "`recorded`; `rejected`, and nothing is recorded; or `first_result`, where it was \
+              recorded before under this request key.";
+    let any = |why: &str| {
+        let one = object(vec![("type", text("object"))]);
+        object(vec![
+            ("type", text("array")),
+            ("items", one),
+            ("description", text(why)),
+        ])
+    };
+    shape(
+        vec![
+            ("outcome", said(of)),
+            ("action", said("The identifier of the action.")),
+            ("position", said("Its place in the order, written as text.")),
+            ("recorded", said("When it was recorded.")),
+            ("new", array(new)),
+            ("reasons", any("Every reason it was rejected.")),
+            ("warnings", any("What is worth knowing beside.")),
+            ("again", again),
+            (
+                "first",
+                truth("It was rejected before, under this request key."),
+            ),
+        ],
+        &["outcome"],
+    )
 }
 
 fn answer(why: &str, of: &str) -> Json {
@@ -222,8 +258,12 @@ fn door(of: &Tool, answers: &str) -> Json {
     parts.push(("requestBody", asks));
     let why = "Refused, with the reason and whether to try again. What is not there, and what is \
                closed to you, are both 404.";
+    let done = match of.acts {
+        true => "What became of it.",
+        false => "What is read.",
+    };
     let answers = vec![
-        ("200", answer("What is read.", answers)),
+        ("200", answer(done, answers)),
         ("default", answer(why, "Refusal")),
     ];
     parts.push(("responses", object(answers)));

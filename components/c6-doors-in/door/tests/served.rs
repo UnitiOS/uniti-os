@@ -4,6 +4,8 @@
 //! on a page; what may not come in is refused, and what may not be told is
 //! not.
 
+#[path = "served/acting.rs"]
+mod acting;
 #[path = "served/agents.rs"]
 mod agents;
 #[path = "../../../c7-identity/passkey/tests/device.rs"]

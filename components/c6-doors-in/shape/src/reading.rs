@@ -233,6 +233,19 @@ pub fn joint(j: &Json) -> Result<(String, What, Json), Refusal> {
     Ok((address.to_owned(), what, with))
 }
 
+/// The joint way to propose: which kind of action, and what that one is given.
+///
+/// # Errors
+/// As [`reads`].
+pub fn proposes(j: &Json) -> Result<(String, Json), Refusal> {
+    only(j, "what this is given", &["address", "with"])?;
+    let address = said(j, "address")?;
+    let address = address.ok_or_else(|| unread("`address` says which kind of action"))?;
+    let with = j.get("with").cloned();
+    let with = with.ok_or_else(|| unread("`with` is what that action is given"))?;
+    Ok((address.to_owned(), with))
+}
+
 /// The points of asking an answer was read at (D-198), as a page says them.
 #[derive(Clone, Copy, Debug)]
 pub struct Head<'a> {
@@ -246,7 +259,9 @@ pub struct Head<'a> {
 
 /// What an agent in a chat may do, with no workflow (D-180, F-66).
 const MAY: &str = "You read what your person may see, but never the value of a property that is \
-                   personal: it is told as closed. You record nothing here. No brief and no limits \
+                   personal: it is told as closed. You record nothing yourself: what you propose is \
+                   recorded once your person approves it, at the link the answer holds. You \
+                   change nothing personal of who is there already. No brief and no limits \
                    are set for a task in a chat. At its end you are no longer recognised, and your \
                    person allows you again.";
 

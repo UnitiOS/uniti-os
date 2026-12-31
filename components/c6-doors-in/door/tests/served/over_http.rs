@@ -137,12 +137,22 @@ fn a_person_reads_over_http_what_their_agent_reads_by_its_tools() {
     }
 
     // The same tools, in the same words; but the task, which is an agent's.
-    let tools = agent.tools();
-    let tools = tools.as_array().expect("a list");
-    assert!(tools.len() > 20 && agent.has("my-task"));
-    for tool in tools.iter().filter(|t| t["name"] != "my-task") {
+    let own = agent.tools();
+    let own = own.as_array().expect("a list").iter();
+    let own = own.filter(|t| t["name"] == "search").cloned();
+    let tools: Vec<_> = agent.finds().into_iter().chain(own).collect();
+    assert!(tools.len() > 40 && agent.has("my-task"));
+    for tool in &tools {
         let name = tool["name"].as_str().expect("a name");
-        let (_, door) = of(name);
+        let (path, door) = of(name);
+        if tool["what"] == "propose" {
+            // A person records it, and an agent proposes it: the same call.
+            assert!(path.starts_with("/api/action/"), "{path}");
+            let asks = &door["requestBody"]["content"]["application/json"]["schema"];
+            let entities = |of: &Value| of["properties"]["entities"].clone();
+            assert_eq!(entities(asks), entities(&tool["input"]), "{name}");
+            continue;
+        }
         assert_eq!(door["summary"], tool["title"]);
         let [hers, its] = [&door, tool].map(|t| t["description"].as_str().expect("words"));
         // Each is made for who reads it: what is personal is a person's to
@@ -162,7 +172,29 @@ fn a_person_reads_over_http_what_their_agent_reads_by_its_tools() {
             _ => assert_eq!(hers, its, "{name}"),
         }
         let asks = &door["requestBody"]["content"]["application/json"]["schema"];
-        assert_eq!(asks, &tool["inputSchema"], "{name}");
+        let its = tool.get("input").unwrap_or(&tool["inputSchema"]);
+        assert_eq!(asks, its, "{name}");
+    }
+
+    // An action, as the document has it: what is sent, and each answer.
+    let (path, door) = of("demo_boat-hire_record_boat");
+    let schema = |of: &Value| of["content"]["application/json"]["schema"].clone();
+    for (key, seats, is) in [
+        (1, "6", "recorded"),
+        (1, "6", "first_result"),
+        (2, "x", "rejected"),
+    ] {
+        let body = format!(
+            r#"{{"request_key": "00000000-0000-4000-9200-{key:012}", "entities": {{"boat": [{{
+                "given": {{"name": {{"text": "Nuri"}}, "berth": {{"text": "B1"}},
+                "seats": {{"number": "{seats}"}}}}}}]}}}}"#
+        );
+        let sent = serde_json::from_str(&body).expect("JSON");
+        is_of(&document, &schema(&door["requestBody"]), &sent, &path);
+        let (status, told) = sari.say(&path, &body);
+        assert_eq!((status, at(&told, &["outcome"])), (200, is), "{told:?}");
+        let answers = schema(&door["responses"]["200"]);
+        is_of(&document, &answers, &as_value(&told), &path);
     }
     let closed = (404, "closed".to_owned());
     for path in ["/api/read/a/b/C", "/api/list/demo/boat-hire/boat"] {
