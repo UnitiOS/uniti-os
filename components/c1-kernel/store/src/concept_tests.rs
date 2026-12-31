@@ -210,6 +210,75 @@ fn a_type_that_was_lost_is_never_passed_over() {
     }
 }
 
+/// One changed in the value store is not what the indexes took from it: who
+/// asks for what it was is refused, never told of one less (F-21, 3).
+#[test]
+fn a_type_that_was_changed_is_never_passed_over() {
+    let dir = folder("concepts-changed");
+    let k = kernel(&dir);
+    let t = Time::parse("2026-10-15").unwrap();
+    let ask = |k: &Kernel, of: &str, plus: Option<&Action>| {
+        k.of_concepts(&[of.to_owned()], &t, AsOf::Position(9), plus)
+    };
+    assert_eq!(ask(&k, HOUSE, None).unwrap().len(), 1);
+    // A house, 54: now a sailing boat, then a value of another kind.
+    let house = kernel_journal::value_key(&id(314));
+    let missing =
+        |found: Found| matches!(found, Err(Error::ValueMissing { key, .. }) if key == house);
+    let stored = rusqlite::Connection::open(dir.join("values.sqlite")).unwrap();
+    let change = "UPDATE held_value SET value = ?1
+                  WHERE row = (SELECT row FROM held_key WHERE key = ?2)";
+    for value in [
+        format!(r#"{{"choice":"{SAIL}"}}"#),
+        r#"{"text":"x"}"#.into(),
+    ] {
+        assert_eq!(stored.execute(change, [&value, &house]).unwrap(), 1);
+        assert!(missing(ask(&k, HOUSE, None)));
+        // And where an action names it, whatever is asked for.
+        let more = action(3, vec![types(341, 54, BOAT, "2026-11-01")]);
+        assert!(missing(ask(&k, BOAT, Some(&more))));
+        // Who does not ask for it is answered.
+        assert_eq!(ask(&k, BOAT, None).unwrap().len(), 3);
+    }
+}
+
+/// What is asked does not grow with what is recorded of other concepts, for
+/// an action that adds entities too: counted in the steps of SQLite.
+#[test]
+fn what_is_of_another_concept_is_not_read() {
+    let dir = folder("concepts-steps");
+    let mut k = kernel(&dir);
+    let t = Time::parse("2026-12-01").unwrap();
+    let new = action(9, vec![types(351, 60, BOAT, "2026-10-01")]);
+    let steps = |k: &Kernel, plus: Option<&Action>| {
+        let before = k.index.steps();
+        let of = [BOAT.to_owned()];
+        let found = k.of_concepts(&of, &t, AsOf::Position(9), plus).unwrap();
+        (found.len(), k.index.steps() - before)
+    };
+    let few = [None, Some(&new)].map(|plus| steps(&k, plus));
+    assert!(few.iter().all(|(_, n)| *n > 0), "{few:?}");
+    let houses = (0..1000).map(|n| types(10_000 + n, 50_000 + n, HOUSE, "2026-10-01"));
+    k.add(2, &[action(3, houses.collect())]).unwrap();
+    assert_eq!([None, Some(&new)].map(|plus| steps(&k, plus)), few);
+}
+
+/// More new entities at once than SQLite takes parts of a question.
+#[test]
+fn an_action_may_add_any_number_of_entities() {
+    let k = kernel(&folder("concepts-many"));
+    let many = (0..33_000).map(|n| types(100_000 + n, 200_000 + n, BOAT, "2026-10-01"));
+    let many = action(9, many.collect());
+    let t = Time::parse("2026-12-01").unwrap();
+    let of = [BOAT.to_owned()];
+    let found = |plus| {
+        k.of_concepts(&of, &t, AsOf::Position(9), plus)
+            .unwrap()
+            .len()
+    };
+    assert_eq!(found(Some(&many)), found(None) + 33_000);
+}
+
 /// The last fact of a property up to a position, of whichever entity: one
 /// that only takes away is none, and nothing after it is looked at.
 #[test]

@@ -113,9 +113,11 @@ impl<'a> Frames<'a> {
 
 /// What one question reads beside what is recorded: an action not yet
 /// recorded, as if it followed the last one.
-#[derive(Clone, Copy)]
 pub(crate) struct Plus<'a> {
     pub action: &'a Action,
+    /// The action without its facts and what it proposes: what each of its
+    /// facts is given with.
+    frame: Action,
     pub position: u64,
     pub recorded: i64,
 }
@@ -172,8 +174,11 @@ impl Kernel {
         };
         let recorded = shared::written::instant_seconds(&action.recorded)
             .ok_or_else(|| Error::NotATime(action.recorded.clone()))?;
+        let mut frame = action.clone();
+        (frame.facts, frame.proposed) = (Vec::new(), None);
         Ok(Some(Plus {
             action,
+            frame,
             position: self.indexed + 1,
             recorded,
         }))
@@ -227,11 +232,7 @@ impl Kernel {
             fact.value = Some(frames.value(row.position, &fact.id)?);
         }
         let action = match added {
-            Some(p) => Action {
-                facts: Vec::new(),
-                proposed: None,
-                ..p.action.clone()
-            },
+            Some(p) => p.frame.clone(),
             None => frames.provenance(row.position)?,
         };
         Ok(Holding {
