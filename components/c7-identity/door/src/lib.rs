@@ -325,7 +325,7 @@ pub mod door_12 {
 /// **Door 13 — found an organisation** (D-345, D-354, D-364): by the
 /// operator, a command on the server. *Not yet:* any but a trial (B-13).
 pub mod door_13 {
-    pub use identity_people::{Founded, Founding, NotFounded, Proposed};
+    pub use identity_people::{Corrected, Founded, Founding, NotFounded, Proposed};
 
     use std::path::Path;
 
@@ -350,7 +350,17 @@ pub mod door_13 {
         of: (&Id, i64),
         all: Vec<Proposed>,
     ) -> Result<Vec<Id>, String> {
-        identity_people::example(with, of, all)
+        example_correcting(with, of, all, Vec::new())
+    }
+
+    /// The same, and corrections it proposes of what the founder recorded.
+    pub fn example_correcting(
+        with: &mut With<'_>,
+        of: (&Id, i64),
+        all: Vec<Proposed>,
+        corrected: Vec<Corrected>,
+    ) -> Result<Vec<Id>, String> {
+        identity_people::example(with, of, all, corrected)
     }
 
     /// A trial organisation, its test kernel made in `at`.

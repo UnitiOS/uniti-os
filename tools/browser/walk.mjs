@@ -228,13 +228,23 @@ async function walk() {
   await see("Elang Laut");
 
   step("overtaken by a change of one's own, it says that it would be refused, and offers nothing to confirm");
-  so((await approving("Sari Wulandari Putri")).includes("In place of Sari Wulandari"), "what stands there now is not said");
-  const hers = await js(`[...document.querySelectorAll("#touches .which")][0].textContent`);
-  await go(`/#model=uniti-base/system/change_person&on=${hers}`);
-  await type(`[name="person.name"]`, "Sari Wulandari S");
-  await submit();
-  await see("Recorded.");
-  const late = await approving("Sari Wulandari Putri");
+  const berth = await approving("Dermaga 5");
+  for (const words of ["Approve: Correct a value", "Bintang Timur", "Corrects Dermaga 1"]) so(berth.includes(words), `${words}: ${berth}`);
+  const bintang = await js(`[...document.querySelectorAll("#touches .which")][0].textContent`);
+  await go("/#model=demo/boat-hire/Boat");
+  await see("Bintang Timur");
+  // No page corrects a boat's berth yet, so she sends it as a page would.
+  const own = await js(`fetch("/api/action/uniti-base/system/correct_value", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      request_key: crypto.randomUUID(),
+      reason: "It was moved again.",
+      entities: { subject: [{ id: ${JSON.stringify(bintang)}, given: { value: { property: "demo/boat-hire/berth", value: { text: "Dermaga 7" } } } }] },
+    }),
+  }).then((r) => r.json())`);
+  so(own.outcome === "recorded", JSON.stringify(own));
+  const late = await approving("Dermaga 5");
   so(late.includes("It would be refused now") && !late.includes("Confirm with your passkey"), late);
   await go(PEOPLE);
 
@@ -244,7 +254,7 @@ async function walk() {
   await go(system.agent);
   await press("Log in with a passkey");
   const asks = await see("Let an agent work for you?");
-  for (const words of ["PT Nusantara Sejahtera", "It calls itself / Stand-in agent", "any other could choose the same", "stand-in.example", "Sari Wulandari S, logged in here", "This computer", "Allow it only if you started this here yourself", "nothing marked as personal", "in an ordinary note, it can read", "until you approve it with your passkey", "disconnects every agent you allowed", "8 hours", "/ Until "]) so(asks.includes(words), `${words}: ${asks}`);
+  for (const words of ["PT Nusantara Sejahtera", "It calls itself / Stand-in agent", "any other could choose the same", "stand-in.example", "Sari Wulandari, logged in here", "This computer", "Allow it only if you started this here yourself", "nothing marked as personal", "in an ordinary note, it can read", "until you approve it with your passkey", "disconnects every agent you allowed", "8 hours", "/ Until "]) so(asks.includes(words), `${words}: ${asks}`);
 
   step("a press meant for what stood there before allows nothing: for half a second, the button is closed");
   const closed = () => js(`document.querySelector("#allow").ariaDisabled === "true"`);
