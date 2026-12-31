@@ -20,6 +20,7 @@ pub struct Answered {
 pub(crate) fn texts<const N: usize>(body: &[u8], names: [&str; N]) -> Result<[String; N], Refusal> {
     let why = || unread(format!("the body holds the texts {}", names.join(", ")));
     let body = std::str::from_utf8(body).map_err(|_| why())?;
+    crate::call::few(body.as_bytes())?;
     let body = shared::json::read(body).map_err(|_| why())?;
     let parts = body.as_object().filter(|p| p.len() == N).ok_or_else(why)?;
     let mut out = [const { String::new() }; N];

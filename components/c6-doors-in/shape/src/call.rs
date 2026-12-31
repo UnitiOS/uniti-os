@@ -8,7 +8,7 @@ use shared::json::Json;
 use write_gate::door_1::{Call, Content, One, Part, Sent};
 
 use crate::value::{entity, nfc, value};
-use crate::{Refusal, unread};
+use crate::{Code, Refusal, unread};
 
 /// A request for a page.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,7 +21,42 @@ pub struct Asked {
     pub search: Option<String>,
 }
 
+/// What one action holds at most: each entity named is one, and each value
+/// given is one more (C6, limits of mechanism; F-95).
+pub const FACTS: usize = 10_000;
+/// The same, of an agent.
+pub const FACTS_OF_AGENT: usize = 1_000;
+
+/// Far more parts than the largest action is written with: a fact takes less
+/// than ten.
+const PARTS: usize = 10 * FACTS;
+
+/// A body of too many parts is refused before it is read: reading 10 MB of
+/// them takes many times what counting them does, and everybody waits
+/// meanwhile. A long text is one part.
+pub(crate) fn few(body: &[u8]) -> Result<(), Refusal> {
+    let (mut parts, mut inside, mut signs) = (0, false, body.iter());
+    while let Some(sign) = signs.next() {
+        match sign {
+            b'"' => inside = !inside,
+            b'\\' if inside => _ = signs.next(),
+            b',' | b'[' | b'{' if !inside => parts += 1,
+            _ => {}
+        }
+    }
+    match parts > PARTS {
+        true => Err(large(format!("a request holds at most {PARTS} parts"))),
+        false => Ok(()),
+    }
+}
+
+fn large(why: String) -> Refusal {
+    let code = Code::TooLarge;
+    Refusal { code, why }
+}
+
 fn json(body: &[u8]) -> Result<Json, Refusal> {
+    few(body)?;
     let text = std::str::from_utf8(body).map_err(|_| unread("the body is not UTF-8"))?;
     // The reader's words name a place and a rule, never what stands there.
     shared::json::read(text).map_err(|e| unread(e.to_string()))
@@ -73,11 +108,22 @@ pub(crate) fn words(j: &Json, key: &str) -> Result<Option<String>, Refusal> {
 
 /// One action at the door of its kind: the call of the module text (D-196,
 /// point 1), with a reason and its request key. `actor` and `source` come
-/// from who was recognised, never from the body.
-pub fn action(kind: &str, body: &[u8], actor: &Id, source: &str) -> Result<Sent, Refusal> {
+/// from who was recognised, never from the body. `most`: how much it may
+/// hold ([`FACTS`]), counted before any of it is looked at.
+pub fn action(
+    kind: &str,
+    body: &[u8],
+    (actor, source): (&Id, &str),
+    most: usize,
+) -> Result<Sent, Refusal> {
     let j = json(body)?;
     let known = ["request_key", "valid", "reason", "entities"];
     object(&j, "an action", &known)?;
+    if facts(&j) > most {
+        return Err(large(format!(
+            "one action holds at most {most} entities and values together"
+        )));
+    }
     // A key made at random, so that no one's name stands in the journal,
     // where nothing is ever erased (F-31).
     let key = text(&j, "request_key")?.filter(|k| Id::parse(k).is_some());
@@ -115,6 +161,28 @@ pub fn action(kind: &str, body: &[u8], actor: &Id, source: &str) -> Result<Sent,
             entities,
         }),
     })
+}
+
+/// How much an action holds, whatever it is written as: a list with nothing
+/// in it is one too, for it is looked at.
+fn facts(action: &Json) -> usize {
+    let list = |j: &Json| match j {
+        Json::List(of) => of.len().max(1),
+        _ => 1,
+    };
+    let values = |entity: &Json| {
+        let given = entity.get("given").and_then(Json::as_object);
+        given.map_or(0, |g| g.iter().map(|(_, of)| list(of)).sum())
+    };
+    let entities = action.get("entities").and_then(Json::as_object);
+    let of = entities.into_iter().flatten().map(|(_, named)| {
+        let within: usize = match named {
+            Json::List(all) => all.iter().map(values).sum(),
+            _ => 0,
+        };
+        list(named) + within
+    });
+    of.sum()
 }
 
 fn one(j: &Json) -> Result<One, Refusal> {
@@ -199,7 +267,7 @@ mod tests {
 
     fn sent(body: &str) -> Result<Sent, Refusal> {
         let actor = Id::parse(KEY).expect("an identifier");
-        action("demo/shop/sell", body.as_bytes(), &actor, "trial")
+        action("demo/shop/sell", body.as_bytes(), (&actor, "trial"), FACTS)
     }
 
     #[test]
@@ -222,6 +290,56 @@ mod tests {
         assert!(matches!(&given["name"], Part::Value(_)));
         assert!(matches!(&given["phones"], Part::List(of) if of.len() == 2));
         assert!(matches!(&given["setting"], Part::Of(p, Some(_)) if p == "a/b/c"));
+    }
+
+    #[test]
+    fn what_an_action_holds_is_counted_before_it_is_looked_at() {
+        let of = |entities: &str, most| {
+            let body = format!(r#"{{"request_key": "{KEY}", "entities": {{{entities}}}}}"#);
+            let actor = Id::parse(KEY).expect("an identifier");
+            let sent = action("demo/shop/sell", body.as_bytes(), (&actor, "trial"), most);
+            sent.map_err(|r| (r.code, r.why))
+        };
+        let list = |one: &str, n: usize| format!("[{}]", vec![one; n].join(","));
+        let value = r#"{"text": "x"}"#;
+        // Two entities, and three values of one of them: five.
+        let five = format!(
+            r#""a": [{{"id": "{KEY}"}}], "b": [{{"given": {{"c": {value}, "d": [{value}, {value}]}}}}]"#
+        );
+        assert!(of(&five, 5).is_ok());
+        let over = of(&five, 4).expect_err("five are too many");
+        assert_eq!((over.0, over.1.contains('4')), (Code::TooLarge, true));
+        // Lists with nothing in them are looked at too, one by one.
+        let names: Vec<_> = (0..5).map(|n| format!(r#""n{n}": []"#)).collect();
+        assert!(of(&names.join(","), 4).is_err());
+        let given = format!(r#""a": [{{"given": {{{}}}}}]"#, names.join(","));
+        assert!(of(&given, 6).is_ok() && of(&given, 5).is_err());
+
+        // As much as is allowed is read, written at its longest.
+        let whole = format!(
+            r#"{{"given": {{"a": {{"property": "a/b/c", "value": {{"number": "1", "unit": "a/b/kg"}}}}}},
+                "id": "{KEY}", "new": false, "concept": "a/b/C", "within": "{KEY}"}}"#
+        );
+        let all = |n| format!(r#""a": {}"#, list(&whole, n));
+        assert!(!matches!(
+            of(&all(FACTS / 2), FACTS),
+            Err((Code::TooLarge, _))
+        ));
+        let over = of(&all(FACTS / 2 + 1), FACTS);
+        assert_eq!(over.expect_err("more than is allowed").0, Code::TooLarge);
+    }
+
+    #[test]
+    fn a_body_of_too_many_parts_is_not_read() {
+        let code = |body: String| page(body.as_bytes()).map_err(|r| r.code);
+        let lists = |n: usize| format!(r#"{{"page": [{}]}}"#, vec!["[]"; n].join(","));
+        // A list and a comma for each but the last, and the two around them.
+        assert_eq!(code(lists(PARTS / 2 - 1)), Err(Code::NotReadable));
+        assert_eq!(code(lists(PARTS / 2)), Err(Code::TooLarge));
+        // What stands in a text is no part, whatever is escaped there.
+        let text = r#"\",[{\\"#.repeat(PARTS);
+        assert_eq!(few(format!(r#"["{text}"]"#).as_bytes()), Ok(()));
+        assert!(few(format!(r#"["{text}", {}"#, ",".repeat(PARTS)).as_bytes()).is_err());
     }
 
     #[test]
