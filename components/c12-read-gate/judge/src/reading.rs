@@ -617,7 +617,9 @@ where
         return Ok(out);
     };
     let is = |c: &String| is_a(readable, c, concept);
-    for (id, concepts) in ask::entities(at.0, &request.judge.t, request.r)? {
+    for (id, concepts) in
+        ask::entities(at.0, &request.judge.t, request.r, &below(readable, concept))?
+    {
         if page.after.is_some_and(|a| id <= *a) || !concepts.iter().any(is) {
             continue;
         }
@@ -638,6 +640,12 @@ where
     }
     request.release(releases)?;
     Ok(out)
+}
+
+/// The concepts that are this one, or below it.
+pub(crate) fn below(readable: &Readable, concept: &str) -> Vec<String> {
+    let below = readable.above.keys().filter(|c| is_a(readable, c, concept));
+    below.cloned().collect()
 }
 
 pub(crate) fn is_a(readable: &Readable, c: &str, concept: &str) -> bool {
@@ -678,8 +686,7 @@ where
     let Some((_, readable)) = &request.then else {
         return Ok(out);
     };
-    let below = readable.above.keys().filter(|c| is_a(readable, c, concept));
-    let below: Vec<String> = below.cloned().collect();
+    let below = below(readable, concept);
     let searched = readable.searchable.iter().filter(|p| {
         let mut of = below.iter().filter_map(|c| readable.of.get(c));
         of.any(|of| of.contains(*p))

@@ -72,6 +72,15 @@ impl Plans {
         false
     }
 
+    /// A concept, and every one below it.
+    pub fn below(&self, concept: &str) -> Vec<String> {
+        let below = self.concepts.keys();
+        let below = below.filter(|c| *c != concept && self.is_a(c, concept));
+        std::iter::once(concept.to_owned())
+            .chain(below.cloned())
+            .collect()
+    }
+
     /// Every recorded property a rule may read, through every rule it uses.
     /// The type of an entity, which any rule may read, is not among them.
     pub fn may_read<'a>(&'a self, rule: &'a Rule) -> BTreeSet<&'a str> {

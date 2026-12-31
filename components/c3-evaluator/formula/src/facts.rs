@@ -23,8 +23,6 @@ pub struct TypeFact {
     recorded: i64,
 }
 
-type Types = Rc<BTreeMap<Id, Vec<TypeFact>>>;
-
 /// The properties whose values were read, by the entity they are of.
 pub type Read = BTreeMap<Id, BTreeSet<String>>;
 
@@ -44,8 +42,6 @@ pub struct Facts<'a> {
     plus: Option<&'a Action>,
     zone: i64,
     holds: Kept<Rc<Vec<Holding>>>,
-    /// Every entity with a type, at a time.
-    every: RefCell<HashMap<Time, Types>>,
     pub of: RefCell<Of>,
     /// What was read as a history, or computed.
     noted: RefCell<Read>,
@@ -62,7 +58,6 @@ impl<'a> Facts<'a> {
             plus,
             zone,
             holds: RefCell::default(),
-            every: RefCell::default(),
             of: RefCell::default(),
             noted: RefCell::default(),
             results: RefCell::default(),
@@ -126,31 +121,23 @@ impl<'a> Facts<'a> {
 
     /// The types of an entity at `t`, the earliest first.
     pub fn types(&self, entity: &Id, t: &Time) -> Computed<Vec<TypeFact>> {
-        if let Some(every) = self.every.borrow().get(t) {
-            return Ok(every.get(entity).cloned().unwrap_or_default());
-        }
         let held = self.holds(entity, TYPE, t)?;
         held.iter().map(|h| self.type_fact(h)).collect()
     }
 
-    /// Every entity with a type at `t`.
-    pub fn every(&self, t: &Time) -> Computed<Types> {
-        if let Some(found) = self.every.borrow().get(t) {
-            return Ok(found.clone());
+    /// The entities of one of these concepts at `t`, in the order of their
+    /// identifiers. **Only these are read**: what else is recorded costs
+    /// nothing (F-97).
+    pub fn of_concepts(&self, concepts: &[String], t: &Time) -> Computed<Vec<Id>> {
+        let at = (&asked(t, false), self.r);
+        let found = door_3::of_concepts(self.kernel, concepts, at, self.plus)?;
+        let mut out = Vec::new();
+        for (entity, held) in found {
+            // Asked for next: its place in the order, or its concepts.
+            let key = (entity.clone(), TYPE.to_owned(), t.clone());
+            self.holds.borrow_mut().insert(key, Rc::new(held));
+            out.push(entity);
         }
-        let scan = door_3::Scan {
-            property: TYPE.to_owned(),
-            t: asked(t, false),
-            r: self.r,
-            filter: None,
-        };
-        let mut out = BTreeMap::new();
-        for (entity, held) in door_3::scan(self.kernel, &scan, self.plus)? {
-            let types = held.iter().map(|h| self.type_fact(h));
-            out.insert(entity, types.collect::<Computed<Vec<_>>>()?);
-        }
-        let out = Rc::new(out);
-        self.every.borrow_mut().insert(t.clone(), out.clone());
         Ok(out)
     }
 

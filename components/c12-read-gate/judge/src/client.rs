@@ -15,7 +15,7 @@ use model_store::ModelStore;
 use model_store::door_1::SetResolver;
 use reactions_and_clock::Clock;
 
-use crate::reading::{Cell, Claims, Entity, Request, Shown, is_a, of_a_person};
+use crate::reading::{Cell, Claims, Entity, Request, Shown, below, is_a, of_a_person};
 use crate::{Asked, Error, Releases};
 
 const CLIENT: &str = "uniti-base/system/Client";
@@ -57,7 +57,12 @@ impl Request<'_> {
         };
         let of = |concepts: &[String], concept| concepts.iter().any(|c| is_a(readable, c, concept));
         let mut found = Vec::new();
-        for (id, concepts) in ask::entities(self.judge.kernel, &self.judge.t, self.r)? {
+        for (id, concepts) in ask::entities(
+            self.judge.kernel,
+            &self.judge.t,
+            self.r,
+            &below(readable, CLIENT),
+        )? {
             if !of(&concepts, CLIENT) {
                 continue;
             }

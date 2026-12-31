@@ -57,8 +57,8 @@ pub mod start {
     }
 }
 
-/// **Door 1 — ask**, as far as slice 1 of stage 1: what an entity is, every
-/// entity there is, and the value of a property, recorded or computed, at
+/// **Door 1 — ask**, as far as slice 1 of stage 1: what an entity is, the
+/// entities of some concepts, and the value of a property, recorded or computed, at
 /// two times (D-101), and what was really read for it (D-102, D-107). Called
 /// by the read gate (C12) alone, which judges what of it may leave. *Not
 /// yet:* a free formula, the head and the marks of an answer, and whose
@@ -80,12 +80,16 @@ pub mod door_1 {
         evaluator_formula::concepts(kernel, entity, t, r)
     }
 
+    /// The entities of one of these concepts, each with every concept it is
+    /// of. One below another is named beside it; what is recorded of others
+    /// costs nothing (F-97).
     pub fn entities(
         kernel: &Kernel,
         t: &Time,
         r: AsOf,
+        of: &[String],
     ) -> Result<BTreeMap<Id, Vec<String>>, Fault> {
-        evaluator_formula::entities(kernel, t, r)
+        evaluator_formula::entities(kernel, t, r, of)
     }
 
     /// The value of each property of one entity, in the same order.
