@@ -40,6 +40,7 @@ pub enum Code {
     ApprovalThroughAgentDoor,
     TaskLife,
     NotThere,
+    Closed,
     // Stage 4.
     ReferenceBroken,
     TypeStillUsed,
@@ -50,7 +51,7 @@ pub enum Code {
 }
 
 impl Code {
-    const ALL: [Code; 15] = [
+    const ALL: [Code; 16] = [
         Code::UnknownActionKind,
         Code::ActionNotFittingKind,
         Code::FileNotUploaded,
@@ -62,6 +63,7 @@ impl Code {
         Code::ApprovalThroughAgentDoor,
         Code::TaskLife,
         Code::NotThere,
+        Code::Closed,
         Code::ReferenceBroken,
         Code::TypeStillUsed,
         Code::ApprovalMissing,
@@ -85,6 +87,7 @@ impl Code {
             Code::ApprovalThroughAgentDoor => "approval_through_agent_door",
             Code::TaskLife => "task_life",
             Code::NotThere => "not_there",
+            Code::Closed => "closed",
             Code::ReferenceBroken => "reference_broken",
             Code::TypeStillUsed => "type_still_used",
             Code::ApprovalMissing => "approval_missing",
@@ -99,6 +102,7 @@ impl Code {
             | Code::NotConfirmed
             | Code::ApprovalThroughAgentDoor
             | Code::TaskLife
+            | Code::Closed
             | Code::ApprovalMissing
             | Code::RedactionNotPresent => Again::PersonNeeded,
             _ => Again::AfterChange,

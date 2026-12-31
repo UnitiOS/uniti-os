@@ -1,11 +1,11 @@
 //! Stage 3, for an agent — **what one that is not responsible alone may
-//! try** (D-26, D-83, D-95; F-10, F-11, F-62), asked before anything it sent
+//! try** (D-26, D-83, D-95; F-10, F-11, F-62, F-71), asked before anything it sent
 //! is held against what is recorded.
 //!
 //! As far as slice 4 of stage 1: an agent in a chat, with no workflow. It
 //! works under a task its person opened, and **every writing of it is a
 //! proposal**, for that person to approve; it touches only what is there for
-//! it, reading for that person. *Not yet:* workflows, their limits, and approval by another
+//! it, and changes only what is open to it, reading for that person. *Not yet:* workflows, their limits, and approval by another
 //! (stage 3).
 
 use std::collections::BTreeSet;
@@ -18,7 +18,7 @@ use read_gate::door_9;
 use crate::answer::{Checked, Code, Reason, Source, Stop, fault};
 use crate::call::misfit;
 use crate::fences::{APPROVE, CONFIRMED, FOUND, may_repair};
-use crate::sent::{Call, Content, Part, Proposes, Sent};
+use crate::sent::{Call, Content, One, Part, Proposes, Sent};
 use crate::state::{Frame, TYPE};
 use crate::words;
 
@@ -168,6 +168,7 @@ pub fn may_try<'s>(
     }
     let named = named(frame, &proposes.call)?;
     there(frame, &sent.actor, standing, named)?;
+    open(frame, &sent.actor, standing, &proposes.call)?;
     Ok(proposes)
 }
 
@@ -206,6 +207,77 @@ fn there(frame: &Frame<'_>, agent: &Id, standing: &Standing, all: BTreeSet<Id>) 
     }
 }
 
+/// **An agent names no value of what is closed to it** (F-71): turned into
+/// facts, a value named is compared with the one recorded, and the refusal
+/// would tell a right guess from a wrong one. Asked of everything the call
+/// states or ends, at once, by its kind's declaration and before any value is
+/// read, so that what is told rests on nothing recorded there.
+///
+/// *Not asked again when it is approved*: a person then sees it, and wills it.
+fn open(frame: &Frame<'_>, agent: &Id, standing: &Standing, call: &Call) -> Checked<()> {
+    let all = touches(frame, call)?;
+    if all.is_empty() {
+        return Ok(());
+    }
+    let set = InForce(frame.set.clone());
+    let from = (&set, frame.clock);
+    let at = (frame.kernel, frame.graph);
+    let when = (frame.seconds(&frame.recorded), call.valid.as_ref());
+    let whom = (agent, &standing.person);
+    let of: Vec<(&Id, &str)> = all.iter().map(|(id, p, _)| (id, p.as_str())).collect();
+    let found = door_9::open(at, from, whom, when, &of).map_err(fault)?;
+    let not = all.iter().zip(found).filter(|(_, open)| !open);
+    let told: BTreeSet<(&Id, &str)> = not.map(|((id, _, part), _)| (id, part.as_str())).collect();
+    let reasons = told.into_iter().map(|(id, part)| {
+        let reason = Reason::new(Source::Code(Code::Closed), 3, words::CLOSED);
+        reason.at(id, &frame.recorded).part(part)
+    });
+    match reasons.collect::<Vec<_>>() {
+        reasons if reasons.is_empty() => Ok(()),
+        reasons => Err(Stop::Rejected(reasons)),
+    }
+}
+
+/// Which properties of whom a call states or ends, each with the part of the
+/// call that says so, or the property itself where its kind fixes it. **Of
+/// one its kind creates, nothing**: there is no value of it to compare with;
+/// that a call says of itself that one is new opens nothing, as in `named`.
+fn touches(frame: &Frame<'_>, call: &Call) -> Checked<Vec<(Id, String, String)>> {
+    let mut out = Vec::new();
+    let Some(kind) = door_8::kind(frame.graph, &frame.set, &call.kind)? else {
+        return Ok(out);
+    };
+    for (role, ones) in &call.entities {
+        let is = kind.entities.get(role).and_then(|e| e.is);
+        for one in ones.iter().filter(|one| !creates(is, one)) {
+            let Some(id) = &one.id else { continue };
+            for property in kind.fixed.get(role).into_iter().flat_map(|of| of.keys()) {
+                out.push((id.clone(), property.clone(), property.clone()));
+            }
+            for (part, value) in &one.given {
+                let declared = kind.given.get(part).and_then(|g| g.property.as_ref());
+                let named = match value {
+                    Part::Of(property, _) => Some(property),
+                    _ => None,
+                };
+                for property in declared.into_iter().chain(named) {
+                    out.push((id.clone(), property.clone(), part.clone()));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Whether the kind creates this one, whatever else the call says of it.
+fn creates(is: Option<door_8::EntityIs>, one: &One) -> bool {
+    match is {
+        Some(door_8::EntityIs::New) => true,
+        Some(door_8::EntityIs::ExistingOrNew) => one.new,
+        _ => false,
+    }
+}
+
 /// Every entity a call names but those it creates: whom it is about, and
 /// whom its values refer to. **Only one that its kind creates is left out,
 /// and only where the call names it as nothing else**: what a call says of
@@ -217,12 +289,7 @@ fn named(frame: &Frame<'_>, call: &Call) -> Checked<BTreeSet<Id>> {
         let declared = kind.as_ref().and_then(|k| k.entities.get(role));
         let is = declared.and_then(|e| e.is);
         for one in ones {
-            let creates = match is {
-                Some(door_8::EntityIs::New) => true,
-                Some(door_8::EntityIs::ExistingOrNew) => one.new,
-                _ => false,
-            };
-            match creates {
+            match creates(is, one) {
                 true => new.extend(one.id.clone()),
                 false => all.extend(one.id.clone()),
             }

@@ -118,6 +118,9 @@ pub const NOT_YET: &str = "This was not here yet at that time. Choose a later on
 pub const NO_KIND: &str = "There is no such action here. What is installed may have changed.";
 /// The same whether it does not exist, or is closed (D-207).
 pub const NOT_THERE: &str = "Something named here is not there, or is closed.";
+/// The same whatever is recorded, and whatever was named: a value that is
+/// the one there, another, none, or of a property that is not there (F-71).
+pub const CLOSED: &str = "This is closed to the agent, so it cannot propose a change of it.";
 pub const TIME_ZONE: &str = "The time zone cannot be corrected yet. Nothing was changed.";
 pub const NOT_APPROVED: &str = "The approval by the person named is not recorded.";
 

@@ -120,11 +120,12 @@ fn of_the_standard(rule: &str) -> bool {
 /// The checks of the write gate's own, by their codes in the one catalogue
 /// (§4 of the specification), which an example may name as what rejects it.
 /// The module lifecycle, which knows both, tests that they are the gate's.
-const CODES: [&str; 15] = [
+const CODES: [&str; 16] = [
     "action_not_fitting_kind",
     "approval_missing",
     "approval_through_agent_door",
     "before_its_concept",
+    "closed",
     "file_not_uploaded",
     "no_right_add_facts",
     "no_right_repair",
