@@ -17,7 +17,14 @@ use crate::{Code, Refusal, unread};
 const PAGE: usize = 50;
 const PAGE_AT_MOST: usize = 500;
 /// How many properties are named: an answer holds each, for every entity.
-const NAMED: usize = 100;
+pub(crate) const NAMED: usize = 100;
+/// And how long a name is, which an answer repeats. The standard has no
+/// longest address; none is near this, and one that were is still told where
+/// no property is named.
+pub(crate) const NAME: usize = 200;
+/// The most cells of one answer, its entities times the properties of each:
+/// a small question had drawn an answer of 250 MB.
+const CELLS: usize = 5_000;
 
 /// One reading of a concept.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,7 +54,27 @@ pub enum Asks {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Part {
     pub after: Option<Id>,
-    pub most: usize,
+    /// How many are asked for, where it is said.
+    pub most: Option<usize>,
+}
+
+impl Part {
+    /// How many entities a page holds, with so many cells for each: what is
+    /// asked for, or as many of the usual page as an answer holds.
+    ///
+    /// # Errors
+    /// More than one answer holds.
+    pub fn page(&self, cells: usize) -> Result<usize, Refusal> {
+        let hold = CELLS / cells.max(1);
+        let most = self.most.unwrap_or(PAGE.min(hold));
+        if (1..=hold).contains(&most) {
+            return Ok(most);
+        }
+        Err(unread(format!(
+            "one answer holds at most {CELLS} values, its entities times the properties of \
+             each: name fewer properties, or ask for fewer entities"
+        )))
+    }
 }
 
 /// The points of asking (D-198), where they are said.
@@ -75,6 +102,15 @@ fn properties(j: &Json) -> Result<Option<Vec<String>>, Refusal> {
     };
     if all.len() > NAMED {
         return Err(unread(format!("`properties` names at most {NAMED}")));
+    }
+    // Nothing else is given back for each entity: a sign that JSON writes
+    // with six would make an answer six times as long.
+    let sign = |b: u8| b.is_ascii_alphanumeric() || b"/_-".contains(&b);
+    let other = |p: &str| p.len() > NAME || !p.bytes().all(sign);
+    if all.iter().filter_map(Json::as_text).any(other) {
+        return Err(unread(format!(
+            "an address has at most {NAME} signs, each a letter, a digit, `/`, `_`, or `-`"
+        )));
     }
     let all = all.iter().map(|p| p.as_text().map(str::to_owned));
     all.collect::<Option<_>>().map(Some).ok_or_else(wrong)
@@ -118,7 +154,7 @@ pub fn reads(what: What, j: &Json) -> Result<Reads, Refusal> {
         });
         Ok::<_, Refusal>(Part {
             after: identifier(j, "after")?,
-            most: most.transpose()?.unwrap_or(PAGE),
+            most: most.transpose()?,
         })
     };
     let asks = match what {

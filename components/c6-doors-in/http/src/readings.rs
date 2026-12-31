@@ -119,6 +119,14 @@ impl Offered {
         titles
     }
 
+    /// How many cells an entity of this concept has, where these are named.
+    fn cells(&self, concept: &str, named: Option<&[String]>) -> usize {
+        let of = self.open.concepts.iter();
+        let of = of.filter(|(a, _)| self.is_a(std::slice::from_ref(*a), concept));
+        let most = || of.map(|(_, c)| c.properties.len()).max().unwrap_or(0);
+        named.map_or_else(most, <[String]>::len)
+    }
+
     /// The properties by which one of these may be referred to.
     fn referring(&self, concepts: &[String]) -> Vec<&str> {
         let of = concepts.iter().filter_map(|c| self.open.concepts.get(c));
@@ -170,7 +178,7 @@ impl Behind<'_> {
         let open = door_2::schema(at, from, &by.asks(), &whole).map_err(not)?;
         Ok(Offered {
             at: time,
-            names: Names::of(&whole),
+            names: Names::of(&open),
             whole,
             open,
             task: by.task.is_some(),
@@ -235,16 +243,18 @@ impl Behind<'_> {
         request: u64,
     ) -> Reply {
         let began = Instant::now();
+        let mut written = None;
         let answered = match self.offered(by, request) {
             Ok(offered) => {
-                let told = openapi::document(&offered.tools(), build, session);
-                ((200, told), None)
+                written = Some(openapi::document(&offered.tools(), build, session));
+                ((200, Json::Object(Vec::new())), None)
             }
             Err(why) => why,
         };
         let held = Some(began + beat(BEAT, began.elapsed()));
         Reply {
             held,
+            written,
             ..answered.into()
         }
     }
@@ -294,7 +304,7 @@ impl Behind<'_> {
             Asks::List { part } => {
                 let page = Page {
                     after: part.after.as_ref(),
-                    most: part.most,
+                    most: part.page(offered.cells(concept, properties.as_deref()))?,
                 };
                 let of = (concept, named.as_deref());
                 let found = release::list(at, from, releases, &asked, of, page);
@@ -326,9 +336,10 @@ impl Behind<'_> {
                 let of_each: Vec<Vec<&str>> = of_each.iter().map(|p| lent(p)).collect();
                 let asks = by.iter().zip(&of_each).map(|(p, of)| (*p, &of[..]));
                 let asks: Vec<(&str, &[&str])> = asks.collect();
+                let cells = of_each.iter().map(|of| of.len().max(1)).sum();
                 let page = Page {
                     after: part.after.as_ref(),
-                    most: part.most,
+                    most: part.page(cells)?,
                 };
                 let of = (&entity, &asks[..]);
                 let found = release::referring(at, from, releases, &asked, of, page);

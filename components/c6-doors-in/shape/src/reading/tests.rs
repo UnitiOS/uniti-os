@@ -174,14 +174,26 @@ fn what_is_asked_is_read_strictly() {
     let read = read.expect("read");
     let part = Part {
         after: None,
-        most: 500,
+        most: Some(500),
     };
     assert_eq!(read.asks, Asks::List { part });
     assert_eq!(read.properties, Some(vec!["a/b/c".to_owned()]));
     let Asks::List { part } = reads(What::List, &json("{}")).expect("read").asks else {
         panic!("a list")
     };
-    assert_eq!(part.most, 50);
+    // Entities times names: as many as one answer holds, and no more.
+    let page = |most, cells| Part { after: None, most }.page(cells).ok();
+    assert_eq!((page(None, 0), page(None, 3)), (Some(50), Some(50)));
+    assert_eq!((page(None, 100), page(None, 200)), (Some(50), Some(25)));
+    assert_eq!((page(Some(50), 100), page(Some(51), 100)), (Some(50), None));
+    assert_eq!((page(None, 5_000), page(None, 5_001)), (Some(1), None));
+    assert_eq!(part.most, None);
+    let names = |name: &str| {
+        let given = format!(r#"{{"properties": ["{name}"]}}"#);
+        reads(What::List, &json(&given)).is_ok()
+    };
+    assert!(names(&"a".repeat(200)) && !names(&"a".repeat(201)));
+    assert!(!names("a/b/\\u0001") && !names("a/b/é"));
 
     let one = |more: &str| format!(r#"{{"entity": "{ONE}"{more}}}"#);
     let at = reads(

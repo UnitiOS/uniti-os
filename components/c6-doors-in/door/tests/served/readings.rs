@@ -46,7 +46,12 @@ impl Agent {
         let told = &answer["result"]["content"][0]["text"];
         let told = told.as_str().unwrap_or_else(|| panic!("{answer}"));
         let refused = answer["result"]["isError"].as_bool().expect("said");
-        (refused, shared::json::read(told).expect("our JSON"))
+        let told = match name {
+            // It holds schemas, whose limits are numbers.
+            "find-tools" => as_text(&serde_json::from_str(told).expect("JSON")),
+            _ => shared::json::read(told).expect("our JSON"),
+        };
+        (refused, told)
     }
 
     fn reads(&self, name: &str, given: &str) -> Json {
@@ -71,6 +76,20 @@ impl Agent {
         let tools = self.tools();
         let mut tools = tools.as_array().expect("a list").iter();
         tools.any(|t| t["name"] == name)
+    }
+}
+
+fn as_text(of: &serde_json::Value) -> Json {
+    use serde_json::Value;
+    match of {
+        Value::Object(parts) => {
+            let parts = parts.iter().map(|(k, v)| (k.clone(), as_text(v)));
+            Json::Object(parts.collect())
+        }
+        Value::Array(all) => Json::List(all.iter().map(as_text).collect()),
+        Value::Bool(b) => Json::YesNo(*b),
+        Value::String(s) => Json::Text(s.clone()),
+        other => Json::Text(other.to_string()),
     }
 }
 
@@ -365,6 +384,42 @@ fn what_is_closed_to_an_agent_is_as_what_is_not_there() {
     for says in ["person", "reader", "task", "on_behalf_of"] {
         let given = format!(r#"{{"entity": "{boat}", "{says}": "{me}"}}"#);
         assert_eq!(code(&agent.refused(BOAT, &given)), "not_readable");
+    }
+}
+
+/// F-94, 3: a small question had drawn an answer of 250 MB.
+#[test]
+fn a_small_question_draws_no_huge_answer() {
+    let Some((sari, _)) = with_sari("huge") else {
+        return;
+    };
+    for n in 1..=10 {
+        boat(&sari, n, "Camar");
+    }
+    let agent = Agent::of(&sari);
+    let made_up = |signs: usize, sign: &str| {
+        let names = (0..100).map(|n| format!(r#""{n:03}{}""#, sign.repeat(signs - 3)));
+        names.collect::<Vec<_>>().join(",")
+    };
+    let asks = |names: &str, more: &str| format!(r#"{{"properties":[{names}]{more}}}"#);
+    let long = made_up(200, "x");
+    let told = agent.calls(BOATS, &asks(&long, ""));
+    assert_eq!(told["result"]["isError"], false, "10 boats of 100 names");
+    // A fifth of what one answer holds at most.
+    let size = told.to_string().len();
+    assert!(size < 1_000_000, "{size}");
+    // A number is taken as well as a text: models write one.
+    let few = agent.reads(BOATS, r#"{"most": 7}"#);
+    assert_eq!(all(&few, &["entities"]).len(), 7);
+    agent.reads(BOATS, &asks(&long, r#","most":"50""#));
+    for (names, more) in [
+        (&long, r#","most":"51""#),
+        (&long, r#","most":500"#),
+        (&made_up(201, "x"), ""),
+        (&made_up(100, r"\u0001"), ""),
+    ] {
+        let told = agent.refused(BOATS, &asks(names, more));
+        assert_eq!(code(&told), "not_readable");
     }
 }
 

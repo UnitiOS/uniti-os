@@ -1,6 +1,6 @@
 //! **The tools that read, for one reader** (D-198, D-200): made from the
-//! schema of the doors, whole for their names, and as the read gate cuts it
-//! (C12, door 2) for everything that is told. Nothing here knows a module.
+//! schema of the doors, as the read gate cuts it (C12, door 2). Nothing here
+//! knows a module.
 //!
 //! **The list is clarity, not the guard**: what a tool gives is judged when
 //! it is asked. A tool of a concept that is closed is as one that is not
@@ -12,7 +12,10 @@ use model_store::door_22::{Address, CardWords, Property, Schema, TypeKind};
 use shared::canonical::sha256;
 use shared::json::Json;
 
+use crate::call::WORDS;
+use crate::envelope::number;
 use crate::mcp::Tool;
+use crate::reading::{NAME, NAMED};
 
 /// The system's own, whose names hold no `_` (F-81).
 pub const SEARCH: &str = "search";
@@ -57,15 +60,23 @@ impl What {
     }
 }
 
-/// The name of every reading of a module set (F-81): the same for every
-/// reader. Looked up, never taken apart.
-pub struct Names(BTreeMap<String, (Address, What)>);
+/// The names of the readings of one reader (F-81). Looked up, never taken
+/// apart.
+///
+/// Two that are alike when a client folds their letters are told apart by a
+/// fingerprint **only where both are open to this reader** (F-94, 6), or the
+/// name of one would tell of the other. So a name may change with what is
+/// open; each reading answers to its other names too.
+pub struct Names {
+    listed: BTreeMap<String, (Address, What)>,
+    others: BTreeMap<String, (Address, What)>,
+}
 
 impl Names {
-    pub fn of(whole: &Schema) -> Names {
-        let all = whole.concepts.keys();
+    pub fn of(open: &Schema) -> Names {
+        let all = open.concepts.keys();
         let all = all.flat_map(|a| What::ALL.map(|w| (a.clone(), w)));
-        Names::made(all.collect())
+        Names::made(all.filter(|(a, w)| is_open(open, a, *w)).collect())
     }
 
     fn made(all: Vec<(Address, What)>) -> Names {
@@ -74,13 +85,21 @@ impl Names {
         for (a, w) in &all {
             *alike.entry(uncut(a, *w).to_lowercase()).or_default() += 1;
         }
-        let named = all.into_iter().map(|(a, w)| {
-            let name = uncut(&a, w);
+        let (mut listed, mut others) = (BTreeMap::new(), BTreeMap::new());
+        for of in all {
+            let name = uncut(&of.0, of.1);
             let alone = alike[&name.to_lowercase()] == 1;
-            (short(name, alone), (a, w))
-        });
-        Names(named.collect())
+            others.insert(name.clone(), of.clone());
+            others.insert(short(name.clone(), false), of.clone());
+            listed.insert(short(name, alone), of);
+        }
+        Names { listed, others }
     }
+}
+
+fn is_open(schema: &Schema, concept: &str, what: What) -> bool {
+    let of = schema.concepts.get(concept);
+    of.is_some_and(|c| what != What::Referring || !c.referring.is_empty())
 }
 
 /// SHA-256, in hexadecimal.
@@ -134,6 +153,15 @@ fn input(parts: Vec<(&str, Json)>, required: &[&str]) -> Json {
     object(of)
 }
 
+/// Words to look for.
+fn sought(why: &str) -> Json {
+    object(vec![
+        ("type", text("string")),
+        ("maxLength", number(WORDS)),
+        ("description", text(why)),
+    ])
+}
+
 fn said(why: &str) -> Json {
     object(vec![("type", text("string")), ("description", text(why))])
 }
@@ -146,7 +174,15 @@ fn identifier(why: &str) -> Json {
 fn addresses(why: &str) -> Json {
     object(vec![
         ("type", text("array")),
-        ("items", object(vec![("type", text("string"))])),
+        ("maxItems", number(NAMED)),
+        (
+            "items",
+            object(vec![
+                ("type", text("string")),
+                ("maxLength", number(NAME)),
+                ("pattern", text("^[A-Za-z0-9/_-]*$")),
+            ]),
+        ),
         ("description", text(why)),
     ])
 }
@@ -166,7 +202,8 @@ fn page() -> [(&'static str, Json); 2] {
         ("pattern", "^([1-9][0-9]?|[1-4][0-9][0-9]|500)$"),
         (
             "description",
-            "How many at most, 1 to 500, written as text. Left out: 50.",
+            "How many at most, 1 to 500, written as text. Left out: 50. One answer holds at \
+             most 5000 values, its entities times the properties of each.",
         ),
     ];
     let after = "For the next page: the `after` of the page before.";
@@ -202,18 +239,18 @@ impl<'a> Tools<'a> {
 
     /// Whether this is there to be asked by this reader.
     pub fn open(&self, concept: &str, what: What) -> bool {
-        let of = self.open.concepts.get(concept);
-        of.is_some_and(|c| what != What::Referring || !c.referring.is_empty())
+        is_open(self.open, concept, what)
     }
 
     /// The reading of this name, whether the list holds it or not.
     pub fn called(&self, name: &str) -> Option<(&'a str, What)> {
-        let (concept, what) = self.names.0.get(name)?;
+        let of = self.names.listed.get(name);
+        let (concept, what) = of.or_else(|| self.names.others.get(name))?;
         self.open(concept, *what).then_some((concept, *what))
     }
 
     fn all(&self) -> impl Iterator<Item = (&'a str, &'a str, What)> + '_ {
-        let all = self.names.0.iter();
+        let all = self.names.listed.iter();
         let all = all.map(|(name, (concept, what))| (name.as_str(), concept.as_str(), *what));
         all.filter(|(_, concept, what)| self.open(concept, *what))
     }
@@ -266,7 +303,7 @@ impl<'a> Tools<'a> {
                    where to begin; the rest is read by the tools of each concept.";
         let parts = vec![
             ("concept", said("The address of the concept.")),
-            ("text", said("The words, or a part of one.")),
+            ("text", sought("The words, or a part of one.")),
             (
                 "properties",
                 addresses(
@@ -353,11 +390,18 @@ impl<'a> Tools<'a> {
                 (parts, &["entity"])
             }
         };
+        let mut input = input(parts, required);
+        if let (What::Referring, Json::Object(parts)) = (what, &mut input) {
+            // Each property has a page of its own.
+            let by = || Json::List(vec![text("by")]);
+            let needs = object(vec![("after", by()), ("most", by())]);
+            parts.push(("dependentRequired".into(), needs));
+        }
         Tool {
             name: name.into(),
             title,
             description: lines.join("\n"),
-            input: input(parts, required),
+            input,
             address: Some(concept.into()),
         }
     }
@@ -516,7 +560,7 @@ fn find() -> Tool {
     let words = "What to look for: words of what is to be read, as people call it. Left out: \
                  every tool.";
     let after = "For the next page: the `after` of the page before.";
-    let parts = vec![("words", said(words)), ("after", said(after))];
+    let parts = vec![("words", sought(words)), ("after", said(after))];
     Tool {
         name: FIND.into(),
         title: "Find tools".into(),

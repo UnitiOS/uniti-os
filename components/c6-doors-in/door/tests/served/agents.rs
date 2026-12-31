@@ -274,11 +274,13 @@ fn nothing_an_agent_sends_is_in_the_log() {
             by(to, path, &more, &body);
         }
         // Broken off, the log says so, and no more; the agent is told it as
-        // a tool's own error once it is known.
+        // an error of MCP's, never as what a tool found.
         faults.breaks.store(true, SeqCst);
         let (status, _, told) = by(to, path, &more, call);
         assert!(told.contains("system_error"), "{told}");
-        assert_eq!(status, if of == token { 200 } else { 503 });
+        assert!(status >= 500, "{status}");
+        assert!(told.contains("-32603"), "{told}");
+        assert!(!told.contains("isError"), "{told}");
     }
 }
 
@@ -505,6 +507,49 @@ fn an_agent_sends_no_more_than_is_read_at_once() {
     assert_eq!(over.is_some(), shorter.load(SeqCst));
     if over.is_none() {
         eprintln!("large: too slow a machine for a flood");
+    }
+}
+
+/// F-94, 5: a task that has ended by what is recorded, though its token still
+/// opens, is told as at the door, whatever is asked: a client is sent to log
+/// in, and does not take it for what a tool found.
+#[test]
+fn a_task_ended_as_recorded_is_told_as_at_the_door() {
+    let Some((sari, _)) = with_sari("task-ended") else {
+        return;
+    };
+    let ended = |token: &str, method: &str, params: &str| {
+        let (status, head, body) = asks_was(sari.to, token, method, params);
+        let head = head.to_lowercase();
+        assert_eq!(status, 401, "{method} {params}: {body}");
+        assert!(head.contains("www-authenticate: bearer"), "{head}");
+        assert!(!body.contains("isError"), "{body}");
+    };
+    // A token is known for a while: each of these is asked with a new one.
+    for (method, params) in [
+        ("tools/list", ""),
+        ("tools/call", r#""name":"demo_boat-hire_Boat-list""#),
+        ("tools/call", r#""name":"my-task""#),
+        ("tools/call", r#""name":"not_there""#),
+    ] {
+        let token = token_of(&sari, "/mcp");
+        assert_eq!(asks_was(sari.to, &token, "tools/list", "").0, 200);
+        let entity = "(SELECT entity FROM task ORDER BY id DESC LIMIT 1)";
+        in_logins("task-ended", "CREATE TABLE IF NOT EXISTS was (entity TEXT)");
+        in_logins("task-ended", &format!("INSERT INTO was VALUES ({entity})"));
+        let none = "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c98";
+        in_logins(
+            "task-ended",
+            &format!("UPDATE task SET entity = '{none}' WHERE entity = {entity}"),
+        );
+        ended(&token, method, params);
+        in_logins(
+            "task-ended",
+            &format!(
+                "UPDATE task SET entity = (SELECT entity FROM was ORDER BY rowid DESC LIMIT 1) \
+                 WHERE entity = '{none}'"
+            ),
+        );
     }
 }
 

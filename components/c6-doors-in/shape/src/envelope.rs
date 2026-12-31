@@ -4,6 +4,7 @@
 //! text first, and the one reader of the system reads all of it. What a tool
 //! is given is ours, and holds none.
 
+use shared::canonical::canonical;
 use shared::json::{Json, read};
 
 use crate::{Refusal, unread};
@@ -31,17 +32,61 @@ pub(crate) fn text(of: &Json) -> Option<&str> {
     of.as_text().filter(|t| !t.starts_with(MARK))
 }
 
-/// What a tool is given, in our writing.
-pub(crate) fn ours(of: &Json) -> Result<(), Refusal> {
-    match of {
-        Json::Text(t) if t.starts_with(MARK) => Err(unread(match &t[1..] {
-            "null" => "`null` is not used: a part that is not there is left out",
-            _ => "a number is written as a text, between quotation marks",
-        })),
-        Json::Text(_) | Json::YesNo(_) => Ok(()),
-        Json::List(all) => all.iter().try_for_each(ours),
-        Json::Object(parts) => parts.iter().try_for_each(|(_, v)| ours(v)),
+/// How many are asked for: taken as a number too, for models write one.
+const MOST: &str = "most";
+
+/// What a door that reads is given, in our writing.
+pub(crate) fn ours(of: &Json) -> Result<Json, Refusal> {
+    Ok(match of {
+        Json::Text(t) if t.starts_with(MARK) => {
+            return Err(unread(match &t[1..] {
+                "null" => "`null` is not used: a part that is not there is left out",
+                _ => "a number is written as a text, between quotation marks",
+            }));
+        }
+        Json::Text(_) | Json::YesNo(_) => of.clone(),
+        Json::List(all) => Json::List(all.iter().map(ours).collect::<Result<_, _>>()?),
+        Json::Object(parts) => {
+            let parts = parts.iter().map(|(k, v)| {
+                let v = match whole(v) {
+                    Some(number) if k == MOST => Json::Text(number.to_owned()),
+                    _ => ours(v)?,
+                };
+                Ok((k.clone(), v))
+            });
+            Json::Object(parts.collect::<Result<_, Refusal>>()?)
+        }
+    })
+}
+
+/// A number in a schema, whose own words take one: written by [`schemas`].
+pub(crate) fn number(of: usize) -> Json {
+    Json::Text(format!("{MARK}{of}"))
+}
+
+/// What holds schemas, written with their numbers.
+pub(crate) fn schemas(of: &Json) -> String {
+    let written = canonical(of);
+    let written = String::from_utf8_lossy(&written);
+    // A quotation mark inside a text has a stroke before the one that ends
+    // it, so that nothing written in one is taken for a number.
+    let mark = format!("\"{MARK_WRITTEN}");
+    let mut parts = written.split(&mark);
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        match part.split_once('"') {
+            Some((digits, rest)) if digits.bytes().all(|b| b.is_ascii_digit()) => {
+                out.push_str(digits);
+                out.push_str(rest);
+            }
+            _ => {
+                out.push('"');
+                out.push_str(MARK_WRITTEN);
+                out.push_str(part);
+            }
+        }
     }
+    out
 }
 
 fn no_key_is_marked(of: &Json) -> bool {
@@ -114,6 +159,24 @@ fn is_number(of: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_number_is_written_in_a_schema_alone() {
+        let of = |v: Json| schemas(&Json::Object(vec![("maxItems".into(), v)]));
+        assert_eq!(of(number(100)), r#"{"maxItems":100}"#);
+        let sly = "\"\u{0}7\"";
+        let written = of(Json::Text(sly.into()));
+        let back = read(&written).expect("JSON");
+        assert_eq!(back.get("maxItems").and_then(Json::as_text), Some(sly));
+        // Taken as one from a model, where so many are asked for.
+        let asks = message(br#"{"with": {"most": 7}}"#).expect("a message");
+        let given = ours(&asks).expect("ours");
+        let most = given.get("with").and_then(|w| w.get("most"));
+        assert_eq!(most.and_then(Json::as_text), Some("7"));
+        for bad in [r#"{"most": 7.5}"#, r#"{"most": null}"#, r#"{"more": 7}"#] {
+            assert!(ours(&message(bad.as_bytes()).expect("a message")).is_err());
+        }
+    }
 
     #[test]
     fn a_number_is_read_as_json_writes_it_and_no_other_way() {

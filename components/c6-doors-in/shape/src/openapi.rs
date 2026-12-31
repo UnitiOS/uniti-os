@@ -9,6 +9,7 @@
 
 use shared::json::Json;
 
+use crate::envelope::schemas;
 use crate::mcp::Tool;
 use crate::tools::Tools;
 
@@ -219,7 +220,7 @@ fn door(of: &Tool, answers: &str) -> Json {
 
 /// The document for one reader. `session`: the name of the cookie a person's
 /// session is kept in.
-pub fn document(tools: &Tools<'_>, build: &str, session: &str) -> Json {
+pub fn document(tools: &Tools<'_>, build: &str, session: &str) -> String {
     let doors = tools.doors();
     let paths = doors.iter().map(|(path, tool, answers)| {
         let door = door(tool, answers);
@@ -233,7 +234,7 @@ pub fn document(tools: &Tools<'_>, build: &str, session: &str) -> Json {
         ("name", text(session)),
         ("description", text(how)),
     ]);
-    object(vec![
+    schemas(&object(vec![
         ("openapi", text(VERSION)),
         (
             "info",
@@ -259,5 +260,5 @@ pub fn document(tools: &Tools<'_>, build: &str, session: &str) -> Json {
                 ("securitySchemes", object(vec![("session", kept)])),
             ]),
         ),
-    ])
+    ]))
 }

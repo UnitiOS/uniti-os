@@ -446,6 +446,15 @@ fn what_a_door_refuses_is_the_tools_own_error() {
     let words = content[0].get("text").and_then(text).expect("a text");
     assert_eq!(words, written(&over.1));
 
+    // But a fault is no answer of a tool (C6, *writing in*, point 4).
+    let fault = Refusal {
+        code: Code::SystemError,
+        why: String::new(),
+    };
+    let told_it = refused(&heard, call.as_bytes(), &at_a_door(&fault, 7), BUILD);
+    assert_eq!(told(&told_it).1, "-32603");
+    assert_eq!(body(&told_it).get("result"), None);
+
     // What is no tool is MCP's own error, with HTTP's status.
     let list = asks("5", "tools/list", "");
     let heard = newest("tools/list", Said::Nothing);

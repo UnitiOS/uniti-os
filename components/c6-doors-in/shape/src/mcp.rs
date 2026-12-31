@@ -13,7 +13,7 @@ use shared::canonical::canonical;
 use shared::json::Json;
 
 use crate::Refusal;
-use crate::envelope::{message, ours, text, whole};
+use crate::envelope::{message, ours, schemas, text, whole};
 
 /// What an agent is told before anything else.
 const FIRST: &str = "Uniti OS holds what an organisation knows, in its own words. Ask `my-task` \
@@ -193,7 +193,7 @@ pub fn read(heard: &Heard, body: &[u8]) -> Result<Option<Asked>, Told> {
                 Some(a) if a.as_object().is_none() => {
                     return Err(params_wrong(200, "`arguments` is an object"));
                 }
-                Some(a) => ours(a).map(|()| a.clone()),
+                Some(a) => ours(a),
             };
             What::Call {
                 name: name.to_owned(),
@@ -366,7 +366,8 @@ pub fn unread(status: u16, told: &Json) -> Told {
 }
 
 /// What is refused at the door though the message is there: of a tool, the
-/// tool's own answer, so that the model sees it.
+/// tool's own answer, so that the model sees it; but a fault is an error of
+/// MCP's (C6, *writing in*, point 4).
 pub fn refused(heard: &Heard, body: &[u8], (status, told): &(u16, Json), build: &str) -> Told {
     match read(heard, body) {
         Ok(Some(asked)) if matches!(asked.what, What::Call { .. }) => {
@@ -436,12 +437,25 @@ impl Asked {
     }
 
     /// What a door answered a tool: **the same answer as over HTTP**, whole.
-    /// One that refuses, or does not record, is marked as an error.
+    /// One that refuses, or does not record, is marked as an error; a fault
+    /// is no answer of a tool.
     pub fn told(&self, (status, told): (u16, &Json), build: &str) -> Told {
-        let words = parts(&[("type", quoted("text")), ("text", quoted(&written(told)))]);
+        if status >= 500 {
+            return self.refused(status, told);
+        }
+        self.answered((status, written(told)), build)
+    }
+
+    /// The same, of tools found, with their schemas.
+    pub fn found(&self, told: &Json, build: &str) -> Told {
+        self.answered((200, schemas(told)), build)
+    }
+
+    fn answered(&self, (status, told): (u16, String), build: &str) -> Told {
+        let words = parts(&[("type", quoted("text")), ("text", quoted(&told))]);
         let mut of = vec![("content", format!("[{words}]"))];
         if status < 400 {
-            of.push(("structuredContent", written(told)));
+            of.push(("structuredContent", told));
         }
         of.push(("isError", (status >= 400).to_string()));
         self.result(of, false, build)
@@ -464,7 +478,7 @@ fn tool(of: &Tool) -> String {
         ("name", quoted(&of.name)),
         ("title", quoted(&of.title)),
         ("description", quoted(&of.description)),
-        ("inputSchema", written(&of.input)),
+        ("inputSchema", schemas(&of.input)),
         // Every one reads, and of this organisation alone: a client may ask
         // its person less.
         (

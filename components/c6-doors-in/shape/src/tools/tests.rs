@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 
 use model_store::door_1::SetFingerprint;
 use model_store::door_22::{Concept, LinkedType};
-use shared::canonical::canonical;
+
+use crate::envelope::schemas;
 
 use super::*;
 
@@ -68,7 +69,7 @@ fn set(concepts: &[&str]) -> Schema {
 
 fn named(of: &[&str]) -> Vec<String> {
     let of = set(of);
-    Names::of(&of).0.into_keys().collect()
+    Names::of(&of).listed.into_keys().collect()
 }
 
 fn fits(name: &str) -> bool {
@@ -109,15 +110,16 @@ fn a_long_name_is_cut_and_ends_in_the_fingerprint_of_all_of_it() {
         }
     }
     let two = [long(90, "y"), long(90, "z")];
-    assert_eq!(named(&lent(&two)).len(), 6, "each its own");
+    // Two of each, and one of the first, which is referred to.
+    assert_eq!(named(&lent(&two)).len(), 5, "each its own");
 }
 
 #[test]
 fn two_names_that_differ_in_large_letters_alone_are_both_told_apart() {
     let names = named(&["a/b/BoatHire", "a/b/Boathire", "a/b/Dock"]);
-    assert_eq!(names.len(), 9);
+    assert_eq!(names.len(), 7);
     let folded: std::collections::BTreeSet<_> = names.iter().map(|n| n.to_lowercase()).collect();
-    assert_eq!(folded.len(), 9);
+    assert_eq!(folded.len(), 7);
     for alike in ["a_b_BoatHire-read", "a_b_Boathire-read"] {
         assert!(!names.contains(&alike.to_owned()));
         let end = &signs(alike)[..16];
@@ -138,6 +140,37 @@ fn listed(whole: &Schema, open: &Schema) -> Vec<String> {
         language: "en",
     };
     tools.listed().into_iter().map(|t| t.name).collect()
+}
+
+/// F-94, 6: the fingerprint would tell of a twin that is closed.
+#[test]
+fn a_twin_is_told_of_only_where_both_are_open() {
+    let both = set(&["a/b/Boathire", "a/b/BoatHire"]);
+    let mut one = both.clone();
+    one.concepts.remove("a/b/Boathire");
+    let alone = set(&["a/b/BoatHire"]);
+    let list = listed(&one, &one);
+    assert_eq!(list, [SEARCH, "a_b_BoatHire-list", "a_b_BoatHire-read"]);
+    assert_eq!(list[1], listed(&alone, &alone)[1]);
+
+    // Whichever name its client holds, of before or after a change of rights.
+    let marked = format!("a_b_BoatHire-read-{}", &signs("a_b_BoatHire-read")[..16]);
+    assert!(listed(&both, &both).contains(&marked));
+    for open in [&both, &one] {
+        let names = Names::of(open);
+        let tools = Tools {
+            names: &names,
+            open,
+            task: false,
+            language: "en",
+        };
+        for name in ["a_b_BoatHire-read", &marked] {
+            let found = tools.called(name);
+            assert_eq!(found, Some(("a/b/BoatHire", What::Read)), "{name}");
+        }
+        let twin = tools.called("a_b_Boathire-read").is_some();
+        assert_eq!(twin, open.concepts.len() == 2);
+    }
 }
 
 #[test]
@@ -267,7 +300,20 @@ fn every_schema_is_whole_in_itself() {
                 let there = |r: &Json| parts.iter().any(|(k, _)| Some(&**k) == r.as_text());
                 assert!(!required.is_empty() && required.iter().all(there));
             }
-            let written = String::from_utf8(canonical(input)).expect("text");
+            // The limits it is held to, as numbers.
+            let written = schemas(input);
+            assert!(!written.contains("u0000"), "{written}");
+            for (part, says) in [
+                ("properties", r#""maxItems":100"#),
+                ("properties", r#""maxLength":200"#),
+                ("text", r#""maxLength":200"#),
+                ("words", r#""maxLength":200"#),
+            ] {
+                let there = parts.iter().any(|(k, _)| k == part);
+                assert!(!there || written.contains(says), "{part}: {written}");
+            }
+            let pages = r#""dependentRequired":{"after":["by"],"most":["by"]}"#;
+            assert_eq!(written.contains(pages), t.name.ends_with("-referring"));
             assert!(!written.contains("$ref"), "{written}");
         }
     }
@@ -321,6 +367,13 @@ fn what_a_tool_is_given_is_judged_by_its_schema() {
             _ => Vec::new(),
         };
         let required: Vec<_> = required.iter().filter_map(Json::as_text).collect();
+        // What needs another part is not taken without it.
+        if let Some(Json::Object(needs)) = t.input.get("dependentRequired") {
+            for (k, _) in needs {
+                let of = ["entity", k].map(|k| (k.to_owned(), given(k)));
+                assert!(!takes(&of), "{} {k}", t.name);
+            }
+        }
         let least = |without: &str| {
             let of = required.iter().filter(|k| **k != without);
             let of: Vec<_> = of.map(|k| ((*k).to_owned(), given(k))).collect();

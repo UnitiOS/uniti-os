@@ -7,6 +7,7 @@ use presentation::door_1::{Address, Link};
 use shared::json::Json;
 use write_gate::door_1::{Call, Content, One, Part, Sent};
 
+use crate::envelope::{message, ours};
 use crate::value::{entity, nfc, value};
 use crate::{Code, Refusal, unread};
 
@@ -28,7 +29,8 @@ pub const FACTS: usize = 10_000;
 pub const FACTS_OF_AGENT: usize = 1_000;
 
 /// Far more parts than the largest action is written with: a fact takes less
-/// than ten.
+/// than ten. **It is for one action**: "submit several", once it is built, is
+/// counted and read one by one.
 const PARTS: usize = 10 * FACTS;
 
 /// A body of too many parts is refused before it is read: reading 10 MB of
@@ -67,7 +69,11 @@ fn json(body: &[u8]) -> Result<Json, Refusal> {
 /// # Errors
 /// It is no JSON of ours, or too much.
 pub fn given(body: &[u8]) -> Result<Json, Refusal> {
-    json(body)
+    few(body)?;
+    match message(body) {
+        Some(j) => ours(&j),
+        None => json(body),
+    }
 }
 
 /// An object with these parts and no other: one not known is refused, so
@@ -96,7 +102,7 @@ pub(crate) fn text<'j>(j: &'j Json, key: &str) -> Result<Option<&'j str>, Refusa
 
 /// The longest text looked for: each word of it is looked for in all there is,
 /// and everybody waits meanwhile.
-const WORDS: usize = 200;
+pub(crate) const WORDS: usize = 200;
 
 /// Words to look for.
 pub(crate) fn words(j: &Json, key: &str) -> Result<Option<String>, Refusal> {
