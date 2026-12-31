@@ -2,7 +2,7 @@
 //! link to where its person approves it, that it is read back once they have;
 //! what no list tells of, and what holds back an agent that guesses.
 
-use super::agents::with_sari;
+use super::agents::{with_sari, with_sari_of};
 use super::readings::Agent;
 use super::*;
 
@@ -352,4 +352,48 @@ fn an_agent_is_told_of_the_kinds_its_person_may_do() {
     let (_, told) = sari.say(path, &appoints);
     assert_eq!(outcome(&told), "recorded", "{told:?}");
     assert_eq!(kinds(&theirs), all);
+}
+
+/// What is told of a proposal is judged for its agent, not for the person: no
+/// installed rule closes to agents alone what a kind fixes, so one is added.
+#[test]
+fn a_rejection_names_nothing_that_is_open_to_the_person_alone() {
+    let Some(mut documents) = documents() else {
+        return;
+    };
+    let rule = r#""content": {"closed_to_agents": {"form": "read_rule", "closes": true,
+        "applies_to": {"concept": "Rental", "properties": ["returned"]},
+        "label": {"en": "Closed to agents"},
+        "definition": {"en": "Whether a boat is back, to people alone."},
+        "condition": {"op": "in", "a": {"op": "reader"}, "b": {"op": "call", "name": "all",
+            "args": [{"op": "name", "name": "Agent"}]}}},"#;
+    let hire = r#""module": "demo/boat-hire""#;
+    let hire = documents.iter_mut().find(|d| d.contains(hire));
+    let hire = hire.expect("the boat hire");
+    *hire = hire.replacen(r#""content": {"#, rule, 1);
+    let (sari, _) = with_sari_of(documents, "names-nothing", |_, _| {});
+    let camar = super::readings::boat(&sari, 1, "Camar");
+    let rents = format!(
+        r#"{{"request_key": "{}", "entities": {{"rental": [{{"given": {{
+            "boat": {{"entity": "{camar}"}}, "from": {{"date": "2026-12-01"}},
+            "until": {{"date": "2026-12-02"}}}}}}]}}}}"#,
+        key(2)
+    );
+    let (_, told) = sari.say("/api/action/demo/boat-hire/rent_out", &rents);
+    let rental = at(&told, &["new", "0", "id"]);
+    let back = with(
+        "demo/boat-hire/record_return",
+        3,
+        &format!(r#"{{"rental": [{{"id": "{rental}"}}]}}"#),
+    );
+    let told = Agent::of(&sari).refused(PROPOSE, &back);
+    let reason = |path: &[&str]| at(&told, &[&["reasons", "0"], path].concat()).to_owned();
+    assert_eq!(reason(&["name"]), "closed");
+    assert_eq!(reason(&["entity"]), rental);
+    // Its time is a value's, and the value is closed to the agent.
+    assert_eq!(reason(&["at", "signal"]), "closed");
+    // It is there for her.
+    let rentals = r#"{"page": {"model": "demo/boat-hire/Rental"}}"#;
+    let (_, page) = sari.say("/api/page", rentals);
+    assert!(format!("{page:?}").contains("demo/boat-hire/returned"));
 }

@@ -212,3 +212,55 @@ fn a_person_reads_over_http_what_their_agent_reads_by_its_tools() {
     assert_eq!(sari.say("/api/list/demo/boat-hire/Boat", "{}").0, 200);
     assert!(began.elapsed() >= Duration::from_millis(50));
 }
+
+/// A limit is told in one answer, whichever way it was met: its code, its
+/// words, and how long to wait, which alone differs.
+#[test]
+fn a_limit_is_told_over_http_as_by_a_tool() {
+    let Some((sari, _)) = with_sari("limits-alike") else {
+        return;
+    };
+    let agent = Agent::of(&sari);
+    let list = "demo_boat-hire_Boat-list";
+    let apart = |told: &Json| {
+        let mut told = as_value(told);
+        let wait = told.as_object_mut().expect("an object").remove("wait");
+        let wait: Option<u32> = wait.and_then(|w| w.as_str()?.parse().ok());
+        assert!(wait.is_some_and(|w| w > 0), "{told}");
+        told
+    };
+
+    // Too many at once.
+    let by_tool = || {
+        let (refused, told) = agent.told(list, "{}");
+        (if refused { 429 } else { 200 }, told)
+    };
+    let hers = flood(200, (100, 20), || {
+        sari.say("/api/list/demo/boat-hire/Boat", "{}")
+    });
+    let its = flood(200, (100, 20), by_tool);
+    if let (Some(hers), Some(its)) = (hers.1, its.1) {
+        assert_eq!(at(&hers, &["code"]), "rate_limit");
+        assert_eq!(apart(&hers), apart(&its));
+    } // Otherwise too slow a machine for a flood.
+
+    // Too many rejected.
+    let wrong = r#"{"request_key": "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c11", "entities": {}}"#;
+    let (_, hers) = until_held(&sari, wrong);
+    let (mut n, since) = (0, Instant::now());
+    let its = loop {
+        assert!(since.elapsed() < Duration::from_secs(300), "never held");
+        n += 1;
+        let given = format!(
+            r#"{{"address": "uniti-base/system/record_person", "with": {{
+                "request_key": "00000000-0000-4000-9100-{n:012x}", "reason": "you asked",
+                "entities": {{}}}}}}"#
+        );
+        let told = agent.refused("propose", &given);
+        if told.get("code").and_then(Json::as_text) == Some("held_back") {
+            break told;
+        }
+        std::thread::sleep(Duration::from_millis(60));
+    };
+    assert_eq!(apart(&hers), apart(&its));
+}
