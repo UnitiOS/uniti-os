@@ -32,6 +32,10 @@
   "Notice": {
    "form": "concept"
   },
+  "Nurse": {
+   "form": "concept",
+   "parent": "Employee"
+  },
   "Patient": {
    "form": "concept"
   },
