@@ -28,7 +28,7 @@ use shared::json::Json;
 use write_gate::door_1::{
     APPROVE, After, By, Call, Content, Given, One, Part, Proposes, Sent, submit,
 };
-use write_gate::{Answer, Source};
+use write_gate::{Answer, Source, door_4};
 
 use package::{folder, package, store};
 
@@ -305,12 +305,14 @@ fn refused_by(answer: &Answer) -> Option<BTreeSet<String>> {
     Some(reasons.iter().map(|r| name(&r.by)).collect())
 }
 
-/// The steps run, those left to a later slice, and what went otherwise.
+/// The steps run, those left to a later slice, and what went otherwise; and
+/// how many of them the gate had said beforehand that their actor may not do
+/// (its door 4).
 fn tell(
     graph: &ModelStore,
     at: &std::path::Path,
     told: &Json,
-    problems: &mut Vec<String>,
+    (problems, told_before): (&mut Vec<String>, &mut usize),
 ) -> (usize, usize) {
     let title = word(told, "title").expect("a title");
     let steps = list(told, "steps");
@@ -465,6 +467,10 @@ fn tell(
         } else {
             By::Doors
         };
+        // Every step tries what is said of its actor before it is sent.
+        let asked = (&sent.actor, sent.task.as_ref());
+        let may_not = door_4::may_not(&kernel, graph, &with, &clock(s), asked);
+        let may_not = may_not.expect("known").contains_key(kind);
         let answers = submit(
             &mut kernel,
             graph,
@@ -476,6 +482,14 @@ fn tell(
         );
         run += 1;
         let mut answer = answers.into_iter().next().expect("an answer");
+        if may_not {
+            *told_before += 1;
+            if !matches!(answer, Answer::Rejected(_)) {
+                problems.push(format!(
+                    "{title} — {words}: said to be refused, and was not"
+                ));
+            }
+        }
         if let (true, Answer::Recorded(r)) = (proposed, &answer) {
             let yes = approval(story.id(task.as_deref().expect("its person")), &r.new[0].1);
             let done = submit(
@@ -531,19 +545,27 @@ fn every_story_goes_as_it_is_told() {
     };
     let at = folder("stories");
     let (mut run, mut left, mut problems) = (0, 0, Vec::new());
+    let mut told_before = 0;
     for (n, story) in stories.iter().enumerate() {
         // A store of its own: two stories may add the same module.
         let at = at.join(n.to_string());
         let graph = store(&at, &package);
-        let (r, l) = tell(&graph, &at.join("kernel"), story, &mut problems);
+        let (r, l) = tell(
+            &graph,
+            &at.join("kernel"),
+            story,
+            (&mut problems, &mut told_before),
+        );
         run += r;
         left += l;
     }
     eprintln!(
-        "stories: {} told; {run} steps run, {left} left after one not built yet",
+        "stories: {} told; {run} steps run, {left} left after one not built yet; \
+         {told_before} known to be refused before they were sent",
         stories.len()
     );
     assert!(problems.is_empty(), "{}", problems.join("\n"));
     assert!(run > 90, "{run}");
+    assert!(told_before > 15, "{told_before}");
     let _ = std::fs::remove_dir_all(&at);
 }

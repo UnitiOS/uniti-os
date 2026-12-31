@@ -51,6 +51,10 @@ name = "The result by request key"
 door = 3
 name = "Check only"
 
+[[offers]]
+door = 4
+name = "What this person may not do"
+
 # The doors of other components it uses, one [[uses]] per component:
 #   [[uses]]
 #   component = "c1-kernel"

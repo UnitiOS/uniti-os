@@ -29,7 +29,7 @@ const INSTALLED: [&str; 2] = [
     "uniti-base/system/installed_set",
 ];
 pub const FOUND: &str = "uniti-base/permissions/found";
-const REPAIRS: [&str; 2] = [
+pub const REPAIRS: [&str; 2] = [
     "uniti-base/system/correct_value",
     "uniti-base/system/retract_value",
 ];

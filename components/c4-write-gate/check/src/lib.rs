@@ -46,6 +46,7 @@ mod sent;
 mod starting;
 mod state;
 mod structure;
+mod who;
 mod words;
 
 pub use answer::{
@@ -56,3 +57,4 @@ pub use fences::{APPROVE, CONFIRMED, FOUND};
 pub use gate::{After, Waiting, by_key, check_only, identifier, submit};
 pub use sent::{By, Call, Content, Given, One, Part, Proposes, Sent};
 pub use starting::{NotStarted, Starting, start};
+pub use who::may_not;
