@@ -22,6 +22,7 @@ trial = [
     "dep:module-lifecycle",
     "dep:reactions-and-clock",
     "dep:read-gate",
+    "dep:shared",
 ]
 
 [dependencies]
@@ -33,3 +34,4 @@ model-store = { path = "../components/c2-model-store/door", optional = true }
 module-lifecycle = { path = "../components/c10-module-lifecycle/door", optional = true }
 reactions-and-clock = { path = "../components/c5-reactions-and-clock/door", optional = true }
 read-gate = { path = "../components/c12-read-gate/door", optional = true }
+shared = { path = "../shared", optional = true }
