@@ -473,6 +473,109 @@ pub mod door_22 {
     }
 }
 
+/// **Door 23 — one tool and endpoint per kind of action** (D-71, D-195):
+/// every kind of a set as the doors in (C6) describe it, but one whose facts
+/// are given as written, which is never called. **The whole, per set**: which
+/// of them a reader is told of follows from what the read gate opens to them
+/// of the concepts and properties named here. *Not yet:* the tools of a
+/// workflow.
+pub mod door_23 {
+    pub use model_store_ir::{EntityIs, Which};
+    pub use model_store_link::Address;
+    pub use model_store_versions::CardWords;
+
+    use std::collections::BTreeMap;
+
+    use model_store_ir::Mode;
+
+    use crate::door_1::SetFingerprint;
+    use crate::{Error, ModelStore};
+
+    /// The same for the same set, always.
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct Kinds {
+        pub kinds: BTreeMap<Address, Kind>,
+        /// Of the kinds alone: of what they name, door 22 has them.
+        pub words: BTreeMap<Address, CardWords>,
+    }
+
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct Kind {
+        /// By the name a call gives each.
+        pub entities: BTreeMap<String, Entity>,
+        pub given: BTreeMap<String, Given>,
+        pub reason_required: bool,
+    }
+
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct Entity {
+        /// `None`: one of any concept.
+        pub concept: Option<Address>,
+        pub is: Option<EntityIs>,
+        /// One created may be of a concept below it, which the call names.
+        pub narrower: bool,
+        /// It may be given any number of times.
+        pub repeats: bool,
+        /// The entity each one says it belongs to: only of one that repeats.
+        pub within: Option<String>,
+    }
+
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct Given {
+        pub entity: Option<String>,
+        /// `None` where the call names the property.
+        pub property: Option<Address>,
+        /// Which the call may name.
+        pub which: Option<Which>,
+        pub required: bool,
+        pub many: bool,
+        /// Given only where its entity is created.
+        pub when_new: bool,
+        /// It corrects or takes back a value, which asks for a reason.
+        pub repairs: bool,
+    }
+
+    pub fn kinds(graph: &ModelStore, set: &SetFingerprint) -> Result<Kinds, Error> {
+        let compiled = graph.0.compiled(set.as_str())?;
+        let all = compiled.set.action_kinds.iter();
+        let mut out = Kinds::default();
+        for (address, k) in all.filter(|(_, k)| !k.as_written) {
+            let repeats = |name: &String| k.entities.get(name).is_some_and(|e| e.repeats);
+            let entities = k.entities.iter().map(|(name, e)| {
+                let of = Entity {
+                    concept: e.concept.clone(),
+                    is: e.is,
+                    narrower: e.narrower,
+                    repeats: e.repeats,
+                    within: e.within.clone().filter(repeats),
+                };
+                (name.clone(), of)
+            });
+            let given = k.given.iter().map(|(name, g)| {
+                let of = Given {
+                    entity: g.entity.clone(),
+                    property: g.property.clone(),
+                    which: g.which_property,
+                    required: g.required,
+                    many: g.many,
+                    when_new: g.when_new,
+                    repairs: matches!(g.mode, Some(Mode::Correct | Mode::Retract)),
+                };
+                (name.clone(), of)
+            });
+            let kind = Kind {
+                entities: entities.collect(),
+                given: given.collect(),
+                reason_required: k.reason_required,
+            };
+            out.kinds.insert(address.clone(), kind);
+            let words = compiled.words(address);
+            out.words.extend(words.map(|w| (address.clone(), w)));
+        }
+        Ok(out)
+    }
+}
+
 /// The effective choices of the list a type chooses from, in order.
 fn choices(set: &model_store_link::Set, of: Option<&model_store_link::LinkedType>) -> Vec<String> {
     let list = of.filter(|t| t.kind == model_store_ir::TypeKind::Choice);
