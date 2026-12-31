@@ -42,7 +42,9 @@ pub(crate) fn misfit(part: &str, why: impl Into<String>) -> Reason {
 }
 
 /// The most facts one action holds (C6, limits). A door counts them before
-/// they are sent here; this holds for whatever comes past one.
+/// they are sent here; this is the gate's own count, **of a call alone**,
+/// which is gone through many times before it is facts. Facts sent as written
+/// are counted by the door, and not again.
 const MOST: usize = 10_000;
 
 /// **How many a call gives is judged before any of them is** — looked up,
