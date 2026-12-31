@@ -48,10 +48,13 @@ pub fn may_not<R: SetResolver<Kernel>>(
         let refused = door_3::may_not(kernel, graph, &frame.set, &action)?;
         let mut out: BTreeMap<String, Vec<Reason>> = BTreeMap::new();
         if !frame.example {
-            for kind in REPAIRS {
-                if door_8::kind(graph, &frame.set, kind)?.is_some() {
-                    let reason = may_repair(&frame, kind, responsible)?;
-                    out.extend(reason.map(|r| (kind.to_owned(), vec![r])));
+            // One right for all of them: asked once.
+            let [first, ..] = REPAIRS;
+            if let Some(reason) = may_repair(&frame, first, responsible)? {
+                for kind in REPAIRS {
+                    if door_8::kind(graph, &frame.set, kind)?.is_some() {
+                        out.insert(kind.to_owned(), vec![reason.clone()]);
+                    }
                 }
             }
         }
