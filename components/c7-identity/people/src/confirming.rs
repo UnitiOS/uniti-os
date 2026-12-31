@@ -22,6 +22,13 @@
 //! A link waits a day (F-52), in memory alone: after the program starts
 //! again, or opens this again after a fault (F-59), it is asked for again.
 //!
+//! **Twenty wait for a person, and the oldest makes room; those their agents
+//! hand on are counted apart**, twenty for all their agents together, so that
+//! none pushes out what the person began. A proposal whose link made room
+//! waits as before (it is in the kernel): its person has another link by
+//! "Approve" on its page, and its agent by sending it again under the same
+//! request key.
+//!
 //! **A proposal is approved here** (F-65, [`approving`](crate::approving)):
 //! its page shows what the action would record, and whether it would be
 //! refused now — then there is nothing to confirm, since approving it would
@@ -55,7 +62,7 @@ const CAN_LOG_IN: &str = "uniti-base/system/can_log_in";
 /// A reader of a page may take as long as they need (WCAG 2.2.1: no limit
 /// under 20 hours); what is short is the question to the device.
 const AWAITS: i64 = 24 * 60 * 60;
-/// Of one person: the oldest makes room.
+/// Of one person, and as many from their agents: the oldest makes room.
 const EACH: usize = 20;
 /// The longest reason: more than a page can show to be read.
 const REASON: usize = 4000;
@@ -74,8 +81,12 @@ pub const STATED: [(&str, &str); 1] = [(APPROVE, approving::CONFIRMATION)];
 /// An act that awaits its person's confirmation.
 pub(crate) struct Awaiting {
     until: i64,
+    /// Its place in the order they were asked for: many are in one second.
+    turn: u64,
     sent: Sent,
     act: Act,
+    /// An agent hands it on: its person did not begin it.
+    pub(crate) handed: bool,
 }
 
 #[derive(Clone)]
@@ -234,7 +245,17 @@ impl People {
     /// The link to confirm an act (door 11): what stands after
     /// `/confirm#act=`. `sent`: as the client gave it, its actor the person
     /// who asked.
-    pub fn link(&mut self, mut sent: Sent, now: i64) -> Result<String, Refused> {
+    pub fn link(&mut self, sent: Sent, now: i64) -> Result<String, Refused> {
+        self.await_yes(sent, false, now)
+    }
+
+    /// The same, of a proposal, for the agent that made it: its person is the
+    /// actor. One that waits for it already is given again, for a day more.
+    pub fn handed(&mut self, sent: Sent, now: i64) -> Result<String, Refused> {
+        self.await_yes(sent, true, now)
+    }
+
+    fn await_yes(&mut self, mut sent: Sent, handed: bool, now: i64) -> Result<String, Refused> {
         let own = || identifier().map_err(fault("identity: an identifier"));
         let is = understood(&mut sent, own()?).ok_or(Refused::NotReadable)?;
         if sent.reason.as_ref().is_some_and(|r| r.len() > REASON) {
@@ -250,17 +271,32 @@ impl People {
             }
         }
         self.awaiting.retain(|_, a| a.open(now));
+        let last = self.awaiting.values().map(|a| a.turn).max();
+        let turn = last.map_or(0, |last| last + 1);
+        if let (true, Act::Approve(proposal)) = (handed, &is) {
+            let mut all = self.awaiting.iter_mut();
+            let same = all.find(|(_, a)| {
+                let of = matches!(&a.act, Act::Approve(of) if of == proposal);
+                a.handed && a.sent.actor == sent.actor && of
+            });
+            if let Some((act, a)) = same {
+                (a.until, a.turn) = (now + AWAITS, turn);
+                return Ok(act.clone());
+            }
+        }
         let theirs = self.awaiting.iter();
-        let theirs = theirs.filter(|(_, a)| a.sent.actor == sent.actor);
+        let theirs = theirs.filter(|(_, a)| a.sent.actor == sent.actor && a.handed == handed);
         if theirs.clone().count() >= EACH {
-            let oldest = theirs.min_by_key(|(_, a)| a.until).map(|(k, _)| k.clone());
+            let oldest = theirs.min_by_key(|(_, a)| a.turn).map(|(k, _)| k.clone());
             self.awaiting.retain(|k, _| Some(k) != oldest.as_ref());
         }
         let act = identity_logins::opaque().map_err(fault(LOGINS))?;
         let awaiting = Awaiting {
             until: now + AWAITS,
+            turn,
             sent,
             act: is,
+            handed,
         };
         self.awaiting.insert(act.clone(), awaiting);
         Ok(act)

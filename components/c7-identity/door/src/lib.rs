@@ -250,8 +250,8 @@ pub mod door_10 {
 
 /// **Door 11 — a link to confirm** (D-173, D-354): made by identity at the
 /// request of the client, through the doors in, naming the act that awaits;
-/// it holds no secret. *Not yet:* any act but inviting and
-/// revoking a passkey; a proposal, a list.
+/// it holds no secret. *Not yet:* any act but inviting,
+/// revoking a passkey, and approving one proposal; a list.
 pub mod door_11 {
     use write_gate::door_1::Sent;
 
@@ -269,6 +269,15 @@ pub mod door_11 {
     /// `sent`: the act as its person's client gave it, its actor the person.
     pub fn link(people: &mut People, sent: Sent, now: i64) -> Result<String, Refused> {
         people.0.link(sent, now)
+    }
+
+    /// The same, for the client of an agent, which proposed what is approved
+    /// and hands the link on. `sent`: as if its person asked, who alone can
+    /// open it. These are counted apart, so that no agent takes the place of
+    /// what its person began; and one that waits for the same proposal is
+    /// given again.
+    pub fn handed(people: &mut People, sent: Sent, now: i64) -> Result<String, Refused> {
+        people.0.handed(sent, now)
     }
 }
 

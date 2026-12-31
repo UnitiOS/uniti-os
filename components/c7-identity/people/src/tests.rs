@@ -565,6 +565,66 @@ fn what_awaits_is_open_for_a_day_and_twenty_of_one_person() {
     assert_eq!(at(people, &act, now + 1), gone, "the oldest makes room");
 }
 
+/// What agents hand on takes no place of what their person began, nor the
+/// other way round. All in one second: the oldest is the first asked for.
+#[test]
+fn what_agents_hand_on_is_counted_apart() {
+    let Some(mut t) = Trial::new("handed") else {
+        return;
+    };
+    let now = t.now;
+    let login = t.people.logins.invited(&t.invitation, now);
+    let login = login.expect("read").expect("invited").login;
+    let sari = t.people.person(&login).expect("Sari");
+    let people = &mut t.people;
+    let new = || write_gate::door_1::identifier().expect("an identifier");
+    let approving = |proposal: &Id| write_gate::door_1::Sent {
+        content: Content::Call(Call {
+            kind: write_gate::door_1::APPROVE.to_owned(),
+            valid: None,
+            entities: [(
+                "proposal".to_owned(),
+                vec![One {
+                    id: Some(proposal.clone()),
+                    ..One::default()
+                }],
+            )]
+            .into(),
+        }),
+        ..inviting(&sari, &sari)
+    };
+    let waits = |people: &People, act: &str| people.awaiting.contains_key(act);
+
+    // She began one herself, and approves a proposal from its page.
+    let hers = people.link(inviting(&sari, &sari), now).expect("a link");
+    let proposal = new();
+    let own = people.link(approving(&proposal), now).expect("a link");
+    let first = people.handed(approving(&proposal), now).expect("a link");
+    assert_ne!(first, own);
+    // Handed on again, it is the same, and takes no other place.
+    let again = people.handed(approving(&proposal), now);
+    assert_eq!(again.as_deref(), Ok(&*first));
+    assert_eq!(people.awaiting.len(), 3);
+
+    for _ in 0..20 {
+        people.handed(approving(&new()), now).expect("a link");
+    }
+    assert_eq!(people.awaiting.len(), 22);
+    assert!(!waits(people, &first), "the oldest of theirs makes room");
+    assert!(waits(people, &hers) && waits(people, &own));
+    // The proposal waits: another link is made for it, for either.
+    let anew = people.handed(approving(&proposal), now);
+    assert!(waits(people, &anew.expect("a link")));
+    assert!(people.link(approving(&proposal), now).is_ok());
+
+    for _ in 0..20 {
+        people.link(inviting(&sari, &sari), now).expect("a link");
+    }
+    assert_eq!(people.awaiting.len(), 40);
+    let theirs = people.awaiting.values().filter(|a| a.handed).count();
+    assert_eq!(theirs, 20, "she takes no place of theirs");
+}
+
 #[test]
 fn a_confirmation_proved_counts_failures_anew() {
     let Some(mut t) = Trial::new("anew") else {
