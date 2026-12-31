@@ -51,11 +51,18 @@ pub(crate) fn text<'j>(j: &'j Json, key: &str) -> Result<Option<&'j str>, Refusa
         .ok_or_else(|| unread(format!("`{key}` is a text")))
 }
 
+/// The longest text looked for: each word of it is looked for in all there is,
+/// and everybody waits meanwhile.
+const WORDS: usize = 200;
+
 /// Words to look for.
 pub(crate) fn words(j: &Json, key: &str) -> Result<Option<String>, Refusal> {
     let of = text(j, key)?.map(|s| s.trim().to_owned());
     match of.as_deref() {
         Some("") => Err(unread(format!("`{key}` holds no words"))),
+        Some(s) if s.chars().count() > WORDS => {
+            Err(unread(format!("`{key}` holds at most {WORDS} characters")))
+        }
         // No text of a person holds one, and the index of search ends at it.
         Some(s) if s.contains('\0') => Err(unread(format!(
             "`{key}` holds a character that is no writing"

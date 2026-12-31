@@ -15,6 +15,8 @@ use crate::{Code, Refusal, unread};
 /// How many entities a page of a list has: where it is not said, and at most.
 const PAGE: usize = 50;
 const PAGE_AT_MOST: usize = 500;
+/// How many properties are named: an answer holds each, for every entity.
+const NAMED: usize = 100;
 
 /// One reading of a concept.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +72,9 @@ fn properties(j: &Json) -> Result<Option<Vec<String>>, Refusal> {
         Some(Json::List(all)) => all,
         Some(_) => return Err(wrong()),
     };
+    if all.len() > NAMED {
+        return Err(unread(format!("`properties` names at most {NAMED}")));
+    }
     let all = all.iter().map(|p| p.as_text().map(str::to_owned));
     all.collect::<Option<_>>().map(Some).ok_or_else(wrong)
 }
@@ -120,8 +125,9 @@ pub fn reads(what: What, j: &Json) -> Result<Reads, Refusal> {
         What::List => Asks::List { part: part()? },
         What::Referring => {
             let (by, part) = (said(j, "by")?.map(str::to_owned), part()?);
-            if by.is_none() && part.after.is_some() {
-                return Err(unread("`after` is of one property, named in `by`"));
+            if by.is_none() && (part.after.is_some() || j.get("most").is_some()) {
+                let why = "`after` and `most` are of one property, named in `by`";
+                return Err(unread(why));
             }
             let entity = entity()?;
             Asks::Referring { entity, by, part }
