@@ -50,7 +50,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use kernel_form::{Action, Fact, FactKind, Fingerprint, Id, TYPE_PROPERTY, Time, Value};
-use rusqlite::{Connection, OptionalExtension, Statement, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Statement, StatementStatus, Transaction, params};
 
 pub use held::Snapshot;
 pub use rusqlite::Error;
@@ -200,10 +200,19 @@ pub struct Row {
     pub place: usize,
 }
 
+/// A type fact, with the concept the indexes took from it: `None` where it
+/// has no value, or its value was not known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Typed {
+    pub row: Row,
+    pub concept: Option<String>,
+}
+
 /// One organisation's derived indexes.
 #[derive(Debug)]
 pub struct Index {
     db: Connection,
+    steps: Cell<u64>,
     /// The addresses the search index follows.
     searchable: BTreeSet<String>,
     /// The file's log may still hold a text or a reference redacted.
@@ -269,6 +278,7 @@ impl Index {
         }
         let mut index = Index {
             db,
+            steps: Cell::new(0),
             searchable: BTreeSet::new(),
             // A crash may have come before the log was emptied.
             unwiped: true,
@@ -460,35 +470,70 @@ impl Index {
              FROM indexed_fact WHERE property = ?1
              ORDER BY entity, position, place",
         )?;
-        each_entity(q.query(params![property])?, property, each)
+        let read = |row: &rusqlite::Row<'_>, entity: &Id| read_row(row, entity, property);
+        each_entity(q.query(params![property])?, read, each)?;
+        self.counted(&q);
+        Ok(())
     }
 
     /// The types, as [`Index::each_with`] gives them, only of the entities
     /// that a type fact, in force or not, says are of one of these concepts,
-    /// of those with a type not known, and of `also`: reading decides.
-    /// **Nothing is read of the others**.
+    /// and of those with a type not known: reading decides. **Nothing is read
+    /// of the others**.
     pub fn each_of(
         &self,
         concepts: &[String],
-        also: &[Id],
-        each: impl FnMut(Id, Vec<Row>) -> bool,
+        each: impl FnMut(Id, Vec<Typed>) -> bool,
     ) -> Result<(), Error> {
-        let marks = |n: usize| vec!["?"; n].join(", ");
+        let marks = vec!["?"; 1 + concepts.len()].join(", ");
         let mut q = self.db.prepare(&format!(
-            "SELECT id, kind, valid, target, version, position, place, recorded, entity
-             FROM indexed_fact WHERE property = ? AND entity IN (
-                 SELECT entity FROM indexed_type WHERE concept IN ({})
-                 UNION SELECT entity FROM indexed_type WHERE entity IN ({}))
-             ORDER BY entity, position, place",
-            marks(1 + concepts.len()),
-            marks(also.len()),
+            "{TYPED} WHERE f.property = ? AND f.entity IN (
+                 SELECT entity FROM indexed_type WHERE concept IN ({marks}))
+             ORDER BY f.entity, f.position, f.place"
         ))?;
         let all = [TYPE_PROPERTY, NOT_KNOWN]
             .into_iter()
-            .chain(concepts.iter().map(String::as_str))
-            .chain(also.iter().map(Id::as_str));
-        let rows = q.query(rusqlite::params_from_iter(all))?;
-        each_entity(rows, TYPE_PROPERTY, each)
+            .chain(concepts.iter().map(String::as_str));
+        each_entity(q.query(rusqlite::params_from_iter(all))?, read_typed, each)?;
+        self.counted(&q);
+        Ok(())
+    }
+
+    /// The same, of these entities, one after another, each looked up by its
+    /// identifier, until `each` answers `false`: one with no type is not
+    /// given.
+    pub fn types_of<'i>(
+        &self,
+        entities: impl IntoIterator<Item = &'i Id>,
+        mut each: impl FnMut(Id, Vec<Typed>) -> bool,
+    ) -> Result<(), Error> {
+        let mut q = self.db.prepare(&format!(
+            "{TYPED} WHERE f.property = ?1 AND f.entity = ?2 ORDER BY f.position, f.place"
+        ))?;
+        let mut more = true;
+        for entity in entities {
+            let rows = q.query(params![TYPE_PROPERTY, entity.as_str()])?;
+            each_entity(rows, read_typed, |e, held| {
+                more = each(e, held);
+                more
+            })?;
+            if !more {
+                break;
+            }
+        }
+        self.counted(&q);
+        Ok(())
+    }
+
+    /// How many steps SQLite has taken for the questions of a whole property
+    /// and of types: what they read, whatever the machine. For the tests.
+    pub fn steps(&self) -> u64 {
+        self.steps.get()
+    }
+
+    fn counted(&self, q: &Statement<'_>) {
+        let steps = u64::try_from(q.get_status(StatementStatus::VmStep));
+        self.steps.set(self.steps.get() + steps.unwrap_or(0));
     }
 
     /// The properties an entity has facts of, in order of address.
@@ -600,22 +645,36 @@ impl Index {
     }
 }
 
+/// The type facts, each with the concept the indexes took from it.
+const TYPED: &str = "
+    SELECT f.id, f.kind, f.valid, f.target, f.version, f.position, f.place, f.recorded, f.entity,
+           t.concept
+    FROM indexed_fact f LEFT JOIN indexed_type t ON t.fact = f.id";
+
+fn read_typed(row: &rusqlite::Row<'_>, entity: &Id) -> Result<Typed, Error> {
+    let concept: Option<String> = row.get(9)?;
+    Ok(Typed {
+        row: read_row(row, entity, TYPE_PROPERTY)?,
+        concept: concept.filter(|c| c != NOT_KNOWN),
+    })
+}
+
 /// The rows of one property, ordered by entity, given entity by entity.
-fn each_entity(
+fn each_entity<T>(
     mut rows: rusqlite::Rows<'_>,
-    property: &str,
-    mut each: impl FnMut(Id, Vec<Row>) -> bool,
+    read: impl Fn(&rusqlite::Row<'_>, &Id) -> Result<T, Error>,
+    mut each: impl FnMut(Id, Vec<T>) -> bool,
 ) -> Result<(), Error> {
-    let mut now: Option<(Id, Vec<Row>)> = None;
+    let mut now: Option<(Id, Vec<T>)> = None;
     while let Some(row) = rows.next()? {
         let entity = row.get_ref(8)?.as_str()?;
         match &mut now {
             Some((e, held)) if e.as_str() == entity => {
-                held.push(read_row(row, e, property)?);
+                held.push(read(row, e)?);
             }
             _ => {
                 let entity = id(entity)?;
-                let first = read_row(row, &entity, property)?;
+                let first = read(row, &entity)?;
                 if let Some((e, held)) = now.replace((entity, vec![first]))
                     && !each(e, held)
                 {
