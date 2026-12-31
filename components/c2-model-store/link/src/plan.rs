@@ -32,6 +32,30 @@ pub struct Plans {
     /// first thing it lacks, or, lacking nothing, that is built in a later
     /// stage.
     pub unbuilt: BTreeMap<Address, Unbuilt>,
+    /// What is asked of who acts alone, for each kind of action.
+    pub who: WhoActs,
+}
+
+/// Whom the rules held against a kind of action refuse, whatever is sent.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WhoActs {
+    /// Parts of rules, each once: yes or no, the same for every call of the
+    /// one who acts. They hold no `this`, and no part of the action but who
+    /// acts, for whom, and when.
+    pub parts: Vec<Node>,
+    /// A kind is refused where one of these holds: each of its members has a
+    /// part that says no. More than one member where the caller names the
+    /// property: one for each it may be. A kind that is not here refuses
+    /// nobody by who they are alone, as far as is known.
+    pub kinds: BTreeMap<Address, Vec<Vec<Vec<Sure>>>>,
+}
+
+/// A rule never says yes where this part of it says no.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sure {
+    pub rule: Address,
+    /// Its place among [`WhoActs::parts`].
+    pub part: usize,
 }
 
 impl Plans {
