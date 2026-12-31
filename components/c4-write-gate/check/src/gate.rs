@@ -448,7 +448,11 @@ pub(crate) fn not_added(e: door_1::AddError) -> Fault {
     }
 }
 
-fn set<R: SetResolver<Kernel>>(kernel: &Kernel, sets: &R, by: &By) -> Checked<SetFingerprint> {
+pub(crate) fn set<R: SetResolver<Kernel>>(
+    kernel: &Kernel,
+    sets: &R,
+    by: &By,
+) -> Checked<SetFingerprint> {
     if let By::Birth { set, .. } = by {
         return Ok(set.clone());
     }
@@ -480,7 +484,7 @@ fn check(
 ) -> Checked<()> {
     let birth = matches!(by, By::Birth { .. });
     if !birth && !frame.example {
-        let Some(standing) = agents::standing(frame, sent)? else {
+        let Some(standing) = agents::standing(frame, &sent.actor, sent.task.as_ref())? else {
             fences::may_try(frame, by, sent)?;
             return stages(frame, ids, by, sent, action, beside);
         };

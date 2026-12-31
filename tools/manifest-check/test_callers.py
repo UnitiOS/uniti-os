@@ -119,9 +119,14 @@ class TestCallers(unittest.TestCase):
     def setUp(self) -> None:
         self.callers = tomllib.loads((HERE / "callers.toml").read_text(encoding="utf-8"))
 
+    def in_the_tables(self):
+        """The doors of each component, but those a finding adds."""
+        for component, doors in self.callers.items():
+            yield component, {n: door for n, door in doors.items() if "finding" not in door}
+
     def test_every_door_by_its_number_and_name(self):
         self.assertEqual(self.callers.keys(), TABLES.keys())
-        for component, doors in self.callers.items():
+        for component, doors in self.in_the_tables():
             table = {n: row for n, row in rows(component).items() if "Withdrawn" not in row[0] + row[1] and row[1] != "—"}
             self.assertEqual(doors.keys(), table.keys(), component)
             for n, door in doors.items():
@@ -138,8 +143,26 @@ class TestCallers(unittest.TestCase):
                         upward.setdefault((called, n), set()).add(caller)
         self.assertEqual(upward, UPWARD)
 
-    def test_every_caller_is_named_there(self):
+    def test_a_door_a_finding_adds_is_in_the_sheets(self):
+        """It is approved or proposed there, no table holds it, the sheet of its own
+        component tells it, and so does that of each caller."""
+        findings = (REPO / "docs" / "findings.md").read_text(encoding="utf-8")
         for component, doors in self.callers.items():
+            table, own = rows(component), component.split("-")[0]
+            for n, door in doors.items():
+                if "finding" not in door:
+                    continue
+                with self.subTest(door=(component, n)):
+                    self.assertIn(f"| {door['finding']} |", findings)
+                    self.assertNotIn(n, table)
+                    self.assertEqual(door["callers"], [])
+                    row = f"| {n} | **{door['name']}**"
+                    self.assertIn(row, SHEETS[own].read_text(encoding="utf-8"))
+                    for caller in door["sheet"]:
+                        self.assertIn(n, sheet(caller).get(component, set()), caller)
+
+    def test_every_caller_is_named_there(self):
+        for component, doors in self.in_the_tables():
             table = rows(component)
             for n, door in doors.items():
                 said = table[n][1]
@@ -158,7 +181,7 @@ class TestCallers(unittest.TestCase):
     def test_no_caller_named_there_is_left_out(self):
         """A component's number in the row that is not in the list. The
         component itself may be: what it calls of its own is no use."""
-        for component, doors in self.callers.items():
+        for component, doors in self.in_the_tables():
             table = rows(component)
             for n, door in doors.items():
                 # A link names a source, not a caller.
