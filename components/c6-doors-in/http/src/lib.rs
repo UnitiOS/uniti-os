@@ -53,7 +53,7 @@ use std::fmt::Display;
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
-use doors_in_shape::{Asked, Code, Refusal};
+use doors_in_shape::{Asked, Code, FACTS, Refusal};
 use identity::{People, Refused, With, door_1, door_7, door_8, door_10, door_11, door_12};
 use kernel::{Id, Kernel};
 use model_store::ModelStore;
@@ -536,7 +536,7 @@ impl Behind<'_> {
         if no_door(kind) {
             return unread("there is no door for this kind of action", request);
         }
-        let sent = match doors_in_shape::action(kind, body, who, SOURCE) {
+        let sent = match doors_in_shape::action(kind, body, (who, SOURCE), FACTS) {
             Ok(sent) => sent,
             Err(r) => return (doors_in_shape::refused(&r, request), None),
         };
@@ -561,7 +561,7 @@ impl Behind<'_> {
         if !door_11::confirms(kind) {
             return unread("no act of this kind is confirmed here", request);
         }
-        let sent = match doors_in_shape::action(kind, body, who, SOURCE) {
+        let sent = match doors_in_shape::action(kind, body, (who, SOURCE), FACTS) {
             Ok(sent) => sent,
             Err(r) => return (doors_in_shape::refused(&r, request), None),
         };

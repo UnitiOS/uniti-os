@@ -1234,6 +1234,49 @@ fn an_act_is_confirmed_by_its_persons_passkey_and_as_it_was_shown() {
     assert_eq!(sari.code("/confirm/show", &show), closed);
 }
 
+/// What an action holds is counted before any of it is judged (F-95): over
+/// it nothing is recorded, and its key may be used again.
+#[test]
+fn an_action_holds_so_much_and_no_more_at_every_door() {
+    let Some((to, invitation)) = served("facts") else {
+        return;
+    };
+    let (phone, session) = joined(to, &invitation);
+    let sari = Desk { to, phone, session };
+    let large = (413, "too_large".to_owned());
+    let many = |body: String, of: &str, one: &str, n: usize| {
+        let more = format!(r#""{of}": [{}"#, format!("{one},").repeat(n));
+        body.replacen(&format!(r#""{of}": ["#), &more, 1)
+    };
+    let key = "8c21f0d4-5b6e-4a1f-9c3d-2e7b8a9f0c71";
+    let named = || budi(key, r#"{"text": "x@nusantara.example"}"#);
+    // One person with two values, and so many more with none: 10,001.
+    let over = many(named(), "person", "{}", 9_998);
+    assert_eq!(sari.code(RECORD, &over), large);
+    let (status, told) = sari.say(RECORD, &named());
+    assert_eq!((status, at(&told, &["outcome"])), (200, "recorded"));
+    let within = named().replace("9f0c71", "9f0c72");
+    let within = many(within, "person", "{}", 9_997);
+    let (status, told) = sari.say(RECORD, &within);
+    assert_eq!((status, at(&told, &["outcome"])), (200, "rejected"));
+
+    // No link to confirm it is made.
+    let over = many(invite(73, &sari.is(), ""), "invitation", "{}", 9_999);
+    assert_eq!(sari.code(CONFIRM, &over), large);
+
+    // A body of far more parts is not even read, at any door.
+    let parts = format!(r#"{{"page": [{}{{}}]}}"#, "{},".repeat(3_000_000));
+    for door in [
+        RECORD,
+        CONFIRM,
+        "/api/page",
+        "/confirm/show",
+        "/passkeys/shown",
+    ] {
+        assert_eq!(sari.code(door, &parts), large, "{door}");
+    }
+}
+
 #[test]
 fn another_site_reaches_nothing_with_a_session() {
     let Some((to, invitation)) = served("site") else {

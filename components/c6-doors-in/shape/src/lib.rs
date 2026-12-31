@@ -21,7 +21,7 @@ pub mod tools;
 mod value;
 
 pub use answer::{answer, closed, mentions, refused, rejected, warned, warnings_told};
-pub use call::{Asked, action, page};
+pub use call::{Asked, FACTS, FACTS_OF_AGENT, action, page};
 pub use login::{Answered, act, answered, asked, asks, invitation, linked, logged, shown};
 pub use login::{added, done, link, link_made, passkeys, question};
 
