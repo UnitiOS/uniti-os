@@ -14,13 +14,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kernel::{Fact, FactKind, Holding, Id, Time, Value};
 use model_store::door_8::{ActionKind, EntityIs, FixedValue, LinkedEntity, Mode, Which};
-use model_store::door_10;
+use model_store::{door_8, door_10};
 
 use crate::answer::{Checked, Code, Reason, Source, Stop, fault};
 use crate::ids::Ids;
 use crate::sent::{Call, One, Part};
 use crate::state::{Frame, TYPE, held};
 use crate::words::{self, Says};
+
+const NOT_AS_ASKED: &str = "not given as this part is";
 
 /// Who a fixed fact may speak of.
 pub struct Who<'a> {
@@ -37,6 +39,52 @@ pub struct Expanded {
 
 pub(crate) fn misfit(part: &str, why: impl Into<String>) -> Reason {
     Reason::new(Source::Code(Code::ActionNotFittingKind), 3, why).part(part)
+}
+
+/// The most facts one action holds (C6, limits). A door counts them before
+/// they are sent here; this holds for whatever comes past one.
+const MOST: usize = 10_000;
+
+/// **How many a call gives is judged before any of them is** — looked up,
+/// compared, or given an identifier — so that a call of a third of a million
+/// where one may stand costs no more than counting them, while the kernel is
+/// held for writing. It rests on the call and its kind alone, so that whoever
+/// may try is told it, and nothing recorded with it.
+pub(crate) fn counted(frame: &Frame<'_>, call: &Call) -> Checked<()> {
+    let kind = door_8::kind(frame.graph, &frame.set, &call.kind)?;
+    let (mut wrong, mut all) = (Vec::new(), 0_usize);
+    for (role, ones) in &call.entities {
+        // One of nothing is gone through too.
+        all += ones.len().max(1);
+        for (_, part) in ones.iter().flat_map(|one| &one.given) {
+            all += match part {
+                Part::List(of) => of.len().max(1),
+                Part::Value(_) | Part::Of(..) => 1,
+            };
+        }
+        let Some(kind) = &kind else { continue };
+        if kind.entities.get(role).is_some_and(|e| !e.repeats) && ones.len() > 1 {
+            let why = format!("given {} times, not once", ones.len());
+            wrong.push(misfit(role, why));
+            continue;
+        }
+        let one_value = |part: &str| kind.given.get(part).is_some_and(|g| !g.many);
+        let listed: BTreeSet<&String> = ones
+            .iter()
+            .flat_map(|one| &one.given)
+            .filter(|(part, of)| matches!(of, Part::List(_)) && one_value(part))
+            .map(|(part, _)| part)
+            .collect();
+        wrong.extend(listed.into_iter().map(|part| misfit(part, NOT_AS_ASKED)));
+    }
+    if wrong.is_empty() && all > MOST {
+        let why = format!("it holds {all} parts, where an action holds at most {MOST} facts");
+        wrong.push(misfit(&call.kind, why));
+    }
+    match wrong.is_empty() {
+        true => Ok(()),
+        false => Err(Stop::Rejected(wrong)),
+    }
 }
 
 /// One entity of the call, with its identifier.
@@ -92,6 +140,7 @@ fn expanded(
         let why = "its facts are given as written; it is not called with parts";
         return Err(Stop::Rejected(vec![misfit(&call.kind, why)]));
     }
+    counted(frame, call)?;
     let mut x = Expansion {
         frame,
         ids,
@@ -191,9 +240,6 @@ impl Expansion<'_> {
             let lacking = given.is_empty() && !self.whole;
             if !declared.repeats && given.is_empty() && !lacking {
                 self.which(declared, role)?;
-            } else if !declared.repeats && given.len() > 1 {
-                let why = format!("given {} times, not once", given.len());
-                self.wrong(role, why);
             }
             for one in given {
                 let new = declared.is == Some(EntityIs::New) || one.new;
@@ -297,7 +343,7 @@ impl Expansion<'_> {
                     }
                     self.record(i, p, of, true, g.mode, name)?;
                 }
-                _ => self.wrong(name, "not given as this part is"),
+                _ => self.wrong(name, NOT_AS_ASKED),
             }
         }
         for (name, g) in &kind.given {

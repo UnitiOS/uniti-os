@@ -16,7 +16,7 @@ use model_store::{door_8, door_13};
 use read_gate::door_9;
 
 use crate::answer::{Checked, Code, Reason, Source, Stop, fault};
-use crate::call::misfit;
+use crate::call::{counted, misfit};
 use crate::fences::{APPROVE, CONFIRMED, FOUND, may_repair};
 use crate::sent::{Call, Content, One, Part, Proposes, Sent};
 use crate::state::{Frame, TYPE};
@@ -166,6 +166,7 @@ pub fn may_try<'s>(
     if let Some(reason) = may_repair(frame, kind, &standing.person)? {
         return stop(reason);
     }
+    counted(frame, &proposes.call)?;
     let named = named(frame, &proposes.call)?;
     there(frame, &sent.actor, standing, named)?;
     open(frame, &sent.actor, standing, &proposes.call)?;

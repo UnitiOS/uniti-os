@@ -558,9 +558,9 @@ fn an_agent_may_what_its_person_may_and_no_more() {
         ones.push(new.clone());
         proposes(call)
     };
-    for part in ["zzz", "person"] {
-        assert_eq!(w.refused(&for_rina, twice(part)), ["not_there"], "{part}");
-    }
+    assert_eq!(w.refused(&for_rina, twice("zzz")), ["not_there"]);
+    let counted = w.refused(&for_rina, twice("person"));
+    assert_eq!(counted, ["action_not_fitting_kind"]);
     let alone = proposes(call(
         "uniti-base/system/change_person",
         vec![("person", new.clone())],
@@ -588,6 +588,81 @@ fn an_agent_may_what_its_person_may_and_no_more() {
     assert_eq!(w.refused(&for_sari, member), ["not_there"]);
     // Sari may see Joko, and change him; an agent in a chat may not (F-71).
     assert_eq!(w.refused(&for_sari, renamed(&joko)), ["closed"]);
+    w.end();
+}
+
+/// However many are given where one is asked, one reason: none of them is
+/// looked at, or each would be told as lacking its name, not there, or
+/// closed. The same of a value given many times, and of more than an action
+/// holds, whatever they are.
+#[test]
+fn too_many_are_refused_by_their_number_before_any_is_looked_at() {
+    let Some(mut w) = Work::begun("many") else {
+        return;
+    };
+    let (sari, claude, task) = (w.sari.clone(), w.claude.clone(), w.for_sari.clone());
+    let both = |w: &mut Work, call: Call| {
+        let own = w.send(&sari, None, &By::Doors, Content::Call(call.clone()));
+        let proposed = w.send(&claude, Some(&task), &By::Doors, proposes(call));
+        [own, proposed].map(|answer| {
+            let Answer::Rejected(r) = answer else {
+                panic!("{answer:?}")
+            };
+            assert!(r.new.is_empty(), "none is given an identifier");
+            let [reason] = &r.reasons[..] else {
+                panic!("{} reasons", r.reasons.len())
+            };
+            let code = write_gate::Code::ActionNotFittingKind;
+            assert_eq!((&reason.by, reason.stage), (&Source::Code(code), 3));
+            (
+                reason.part.clone().expect("a part"),
+                reason.message["en"].clone(),
+            )
+        })
+    };
+    let nobody = |n: usize| Id::parse(&format!("11111111-1111-4111-8111-{n:012x}"));
+    let many = |kind: &str, role: &str, n: usize, of: &dyn Fn(usize) -> One| {
+        let mut call = call(kind, vec![]);
+        let ones = (0..n).map(of).collect();
+        call.entities.insert(role.to_owned(), ones);
+        call
+    };
+    let empty = |_: usize| One::default();
+    let there_not = |n: usize| of(nobody(n).as_ref(), vec![("name", Part::Value(text("A")))]);
+    let (record, change) = (
+        "uniti-base/system/record_person",
+        "uniti-base/system/change_person",
+    );
+    for n in [2, 30, 50_000] {
+        let said = ("person".to_owned(), format!("given {n} times, not once"));
+        let all = [
+            both(&mut w, many(record, "person", n, &empty)),
+            both(&mut w, many(change, "person", n, &there_not)),
+        ];
+        assert_eq!(all, [[said.clone(), said.clone()], [said.clone(), said]]);
+
+        // One value asked, and a list given, of someone closed to an agent.
+        let list = Part::List((0..n).map(|n| text(&format!("{n}"))).collect());
+        let listed = call(
+            change,
+            vec![("person", of(Some(&sari), vec![("name", list)]))],
+        );
+        let said = ("name".to_owned(), "not given as this part is".to_owned());
+        assert_eq!(both(&mut w, listed), [said.clone(), said]);
+    }
+    // More than an action holds: of a name the kind does not have, of many
+    // such names, and of a kind there is not.
+    let mut names = call(record, vec![]);
+    names.entities = (0..10_001).map(|n| (format!("p{n}"), Vec::new())).collect();
+    for (call, part) in [
+        (many(record, "zzz", 10_001, &there_not), record),
+        (names, record),
+        (many("zzz", "zzz", 10_001, &empty), "zzz"),
+    ] {
+        let [own, proposed] = both(&mut w, call);
+        assert_eq!((own.0.as_str(), &own), (part, &proposed));
+        assert!(own.1.ends_with("holds at most 10000 facts"), "{}", own.1);
+    }
     w.end();
 }
 
@@ -649,7 +724,7 @@ fn a_guess_at_what_is_closed_is_told_nothing() {
     }
 
     // By the part of a kind that names its property itself, whatever is said
-    // beside it: as a new one, as a list, or as the value of a property.
+    // beside it: as a new one, or as the value of a property.
     let changes = |one: One| call("uniti-base/system/change_person", vec![("person", one)]);
     let email = |part: Part| of(Some(&joko), vec![("email", part)]);
     let as_new = |value: &str| {
@@ -659,10 +734,9 @@ fn a_guess_at_what_is_closed_is_told_nothing() {
     };
     let list = |value: &str| email(Part::List(vec![text(value), text("another")]));
     let of_another = |value: &str| email(Part::Of(NAME.to_owned(), Some(text(value))));
-    let ways: [&dyn Fn(&str) -> One; 4] = [
+    let ways: [&dyn Fn(&str) -> One; 3] = [
         &|value| email(Part::Value(text(value))),
         &as_new,
-        &list,
         &of_another,
     ];
     let first = told(&mut w, &for_sari, changes(email(Part::Value(text(RIGHT)))));
@@ -677,6 +751,19 @@ fn a_guess_at_what_is_closed_is_told_nothing() {
             assert_eq!(told(&mut w, &for_rina, changes(one)), first);
         }
     }
+
+    // A list where one value is asked is refused as that, before.
+    let misfit = |w: &mut Work, one: One| {
+        let answer = w.send(&claude, Some(&for_sari), &By::Doors, proposes(changes(one)));
+        let Answer::Rejected(r) = answer else {
+            panic!("{answer:?}")
+        };
+        let code = write_gate::Code::ActionNotFittingKind;
+        assert_eq!(r.reasons[0].by, Source::Code(code));
+        let of = |r: &write_gate::Reason| (r.part.clone(), r.message.clone(), r.entity.clone());
+        r.reasons.iter().map(of).collect::<Vec<_>>()
+    };
+    assert_eq!(misfit(&mut w, list(RIGHT)), misfit(&mut w, list(WRONG)));
 
     // What is kept of it holds no value: not even that one was named.
     for (n, value) in [RIGHT, WRONG].into_iter().enumerate() {

@@ -13,7 +13,7 @@ use crate::agents::{self, PROPOSE, created};
 use crate::answer::{
     Answer, Checked, Code, Fault, Reason, Recorded, Rejection, Source, Stop, Warning, fault, time,
 };
-use crate::call::{Who, expand, misfit};
+use crate::call::{Who, counted, expand, misfit};
 use crate::ids::Ids;
 use crate::proposal::Proof;
 use crate::sent::{By, Content, Given, Sent};
@@ -498,6 +498,9 @@ pub(crate) fn stages(
     action: &mut Action,
     (warnings, made): Beside<'_>,
 ) -> Checked<()> {
+    if let Content::Call(call) = &sent.content {
+        counted(frame, call)?;
+    }
     if !matches!(by, By::Birth { .. }) {
         // Of an example kernel too: they are content, which its examples
         // prove.
