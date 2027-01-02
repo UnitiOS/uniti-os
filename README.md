@@ -58,6 +58,9 @@ What a round refuses with a clear message and does not build ([B-39](docs/decisi
 | 1 | Installing a module that has settings of its own ([F-98](docs/findings.md)) | Refused, naming the settings |
 | 1 | Removing a module; the report of what will behave differently; the chain of other authors' modules | Not offered |
 | 1 | The owner name of an organisation's own application ([F-98](docs/findings.md)) | `local/application` for every organisation |
+| 1 | A person recorded together with their phone ([F-99](docs/findings.md)) | Recorded first, the phone given after |
+| 1 | The organisation's own currency | The rupiah stands first, three others to choose |
+| 1 | Two entries named Task in the menu, one of them what an agent works under | Both shown; the look is made better in every round |
 
 ### Stage 1 — remember
 
