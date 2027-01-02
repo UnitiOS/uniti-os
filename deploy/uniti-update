@@ -6,6 +6,11 @@
 # Its settings, written by the recipe of installation, in /etc/uniti/update.env:
 #   BUILDS_URL   where build.txt, uniti-preview.tar.gz and its .sig are fetched
 #   HEALTH_URL   the program's address of health
+#
+# Before another build runs, the organisation's folder is copied, with the
+# program stopped; going back puts the copy in its place, for the build before
+# may not read what the newer one wrote. What was there then is set aside,
+# never removed here.
 set -euo pipefail
 
 # shellcheck source=/dev/null
@@ -17,6 +22,10 @@ FAILED=/var/lib/uniti/failed
 ALLOWED=/etc/uniti/allowed_signers
 REVOKED=/etc/uniti/revoked.krl
 KEEP=3
+# The organisation, and its copies: root's alone, outside what the program can
+# reach.
+ORGANISATION=/var/lib/uniti/organisation
+COPIES=/var/backups/uniti
 
 log() { echo "uniti-update: $*"; }
 
@@ -67,9 +76,26 @@ healthy() {
     return 1
 }
 
+copy="$COPIES/before-$newest"
+# copied: the organisation as it is now, whole on the disk, or nothing.
+copied() {
+    [[ -d "$ORGANISATION" ]] || return 0
+    install -d -m 0700 "$COPIES" && rm -rf "$copy" "$copy.part" &&
+        cp -a "$ORGANISATION" "$copy.part" && sync -f "$copy.part" && mv -T "$copy.part" "$copy"
+}
+
 previous="$(readlink "$ROOT/current" || true)"
+# However this ends, the program is not left stopped.
+trap 'rm -rf "$work"; [[ ! -e "$ROOT/current" ]] || systemctl start uniti.service' EXIT
+systemctl stop uniti.service
+if ! copied; then
+    rm -rf "$copy.part" "$target"
+    log "build $newest NOT installed: the organisation could not be copied; tried again next time"
+    exit 1
+fi
 ln -sfn "releases/$newest" "$ROOT/current.new" && mv -T "$ROOT/current.new" "$ROOT/current"
-systemctl restart uniti.service
+# One that does not start is found not healthy below.
+systemctl start uniti.service || true
 
 if healthy "$newest"; then
     log "build $newest installed and healthy"
@@ -77,20 +103,35 @@ if healthy "$newest"; then
     ls -1 "$ROOT/releases" | sort -n | head -n "-$KEEP" | while read -r old; do
         rm -rf "${ROOT:?}/releases/$old"
     done
+    if [[ -d "$COPIES" ]]; then
+        find "$COPIES" -maxdepth 1 -name 'before-*' -printf '%f\n' | sort -t- -k2 -n |
+            head -n "-$KEEP" | while read -r old; do rm -rf "${COPIES:?}/$old"; done
+    fi
     exit 0
 fi
 
 log "build $newest is not healthy: going back to build $installed"
+systemctl stop uniti.service
 if [[ -n "$previous" ]]; then
     ln -sfn "$previous" "$ROOT/current.new" && mv -T "$ROOT/current.new" "$ROOT/current"
-    systemctl restart uniti.service
+    if [[ -d "$copy" ]]; then
+        aside="$COPIES/tried-$newest-$(date +%s)"
+        # Gone in between, it is missed by the program, and none is founded anew.
+        if rm -rf "$ORGANISATION.back" && cp -a "$copy" "$ORGANISATION.back" &&
+            { [[ ! -e "$ORGANISATION" ]] || mv -T "$ORGANISATION" "$aside"; } &&
+            mv -T "$ORGANISATION.back" "$ORGANISATION"; then
+            log "the organisation is as before build $newest; what that build left is in $aside"
+        else
+            log "ALARM: the organisation was not put back; its copy is in $copy"
+        fi
+    fi
+    systemctl start uniti.service || true
     if healthy "$installed"; then
         log "build $installed running again"
     else
         log "ALARM: build $installed does not answer either"
     fi
 else
-    systemctl stop uniti.service
     rm -f "$ROOT/current"
 fi
 rm -rf "$target"
