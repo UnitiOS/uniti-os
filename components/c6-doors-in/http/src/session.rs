@@ -82,12 +82,7 @@ impl From<Answered> for Reply {
     }
 }
 
-/// The cookie's name. A browser shares cookies between the ports of one
-/// machine, and more than one trial may run there.
-pub fn name(port: u16) -> String {
-    format!("uniti_{port}")
-}
-
+/// `name`: the cookie's.
 pub fn shown(name: &str, headers: &HeaderMap) -> Shown {
     let texts = |of| {
         let all = headers.get_all(of).iter();
@@ -106,12 +101,14 @@ pub fn shown(name: &str, headers: &HeaderMap) -> Shown {
     }
 }
 
-pub fn kept(name: &str, session: &Session) -> Option<HeaderValue> {
+/// `https`: it is never sent over anything else.
+pub fn kept(name: &str, https: bool, session: &Session) -> Option<HeaderValue> {
     let (value, age) = match session {
         Session::Is(value) => (value.as_str(), LONGEST),
         Session::Ended => ("", 0),
     };
-    let kept = format!("{name}={value}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict");
+    let secure = if https { "; Secure" } else { "" };
+    let kept = format!("{name}={value}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}");
     HeaderValue::from_str(&kept).ok()
 }
 
@@ -125,7 +122,7 @@ mod tests {
             let mut headers = HeaderMap::new();
             let value = HeaderValue::from_str(cookies).expect("a header");
             headers.insert(header::COOKIE, value);
-            shown(&name(8081), &headers).sessions
+            shown("uniti_8081", &headers).sessions
         };
         assert_eq!(read("a=b; uniti_8081=x; c=d"), ["x"]);
         assert!(read("uniti_8082=x; uniti=y").is_empty());

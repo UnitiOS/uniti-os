@@ -1,5 +1,6 @@
 //! C6 — Doors in: **the one edge of the network**, over HTTP with JSON, as
-//! far as slice 2 of stage 1: a trial on the local machine.
+//! far as slice 2 of stage 1: a trial on the local machine, or an organisation
+//! at its own address ([`reached`]).
 //!
 //! Specification (v1.0.6): `specification/spec/3-components/c6-doors-in.md`,
 //! "Concept and boundaries", "Writing in", "Reading out"; §2, paths 1 and 7.
@@ -47,6 +48,7 @@ mod connection;
 mod edge;
 mod limits;
 mod line;
+mod reached;
 mod readings;
 mod session;
 
@@ -58,16 +60,18 @@ use doors_in_shape::{Asked, Code, FACTS, Refusal};
 use identity::{People, Refused, With, door_1, door_7, door_8, door_10, door_11, door_12};
 use kernel::{Id, Kernel};
 use model_store::ModelStore;
+use model_store::door_1::{At, SetResolver};
 use module_lifecycle::Sets;
 use presentation::door_1::{self as pages, compose};
 use reactions_and_clock::{Clock, door_1 as clock};
-use read_gate::door_1::{Asked as Reading, OnBehalf};
+use read_gate::door_1::{Asked as Reading, Cell, OnBehalf, Shown, Value, one};
 use read_gate::{Releases, door_4};
 use shared::json::Json;
 use write_gate::door_1::{After, By, CONFIRMED, FOUND, submit};
 use write_gate::{Answer, Fault};
 
 pub use line::Again;
+use reached::Reached;
 use session::{Reply, Session, Who};
 
 /// What the program opened: the one organisation it serves.
@@ -82,15 +86,23 @@ pub struct Opened<'a> {
 
 #[derive(Debug)]
 pub enum Error {
-    /// A trial is never served to the network.
+    /// Nothing is served to the network but by a proxy on this machine.
     NotThisMachine,
+    /// An organisation is reached over HTTPS, by a name.
+    NotAnAddress,
+    /// What it holds cannot be read: which part, never its words (D-230).
+    NotReady(&'static str),
     Network(std::io::Error),
 }
 
 impl Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::NotThisMachine => f.write_str("a trial is served to this machine alone"),
+            Error::NotThisMachine => f.write_str("it is served to this machine alone"),
+            Error::NotAnAddress => {
+                f.write_str("an organisation's address is https:// and its name")
+            }
+            Error::NotReady(part) => write!(f, "{part} cannot be read"),
             Error::Network(e) => write!(f, "the network: {e}"),
         }
     }
@@ -111,17 +123,19 @@ pub(crate) struct Behind<'a> {
     opened: Opened<'a>,
     again: &'a dyn Again,
     stuck: bool,
+    /// Where facts come from (FACT-19): a label of the system's, never a
+    /// person's writing (F-31).
+    source: &'static str,
 }
 
-/// Where facts come from (FACT-19): a label of the system's, never a
-/// person's writing (F-31).
-const SOURCE: &str = "trial";
 /// An agent proposes, and what it proposes is no part of a form (slice 4).
 const PROPOSE: &str = "uniti-base/approvals/propose";
 
 /// What a person makes on identity's page of their own passkeys (F-55).
 const REGISTER_PASSKEY: &str = "uniti-base/system/register_passkey";
 const LANGUAGE: &str = "en";
+/// Whoever is no member, or no longer, does not come in.
+const IS_MEMBER: &str = "uniti-base/permissions/is_member";
 
 /// Whether agents are let in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,6 +156,40 @@ pub fn trial(
     again: &dyn Again,
     (shell, agents): (&Shell, Agents),
 ) -> Result<(), Error> {
+    let port = listener.local_addr().map_err(Error::Network)?.port();
+    let by = (Reached::Here(port), agents, "trial");
+    serve(listener, build, opened, again, (shell, by))
+}
+
+/// Serves the organisation itself, as [`trial`], at its `address`: `https://`
+/// and a name, to which a proxy on this machine answers, and hands on what it
+/// is asked. *Not yet:* any agent let in (B-25).
+pub fn organisation(
+    listener: TcpListener,
+    build: &'static str,
+    opened: Opened<'_>,
+    again: &dyn Again,
+    (shell, address): (&Shell, &str),
+) -> Result<(), Error> {
+    let at = Reached::at(address).ok_or(Error::NotAnAddress)?;
+    // A build that cannot read what an organisation uses is not healthy, and
+    // is not kept (D-306, point 3): so this is asked before it says it is.
+    match opened.sets.set(&opened.kernel, At::Current) {
+        Ok(Some(_)) => {}
+        Ok(None) => return Err(Error::NotReady("what is installed: nothing")),
+        Err(_) => return Err(Error::NotReady("what is installed")),
+    }
+    let by = (at, Agents::NoDoor, "web");
+    serve(listener, build, opened, again, (shell, by))
+}
+
+fn serve(
+    listener: TcpListener,
+    build: &'static str,
+    opened: Opened<'_>,
+    again: &dyn Again,
+    (shell, (reached, agents, source)): (&Shell, (Reached, Agents, &'static str)),
+) -> Result<(), Error> {
     let at = listener.local_addr().map_err(Error::Network)?;
     if !at.ip().is_loopback() {
         return Err(Error::NotThisMachine);
@@ -151,8 +199,8 @@ pub fn trial(
     let (line, jobs) = std::sync::mpsc::channel();
     std::thread::scope(|on| {
         let files = (shell, &login, &published);
-        let edge = on.spawn(move || edge::serve(listener, build, line, files, agents));
-        line::run(opened, again, &jobs);
+        let edge = on.spawn(move || edge::serve(listener, build, line, files, (reached, agents)));
+        line::run(opened, (again, source), &jobs);
         match edge.join() {
             Ok(served) => served.map_err(Error::Network),
             Err(fault) => std::panic::resume_unwind(fault),
@@ -342,6 +390,41 @@ impl Behind<'_> {
         found
     }
 
+    /// Whether someone is a member at this moment: **one whose membership has
+    /// ended does not log in, and what they have open ends at their next
+    /// request** (B-25). Asked here and not by identity, which reads no content;
+    /// of the read gate, by which everyone reads this of themselves. Not
+    /// known, they do not come in either. *Until ending a login is an act of
+    /// its own* (stage 3).
+    pub(crate) fn is_member(&mut self, who: &Id) -> Result<bool, Refused> {
+        let o = &mut self.opened;
+        let at = (&o.kernel, o.graph);
+        let reading = Self::as_themselves(who);
+        let of = (who, Some(&[IS_MEMBER][..]));
+        let read = one(
+            at,
+            (&o.sets, &o.clock),
+            &mut o.releases,
+            &reading,
+            of.0,
+            of.1,
+        );
+        let read = read.map_err(|_| Refused::Fault("login: whether they are a member"))?;
+        let cell = read.of.and_then(|mut e| e.properties.remove(IS_MEMBER));
+        match cell {
+            Some(Cell::Shown(Shown::Value(Value::YesNo(is)))) => Ok(is),
+            Some(Cell::Failed) => Err(Refused::Fault("login: whether they are a member")),
+            _ => Ok(false),
+        }
+    }
+
+    /// Those who come with these sessions come no more.
+    fn ended(&mut self, sessions: &[String]) -> Refused {
+        let people = &mut self.opened.people;
+        let ended = sessions.iter().try_for_each(|v| door_8::out(people, v));
+        ended.err().unwrap_or(Refused::NotRecognised)
+    }
+
     /// The person, their session, and the new value of it, if any.
     pub fn whose(&mut self, shown: &session::Shown) -> Option<(String, String, Option<String>)> {
         let (who, session) = self.recognise(shown).ok()?;
@@ -358,11 +441,15 @@ impl Behind<'_> {
         let counted = |(who, _): &(door_1::Recognised, String)| {
             shown.counted.as_deref() == Some(who.person.as_str())
         };
-        let found = self.recognise(shown);
-        let (who, session) = match found.and_then(|f| {
+        let found = self.recognise(shown).and_then(|f| {
             // Nobody acts whom the limits did not count.
             counted(&f).then_some(f).ok_or(Refused::NotRecognised)
-        }) {
+        });
+        let found = found.and_then(|f| match self.is_member(&f.0.person)? {
+            true => Ok(f),
+            false => Err(self.ended(&shown.sessions)),
+        });
+        let (who, session) = match found {
             Ok(found) => found,
             Err(why) => {
                 let who = match why {
@@ -432,10 +519,15 @@ impl Behind<'_> {
                 Err(r) => return read(r),
             },
         };
+        let told = told.and_then(|told| match told {
+            Told::Session(value) => self.begun(value, now),
+            asked => Ok(asked),
+        });
         match told {
             Ok(Told::Question(q)) => (doors_in_shape::asked(&q.question, &q.ask), None).into(),
             Ok(Told::Session(value)) => {
                 // The one this browser had before ends with it.
+                let i = &mut self.opened.people;
                 let ended = shown.sessions.iter().try_for_each(|v| door_8::out(i, v));
                 let failed = ended.err().map(|_| "login: ending the session before");
                 let who = door_1::recognise(i, &value, now).ok();
@@ -463,6 +555,19 @@ impl Behind<'_> {
                 };
                 let (answer, failed) = stranger(why, request);
                 (answer, failed.or(tried)).into()
+            }
+        }
+    }
+
+    /// A session just begun, where it is a member's.
+    fn begun(&mut self, session: String, now: i64) -> Result<Told, Refused> {
+        let who = door_1::recognise(&mut self.opened.people, &session, now)?;
+        match self.is_member(&who.person) {
+            Ok(true) => Ok(Told::Session(session)),
+            Ok(false) => Err(self.ended(&[session])),
+            Err(why) => {
+                self.ended(&[session]);
+                Err(why)
             }
         }
     }
@@ -537,7 +642,7 @@ impl Behind<'_> {
         if no_door(kind) {
             return unread("there is no door for this kind of action", request);
         }
-        let sent = match doors_in_shape::action(kind, body, (who, SOURCE), FACTS) {
+        let sent = match doors_in_shape::action(kind, body, (who, self.source), FACTS) {
             Ok(sent) => sent,
             Err(r) => return (doors_in_shape::refused(&r, request), None),
         };
@@ -562,7 +667,7 @@ impl Behind<'_> {
         if !door_11::confirms(kind) {
             return unread("no act of this kind is confirmed here", request);
         }
-        let sent = match doors_in_shape::action(kind, body, (who, SOURCE), FACTS) {
+        let sent = match doors_in_shape::action(kind, body, (who, self.source), FACTS) {
             Ok(sent) => sent,
             Err(r) => return (doors_in_shape::refused(&r, request), None),
         };

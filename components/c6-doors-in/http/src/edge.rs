@@ -12,7 +12,7 @@ use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::rejection::PathRejection;
 use axum::extract::{DefaultBodyLimit, FromRequest, Path, Request, State};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{MethodRouter, get, post};
@@ -28,8 +28,9 @@ use tokio::time::timeout;
 
 use crate::agents::{Allow, no_token};
 use crate::connection::{self, Origin};
-use crate::limits::{Asks, Caller, Limits};
+use crate::limits::{Asks, Caller, Limits, too_many_open};
 use crate::line::Job;
+use crate::reached::Reached;
 use crate::readings::{Door, Reader};
 use crate::session::{self, Reply, Session, Shown, Who};
 use crate::{Agents, Answered, Behind, Confirm, Login, Own, Shell};
@@ -47,6 +48,7 @@ pub struct Edge {
     build: &'static str,
     /// Those behind the doors, one after another.
     line: mpsc::Sender<Job>,
+    pub reached: Reached,
     /// Of the cookie that keeps a session.
     cookie: String,
     /// The number of each request, told with a fault (D-240).
@@ -119,6 +121,15 @@ impl Drop for Inside {
     }
 }
 
+/// One request of a visitor behind a proxy, from its head to its answer.
+struct Open(Arc<Edge>, IpAddr);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.limits().closes(self.1);
+    }
+}
+
 /// One of those in line behind the doors.
 struct Queued(Arc<Edge>, Caller);
 
@@ -133,9 +144,8 @@ pub fn serve(
     build: &'static str,
     line: mpsc::Sender<Job>,
     (shell, login, published): (&Shell, &Pages, &Published),
-    agents: Agents,
+    (reached, agents): (Reached, Agents),
 ) -> std::io::Result<()> {
-    let port = listener.local_addr()?.port();
     let ask = |door| post(move |s, r| login_door(s, door, r));
     let confirm = |door| post(move |s, r| confirm_door(s, door, r));
     let own = |door| post(move |s, r| own_door(s, door, r));
@@ -145,7 +155,8 @@ pub fn serve(
     let edge = Arc::new(Edge {
         build,
         line,
-        cookie: session::name(port),
+        cookie: reached.cookie(),
+        reached,
         requests: AtomicU64::new(0),
         limits: Mutex::new(Limits::default()),
         began: Instant::now(),
@@ -234,9 +245,9 @@ pub fn serve(
         .method_not_allowed_fallback(no_door)
         .layer(DefaultBodyLimit::max(MOST))
         .layer(middleware::from_fn_with_state(edge.clone(), guard))
-        .layer(middleware::from_fn(move |r, n| one_name(port, r, n)))
+        .layer(middleware::from_fn_with_state(edge.clone(), one_name))
         .layer(middleware::from_fn_with_state(edge.clone(), counted))
-        .layer(middleware::from_fn(dressed))
+        .layer(middleware::from_fn_with_state(edge.clone(), dressed))
         .with_state(edge.clone());
     listener.set_nonblocking(true)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -267,34 +278,26 @@ fn challenge(of: &Json) -> String {
     )
 }
 
-/// A passkey is bound to a name, and `127.0.0.1` is none: a page asked for
-/// by the machine's number is given by its name, with what a client asks.
-async fn one_name(port: u16, request: Request, next: Next) -> Response {
-    let host = request.headers().get(header::HOST);
-    let host = host.and_then(|h| h.to_str().ok()).unwrap_or_default();
-    let path = request.uri().path();
-    let page = ["/", "/login", "/confirm", "/passkeys", "/authorize"].contains(&path);
-    if request.method() != Method::GET || !page || !this_machine(host) || named(host) {
+/// A page asked for under another name of ours is given at the right one.
+async fn one_name(State(edge): Asked, request: Request, next: Next) -> Response {
+    let asked = (request.method(), request.headers());
+    let of = (request.uri().path(), request.uri().query());
+    let to = edge.reached.elsewhere(asked, of);
+    let Some(to) = to.and_then(|to| HeaderValue::from_str(&to).ok()) else {
         return next.run(request).await;
-    }
+    };
     let mut response = Response::new(Body::empty());
     *response.status_mut() = StatusCode::TEMPORARY_REDIRECT;
-    let asks = match request.uri().query() {
-        Some(query) if path == "/authorize" => format!("?{query}"),
-        _ => String::new(),
-    };
-    let to = format!("http://localhost:{port}{path}{asks}");
-    if let Ok(to) = HeaderValue::from_str(&to) {
-        response.headers_mut().insert(header::LOCATION, to);
-    }
+    response.headers_mut().insert(header::LOCATION, to);
     response
 }
 
-/// Before any door: the caller is on this machine, and is no page of another
+/// Before any door: it is asked at the right name, and by no page of another
 /// site.
 async fn guard(State(edge): Asked, request: Request, next: Next) -> Response {
     let form = request.uri().path() == TOKEN;
-    match refusal(request.method(), request.headers(), form) {
+    let asked = (request.method(), request.uri().path());
+    match edge.reached.refusal(asked, request.headers(), form) {
         // MCP's own status for a page of another site (F-84, point 2).
         Some(r) if edge.is_mcp(&request) => {
             let (status, told) = refused(&r, 0);
@@ -307,7 +310,7 @@ async fn guard(State(edge): Asked, request: Request, next: Next) -> Response {
 }
 
 /// What every answer carries, whoever gave it.
-async fn dressed(request: Request, next: Next) -> Response {
+async fn dressed(State(edge): Asked, request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     let mut set = |name, value| headers.insert(name, HeaderValue::from_static(value));
@@ -321,6 +324,10 @@ async fn dressed(request: Request, next: Next) -> Response {
          img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; \
          frame-ancestors 'none'",
     );
+    if edge.reached.is_https() {
+        // For 30 days a browser asks over HTTPS alone.
+        set(header::STRICT_TRANSPORT_SECURITY, "max-age=2592000");
+    }
     response
 }
 
@@ -358,72 +365,15 @@ async fn counted(State(edge): Asked, mut request: Request, next: Next) -> Respon
         }
         Err(over) => return edge.over(&over, 0),
     }
+    // Behind a proxy a connection is everybody's, so what one visitor has open
+    // there is counted here, one for each request.
+    let handed_on = edge.reached.is_https();
+    if handed_on && !edge.limits().opens(from, now) {
+        return edge.over(&too_many_open(), 0);
+    }
+    let _open = handed_on.then(|| Open(edge.clone(), from));
     request.extensions_mut().insert(Sender(caller, from));
     next.run(request).await
-}
-
-/// `form`: the door says itself what it is sent.
-fn refusal(method: &Method, headers: &HeaderMap, form: bool) -> Option<Refusal> {
-    let said = |name| headers.get(name).map(|v: &HeaderValue| v.to_str().ok());
-    let stranger = |why: &str| {
-        Some(Refusal {
-            code: Code::NotRecognised,
-            why: why.into(),
-        })
-    };
-    // Said twice, which of the two is judged and which is meant may differ.
-    for name in [header::HOST, header::ORIGIN, header::CONTENT_TYPE] {
-        if headers.get_all(&name).iter().count() > 1 {
-            return Some(Refusal {
-                code: Code::NotReadable,
-                why: format!("`{name}` is said once"),
-            });
-        }
-    }
-    // A name of another site made to point at this machine is not ours.
-    let host = said(header::HOST).flatten().unwrap_or_default();
-    if !this_machine(host) {
-        return stranger("a trial answers to the name of this machine only");
-    }
-    if let Some(origin) = said(header::ORIGIN)
-        && origin.and_then(|o| o.strip_prefix("http://")) != Some(host)
-    {
-        return stranger("a trial answers no page of another site");
-    }
-    // A browser says where every request that acts comes from; one that shows
-    // a session and does not say it is not trusted.
-    if method == Method::POST
-        && headers.contains_key(header::COOKIE)
-        && !headers.contains_key(header::ORIGIN)
-    {
-        return stranger("a request with a session says its origin");
-    }
-    // A form of another site can send text, and never says it is JSON.
-    let kind = said(header::CONTENT_TYPE).flatten().unwrap_or_default();
-    let kind = kind.split(';').next().unwrap_or_default().trim();
-    if method == Method::POST && !form && !kind.eq_ignore_ascii_case("application/json") {
-        return Some(Refusal {
-            code: Code::NotReadable,
-            why: "the body is sent as application/json".into(),
-        });
-    }
-    None
-}
-
-/// A host without its port.
-fn host_name(host: &str) -> &str {
-    match host.rsplit_once(':') {
-        Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
-        _ => host,
-    }
-}
-
-fn this_machine(host: &str) -> bool {
-    named(host) || ["127.0.0.1", "[::1]"].contains(&host_name(host))
-}
-
-fn named(host: &str) -> bool {
-    host_name(host) == "localhost"
 }
 
 fn respond(answer: (u16, Json)) -> Response {
@@ -1005,7 +955,8 @@ where
     // A new value of a session is given with every answer, a refusal too: the
     // one before ends soon.
     let kept = kept.or(renewed);
-    if let Some(kept) = kept.and_then(|s| session::kept(&edge.cookie, &s)) {
+    if let Some(kept) = kept.and_then(|s| session::kept(&edge.cookie, edge.reached.is_https(), &s))
+    {
         response.headers_mut().insert(header::SET_COOKIE, kept);
     }
     response
@@ -1092,48 +1043,5 @@ fn count(
     }
     if doors_in_shape::rejected(told) {
         limits.rejected(&caller, now);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn refused_with(method: Method, headers: &[(&'static str, &'static str)]) -> Option<Code> {
-        let headers = headers
-            .iter()
-            .map(|(k, v)| {
-                let name = axum::http::HeaderName::from_static(k);
-                (name, HeaderValue::from_static(v))
-            })
-            .collect();
-        refusal(&method, &headers, false).map(|r| r.code)
-    }
-
-    #[test]
-    fn only_this_machine_and_its_own_pages_are_answered() {
-        let host = ("host", "localhost:8080");
-        let json = ("content-type", "application/json; charset=utf-8");
-        let own = ("origin", "http://localhost:8080");
-        assert_eq!(refused_with(Method::GET, &[host]), None);
-        assert_eq!(refused_with(Method::POST, &[host, json, own]), None);
-        for bad in [
-            vec![],
-            vec![("host", "evil.example")],
-            vec![("host", "localhost.evil.example:8080")],
-            vec![host, json, ("origin", "https://evil.example")],
-            vec![host, json, ("origin", "null")],
-            vec![host, json, ("origin", "http://localhost:9999")],
-        ] {
-            let code = refused_with(Method::POST, &bad);
-            assert_eq!(code, Some(Code::NotRecognised), "{bad:?}");
-        }
-        for twice in [host, own, json] {
-            let code = refused_with(Method::POST, &[host, json, own, twice]);
-            assert_eq!(code, Some(Code::NotReadable), "{twice:?}");
-        }
-        let form = ("content-type", "text/plain");
-        let code = refused_with(Method::POST, &[host, form]);
-        assert_eq!(code, Some(Code::NotReadable));
     }
 }

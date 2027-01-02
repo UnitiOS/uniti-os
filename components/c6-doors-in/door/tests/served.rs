@@ -10,6 +10,8 @@ mod acting;
 mod agents;
 #[path = "../../../c7-identity/passkey/tests/device.rs"]
 mod device;
+#[path = "served/live.rs"]
+mod live;
 #[path = "served/over_http.rs"]
 mod over_http;
 #[path = "served/readings.rs"]
@@ -81,6 +83,10 @@ fn founded(name: &str, port: u16) -> Option<Begun> {
 }
 
 fn founded_with(documents: Vec<String>, name: &str, port: u16) -> Begun {
+    founded_at(documents, name, &format!("http://localhost:{port}"))
+}
+
+fn founded_at(documents: Vec<String>, name: &str, address: &str) -> Begun {
     let at = kept_in(name);
     let _ = std::fs::remove_dir_all(&at);
     let graph = model_store::start::open(&at.join("models")).expect("a store");
@@ -89,8 +95,7 @@ fn founded_with(documents: Vec<String>, name: &str, port: u16) -> Begun {
     module_lifecycle::start::bring_in(graph, &all).expect("stored");
     let sets = module_lifecycle::start::sets(graph);
     let clock = reactions_and_clock::start::clock();
-    let address = format!("http://localhost:{port}");
-    let mut people = identity::start::open(&at, &address, pages()).expect("the logins");
+    let mut people = identity::start::open(&at, address, pages()).expect("the logins");
     let founding = door_13::Founding {
         name: "PT Nusantara Sejahtera".into(),
         time_zone: "+07:00".into(),

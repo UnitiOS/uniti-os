@@ -37,7 +37,8 @@ pub const BODY_UNKNOWN: Duration = Duration::from_secs(15);
 pub struct Origin(pub IpAddr);
 
 /// A place taken by a connection, given back when it ends, however it does.
-struct Place(Arc<Edge>, IpAddr);
+/// `None`: it is the proxy's.
+struct Place(Arc<Edge>, Option<IpAddr>);
 
 impl Drop for Place {
     fn drop(&mut self) {
@@ -72,22 +73,28 @@ pub async fn serve(listener: TcpListener, edge: Arc<Edge>, doors: Router) {
             }
         };
         let now = edge.now();
-        if !edge.limits().connects(from, now) {
+        let whose = (!edge.reached.is_https()).then_some(from);
+        if !edge.limits().connects(whose, now) {
             edge.met("connections");
             continue; // closed, unread
         }
-        let place = Place(edge.clone(), from);
+        let place = Place(edge.clone(), whose);
         let doors = doors.clone();
         tokio::spawn(async move {
-            connection(stream, place.1, doors).await;
+            connection(stream, (&place.0, from), doors).await;
             drop(place);
         });
     }
 }
 
-async fn connection(stream: TcpStream, from: IpAddr, doors: TowerToHyperService<Router>) {
+async fn connection(
+    stream: TcpStream,
+    (edge, from): (&Edge, IpAddr),
+    doors: TowerToHyperService<Router>,
+) {
     let doors = service_fn(move |request: hyper::Request<Incoming>| {
         let mut request = request.map(Body::new);
+        let from = edge.reached.visitor(from, request.headers());
         request.extensions_mut().insert(Origin(from));
         doors.call(request)
     });

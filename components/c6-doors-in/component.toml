@@ -10,6 +10,7 @@ judges = "none"
 # The content addresses it relies on (D-84).
 addresses = [
     "uniti-base/approvals/propose",
+    "uniti-base/permissions/is_member",
     "uniti-base/system/correct_time_zone",
     "uniti-base/system/register_passkey",
 ]
@@ -31,7 +32,7 @@ doors = []
 
 [[uses]]
 component = "c2-model-store"
-doors = [22, 23]
+doors = [1, 22, 23]
 
 [[uses]]
 component = "c4-write-gate"
@@ -62,5 +63,5 @@ doors = [1]
 files = []
 tables = []
 network = [
-    "listens for HTTP; in a trial, on this machine's own address alone",
+    "listens for HTTP, on this machine's own address alone; an organisation's, from the proxy there",
 ]

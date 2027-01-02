@@ -242,6 +242,11 @@ pub struct Limits {
     told: HashMap<&'static str, (Option<Duration>, u64)>,
 }
 
+/// What a visitor is told who has too much open at once.
+pub fn too_many_open() -> Refusal {
+    over(Code::RateLimit, Duration::ZERO, "too much is asked at once")
+}
+
 fn over(code: fn(i64) -> Code, wait: Duration, why: &str) -> Refusal {
     // Whole seconds, never fewer than are needed.
     let wait = i64::try_from(wait.as_secs()).unwrap_or(i64::MAX - 1) + 1;
@@ -303,22 +308,32 @@ impl Limits {
             .or(Some(&mut self.others).filter(|c| has(c)))
     }
 
-    /// A connection from there, unless there are too many.
-    pub fn connects(&mut self, from: IpAddr, now: Duration) -> bool {
-        if self.connections >= CONNECTIONS_IN_ALL {
-            return false;
-        }
-        let of = self.of(&Caller::Origin(from), now);
-        if of.connections >= CONNECTIONS {
-            return false;
-        }
-        of.connections += 1;
-        self.connections += 1;
-        true
+    /// A connection from there, unless there are too many. `None`: of the
+    /// proxy, which hands on everybody's; of each, [`Limits::opens`] counts.
+    pub fn connects(&mut self, from: Option<IpAddr>, now: Duration) -> bool {
+        let room = self.connections < CONNECTIONS_IN_ALL;
+        let taken = room && from.is_none_or(|from| self.opens(from, now));
+        self.connections += usize::from(taken);
+        taken
     }
 
-    pub fn disconnects(&mut self, from: IpAddr) {
+    pub fn disconnects(&mut self, from: Option<IpAddr>) {
         self.connections -= 1;
+        if let Some(from) = from {
+            self.closes(from);
+        }
+    }
+
+    /// One more of what one address has open: a connection, or a request
+    /// handed on by the proxy.
+    pub fn opens(&mut self, from: IpAddr, now: Duration) -> bool {
+        let of = self.of(&Caller::Origin(from), now);
+        let room = of.connections < CONNECTIONS;
+        of.connections += usize::from(room);
+        room
+    }
+
+    pub fn closes(&mut self, from: IpAddr) {
         if let Some(of) = self.taken(&Caller::Origin(from), |c| c.connections > 0) {
             of.connections -= 1;
         }
@@ -728,13 +743,23 @@ mod tests {
         l.answered(&sari());
         assert_eq!(l.queues(&here), Ok(()));
 
-        let opened = (0..200).filter(|_| l.connects(HERE, s(1))).count();
+        let opened = (0..200).filter(|_| l.connects(Some(HERE), s(1))).count();
         assert_eq!(opened, 100);
-        l.disconnects(HERE);
-        assert!(l.connects(HERE, s(1)) && !l.connects(HERE, s(1)));
+        l.disconnects(Some(HERE));
+        assert!(l.connects(Some(HERE), s(1)) && !l.connects(Some(HERE), s(1)));
         let at = |n: u8| IpAddr::from([198, 51, 100, n]);
         let others = (0..=255).flat_map(|n| [at(n), at(n)]);
-        assert_eq!(others.filter(|a| l.connects(*a, s(1))).count(), 400);
+        assert_eq!(others.filter(|a| l.connects(Some(*a), s(1))).count(), 400);
+
+        // A proxy's are everybody's: what one visitor has open is counted
+        // beside them, and keeps no other out.
+        let mut l = Limits::default();
+        let opened = (0..200).filter(|_| l.connects(None, s(1))).count();
+        assert_eq!(opened, 200);
+        assert_eq!((0..200).filter(|_| l.opens(at(1), s(1))).count(), 100);
+        assert!(l.opens(at(2), s(1)));
+        l.closes(at(1));
+        assert!(l.opens(at(1), s(1)) && !l.opens(at(1), s(1)));
     }
 
     #[test]
@@ -758,8 +783,8 @@ mod tests {
         assert_eq!(l.asked(&budi, s(1)), Ok(()));
         assert_eq!(writes(&mut l, &budi, s(1)), Ok(()));
         // What was taken as one of the others is given back there.
-        assert!(l.connects(HERE, s(1)));
-        l.disconnects(HERE);
+        assert!(l.connects(Some(HERE), s(1)));
+        l.disconnects(Some(HERE));
         assert_eq!(l.others.connections, 0);
         assert_eq!(l.origins.len(), REMEMBERED);
         assert_eq!(l.asked(&at(30_000), s(100)), Ok(()));

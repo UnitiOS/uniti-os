@@ -72,6 +72,9 @@ impl Behind<'_> {
     ) -> Result<R, Refused> {
         let now = self.now();
         let agent = door_1::agent(&self.opened.people, token, Address::Mcp, now)?;
+        if !self.is_member(&agent.person)? {
+            return Err(Refused::NotRecognised);
+        }
         Ok(ask(self, &agent))
     }
 

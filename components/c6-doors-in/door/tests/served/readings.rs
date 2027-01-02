@@ -470,26 +470,34 @@ fn a_tool_closed_meanwhile_is_refused_at_once() {
     let given = format!(
         r#"{{"organisation": [{{"id": "{organisation}"}}], "person": [{{"id": "{person}"}}]}}"#
     );
-    acts(&sari, "uniti-base/permissions/end_membership", 9, &given);
-
-    // Its client may hold what it found; that is no key.
-    let nothing = his.calls("uniti-base_system_Nothing-list", "{}");
-    assert!(nothing["error"]["code"] == -32602, "{nothing}");
-    for name in [BOATS, BOAT, OF_BOAT] {
-        assert_eq!(his.calls(name, "{}"), nothing, "{name}");
-    }
-    let joint = |concept: &str| format!(r#"{{"address": "{concept}", "what": "list"}}"#);
-    let closed = his.refused("read", &joint("demo/boat-hire/Boat"));
-    assert_eq!(
-        closed,
-        his.refused("read", &joint("demo/boat-hire/Nothing"))
-    );
-    let found = his.reads("find-tools", r#"{"words": "seats"}"#);
-    assert_eq!(found.get("tools"), Some(&Json::List(Vec::new())));
-    let boats = |of: &Agent| {
-        of.finds()
-            .iter()
-            .any(|t| t.to_string().contains("boat-hire"))
+    let acts = |kind: &str, key: u8| {
+        acts(
+            &sari,
+            &format!("uniti-base/permissions/{kind}"),
+            key,
+            &given,
+        );
+        std::thread::sleep(Duration::from_millis(1100));
     };
-    assert!(!boats(&his) && boats(&hers));
+    // An administrator for a while: open at once, and closed at once.
+    let asks = format!(r#"{{"properties": ["{writers}"]}}"#);
+    let list = "uniti-base_system_Organisation-list";
+    let shows = || {
+        let told = format!("{:?}", his.reads(list, &asks));
+        !told.contains(r#"Text("closed")"#)
+    };
+    assert!(!shows());
+    acts("appoint_administrator", 7);
+    assert!(tells(&his) && shows());
+    acts("remove_administrator", 8);
+    assert!(!tells(&his));
+    // Its client may hold what it found; that is no key.
+    assert!(!shows());
+
+    // No member any more, its person has no agent here (B-25).
+    acts("end_membership", 9);
+    for name in [BOATS, BOAT, "find-tools"] {
+        assert_eq!(his.sends(name, "{}").0, 401, "{name}");
+    }
+    assert!(hers.found(BOATS));
 }

@@ -89,9 +89,10 @@ fn tell(what: &str) {
 }
 
 /// Serves until the doors are closed.
-pub fn run(first: Opened<'_>, again: &dyn Again, jobs: &Receiver<Job>) {
+pub fn run(first: Opened<'_>, of: (&dyn Again, &'static str), jobs: &Receiver<Job>) {
+    let again = of.0;
     let mut pause = Pause::new(Instant::now());
-    let served = catch_unwind(AssertUnwindSafe(|| stand(first, again, jobs, &mut pause)));
+    let served = catch_unwind(AssertUnwindSafe(|| stand(first, of, jobs, &mut pause)));
     let mut left = served.unwrap_or(Left::Fault);
     loop {
         match left {
@@ -109,7 +110,7 @@ pub fn run(first: Opened<'_>, again: &dyn Again, jobs: &Receiver<Job>) {
             again.open(&mut |opened| {
                 tell("opened again");
                 pause.opened(Instant::now());
-                left = stand(opened, again, jobs, &mut pause);
+                left = stand(opened, of, jobs, &mut pause);
             })
         }));
         if let Ok(Err(part)) = opened {
@@ -132,11 +133,18 @@ fn none_open(jobs: &Receiver<Job>, until: Instant) -> bool {
     }
 }
 
-fn stand(opened: Opened<'_>, again: &dyn Again, jobs: &Receiver<Job>, pause: &mut Pause) -> Left {
+/// `source`: where the facts recorded here are said to come from.
+fn stand(
+    opened: Opened<'_>,
+    (again, source): (&dyn Again, &'static str),
+    jobs: &Receiver<Job>,
+    pause: &mut Pause,
+) -> Left {
     let mut behind = Behind {
         opened,
         again,
         stuck: false,
+        source,
     };
     // While it is stuck: when it is tried next.
     let mut due: Option<Instant> = None;
