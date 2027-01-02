@@ -61,7 +61,7 @@ fn wrong<T>(why: impl Into<String>) -> Result<T, Wrong> {
 
 /// A name of the form of `like_this` from a label, or none where nothing in
 /// it can be written so.
-fn plain(label: &str, between: char) -> Option<String> {
+pub(crate) fn plain(label: &str, between: char) -> Option<String> {
     let mut out = String::new();
     for c in label.chars() {
         if c.is_ascii_alphanumeric() {
@@ -172,16 +172,13 @@ fn choices(of: Vec<String>) -> Result<Vec<String>, Wrong> {
 
 fn with_choice(mut all: Vec<String>, choice: &str) -> Result<Vec<String>, Wrong> {
     let choice = words(choice, LABEL, "A choice")?;
-    let Some(name) = plain(&choice, '_') else {
-        return wrong(format!("The choice “{choice}” {UNWRITABLE}"));
-    };
-    if all.contains(&name) {
+    if all.iter().any(|c| same(c, &choice)) {
         return wrong(format!("The choice “{choice}” is there already."));
     }
     if all.len() == MOST_CHOICES {
         return wrong(format!("A list holds at most {MOST_CHOICES} choices."));
     }
-    all.push(name);
+    all.push(choice);
     Ok(all)
 }
 
@@ -434,7 +431,7 @@ mod tests {
             choice: "Selesai".into(),
         };
         let draft = does(&draft, more).expect("one more");
-        let all = ["baru", "sedang_dibahas", "selesai"].map(str::to_owned);
+        let all = ["Baru", "Sedang dibahas", "Selesai"].map(str::to_owned);
         assert_eq!(draft.things[0].values[0].is, Is::Choice(all.into()));
     }
 

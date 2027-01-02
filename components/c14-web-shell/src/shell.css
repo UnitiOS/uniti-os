@@ -703,6 +703,10 @@ form.small {
   border-radius: 6px;
   padding: 1rem;
 }
+.preview h3 {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
 .preview .soft,
 .preview .none {
   color: var(--soft);

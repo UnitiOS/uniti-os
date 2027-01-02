@@ -8,7 +8,8 @@ pub enum Is {
     Money,
     Date,
     YesNo,
-    /// One of these, in this order.
+    /// One of these, as their author wrote them, in this order. They are only
+    /// added to, at the end: the name of each in the module is its place.
     Choice(Vec<String>),
     /// Another thing that is recorded: the whole address of its concept, or
     /// the name of a thing of this draft.

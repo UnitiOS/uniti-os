@@ -216,6 +216,15 @@ fn a_module_is_drafted_installed_used_and_changed() {
             required: true,
             personal: false,
         },
+        // The same words in another list.
+        Step::AddValue {
+            thing: "Task".into(),
+            label: "Status".into(),
+            means: None,
+            is: Is::Choice(["Done", "New", "標題"].map(str::to_owned).into()),
+            required: false,
+            personal: false,
+        },
     ];
     let draft = w.steps(&sari, "community-ideas", steps);
     assert_eq!(w.waits(&sari), [draft.clone()]);
@@ -232,7 +241,7 @@ fn a_module_is_drafted_installed_used_and_changed() {
     assert!(w.waits(&sari).is_empty());
 
     let record = "local/community-ideas/record_idea";
-    let choice = |c: &str| Value::Choice(format!("local/community-ideas/{c}"));
+    let choice = |c: &str| Value::Choice(format!("local/community-ideas/idea_status_{c}"));
     let first = w.made(
         &sari,
         record,
@@ -240,14 +249,14 @@ fn a_module_is_drafted_installed_used_and_changed() {
         &[
             ("p01_idea_title", text("A market day")),
             ("p03_idea_from", to(&sari)),
-            ("p08_idea_status", choice("new")),
+            ("p08_idea_status", choice("01_new")),
             ("p10_idea_who_to_call", text("Budi, 0812")),
         ],
     );
     let untitled = w.does(&sari, record, ("idea", None), &[]);
     assert!(matches!(untitled, Answer::Rejected(_)), "{untitled:?}");
     let change = "local/community-ideas/change_idea";
-    let moved = [("p08_idea_status", choice("in_discussion"))];
+    let moved = [("p08_idea_status", choice("02_in_discussion"))];
     let moved = w.does(&sari, change, ("idea", Some(&first)), &moved);
     assert!(matches!(moved, Answer::Recorded(_)), "{moved:?}");
 
@@ -286,7 +295,7 @@ fn a_module_is_drafted_installed_used_and_changed() {
     assert_eq!(next.installed.as_deref(), Some("v1"));
     let application = w.installs(&sari, &next).expect("installed");
     assert_eq!(application, "local/application@v3");
-    let dropped = [("p08_idea_status", choice("dropped"))];
+    let dropped = [("p08_idea_status", choice("04_dropped"))];
     let dropped = w.does(&sari, change, ("idea", Some(&first)), &dropped);
     assert!(matches!(dropped, Answer::Recorded(_)), "{dropped:?}");
     let clock = w.clock();

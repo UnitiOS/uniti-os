@@ -18,12 +18,6 @@ const KINDS: { is: Kind; label: string; means: string }[] = [
   { is: "yes_no", label: "Yes or no", means: "One of the two." },
 ];
 
-/** `in_discussion` is shown as "In discussion". */
-const words = (choice: string): string => {
-  const all = choice.replaceAll("_", " ");
-  return all.charAt(0).toUpperCase() + all.slice(1);
-};
-
 export function Studio({ module }: { module: string }) {
   return module === "" ? <All /> : <One key={module} module={module} />;
 }
@@ -183,7 +177,7 @@ function AValue({ of, title, module, places, make }: { of: Value; title: boolean
       {!of.installed && <Sure button="Remove" about={of.label} sure="Remove it" act={() => make({ do: "remove_value", module, value: of.name }, `${of.label} is removed.`)} />}
       {of.choices && (
         <div className="choices">
-          <span>{of.choices.map(words).join(" · ")}</span>
+          <span>{of.choices.join(" · ")}</span>
           <More of={of} add={(choice) => make({ do: "add_choice", module, value: of.name, choice }, `${choice} is added.`)} />
         </div>
       )}
@@ -432,7 +426,7 @@ function input(of: Thing, v: Value, places: Other[]): Input {
     given: v.name,
     type: v.is === "money" ? "number" : v.is,
     ...(v.is === "money" ? { units: CURRENCIES.map((c) => ({ address: c, label: { text: c } })) } : {}),
-    ...(v.choices ? { choices: v.choices.map((c) => ({ address: c, label: { text: words(c) } })) } : {}),
+    ...(v.choices ? { choices: v.choices.map((c) => ({ address: c, label: { text: c } })) } : {}),
     ...(to ? { among: { of: [{ entity: "example", concept: { text: to.label }, title: `An example of: ${to.label}` }], more: false } } : {}),
     required: v.required || of.title === v.name,
     many: false,

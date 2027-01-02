@@ -15,7 +15,7 @@ use shared::canonical::canonical;
 use shared::json::{Json, read};
 
 use crate::draft::{Draft, Is, Thing, Value};
-use crate::steps::snake;
+use crate::steps::{plain, snake};
 
 /// Who owns the modules an organisation makes for itself, until it has a
 /// registered name of its own (D-312; F-98).
@@ -24,11 +24,12 @@ pub const OWNER: &str = "local";
 /// What every one of them uses: who is a member, and who they are.
 const USES: [&str; 3] = ["uniti-base/permissions", "uniti-base/system", "uniti/party"];
 
-const FORMS: [&str; 13] = [
+const FORMS: [&str; 14] = [
     "action_kind",
     "action_parts",
     "applies_to",
     "change_rule",
+    "choice",
     "choice_list",
     "concept",
     "constraint",
@@ -98,6 +99,16 @@ fn list_of(value: &Value) -> String {
     grand.chain(["Choices".to_owned()]).collect()
 }
 
+/// `idea_status_02_in_discussion`: the choices of a list stand in the order
+/// of their names.
+fn choice_of(value: &Value, n: usize, choice: &str) -> String {
+    let name = format!("{}_{:02}", value.name, n + 1);
+    match plain(choice, '_') {
+        Some(words) => format!("{name}_{words}"),
+        None => name,
+    }
+}
+
 struct Writing<'a> {
     draft: &'a Draft,
     cards: Vec<(String, Json)>,
@@ -140,9 +151,15 @@ impl Writing<'_> {
             Is::Choice(all) => {
                 let list = list_of(value);
                 let said = format!("What “{}” may be.", value.label);
+                // Each has a card of its own, in the list's own module: so it
+                // keeps its author's words, and two lists may hold the same.
+                for (n, choice) in all.iter().enumerate() {
+                    let parts = [("list", text(&list)), ("label", en(choice))];
+                    self.card(choice_of(value, n, choice), "choice", parts);
+                }
                 let parts = [
                     ("kind", text("closed")),
-                    ("choices", Json::List(all.iter().map(|c| text(c)).collect())),
+                    ("choices", Json::List(Vec::new())),
                     ("label", en(&value.label)),
                     ("definition", en(&said)),
                 ];

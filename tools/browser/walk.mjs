@@ -72,6 +72,76 @@ async function record(name) {
   return `/${await js("location.hash")}`;
 }
 
+/** A value more, in the Studio. */
+async function adds(label, is, more = async () => {}) {
+  await type(`[name="value"]`, label);
+  await set(`[name="is"]`, is);
+  await more();
+  await click("form.small button[type=submit]");
+  await see(`${label} is added.`);
+}
+
+/** A module of their own, from nothing to used, and changed (F-101). */
+async function studio() {
+  step("in the Studio a person makes a module of their own, and sees its form");
+  await go("/");
+  if (await js("innerWidth < 600")) await press("Menu");
+  await press("Studio");
+  await see("Make a module of your own");
+  await type("form.new input", "Community ideas");
+  await press("New module");
+  await see("What do you want to record?");
+  await type("form.new input", "Idea");
+  await press("Add");
+  await see("The first value of Idea");
+  await adds("Title", "Text");
+  await press("Add a value");
+  await adds("What it is", "Text");
+  await adds("From", "Someone or something recorded", () => set(`[name="to"]`, "Person"));
+  await adds("Since", "Date");
+  await adds("Status", "Choice", () => type(`[name="choices"]`, "New, In discussion, Done"));
+  await adds("Mistake", "Number");
+  await press("Close");
+  await js(`[...document.querySelectorAll(".values > li")].find((li) => li.innerText.startsWith("Mistake")).querySelector(".quiet").click()`);
+  await press("Remove it");
+  await see("Mistake is removed.");
+  const form = await js(`document.querySelector(".preview").innerText`);
+  so(["New Idea", "Title", "From", "Status", "In discussion"].every((w) => form.includes(w)) && !form.includes("Mistake"), `another form: ${form}`);
+  so(await js("document.documentElement.scrollWidth <= innerWidth"), "wider than the page");
+
+  step("installed with a passkey, it is used at once");
+  await press("Install…");
+  await see("Community ideas, made in the Studio");
+  await see("Idea: Title, What it is, From, Since, Status");
+  const install = async () => {
+    await sleep(1000);
+    await js(`[...document.querySelectorAll("#list li")].find((li) => li.innerText.startsWith("Community ideas")).querySelector("button").click()`);
+    await see("Community ideas is installed.");
+  };
+  await install();
+  await go("/#model=local/community-ideas/record_idea");
+  await see("New Idea");
+  await type(`[name="idea.p01_idea_title"]`, "A market day");
+  await set(`[name="idea.p05_idea_status"]`, "In discussion");
+  await submit();
+  await see("Recorded.");
+  await see("A market day");
+  const idea = `/${await js("location.hash")}`;
+
+  step("changed in the Studio and installed again, what was recorded stays");
+  await go("/#studio=community-ideas");
+  await press("Add a value");
+  await adds("Cost", "Money");
+  await see("Installed, with changes not installed yet");
+  await press("Install the changes…");
+  await see("Community ideas, the changes made in the Studio");
+  await install();
+  await go(idea);
+  await see("A market day");
+  await go("/#model=local/community-ideas/record_idea");
+  await there(`[name^="idea.p06_idea_cost"]`);
+}
+
 async function walk() {
   // Logging in ------------------------------------------------------------
   const laptop = await page.device("internal");
@@ -535,7 +605,7 @@ async function walk() {
   step("a module is installed from the system's own page, with a passkey, and used at once");
   await go("/");
   await press("Menu");
-  await press("Modules");
+  await press("Install modules");
   await see("Change a payment · Record a payment");
   await fits();
   const install = async (name) => {
@@ -567,6 +637,8 @@ async function walk() {
   await submit();
   await see("Recorded.");
   await see("500,000 IDR");
+
+  await studio();
 
   step("the pages of the system fit a phone");
   for (const path of [PEOPLE, RECORD, budi, organisation]) {

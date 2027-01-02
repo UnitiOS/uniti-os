@@ -16,6 +16,8 @@ mod live;
 mod over_http;
 #[path = "served/readings.rs"]
 mod readings;
+#[path = "served/studio.rs"]
+mod studio;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
