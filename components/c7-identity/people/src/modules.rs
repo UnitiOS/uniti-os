@@ -2,9 +2,12 @@
 //! F-98): the page names the modules there are; a touch of the person's
 //! passkey answers a question made for one version of one of them, and for
 //! what was installed then. Whether the person may install, the write gate
-//! says.
+//! says. **A draft of the organisation's own** is there too (F-101): what it
+//! holds is shown, and what was shown is what is frozen and installed, by the
+//! one touch.
 
 use kernel::Id;
+use module_lifecycle::door_8::{self, Draft};
 use module_lifecycle::door_9::{self, Installing, NotInstalled};
 use write_gate::door_1::identifier;
 use write_gate::{Answer, Fault};
@@ -13,6 +16,10 @@ use crate::{Asked, KERNEL, LOGINS, People, Question, Refused, With, fault};
 
 const LANGUAGE: &str = "en";
 const MODULES: &str = "identity: the modules there are";
+/// The modules an organisation makes for itself (F-98).
+const OWN: &str = "local/";
+/// Stands for the version of one that is none yet.
+const DRAFT: &str = "draft";
 
 /// A module there is, as the page tells of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +30,8 @@ pub struct Module {
     pub installed: Option<String>,
     /// What one does with it, in the system's main language where it can.
     pub acts: Vec<String>,
+    /// Of a draft: its name, and each thing it holds with its values.
+    pub draft: Option<(String, Vec<(String, Vec<String>)>)>,
 }
 
 /// One version of a module, and the one of it installed when it was asked.
@@ -31,6 +40,8 @@ pub(crate) struct Wanted {
     module: String,
     version: String,
     was: Option<String>,
+    /// Of a draft: all of it, as it was shown.
+    draft: Option<Draft>,
 }
 
 /// What came of it, where the passkey was the person's.
@@ -45,6 +56,8 @@ fn said(why: &NotInstalled) -> String {
     let listed = |of: &[String]| of.join(", ");
     match why {
         NotInstalled::Already => "This version is installed already.".to_owned(),
+        NotInstalled::Lacks(what) => what.join(" "),
+        NotInstalled::NoRight => "Only an administrator installs a module.".to_owned(),
         NotInstalled::DoesNotFit(why) => {
             format!("It does not fit with what is installed: {}.", listed(why))
         }
@@ -70,11 +83,40 @@ fn said(why: &NotInstalled) -> String {
     }
 }
 
+fn of_draft(d: &Draft) -> Module {
+    let things = d.things.iter().map(|t| {
+        let values = t.values.iter().map(|v| v.label.clone());
+        (t.label.clone(), values.collect())
+    });
+    Module {
+        module: format!("{OWN}{}", d.module),
+        version: DRAFT.to_owned(),
+        installed: d.installed.clone(),
+        acts: Vec::new(),
+        draft: Some((d.label.clone(), things.collect())),
+    }
+}
+
 impl People {
-    /// The modules there are, each with the version installed.
-    pub fn modules(&self, with: &With<'_>) -> Result<Vec<Module>, Refused> {
+    fn drafts(&self, with: &With<'_>, who: &Id) -> Result<Vec<Draft>, Refused> {
+        let of = (with.graph, with.sets, with.clock);
+        door_8::waiting(with.kernel, of, with.drafts, who).map_err(fault(MODULES))
+    }
+
+    /// The modules there are, each with the version installed; and, to one
+    /// who may install them, the drafts that wait for it.
+    pub fn modules(&self, with: &With<'_>, who: &Id) -> Result<Vec<Module>, Refused> {
         let all = door_9::offered(with.kernel, with.graph, with.sets).map_err(fault(MODULES))?;
-        let all = all.into_iter().map(|m| Module {
+        // A version of its own that was frozen and never installed is made
+        // again from its draft.
+        let all = all.into_iter().filter_map(|mut m| {
+            if m.module.starts_with(OWN) {
+                m.version = m.installed.clone()?;
+            }
+            Some(m)
+        });
+        let all = all.map(|m| Module {
+            draft: None,
             module: m.module,
             version: m.version,
             installed: m.installed,
@@ -84,17 +126,30 @@ impl People {
                 .filter_map(|by| by.get(LANGUAGE).or_else(|| by.values().next()).cloned())
                 .collect(),
         });
-        Ok(all.collect())
+        let drafts = self.drafts(with, who)?;
+        Ok(all.chain(drafts.iter().map(of_draft)).collect())
     }
 
-    fn wanted(&self, with: &With<'_>, of: (&str, &str)) -> Result<Wanted, Refused> {
-        let all = self.modules(with)?;
+    fn wanted(&self, with: &With<'_>, who: &Id, of: (&str, &str)) -> Result<Wanted, Refused> {
+        if let (Some(module), DRAFT) = (of.0.strip_prefix(OWN), of.1) {
+            let all = self.drafts(with, who)?.into_iter();
+            let draft = all.into_iter().find(|d| d.module == module);
+            let draft = draft.ok_or(Refused::NotThere)?;
+            return Ok(Wanted {
+                module: of.0.to_owned(),
+                version: DRAFT.to_owned(),
+                was: draft.installed.clone(),
+                draft: Some(draft),
+            });
+        }
+        let all = self.modules(with, who)?;
         let one = all.into_iter().find(|m| (&*m.module, &*m.version) == of);
         let one = one.ok_or(Refused::NotThere)?;
         Ok(Wanted {
             module: one.module,
             version: one.version,
             was: one.installed,
+            draft: None,
         })
     }
 
@@ -102,10 +157,11 @@ impl People {
     pub fn ask_to_install(
         &mut self,
         with: &With<'_>,
+        who: &Id,
         of: (&str, &str),
         now: i64,
     ) -> Result<Question, Refused> {
-        let wanted = self.wanted(with, of)?;
+        let wanted = self.wanted(with, who, of)?;
         let asked = self.site.show();
         let (ask, showing) = asked.map_err(fault("identity: asking for a passkey"))?;
         self.keep(ask, Asked::Installs(showing, wanted), now)
@@ -126,28 +182,39 @@ impl People {
         let login = login.map_err(fault(LOGINS))?;
         let login = login.ok_or(Refused::NotRecognised)?;
         self.prove(with, (showing, answer), Some(&login), now)?;
-        if self.wanted(with, (&wanted.module, &wanted.version))? != wanted {
+        if self.wanted(with, person, (&wanted.module, &wanted.version))? != wanted {
             return Err(Refused::Changed);
         }
         let key = identifier().map_err(fault("identity: an identifier"))?;
+        let key = Some(key.as_str().to_owned());
+        if let Some(draft) = &wanted.draft {
+            let of = (with.graph, with.sets, with.clock);
+            let asks = (draft, key);
+            let done = door_8::freeze_and_install(with.kernel, of, with.drafts, person, asks);
+            return became(done);
+        }
         let asks = Installing {
             person: person.clone(),
             module: wanted.module,
             version: wanted.version,
-            request_key: Some(key.as_str().to_owned()),
+            request_key: key,
         };
-        match door_9::install(with.kernel, with.graph, with.sets, with.clock, &asks) {
-            Ok(_) => Ok(Installs::Done),
-            Err(NotInstalled::Error(_)) => Err(Refused::Fault("identity: installing a module")),
-            Err(NotInstalled::Refused(a))
-                if matches!(*a, Answer::Fault(Fault::RecordingUnknown)) =>
-            {
-                Err(Refused::Unknown("identity: a module's installing"))
-            }
-            Err(NotInstalled::Refused(a)) if !matches!(*a, Answer::Rejected(_)) => {
-                Err(Refused::Fault("identity: installing a module"))
-            }
-            Err(why) => Ok(Installs::Not(said(&why))),
+        let done = door_9::install(with.kernel, with.graph, with.sets, with.clock, &asks);
+        became(done)
+    }
+}
+
+/// What is told of it.
+fn became(done: Result<door_9::Installed, NotInstalled>) -> Result<Installs, Refused> {
+    match done {
+        Ok(_) => Ok(Installs::Done),
+        Err(NotInstalled::Error(_)) => Err(Refused::Fault("identity: installing a module")),
+        Err(NotInstalled::Refused(a)) if matches!(*a, Answer::Fault(Fault::RecordingUnknown)) => {
+            Err(Refused::Unknown("identity: a module's installing"))
         }
+        Err(NotInstalled::Refused(a)) if !matches!(*a, Answer::Rejected(_)) => {
+            Err(Refused::Fault("identity: installing a module"))
+        }
+        Err(why) => Ok(Installs::Not(said(&why))),
     }
 }

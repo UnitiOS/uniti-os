@@ -33,7 +33,7 @@ use crate::line::Job;
 use crate::reached::Reached;
 use crate::readings::{Door, Reader};
 use crate::session::{self, Reply, Session, Shown, Who};
-use crate::{Agents, Answered, Behind, Confirm, Login, Modules, Own, Shell};
+use crate::{Agents, Answered, Behind, Confirm, Login, Modules, OfDrafts, Own, Shell};
 
 /// The body of a request (D-199).
 const MOST: usize = 10 * 1024 * 1024;
@@ -150,6 +150,7 @@ pub fn serve(
     let confirm = |door| post(move |s, r| confirm_door(s, door, r));
     let own = |door| post(move |s, r| own_door(s, door, r));
     let modules = |door| post(move |s, r| modules_door(s, door, r));
+    let drafts = |door| post(move |s, r| drafts_door(s, door, r));
     let allow = |door| post(move |s, r| allow_door(s, door, r));
     let of = |what| post(move |s, concept, r| reads_concept(s, concept, what, r));
     let told = |of| file("application/json", &canonical(of));
@@ -250,6 +251,9 @@ pub fn serve(
         .route("/passkeys/link", own(Own::Link))
         .route("/api/confirm/{owner}/{module}/{kind}", post(to_confirm))
         .route("/api/page", post(page))
+        .route("/api/drafts", drafts(OfDrafts::All))
+        .route("/api/drafts/open", drafts(OfDrafts::Open))
+        .route("/api/drafts/step", drafts(OfDrafts::Step))
         .route("/api/openapi.json", get(described))
         .route("/api/search", post(|s, r| reads(s, Door::Search, r)))
         .route("/api/read/{owner}/{module}/{concept}", of(What::Read))
@@ -575,6 +579,18 @@ async fn modules_door(State(edge): Asked, door: Modules, request: Request) -> Re
         Modules::Install => crate::unknown_act,
         _ => |n| crate::fault("modules: broken off, or not open, behind the doors", n),
     };
+    behind(edge, asks, request, ask, broken).await
+}
+
+async fn drafts_door(State(edge): Asked, door: OfDrafts, request: Request) -> Response {
+    let ask = move |b: &mut Behind<'_>, shown: &Shown, body: &[u8], n| {
+        b.person(shown, n, |b, who| b.drafts(who, door, body, n))
+    };
+    let asks = Asks {
+        writes: matches!(door, OfDrafts::Step),
+        ..Asks::default()
+    };
+    let broken = |n| crate::fault("drafts: broken off, or not open, behind the doors", n);
     behind(edge, asks, request, ask, broken).await
 }
 

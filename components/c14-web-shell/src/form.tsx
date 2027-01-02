@@ -203,7 +203,7 @@ function LogIn() {
 }
 
 /** One field, with its help from the card and what was refused of it. */
-function Asked({ id, of, texts, faults, fill }: AskedOf) {
+export function Asked({ id, of, texts, faults, fill }: AskedOf) {
   const help = of.card?.definition;
   const about = [help && `${id}-help`, faults.length > 0 && `${id}-fault`].filter(Boolean).join(" ");
   const set = (n: number, text: string) => fill(texts.map((t, m) => (m === n ? text : t)));

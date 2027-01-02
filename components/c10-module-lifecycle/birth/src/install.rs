@@ -87,6 +87,10 @@ pub enum NotInstalled {
     NotBorn,
     /// This version is installed already.
     Already,
+    /// The draft lacks these, each in a sentence for its author.
+    Lacks(Vec<String>),
+    /// The one who asks may not freeze it, or not install it.
+    NoRight,
     /// It is not in the store, or not with everything it uses.
     NotThere(String),
     /// It does not fit with what is installed: why, in the compiler's words.
@@ -109,6 +113,8 @@ impl std::fmt::Display for NotInstalled {
         match self {
             NotInstalled::NotBorn => f.write_str("there is no organisation here yet"),
             NotInstalled::Already => f.write_str("this version is installed already"),
+            NotInstalled::Lacks(what) => write!(f, "the draft is not whole: {}", all(what)),
+            NotInstalled::NoRight => f.write_str("they may not freeze and install it"),
             NotInstalled::NotThere(what) => write!(f, "not here: {what}"),
             NotInstalled::DoesNotFit(why) => {
                 write!(f, "it does not fit with what is installed: {}", all(why))
@@ -142,23 +148,60 @@ impl<E: Into<Error>> From<E> for NotInstalled {
     }
 }
 
-/// The set of these versions, each named, or why they make none.
+/// The set of these versions, each named, or why they make none. `drafts`:
+/// documents taken before what is stored.
 fn together(
     graph: &ModelStore,
     modules: &BTreeMap<String, String>,
+    drafts: &[&str],
 ) -> Result<SetFingerprint, NotInstalled> {
     let roots: Vec<(&str, &str)> = modules.iter().map(|(m, v)| (&**m, &**v)).collect();
-    let found = match door_44::compile(graph, &roots, &[]) {
+    let found = match door_44::compile(graph, &roots, drafts) {
         Err(model_store::Error::Missing(what)) => return Err(NotInstalled::NotThere(what)),
         found => found?,
     };
-    if found.findings.is_empty() {
+    let why = |f: &model_store::Finding| format!("{} at {}", f.check, f.path);
+    let all: Vec<String> = found.findings.iter().chain(&found.holes).map(why).collect();
+    if all.is_empty() {
         return Ok(found.set);
     }
-    let why = |f: &model_store::Finding| format!("{} at {}", f.check, f.path);
-    Err(NotInstalled::DoesNotFit(
-        found.findings.iter().map(why).collect(),
-    ))
+    Err(NotInstalled::DoesNotFit(all))
+}
+
+/// What an organisation would use with one more version, held against what it
+/// uses now: nothing recorded is lost, and no setting is left without its
+/// value. `drafts`: that version itself, where it is not stored.
+pub(crate) fn planned(
+    graph: &ModelStore,
+    now: &SetFingerprint,
+    in_force: &str,
+    (module, version): (&str, &str),
+    drafts: &[&str],
+) -> Result<BTreeMap<String, String>, NotInstalled> {
+    let mut modules = door_37::modules(graph, now)?;
+    // The application itself is what is written anew.
+    if let Some((application, _)) = in_force.split_once('@') {
+        modules.remove(application);
+    }
+    let was = modules.insert(module.to_owned(), version.to_owned());
+    if was.as_deref() == Some(version) {
+        return Err(NotInstalled::Already);
+    }
+    // With what it uses that is not here yet.
+    let modules = door_37::modules(graph, &together(graph, &modules, drafts)?)?;
+    let next = together(graph, &modules, drafts)?;
+    let lost = door_37::lost(graph, now, &next)?;
+    if !lost.is_empty() {
+        return Err(NotInstalled::WouldLose(lost));
+    }
+    let before = door_40::defaults(graph, now, ORGANISATION)?;
+    let after = door_40::defaults(graph, &next, ORGANISATION)?;
+    let new = after.into_keys().filter(|s| !before.contains_key(s));
+    let new: Vec<String> = new.collect();
+    if !new.is_empty() {
+        return Err(NotInstalled::HasSettings(new));
+    }
+    Ok(modules)
 }
 
 /// An application that uses these, as a document.
@@ -200,29 +243,8 @@ pub fn install(
     let in_force = installed(kernel, INSTALLED_APPLICATION, at)?;
     let in_force = in_force.ok_or(NotInstalled::NotBorn)?.0;
 
-    let mut modules = door_37::modules(graph, &now)?;
-    // The application itself is what is written anew.
-    if let Some((application, _)) = in_force.split_once('@') {
-        modules.remove(application);
-    }
-    let wanted = modules.insert(installing.module.clone(), installing.version.clone());
-    if wanted.as_deref() == Some(&*installing.version) {
-        return Err(NotInstalled::Already);
-    }
-    // With what it uses that is not here yet.
-    let modules = door_37::modules(graph, &together(graph, &modules)?)?;
-    let next = together(graph, &modules)?;
-    let lost = door_37::lost(graph, &now, &next)?;
-    if !lost.is_empty() {
-        return Err(NotInstalled::WouldLose(lost));
-    }
-    let before = door_40::defaults(graph, &now, ORGANISATION)?;
-    let after = door_40::defaults(graph, &next, ORGANISATION)?;
-    let new = after.into_keys().filter(|s| !before.contains_key(s));
-    let new: Vec<String> = new.collect();
-    if !new.is_empty() {
-        return Err(NotInstalled::HasSettings(new));
-    }
+    let wanted = (&*installing.module, &*installing.version);
+    let modules = planned(graph, &now, &in_force, wanted, &[])?;
 
     let application = stored(graph, &modules)?;
     let set = sets.compile(&application)?;

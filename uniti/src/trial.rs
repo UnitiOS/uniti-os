@@ -19,7 +19,7 @@ use doors_in::Opened;
 use identity::{Pages, People, With, door_13};
 use kernel::{Id, Value};
 
-use crate::opening::{self, KERNEL, Kept, MODELS};
+use crate::opening::{self, DRAFTS, KERNEL, Kept, MODELS};
 
 /// Where a trial listens unless `UNITI_LISTEN` says otherwise.
 const DEFAULT_LISTEN: &str = "127.0.0.1:8081";
@@ -98,6 +98,7 @@ fn example(opened: &mut Opened<'_>, founder: (&Id, i64)) -> Result<(), String> {
         kernel: &mut opened.kernel,
         graph: opened.graph,
         sets: &opened.sets,
+        drafts: &opened.drafts,
         clock: &opened.clock,
         releases: &mut opened.releases,
     };
@@ -169,6 +170,7 @@ fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         kernel,
         graph,
         sets,
+        drafts: module_lifecycle::start::drafts(&folder.join(DRAFTS)),
         clock,
         releases,
         people,

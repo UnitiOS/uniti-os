@@ -19,6 +19,14 @@ pub fn modules(all: &[Module]) -> (u16, Json) {
             ("version", text(&m.version)),
             ("acts", Json::List(acts)),
         ];
+        if let Some((name, things)) = &m.draft {
+            let thing = |(label, values): &(String, Vec<String>)| {
+                let values = values.iter().map(|v| text(v)).collect();
+                object(vec![("label", text(label)), ("values", Json::List(values))])
+            };
+            of.push(("name", text(name)));
+            of.push(("holds", Json::List(things.iter().map(thing).collect())));
+        }
         of.extend(m.installed.as_ref().map(|v| ("installed", text(v))));
         object(of)
     };

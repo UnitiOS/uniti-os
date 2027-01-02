@@ -13,6 +13,7 @@
 pub mod agents;
 mod answer;
 mod call;
+mod drafts;
 mod envelope;
 mod login;
 pub mod mcp;
@@ -24,6 +25,7 @@ mod value;
 
 pub use answer::{answer, closed, mentions, proposed, refused, rejected, warned, warnings_told};
 pub use call::{Asked, FACTS, FACTS_OF_AGENT, action, approval, given, page, proposal};
+pub use drafts::{Drafting, discarded, draft, draft_of, drafting, drafts, not_made};
 pub use login::{Answered, act, answered, asked, asks, invitation, linked, logged, shown};
 pub use login::{added, done, link, link_made, passkeys, question};
 pub use modules::{installed, modules, not_installed, wanted};

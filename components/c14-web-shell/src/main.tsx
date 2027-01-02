@@ -8,6 +8,8 @@ import { Framed, Telling } from "./frame";
 import { read, written } from "./link";
 import type { Link, Page } from "./page";
 import { Pattern } from "./pattern";
+import { inStudio } from "./studio";
+import { Studio } from "./studio-page";
 
 type Shown = { hash: string; answer: Page | Answer; time: number; said?: string | undefined };
 
@@ -28,8 +30,11 @@ function Shell() {
     let left = false;
     const place = read(hash);
     asking.current = true;
-    void ask(place).then((answer) => {
+    void ask(place).then((read) => {
       if (left) return;
+      // The Studio stands in the frame of the first page, and is none of it.
+      const studio = inStudio(hash) !== undefined && "frame" in read;
+      const answer = studio ? { ...read, frame: { ...read.frame, title: { text: "Studio" }, page: {} } } : read;
       asking.current = false;
       // Nobody is logged in here: the login page, and back. Not while a form
       // waits to be sent again, which would be lost.
@@ -66,6 +71,14 @@ function Shell() {
 
   if (!shown) return <p className="waiting">Loading…</p>;
   const { answer, said, time } = shown;
+  const made = inStudio(shown.hash);
+  if ("frame" in answer && made !== undefined) {
+    return (
+      <Framed of={answer.frame} said={said}>
+        <Studio key={made} module={made} />
+      </Framed>
+    );
+  }
   if (!("frame" in answer)) return <NotShown answer={answer} said={said} again={() => setAgain((n) => n + 1)} />;
 
   const done = (words: string, to: Link | undefined, left: boolean) => {

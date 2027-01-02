@@ -23,7 +23,7 @@ use doors_in::Opened;
 use identity::{Pages, People, door_13};
 use model_store::ModelStore;
 
-use crate::opening::{self, KERNEL, Kept, MODELS};
+use crate::opening::{self, DRAFTS, KERNEL, Kept, MODELS};
 
 /// The settings, unless `UNITI_ORGANISATION` names another file.
 const SETTINGS: &str = "/etc/uniti/organisation.env";
@@ -221,6 +221,7 @@ fn run(build: &'static str, listen: &str, of: &Settings) -> Result<(), String> {
     let mut opened = Opened {
         graph: &graph,
         sets: module_lifecycle::start::sets(&graph),
+        drafts: module_lifecycle::start::drafts(&folder.join(DRAFTS)),
         clock: reactions_and_clock::start::clock(),
         releases: releases.map_err(|e| format!("the record of releases: {e}"))?,
         people: people(&folder, &of.address, &pages)?,

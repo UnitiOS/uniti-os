@@ -114,6 +114,7 @@ fn founded_at(documents: Vec<String>, name: &str, address: &str) -> Begun {
         kernel: founded.kernel,
         graph,
         sets,
+        drafts: module_lifecycle::start::drafts(&at.join("drafts")),
         clock,
         releases,
         people,
@@ -209,6 +210,7 @@ impl Again for Faults {
         serve(Opened {
             graph: &graph,
             sets: module_lifecycle::start::sets(&graph),
+            drafts: module_lifecycle::start::drafts(&self.at.join("drafts")),
             clock: reactions_and_clock::start::clock(),
             people: people.expect("the logins"),
             kernel,
@@ -846,6 +848,7 @@ fn proposing(opened: &mut Opened<'static>, founder: (&kernel::Id, i64)) -> Vec<k
         kernel: &mut opened.kernel,
         graph: opened.graph,
         sets: &opened.sets,
+        drafts: &opened.drafts,
         clock: &opened.clock,
         releases: &mut opened.releases,
     };

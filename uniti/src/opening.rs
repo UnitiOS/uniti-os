@@ -13,6 +13,8 @@ use kernel::Kernel;
 /// The folders of the kernel and of the graph, in the organisation's.
 pub const KERNEL: &str = "kernel";
 pub const MODELS: &str = "models";
+/// And of the drafts of its own modules.
+pub const DRAFTS: &str = "drafts";
 
 /// Opens those who come, at an address, with identity's pages.
 pub type OpenPeople = fn(&Path, &str, &Pages) -> Result<People, String>;
@@ -53,6 +55,7 @@ impl Again for Kept<'_> {
         let mut opened = Opened {
             graph: &graph,
             sets: module_lifecycle::start::sets(&graph),
+            drafts: module_lifecycle::start::drafts(&self.folder.join(DRAFTS)),
             clock: reactions_and_clock::start::clock(),
             releases: releases.map_err(part("the record of releases"))?,
             kernel,
@@ -76,6 +79,7 @@ pub fn catch_up(opened: &mut Opened<'_>) {
         kernel: &mut opened.kernel,
         graph: opened.graph,
         sets: &opened.sets,
+        drafts: &opened.drafts,
         clock: &opened.clock,
         releases: &mut opened.releases,
     };

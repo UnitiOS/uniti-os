@@ -13,6 +13,7 @@ workspace = true
 kernel = { path = "../../c1-kernel/door" }
 model-store = { path = "../../c2-model-store/door" }
 module-lifecycle-birth = { path = "../birth" }
+module-lifecycle-drafts = { path = "../drafts" }
 module-lifecycle-examples = { path = "../examples" }
 reactions-and-clock = { path = "../../c5-reactions-and-clock/door" }
 

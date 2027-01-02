@@ -516,6 +516,199 @@ textarea {
   font-weight: 600;
 }
 
+/* The Studio: what is made, and beside it the form as it will be */
+.lead {
+  font-size: 1.0625rem;
+  max-width: 40rem;
+}
+.studio {
+  display: grid;
+  gap: 1.25rem;
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+.bar h2 {
+  font-size: 1.35rem;
+}
+.state {
+  color: var(--soft);
+  font-size: 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 0.1rem 0.7rem;
+}
+.state.open {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.cards {
+  display: grid;
+  gap: 0.5rem;
+}
+.cards li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+}
+.cards a {
+  font-weight: 600;
+}
+.lacks {
+  background: var(--here);
+  border-left: 4px solid var(--accent);
+  padding: 0.6rem 1rem;
+}
+.thing {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 1.5rem;
+  align-items: start;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 1.25rem;
+}
+.made {
+  display: grid;
+  gap: 1rem;
+}
+.made .bar {
+  justify-content: space-between;
+}
+.made > ul.values {
+  gap: 0;
+}
+.made > ul.values:empty {
+  display: none;
+}
+.made .values > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 0.75rem;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding: 0.5rem 0;
+}
+.made .values .small,
+.choices {
+  grid-column: 1 / -1;
+}
+.marks,
+.choices {
+  font-size: 0.9375rem;
+  color: var(--soft);
+}
+.marks {
+  grid-row: 2;
+}
+.values .quiet {
+  justify-self: end;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+.name,
+.quiet {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  min-height: 2rem;
+  padding: 0 0.25rem;
+  text-align: left;
+}
+.name {
+  font-weight: 600;
+  margin-left: -0.25rem;
+  overflow-wrap: anywhere;
+}
+h3 .name {
+  font-size: 1.2rem;
+}
+.name:hover,
+.quiet:hover {
+  background: var(--hover);
+}
+.quiet {
+  color: var(--accent);
+  font-size: 0.9375rem;
+}
+.quiet.stop {
+  color: var(--stop);
+  font-weight: 600;
+}
+.sure {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-self: end;
+}
+form.small,
+form.new {
+  gap: 0.35rem;
+}
+form.small {
+  background: var(--page);
+  border-radius: 6px;
+  padding: 0.9rem 1rem 1rem;
+}
+.small > label:not(:first-child) {
+  margin-top: 0.5rem;
+}
+.small > label:not(.tick),
+.new > label {
+  font-weight: 600;
+}
+.small > p {
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+.small .send {
+  margin-top: 0.75rem;
+}
+.new .one .button {
+  flex: none;
+}
+.new .fault {
+  color: var(--stop);
+  font-weight: 600;
+}
+.tick {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  min-height: 2rem;
+}
+.tick input {
+  width: 1.15rem;
+  min-height: 1.15rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.preview {
+  display: grid;
+  gap: 0.9rem;
+  border: 1px dashed var(--edge);
+  border-radius: 6px;
+  padding: 1rem;
+}
+.preview .soft,
+.preview .none {
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+
 /* Where the menu has no button, it is never closed. */
 .navigation details:not([open]) > summary {
   display: list-item;
@@ -546,6 +739,10 @@ textarea {
   }
   dl > div {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .thing {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1rem;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
