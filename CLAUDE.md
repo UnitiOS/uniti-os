@@ -94,7 +94,7 @@ A hook ([`.claude/hooks/guard_paths.py`](.claude/hooks/guard_paths.py)) refuses 
 | **Working branches** | Named `stage-N/<topic>`. The coding agent pushes them and opens requests to merge **without asking each time** |
 | **The main branch** | Protected: a change only through a request to merge, never by a push. **Only the system's owner merges**, from the report. **The coding agent never merges, never approves, never pushes to `main`, never changes a protection** — even though the account could |
 | **A request to merge** | Carries its report: the part of the specification it implements and its version, and the findings it follows; what changed, in the words of the business; **the table of rules checked** (B-3); the tests run and their results; what was decided alone; the libraries added or updated, with the reviewer's report. **Short and readable without the code** |
-| **Before a request to merge** | *(B-3)* **The change is checked against the standard and the specification, rule by rule, from their text and not from memory.** The report carries the table: each rule, whether it is met, and its evidence. **A departure from them, or a choice kept for ever, goes to the system's owner before the request is opened** — but one of the specification that nobody outside can observe, as which part calls which: the reviewer agrees to it, and it is told in one line (B-34). What touches data that is kept, security, or the core of calculation is also checked by a separate session ([the reviewer](.claude/agents/conformance-reviewer.md)), and again after a correction it asked for |
+| **Before a request to merge** | *(B-3; in the rounds of B-38, once: §13)* **The change is checked against the standard and the specification, rule by rule, from their text and not from memory.** The report carries the table: each rule, whether it is met, and its evidence. **A departure from them, or a choice kept for ever, goes to the system's owner before the request is opened** — but one of the specification that nobody outside can observe, as which part calls which: the reviewer agrees to it, and it is told in one line (B-34). What touches data that is kept, security, or the core of calculation is also checked by a separate session ([the reviewer](.claude/agents/conformance-reviewer.md)), and again after a correction it asked for |
 | **Commits** | Small, each with a message that names what it holds; the decisions and findings it follows named by ID. **The author's e-mail is the host's private "noreply" address**, never a personal one (D-387) |
 
 **Never without the system's owner's approval:** making anything public, creating an account or a service, spending money, pushing to `main` of any repository, pushing or tagging the specification, changing the settings of the repository's host.
@@ -182,3 +182,16 @@ In [`.claude/`](.claude/):
 **Never side by side:** two changes of what the write gate and the read gate agree on; the freezing of anything; what follows a decision not yet taken.
 
 **Measured each round:** from its start to its merge, how much of it waited for the system's owner, and what the check of the whole found that the lanes' own did not. If the last grows, the lanes are fewer.
+
+## 13. Thin first
+
+*(B-38, B-39.)* **Every capability is built thin and usable first, then made better in steps.** Where this section and another conflict, this one holds, until the system's owner ends it.
+
+| | |
+|---|---|
+| **Thin** | The ordinary way works, from the page to the data that is kept, with the system's owner's own data. **Not a demonstration:** nothing on the page is played |
+| **A rare case** | Refused with a clear message, never passed over, and written in [the list for later](README.md#for-later). It is built when someone meets it, or before people from outside come in |
+| **The separate check** | Once for each round (§6). What touches the three below is repaired at once; the rest goes into the list for later |
+| **Not loosened** | Data is never damaged in silence. Logging in. Only a person approves |
+| **Still the system's owner's** | The content of the built-in modules, before its code (D-392); how the pages look and feel, judged on the running system; the merge |
+| **No one from outside** | Uses the system before the list for later is worked through |
