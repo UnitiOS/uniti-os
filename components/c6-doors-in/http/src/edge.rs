@@ -163,8 +163,38 @@ pub fn serve(
         challenge: (agents == Agents::AtMcp).then(|| challenge(&published.mcp)),
     });
     let doors = match agents {
-        Agents::NoDoor => Router::new(),
+        Agents::NotAtAll | Agents::NoDoor => Router::new(),
         Agents::AtMcp => Router::new().route(MCP, post(agent).fallback(post_alone)),
+    };
+    // How an agent is allowed and given its token: a token nothing takes yet
+    // would be one to keep for later.
+    let doors = match agents {
+        Agents::NotAtAll => doors,
+        Agents::NoDoor | Agents::AtMcp => doors
+            .route(
+                "/.well-known/oauth-authorization-server",
+                told(&published.server),
+            )
+            .route(
+                "/.well-known/oauth-protected-resource",
+                told(&published.organisation),
+            )
+            .route(
+                "/.well-known/oauth-protected-resource/mcp",
+                told(&published.mcp),
+            )
+            .route(
+                "/authorize",
+                file("text/html; charset=utf-8", &login.allow_page),
+            )
+            .route(
+                "/authorize/allow.js",
+                file("text/javascript", &login.allow_script),
+            )
+            .route("/authorize/show", allow(Allow::Show))
+            .route("/authorize/ask", allow(Allow::Ask))
+            .route("/authorize/answer", allow(Allow::Answer))
+            .route(TOKEN, post(token)),
     };
     let doors = doors
         .route("/health", get(health))
@@ -190,33 +220,9 @@ pub fn serve(
             "/confirm/confirm.js",
             file("text/javascript", &login.confirm_script),
         )
-        .route(
-            "/.well-known/oauth-authorization-server",
-            told(&published.server),
-        )
-        .route(
-            "/.well-known/oauth-protected-resource",
-            told(&published.organisation),
-        )
-        .route(
-            "/.well-known/oauth-protected-resource/mcp",
-            told(&published.mcp),
-        )
         .route("/confirm/show", confirm(Confirm::Show))
         .route("/confirm/ask", confirm(Confirm::Ask))
         .route("/confirm/answer", confirm(Confirm::Answer))
-        .route(
-            "/authorize",
-            file("text/html; charset=utf-8", &login.allow_page),
-        )
-        .route(
-            "/authorize/allow.js",
-            file("text/javascript", &login.allow_script),
-        )
-        .route("/authorize/show", allow(Allow::Show))
-        .route("/authorize/ask", allow(Allow::Ask))
-        .route("/authorize/answer", allow(Allow::Answer))
-        .route(TOKEN, post(token))
         .route(
             "/passkeys",
             file("text/html; charset=utf-8", &login.passkeys_page),

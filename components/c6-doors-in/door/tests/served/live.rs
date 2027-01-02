@@ -86,9 +86,22 @@ fn an_organisation_is_reached_at_its_own_address_over_https() {
         assert!(status == 307 && head.contains(&there), "{head}");
     }
     assert_eq!(get(to, "/login", HOST).0, 200);
-    // No agent comes in (B-25).
-    let (status, _, told) = through(to, "192.0.2.7", ("/mcp", "{}"), "");
-    assert_eq!((status, at(&told, &["code"])), (400, "not_readable"));
+    // No agent comes in, nor is told of a way, allowed, or given a token that
+    // would open a later door (B-25).
+    for path in ["/mcp", "/authorize/show", "/authorize/answer", "/token"] {
+        let (status, _, told) = through(to, "192.0.2.7", (path, "{}"), &session);
+        let told = (status, at(&told, &["message", "text"]));
+        assert_eq!(told, (400, "there is no such door"), "{path}");
+    }
+    let known = "/.well-known/oauth-";
+    for path in [
+        "/authorize",
+        &format!("{known}authorization-server"),
+        &format!("{known}protected-resource"),
+        &format!("{known}protected-resource/mcp"),
+    ] {
+        assert_eq!(get(to, path, HOST).0, 400, "{path}");
+    }
 }
 
 #[test]
