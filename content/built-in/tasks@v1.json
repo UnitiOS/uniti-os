@@ -1,0 +1,518 @@
+{
+  "applies_to": {
+    "WorkTask": {
+      "done_by": {},
+      "due": {},
+      "task_state": {
+        "required": true
+      },
+      "to_do": {
+        "required": true
+      },
+      "waits_for": {}
+    }
+  },
+  "content": {
+    "TaskState": {
+      "choices": [
+        "not_started",
+        "in_progress",
+        "done"
+      ],
+      "definition": {
+        "en": "How far a task is."
+      },
+      "form": "choice_list",
+      "kind": "closed",
+      "label": {
+        "en": "State of a task"
+      }
+    },
+    "WorkTask": {
+      "definition": {
+        "en": "A piece of work someone in the organisation is to do."
+      },
+      "excludes": {
+        "en": [
+          "What an agent works under: that is a task of uniti-base/system"
+        ]
+      },
+      "form": "concept",
+      "includes": {
+        "en": [
+          "Paint the front of the shop, by Friday"
+        ]
+      },
+      "label": {
+        "en": "Task"
+      },
+      "title": "to_do"
+    },
+    "change_task": {
+      "definition": {
+        "en": "Changes what a task is, who does it, when it is due, or what it waits for."
+      },
+      "entities": {
+        "task": {
+          "concept": "WorkTask",
+          "is": "existing"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "due": {
+          "entity": "task",
+          "property": "due"
+        },
+        "waits_for": {
+          "entity": "task",
+          "property": "waits_for"
+        },
+        "what": {
+          "entity": "task",
+          "property": "to_do"
+        },
+        "who": {
+          "entity": "task",
+          "property": "done_by"
+        }
+      },
+      "label": {
+        "en": "Change a task"
+      }
+    },
+    "change_task_state": {
+      "definition": {
+        "en": "Says how far a task is."
+      },
+      "entities": {
+        "task": {
+          "concept": "WorkTask",
+          "is": "existing"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "state": {
+          "entity": "task",
+          "property": "task_state",
+          "required": true
+        }
+      },
+      "label": {
+        "en": "Change a task's state"
+      }
+    },
+    "changed_by_members": {
+      "applies_to": {
+        "concept": "WorkTask",
+        "properties": [
+          "to_do",
+          "done_by",
+          "due",
+          "waits_for",
+          "task_state"
+        ]
+      },
+      "condition": {
+        "args": [
+          {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "actor",
+                "op": "get"
+              },
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "approver",
+                "op": "get"
+              }
+            ],
+            "name": "responsible_party",
+            "op": "helper"
+          },
+          {
+            "from": {
+              "op": "this_action"
+            },
+            "name": "recorded",
+            "op": "get"
+          }
+        ],
+        "name": "member_at",
+        "op": "helper"
+      },
+      "definition": {
+        "en": "One of the tasks already recorded is changed only by a member."
+      },
+      "form": "change_rule",
+      "label": {
+        "en": "Only a member changes tasks"
+      },
+      "message": {
+        "en": "Only a member may do this."
+      }
+    },
+    "done_by": {
+      "definition": {
+        "en": "Who is to do it."
+      },
+      "form": "property",
+      "label": {
+        "en": "Who"
+      },
+      "personal": false,
+      "type": {
+        "to": "Person",
+        "type": "reference"
+      }
+    },
+    "due": {
+      "definition": {
+        "en": "The day it is to be done by."
+      },
+      "form": "property",
+      "label": {
+        "en": "Due"
+      },
+      "personal": false,
+      "type": {
+        "type": "date"
+      }
+    },
+    "member_at": {
+      "definition": {
+        "en": "The party is a member at the time given, asked as administrator_at is."
+      },
+      "form": "helper",
+      "formula": {
+        "args": [
+          {
+            "name": "when",
+            "op": "name"
+          },
+          {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "name": "who",
+                    "op": "name"
+                  },
+                  "name": "is_member",
+                  "op": "get"
+                }
+              ],
+              "name": "exists",
+              "op": "call"
+            },
+            "b": {
+              "from": {
+                "name": "who",
+                "op": "name"
+              },
+              "name": "is_member",
+              "op": "get"
+            },
+            "op": "and"
+          }
+        ],
+        "name": "at",
+        "op": "call"
+      },
+      "label": {
+        "en": "Is a member at a time"
+      },
+      "parameters": [
+        "who",
+        "when"
+      ],
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "members_see": {
+      "applies_to": {
+        "concept": "WorkTask"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "reader"
+              },
+              "name": "is_member",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "op": "reader"
+          },
+          "name": "is_member",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "All tasks, to members."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Members see tasks"
+      }
+    },
+    "not_for_itself": {
+      "concept": "WorkTask",
+      "definition": {
+        "en": "The task waited for is another one."
+      },
+      "form": "constraint",
+      "formula": {
+        "a": {
+          "op": "not",
+          "x": {
+            "args": [
+              {
+                "from": {
+                  "op": "this"
+                },
+                "name": "waits_for",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          }
+        },
+        "b": {
+          "a": {
+            "from": {
+              "op": "this"
+            },
+            "name": "waits_for",
+            "op": "get"
+          },
+          "b": {
+            "op": "this"
+          },
+          "op": "not_equal"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "A task does not wait for itself"
+      },
+      "message": {
+        "en": "A task cannot wait for itself."
+      }
+    },
+    "record_task": {
+      "definition": {
+        "en": "Records a task, not started yet."
+      },
+      "entities": {
+        "task": {
+          "concept": "WorkTask",
+          "is": "new"
+        }
+      },
+      "fixed": {
+        "task": {
+          "task_state": {
+            "value": {
+              "choice": "not_started"
+            }
+          }
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "due": {
+          "entity": "task",
+          "property": "due"
+        },
+        "waits_for": {
+          "entity": "task",
+          "property": "waits_for"
+        },
+        "what": {
+          "entity": "task",
+          "property": "to_do",
+          "required": true
+        },
+        "who": {
+          "entity": "task",
+          "property": "done_by"
+        }
+      },
+      "label": {
+        "en": "Record a task"
+      }
+    },
+    "task_state": {
+      "definition": {
+        "en": "How far the task is."
+      },
+      "form": "property",
+      "label": {
+        "en": "State"
+      },
+      "personal": false,
+      "type": {
+        "to": "TaskState",
+        "type": "choice"
+      }
+    },
+    "to_do": {
+      "definition": {
+        "en": "What is to be done."
+      },
+      "form": "property",
+      "label": {
+        "en": "What"
+      },
+      "personal": false,
+      "searchable": true,
+      "type": {
+        "type": "text"
+      }
+    },
+    "waits_for": {
+      "definition": {
+        "en": "The task that has to be done before this one."
+      },
+      "form": "property",
+      "label": {
+        "en": "Waits for"
+      },
+      "personal": false,
+      "type": {
+        "to": "WorkTask",
+        "type": "reference"
+      }
+    },
+    "who_records": {
+      "concept": "WorkTask",
+      "definition": {
+        "en": "One of the tasks is recorded only when the responsible party is a member."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "record_task",
+              "op": "name"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "args": [
+            {
+              "args": [
+                {
+                  "args": [
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "actor",
+                      "op": "get"
+                    },
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "approver",
+                      "op": "get"
+                    }
+                  ],
+                  "name": "responsible_party",
+                  "op": "helper"
+                },
+                {
+                  "from": {
+                    "op": "this_action"
+                  },
+                  "name": "recorded",
+                  "op": "get"
+                }
+              ],
+              "name": "member_at",
+              "op": "helper"
+            }
+          ],
+          "name": "before_action",
+          "op": "call"
+        }
+      },
+      "label": {
+        "en": "Who records tasks"
+      },
+      "message": {
+        "en": "Only a member may do this."
+      }
+    }
+  },
+  "forms": {
+    "action_kind": "1",
+    "action_parts": "1",
+    "applies_to": "1",
+    "change_rule": "1",
+    "choice_list": "1",
+    "concept": "1",
+    "constraint": "1",
+    "formula": "1",
+    "helper": "1",
+    "module": "1",
+    "property": "1",
+    "read_rule": "1",
+    "title": "1"
+  },
+  "module": "uniti-base/tasks",
+  "uses": {
+    "uniti-base/permissions": "v1",
+    "uniti-base/system": "v1",
+    "uniti/party": "v1"
+  },
+  "version": "v1"
+}

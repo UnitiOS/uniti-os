@@ -1,0 +1,582 @@
+{
+  "applies_to": {
+    "Organization": {
+      "organization_email": {},
+      "organization_name": {
+        "title": true
+      },
+      "organization_note": {},
+      "organization_phone": {}
+    },
+    "Person": {
+      "person_note": {},
+      "phone": {}
+    }
+  },
+  "content": {
+    "administrators_see_contacts": {
+      "applies_to": {
+        "concept": "Person",
+        "properties": [
+          "phone",
+          "person_note"
+        ]
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "reader"
+              },
+              "name": "is_administrator",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "op": "reader"
+          },
+          "name": "is_administrator",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Every person's phone and note, to administrators."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Administrators see phones and notes"
+      }
+    },
+    "change_contact": {
+      "definition": {
+        "en": "Gives a person already recorded a phone number or a note, or another in place of it."
+      },
+      "entities": {
+        "person": {
+          "concept": "Person",
+          "is": "existing"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "note": {
+          "entity": "person",
+          "property": "person_note"
+        },
+        "phone": {
+          "entity": "person",
+          "property": "phone"
+        }
+      },
+      "label": {
+        "en": "Change a person's phone or note"
+      }
+    },
+    "change_organization": {
+      "definition": {
+        "en": "Changes the name, e-mail, phone, or note of an organization already recorded."
+      },
+      "entities": {
+        "organization": {
+          "concept": "Organization",
+          "is": "existing"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "email": {
+          "entity": "organization",
+          "property": "organization_email"
+        },
+        "name": {
+          "entity": "organization",
+          "property": "organization_name"
+        },
+        "note": {
+          "entity": "organization",
+          "property": "organization_note"
+        },
+        "phone": {
+          "entity": "organization",
+          "property": "organization_phone"
+        }
+      },
+      "label": {
+        "en": "Change an organization's details"
+      }
+    },
+    "members_see_organizations": {
+      "applies_to": {
+        "concept": "Organization"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "reader"
+              },
+              "name": "is_member",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "op": "reader"
+          },
+          "name": "is_member",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "Every other organization, to members."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Members see organizations"
+      }
+    },
+    "organization_email": {
+      "definition": {
+        "en": "The address the organization is written to."
+      },
+      "form": "property",
+      "label": {
+        "en": "E-mail"
+      },
+      "personal": false,
+      "type": {
+        "type": "text"
+      }
+    },
+    "organization_name": {
+      "definition": {
+        "en": "The name of another organization: a shop, a supplier, a customer."
+      },
+      "form": "property",
+      "label": {
+        "en": "Name"
+      },
+      "personal": false,
+      "searchable": true,
+      "type": {
+        "type": "text"
+      }
+    },
+    "organization_note": {
+      "definition": {
+        "en": "What is worth remembering of the organization."
+      },
+      "form": "property",
+      "label": {
+        "en": "Note"
+      },
+      "personal": false,
+      "type": {
+        "type": "text"
+      }
+    },
+    "organization_phone": {
+      "definition": {
+        "en": "The number the organization is called at."
+      },
+      "form": "property",
+      "label": {
+        "en": "Phone"
+      },
+      "personal": false,
+      "type": {
+        "type": "text"
+      }
+    },
+    "organizations_by_administrators": {
+      "applies_to": {
+        "concept": "Organization",
+        "properties": [
+          "organization_name",
+          "organization_email",
+          "organization_phone",
+          "organization_note"
+        ]
+      },
+      "condition": {
+        "args": [
+          {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "actor",
+                "op": "get"
+              },
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "approver",
+                "op": "get"
+              }
+            ],
+            "name": "responsible_party",
+            "op": "helper"
+          },
+          {
+            "from": {
+              "op": "this_action"
+            },
+            "name": "recorded",
+            "op": "get"
+          }
+        ],
+        "name": "administrator_at",
+        "op": "helper"
+      },
+      "definition": {
+        "en": "An organization already recorded is changed only by an administrator."
+      },
+      "form": "change_rule",
+      "label": {
+        "en": "Only an administrator changes an organization"
+      },
+      "message": {
+        "en": "Only an administrator may do this."
+      }
+    },
+    "own_phone": {
+      "applies_to": {
+        "concept": "Person",
+        "properties": [
+          "phone"
+        ]
+      },
+      "condition": {
+        "a": {
+          "op": "reader"
+        },
+        "b": {
+          "op": "this"
+        },
+        "op": "equal"
+      },
+      "definition": {
+        "en": "A person's own phone, to the person."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Own phone"
+      }
+    },
+    "person_note": {
+      "definition": {
+        "en": "What the administrators want to remember of a person."
+      },
+      "form": "property",
+      "label": {
+        "en": "Note"
+      },
+      "personal": true,
+      "type": {
+        "type": "text"
+      }
+    },
+    "phone": {
+      "definition": {
+        "en": "The number a person is called at."
+      },
+      "form": "property",
+      "label": {
+        "en": "Phone"
+      },
+      "personal": true,
+      "type": {
+        "type": "text"
+      }
+    },
+    "record_organization": {
+      "definition": {
+        "en": "Records another organization, such as a shop or a supplier."
+      },
+      "entities": {
+        "organization": {
+          "concept": "Organization",
+          "is": "new"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "email": {
+          "entity": "organization",
+          "property": "organization_email"
+        },
+        "name": {
+          "entity": "organization",
+          "property": "organization_name",
+          "required": true
+        },
+        "note": {
+          "entity": "organization",
+          "property": "organization_note"
+        },
+        "phone": {
+          "entity": "organization",
+          "property": "organization_phone"
+        }
+      },
+      "label": {
+        "en": "Record an organization"
+      }
+    },
+    "who_changes_a_note": {
+      "applies_to": {
+        "concept": "Person",
+        "properties": [
+          "person_note"
+        ]
+      },
+      "condition": {
+        "args": [
+          {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "actor",
+                "op": "get"
+              },
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "approver",
+                "op": "get"
+              }
+            ],
+            "name": "responsible_party",
+            "op": "helper"
+          },
+          {
+            "from": {
+              "op": "this_action"
+            },
+            "name": "recorded",
+            "op": "get"
+          }
+        ],
+        "name": "administrator_at",
+        "op": "helper"
+      },
+      "definition": {
+        "en": "The note of a person is changed only by an administrator."
+      },
+      "form": "change_rule",
+      "label": {
+        "en": "Who changes a note"
+      },
+      "message": {
+        "en": "Only an administrator may do this."
+      }
+    },
+    "who_changes_a_phone": {
+      "applies_to": {
+        "concept": "Person",
+        "properties": [
+          "phone"
+        ]
+      },
+      "condition": {
+        "a": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "actor",
+                "op": "get"
+              },
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "approver",
+                "op": "get"
+              }
+            ],
+            "name": "responsible_party",
+            "op": "helper"
+          },
+          "b": {
+            "op": "this"
+          },
+          "op": "equal"
+        },
+        "b": {
+          "args": [
+            {
+              "args": [
+                {
+                  "from": {
+                    "op": "this_action"
+                  },
+                  "name": "actor",
+                  "op": "get"
+                },
+                {
+                  "from": {
+                    "op": "this_action"
+                  },
+                  "name": "approver",
+                  "op": "get"
+                }
+              ],
+              "name": "responsible_party",
+              "op": "helper"
+            },
+            {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "recorded",
+              "op": "get"
+            }
+          ],
+          "name": "administrator_at",
+          "op": "helper"
+        },
+        "op": "or"
+      },
+      "definition": {
+        "en": "A person's phone is changed only by an administrator, or by the person themselves."
+      },
+      "form": "change_rule",
+      "label": {
+        "en": "Who changes a phone"
+      },
+      "message": {
+        "en": "Only an administrator or the person may do this."
+      }
+    },
+    "who_records_organizations": {
+      "concept": "Organization",
+      "definition": {
+        "en": "Another organization is recorded only when the responsible party is an administrator."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "record_organization",
+              "op": "name"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "args": [
+            {
+              "args": [
+                {
+                  "args": [
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "actor",
+                      "op": "get"
+                    },
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "approver",
+                      "op": "get"
+                    }
+                  ],
+                  "name": "responsible_party",
+                  "op": "helper"
+                },
+                {
+                  "from": {
+                    "op": "this_action"
+                  },
+                  "name": "recorded",
+                  "op": "get"
+                }
+              ],
+              "name": "administrator_at",
+              "op": "helper"
+            }
+          ],
+          "name": "before_action",
+          "op": "call"
+        }
+      },
+      "label": {
+        "en": "Who records organizations"
+      },
+      "message": {
+        "en": "Only an administrator may do this."
+      }
+    }
+  },
+  "forms": {
+    "action_kind": "1",
+    "action_parts": "1",
+    "applies_to": "1",
+    "change_rule": "1",
+    "constraint": "1",
+    "formula": "1",
+    "module": "1",
+    "property": "1",
+    "read_rule": "1",
+    "title": "1"
+  },
+  "module": "uniti-base/people",
+  "uses": {
+    "uniti-base/permissions": "v1",
+    "uniti-base/system": "v1",
+    "uniti/party": "v1"
+  },
+  "version": "v1"
+}

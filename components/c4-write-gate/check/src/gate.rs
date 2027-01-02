@@ -557,7 +557,7 @@ pub(crate) fn rest(
         }
     }
     let mut reasons = structure::check(frame, action, &targets, warnings)?;
-    constraints(frame, action, &mut reasons, warnings)?;
+    constraints(frame, action, by, &mut reasons, warnings)?;
     proof.judge(&mut reasons);
     if !reasons.is_empty() {
         return Err(Stop::Rejected(reasons));
@@ -718,15 +718,24 @@ fn as_facts(
     Ok(())
 }
 
+/// The rule by which what is installed changes only by installing.
+const ONLY_BY_INSTALLING: &str = "uniti-base/permissions/own_acts_only_organisation";
+
 /// 5. Constraints: the evaluator reads every one, before and after (D-109).
 fn constraints(
     frame: &Frame<'_>,
     action: &Action,
+    by: &By,
     reasons: &mut Vec<Reason>,
     warnings: &mut Vec<Warning>,
 ) -> Checked<()> {
     let checked = door_3::check(frame.kernel, frame.graph, &frame.set, action)?;
     for n in checked.refused {
+        // "Only by installing": this is installing, and the fences saw that
+        // it states what is installed alone.
+        if matches!(by, By::Install) && n.constraint == ONLY_BY_INSTALLING {
+            continue;
+        }
         reasons.push(Reason::unmet(n, 5)?);
     }
     for n in checked.old {

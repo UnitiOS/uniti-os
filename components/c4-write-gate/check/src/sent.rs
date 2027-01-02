@@ -281,6 +281,11 @@ pub enum By {
         set: SetFingerprint,
         beside: Vec<Given>,
     },
+    /// The module lifecycle, for an installation after the birth (D-23,
+    /// B-38): the two facts of what is installed and nothing else, by a
+    /// person who may install. That what is installed changes by nothing
+    /// else is a rule of the modules; this is that one way.
+    Install,
     /// The module lifecycle's runner of examples, for the action of an
     /// example as it is written (F-69): **only in an example kernel**, by the
     /// kernel's own state. What it states here is what a rule reads of the

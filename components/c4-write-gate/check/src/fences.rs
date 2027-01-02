@@ -22,6 +22,7 @@ use crate::state::{Frame, TYPE, concept, touched};
 use crate::words::{self, Says};
 
 const MAY_ADD_FACTS: &str = "uniti-base/permissions/may_add_facts_directly";
+const MAY_INSTALL: &str = "uniti-base/permissions/may_install";
 const MAY_REPAIR: &str = "uniti-base/permissions/may_repair";
 /// Changed only by installing (F-7): no right, and no kind of action, does.
 const INSTALLED: [&str; 2] = [
@@ -66,6 +67,15 @@ pub fn may_try(frame: &Frame<'_>, by: &By, sent: &Sent) -> Checked<()> {
             let why = "no approval by the one named is recorded";
             refuse(Code::ApprovalMissing, why).part("approver")
         }
+        // Not by the right to add facts, and nothing else beside it.
+        Content::Facts(facts) if matches!(by, By::Install) => {
+            let of_it = |f: &Given| INSTALLED.contains(&f.property.as_str());
+            if facts.iter().all(of_it) && frame.may(MAY_INSTALL, responsible)? {
+                return Ok(());
+            }
+            misfit(INSTALLED[0], words::INSTALLING)
+        }
+        _ if matches!(by, By::Install) => misfit(INSTALLED[0], words::INSTALLING),
         Content::Facts(_) if !frame.may(MAY_ADD_FACTS, responsible)? => refuse(
             Code::NoRightAddFacts,
             "facts are added directly only by one who has the right",
@@ -188,7 +198,8 @@ pub fn check(
 ) -> Checked<()> {
     let mut out = Vec::new();
     for f in &action.facts {
-        if INSTALLED.contains(&f.property.as_str()) && !matches!(by, By::Birth { .. }) {
+        let installs = matches!(by, By::Birth { .. } | By::Install);
+        if INSTALLED.contains(&f.property.as_str()) && !installs {
             let why = Says::Installed.of(&frame.label(&f.property)?);
             out.push(misfit(&f.property, why).at(&f.entity, &f.valid));
         }

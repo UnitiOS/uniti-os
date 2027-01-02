@@ -1,12 +1,12 @@
 /** The pattern *form*: one kind of action, filled and sent. What is typed is
  *  the only thing the shell keeps, and it is no testimony (D-252). */
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { call, key, offset, proposed } from "./call";
+import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { call, key, measured, offset, proposed } from "./call";
 import { all, closed, EMPTY, keep, opened, send, watch, type Done, type Draft } from "./drafts";
 import { page as ask } from "./doors";
 import type { Among, Card, Form, Input, Label, Reference } from "./page";
-import { Other, Term, Words } from "./parts";
+import { Language, number, Other, Term, Words } from "./parts";
 
 export function FormPage({ of, title, now, here, done }: { of: Form; title: Label; now: string; here: string; done: Done }) {
   const draft = useSyncExternalStore(watch, all, all).get(here) ?? EMPTY;
@@ -215,8 +215,8 @@ function Asked({ id, of, texts, faults, fill }: AskedOf) {
   return (
     <div className="asked">
       <label htmlFor={id}>{asks}</label>
-      {((of.units ?? []).length > 0 || of.first.some((v) => !v.reference)) && (
-        <p className="none">Its unit, or a value proposed for it, cannot be shown by this version of the shell.</p>
+      {of.first.some((v) => !v.reference) && (
+        <p className="none">A value proposed for it cannot be shown by this version of the shell.</p>
       )}
       {help && (
         <p id={`${id}-help`}>
@@ -307,12 +307,33 @@ function Typed({ of, id, text, set, said }: { of: Input; id: string; text: strin
     case "instant":
       return <input {...common} type="datetime-local" onChange={(e) => set(e.target.value)} />;
     case "number":
+      if ((of.units ?? []).length > 0) return <Measured of={of} text={text} set={set} said={common} />;
       return <input {...common} type="text" inputMode="decimal" autoComplete="off" onChange={(e) => set(e.target.value)} />;
     case "reference":
       return <Choose among={of.among} concept={of.concept} text={text} set={set} said={common} />;
     default:
       return <input {...common} type="text" autoComplete="off" onChange={(e) => set(e.target.value)} />;
   }
+}
+
+/** A number with its unit, and how it is read: "500.000" is five hundred. */
+function Measured({ of, text, set, said }: { of: Input; text: string; set: (t: string) => void; said: Said & { id: string; name: string } }) {
+  const language = useContext(Language);
+  const { number: typed, unit } = measured(of, text);
+  const read = /^-?\d+(\.\d+)?$/.test(typed.trim()) ? number(typed.trim(), language) : undefined;
+  return (
+    <div className="measured">
+      <input {...said} value={typed} type="text" inputMode="decimal" autoComplete="off" onChange={(e) => set(`${e.target.value} ${unit}`)} />
+      <select value={unit} aria-label={`${of.label.text}, unit`} onChange={(e) => set(`${typed} ${e.target.value}`)}>
+        {(of.units ?? []).map((u) => (
+          <option key={u.address} value={u.address} lang={u.label.language}>
+            {u.label.text}
+          </option>
+        ))}
+      </select>
+      <p aria-live="polite">{read === undefined ? "Digits only, as 500000 or 12.50." : `Read as ${read} ${unit}.`}</p>
+    </div>
+  );
 }
 
 /** One of the entities there, by its name; two of one name are told apart by

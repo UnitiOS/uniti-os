@@ -104,6 +104,7 @@ pub const REASON: &str = "Say why: a reason is needed for this.";
 pub const TWICE: &str = "The same one is chosen twice.";
 pub const NOTHING_GIVEN: &str = "Nothing was filled in, so there is nothing to record.";
 /// As the text approved for the base modules has it (F-12).
+pub const INSTALLING: &str = "Only one who may install does this, and nothing else with it.";
 pub const REPAIR: &str = "Only an administrator may repair this value.";
 pub const CONFIRM: &str =
     "This is done only on the system's own page, where you confirm it with your passkey.";

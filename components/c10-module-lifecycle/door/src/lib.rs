@@ -87,6 +87,29 @@ pub mod door_2 {
     }
 }
 
+/// **Door 9 — install**: a module added to an organisation that already runs,
+/// or moved to another version of it (D-167, B-38). A person who may install,
+/// from the system's own page of confirming: never through an agent's door.
+pub mod door_9 {
+    pub use module_lifecycle_birth::{Installed, Installing, NotInstalled};
+
+    use kernel::Kernel;
+    use model_store::ModelStore;
+    use reactions_and_clock::Clock;
+
+    use crate::Sets;
+
+    pub fn install(
+        kernel: &mut Kernel,
+        graph: &ModelStore,
+        sets: &Sets<'_>,
+        clock: &Clock,
+        installing: &Installing,
+    ) -> Result<Installed, NotInstalled> {
+        module_lifecycle_birth::install(kernel, graph, &sets.0, clock, installing)
+    }
+}
+
 /// **Door 4 — run examples** (D-77, D-108, D-365): a module version or a
 /// draft, with its own set (PROOF-6) → of each example, passed, failed with
 /// what differs, or **not run, with why** (F-70), which counts as neither.

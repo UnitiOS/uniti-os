@@ -456,6 +456,17 @@ legend {
   color: var(--stop);
   font-weight: 600;
 }
+/* A number, its unit beside it, and how it is read under both */
+.measured {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 0.4rem;
+}
+.measured p {
+  grid-column: 1 / -1;
+}
 /* Another to choose, found by its words */
 .choose {
   flex: 1;

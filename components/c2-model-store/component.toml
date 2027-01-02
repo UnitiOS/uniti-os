@@ -80,6 +80,10 @@ door = 36
 name = "One value or many"
 
 [[offers]]
+door = 37
+name = "The plan of installing"
+
+[[offers]]
 door = 40
 name = "The defaults of settings"
 

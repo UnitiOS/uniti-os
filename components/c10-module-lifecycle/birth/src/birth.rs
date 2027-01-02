@@ -16,7 +16,7 @@ use crate::sets::{Error, INSTALLED_APPLICATION, INSTALLED_SET, Sets};
 /// The birth package: the first application of every organisation.
 const BIRTH_PACKAGE: &str = "uniti-base/birth@v1";
 const FOUND: &str = "uniti-base/permissions/found";
-const ORGANISATION: &str = "uniti-base/system/Organisation";
+pub(crate) const ORGANISATION: &str = "uniti-base/system/Organisation";
 /// Owned by the standard's form: an entity is of several concepts (FACT-7).
 const TYPE: &str = "standard/type";
 
