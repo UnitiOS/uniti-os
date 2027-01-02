@@ -132,6 +132,8 @@ export async function open(program, site) {
       await js(`((field) => (field.focus(), field.select()))(document.querySelector(${JSON.stringify(selector)}))`);
       await tell("Input.insertText", { text: words });
     },
+    /** What is seen, as a PNG: to look at by eye, never compared. */
+    picture: async () => Buffer.from((await tell("Page.captureScreenshot", { captureBeyondViewport: true })).data, "base64"),
     /** What has the focus, by its words. */
     focused: () => js("document.activeElement.innerText ?? ''"),
     /** The width of a phone and dark colours, or a desk again. */
