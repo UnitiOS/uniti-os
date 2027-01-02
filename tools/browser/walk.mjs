@@ -532,6 +532,36 @@ async function walk() {
   await see("This link was used already");
   await see("Log in with a passkey");
 
+  step("a module is installed from the system's own page, with a passkey, and used at once");
+  await go("/");
+  await press("Menu");
+  await press("Modules");
+  await see("Change a payment · Record a payment");
+  await fits();
+  const install = async (name) => {
+    await js(`[...document.querySelectorAll("#list li")].find((li) => li.innerText.startsWith("${name}")).querySelector("button").click()`);
+    await see(`${name} is installed.`);
+  };
+  await install("Payments");
+  // One in each second.
+  await sleep(1000);
+  await install("People");
+  await go("/#model=uniti-base/people/record_organization");
+  await type(`[name="organization.name"]`, "Toko Jaya");
+  await submit();
+  await see("Recorded.");
+  await go("/#model=uniti-base/payments/record_payment");
+  await type(`[name="payment.what_for"]`, "Paint");
+  await type(`[name="payment.amount"]`, "500000");
+  await see("Read as 500,000 IDR.");
+  await fits();
+  await set(`[name="payment.date"]`, "2026-12-01");
+  await there(`[name="payment.to"] option:nth-child(2)`);
+  await set(`[name="payment.to"]`, "Toko Jaya");
+  await submit();
+  await see("Recorded.");
+  await see("500,000 IDR");
+
   step("the pages of the system fit a phone");
   for (const path of [PEOPLE, RECORD, budi, organisation]) {
     await go(path);

@@ -116,6 +116,8 @@ pub fn files(shell: &Path, login: &Path) -> Result<(Shell, Pages), String> {
         style: file(login, "login.css")?,
         confirm_page: file(login, "confirm.html")?,
         confirm_script: file(login, "confirm.js")?,
+        modules_page: file(login, "modules.html")?,
+        modules_script: file(login, "modules.js")?,
         passkeys_page: file(login, "passkeys.html")?,
         passkeys_script: file(login, "passkeys.js")?,
         allow_page: file(login, "allow.html")?,

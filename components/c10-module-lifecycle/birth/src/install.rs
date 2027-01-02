@@ -20,7 +20,7 @@ use model_store::door_1::{At, SetFingerprint, SetResolver};
 use model_store::{ModelStore, door_36, door_37, door_40, door_44, door_49};
 use reactions_and_clock::Clock;
 use write_gate::door_1::{After, By, Content, Given, Sent, submit};
-use write_gate::{Answer, Recorded};
+use write_gate::{Answer, Reason, Recorded, Source};
 
 use crate::birth::ORGANISATION;
 use crate::sets::{Error, INSTALLED_APPLICATION, INSTALLED_SET, Sets, installed};
@@ -29,6 +29,38 @@ use crate::sets::{Error, INSTALLED_APPLICATION, INSTALLED_SET, Sets, installed};
 /// which modules it uses together, and nothing else (D-39, D-87). *Until an
 /// organisation has a registered name of its own (D-312)*, every one has this.
 const APPLICATION: &str = "local/application";
+
+/// A module that may be installed, or is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offered {
+    pub module: String,
+    /// The last version in the store.
+    pub version: String,
+    /// The one in use.
+    pub installed: Option<String>,
+    /// What one does with it, each by language.
+    pub acts: Vec<BTreeMap<String, String>>,
+}
+
+/// What may be installed: the last version of every module in the store that
+/// has a kind of action, and the version in use. The words of the standard
+/// come with the module that uses them, and are not told here.
+pub fn offered(
+    kernel: &Kernel,
+    graph: &ModelStore,
+    sets: &Sets<'_>,
+) -> Result<Vec<Offered>, Error> {
+    let now = sets.set(kernel, At::Current)?;
+    let now = now.map_or(Ok(BTreeMap::new()), |now| door_37::modules(graph, &now))?;
+    let all = door_37::stored(graph).into_iter();
+    let all = all.filter(|m| !m.acts.is_empty()).map(|m| Offered {
+        installed: now.get(&m.module).cloned(),
+        module: m.module,
+        version: m.version,
+        acts: m.acts,
+    });
+    Ok(all.collect())
+}
 
 /// What a person asks to install.
 #[derive(Clone, Debug)]
@@ -63,6 +95,9 @@ pub enum NotInstalled {
     WouldLose(Vec<String>),
     /// It brings settings, which cannot be given at an installation yet.
     HasSettings(Vec<String>),
+    /// Another was installed in this same second: what is installed has one
+    /// value at a time.
+    TooSoon,
     Error(Error),
     /// The write gate did not record it: such as one who may not install.
     Refused(Box<Answer>),
@@ -92,6 +127,7 @@ impl std::fmt::Display for NotInstalled {
                     all(which)
                 )
             }
+            NotInstalled::TooSoon => f.write_str("another was installed in this same second"),
             NotInstalled::Error(e) => write!(f, "{e}"),
             NotInstalled::Refused(answer) => write!(f, "it was not recorded: {answer:?}"),
         }
@@ -233,10 +269,20 @@ pub fn install(
             application,
             recorded,
         }),
+        // Of a value this function itself writes, a rule of the form of facts
+        // is broken by its time alone.
+        Some(Answer::Rejected(r)) if r.reasons.iter().all(of_its_time) => {
+            Err(NotInstalled::TooSoon)
+        }
         other => Err(NotInstalled::Refused(Box::new(
             other.unwrap_or(Answer::NotTried),
         ))),
     }
+}
+
+fn of_its_time(r: &Reason) -> bool {
+    let of_it = [INSTALLED_APPLICATION, INSTALLED_SET].map(Some);
+    matches!(r.by, Source::Rule(_)) && of_it.contains(&r.part.as_deref())
 }
 
 /// What is installed, in place of what was: of the organisation, from now.

@@ -19,4 +19,5 @@ trap 'rm -rf "$work"' EXIT
 python3 -B tools/corpus/translate.py "$work/corpus" >/dev/null
 "$BIN/node" tools/browser/walk.mjs "$browser" "${CARGO_TARGET_DIR:-target}/debug/uniti" trial \
     "$work/organisation" components/c14-web-shell/dist components/c7-identity/pages/dist \
-    content/uniti-base content/demo "$work/corpus/standard/party"
+    content/uniti-base content/demo content/built-in \
+    "$work"/corpus/standard/{party,item,payment}

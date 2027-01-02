@@ -32,6 +32,7 @@ function why(told: Told): string {
  *  act to confirm, or an agent to allow, with what it asks. */
 function onward(): string {
   if (said.has("passkeys")) return "/passkeys";
+  if (said.has("modules")) return "/modules";
   const asks = said.get("allow");
   if (asks !== null) return `/authorize?${asks}`;
   const act = said.get("confirm");

@@ -27,7 +27,14 @@ pub enum Reached {
 
 /// The pages a person opens by an address; of these one under another name of
 /// ours is given at the right one.
-const PAGES: [&str; 5] = ["/", "/login", "/confirm", "/passkeys", "/authorize"];
+const PAGES: [&str; 6] = [
+    "/",
+    "/login",
+    "/confirm",
+    "/modules",
+    "/passkeys",
+    "/authorize",
+];
 const HEALTH: &str = "/health";
 
 fn stranger(why: &str) -> Option<Refusal> {

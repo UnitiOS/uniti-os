@@ -208,7 +208,7 @@ impl People {
             self.asked.retain(|_, (_, asked)| match asked {
                 Asked::Adds { login: of, .. } | Asked::Makes { login: of, .. } => of != login,
                 Asked::Allows(_, touch) => touch.login != login,
-                Asked::Shows(_) | Asked::Confirms { .. } => true,
+                Asked::Shows(_) | Asked::Confirms { .. } | Asked::Installs(..) => true,
             });
             self.links.retain(|_, l| l.login != login);
         }

@@ -16,6 +16,7 @@ mod call;
 mod envelope;
 mod login;
 pub mod mcp;
+mod modules;
 pub mod openapi;
 pub mod reading;
 pub mod tools;
@@ -25,6 +26,7 @@ pub use answer::{answer, closed, mentions, proposed, refused, rejected, warned, 
 pub use call::{Asked, FACTS, FACTS_OF_AGENT, action, approval, given, page, proposal};
 pub use login::{Answered, act, answered, asked, asks, invitation, linked, logged, shown};
 pub use login::{added, done, link, link_made, passkeys, question};
+pub use modules::{installed, modules, not_installed, wanted};
 
 /// A refusal at the door (D-194, point 3): for a mechanism, never for
 /// content; nothing is recorded, and no request key used.

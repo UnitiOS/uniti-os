@@ -33,7 +33,7 @@ use crate::line::Job;
 use crate::reached::Reached;
 use crate::readings::{Door, Reader};
 use crate::session::{self, Reply, Session, Shown, Who};
-use crate::{Agents, Answered, Behind, Confirm, Login, Own, Shell};
+use crate::{Agents, Answered, Behind, Confirm, Login, Modules, Own, Shell};
 
 /// The body of a request (D-199).
 const MOST: usize = 10 * 1024 * 1024;
@@ -149,6 +149,7 @@ pub fn serve(
     let ask = |door| post(move |s, r| login_door(s, door, r));
     let confirm = |door| post(move |s, r| confirm_door(s, door, r));
     let own = |door| post(move |s, r| own_door(s, door, r));
+    let modules = |door| post(move |s, r| modules_door(s, door, r));
     let allow = |door| post(move |s, r| allow_door(s, door, r));
     let of = |what| post(move |s, concept, r| reads_concept(s, concept, what, r));
     let told = |of| file("application/json", &canonical(of));
@@ -223,6 +224,17 @@ pub fn serve(
         .route("/confirm/show", confirm(Confirm::Show))
         .route("/confirm/ask", confirm(Confirm::Ask))
         .route("/confirm/answer", confirm(Confirm::Answer))
+        .route(
+            "/modules",
+            file("text/html; charset=utf-8", &login.modules_page),
+        )
+        .route(
+            "/modules/modules.js",
+            file("text/javascript", &login.modules_script),
+        )
+        .route("/modules/list", modules(Modules::List))
+        .route("/modules/ask", modules(Modules::Ask))
+        .route("/modules/install", modules(Modules::Install))
         .route(
             "/passkeys",
             file("text/html; charset=utf-8", &login.passkeys_page),
@@ -545,6 +557,23 @@ async fn own_door(State(edge): Asked, door: Own, request: Request) -> Response {
     let broken = match door {
         Own::Add => crate::unknown_act,
         _ => |n| crate::fault("passkeys: broken off, or not open, behind the doors", n),
+    };
+    behind(edge, asks, request, ask, broken).await
+}
+
+async fn modules_door(State(edge): Asked, door: Modules, request: Request) -> Response {
+    let installs = matches!(door, Modules::Install);
+    let ask = move |b: &mut Behind<'_>, shown: &Shown, body: &[u8], n| {
+        b.person(shown, n, |b, who| b.modules(who, door, body, n))
+    };
+    let asks = Asks {
+        writes: installs,
+        proves: installs,
+        ..Asks::default()
+    };
+    let broken = match door {
+        Modules::Install => crate::unknown_act,
+        _ => |n| crate::fault("modules: broken off, or not open, behind the doors", n),
     };
     behind(edge, asks, request, ask, broken).await
 }

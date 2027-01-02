@@ -63,6 +63,8 @@ fn pages() -> Pages {
         style: b"b{}".into(),
         confirm_page: b"<!doctype html>confirm".into(),
         confirm_script: b"2".into(),
+        modules_page: b"<!doctype html>modules".into(),
+        modules_script: b"5".into(),
         passkeys_page: b"<!doctype html>passkeys".into(),
         passkeys_script: b"3".into(),
         allow_page: b"<!doctype html>allow".into(),

@@ -20,6 +20,8 @@
 //! | `POST /authorize/show`, `/authorize/ask`, `/authorize/answer` | What it asks, a passkey asked for, and shown |
 //! | `POST /token` | A client's code → its agent's token, in OAuth's own words |
 //! | `POST /mcp` | An agent, with its token (F-73), in the words of MCP (F-84): `MCP.md` beside this crate. *Not opened by the program yet* |
+//! | `GET /modules`, `GET /modules/modules.js` | Identity's page of the modules there are (F-98) |
+//! | `POST /modules/list`, `/modules/ask`, `/modules/install` | Those there are; a passkey asked for, and shown: one is installed |
 //! | `GET /passkeys`, `GET /passkeys/passkeys.js` | Identity's page of a person's own passkeys |
 //! | `POST /passkeys/list`, `/passkeys/ask`, `/passkeys/shown`, `/passkeys/add` | Those they have; one asked for, and shown; another made |
 //! | `POST /passkeys/link`; `/login/linked`, `/login/added` | In its place, a link for another device; opened there, and a passkey made |
@@ -339,6 +341,14 @@ pub(crate) enum Own {
     Shown,
     Add,
     Link,
+}
+
+/// What the page of the modules asks.
+#[derive(Clone, Copy)]
+pub(crate) enum Modules {
+    List,
+    Ask,
+    Install,
 }
 
 enum Told {
@@ -680,6 +690,50 @@ impl Behind<'_> {
                 unread("the act holds what its page would not show", request)
             }
             Err(why) => stranger(why, request),
+        }
+    }
+
+    /// Identity's page of the modules there are, for the person logged in
+    /// (F-98).
+    pub fn modules(&mut self, who: &Id, door: Modules, body: &[u8], request: u64) -> Answered {
+        let now = self.now();
+        let (i, mut with) = self.identity();
+        let read = |r: Refusal| (doors_in_shape::refused(&r, request), None);
+        let told = match door {
+            Modules::List => door_12::modules(i, &with).map(|all| doors_in_shape::modules(&all)),
+            Modules::Ask => match doors_in_shape::wanted(body) {
+                Ok((module, version)) => {
+                    let asked = door_12::ask_to_install(i, &with, (&module, &version), now);
+                    asked.map(|q| doors_in_shape::asked(&q.question, &q.ask))
+                }
+                Err(r) => return read(r),
+            },
+            Modules::Install => match doors_in_shape::answered(body) {
+                Ok(a) => {
+                    let of = (a.question.as_str(), a.answer.as_str());
+                    let done = door_12::install(i, &mut with, who, of, now);
+                    done.map(|done| match done {
+                        door_12::Installs::Done => doors_in_shape::installed(),
+                        door_12::Installs::Not(why) => doors_in_shape::not_installed(&why),
+                    })
+                }
+                Err(r) => return read(r),
+            },
+        };
+        match told {
+            Ok(told) => (told, None),
+            Err(why) => {
+                // As at logging in (D-220).
+                let tried = match (door, &why) {
+                    (Modules::Install, Refused::NotRecognised) => {
+                        Some("installing: a passkey not proved")
+                    }
+                    (Modules::Install, Refused::Slowed(_)) => Some("installing: a passkey slowed"),
+                    _ => None,
+                };
+                let (answer, failed) = stranger(why, request);
+                (answer, failed.or(tried))
+            }
         }
     }
 

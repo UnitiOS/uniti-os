@@ -91,13 +91,22 @@ pub mod door_2 {
 /// or moved to another version of it (D-167, B-38). A person who may install,
 /// from the system's own page of confirming: never through an agent's door.
 pub mod door_9 {
-    pub use module_lifecycle_birth::{Installed, Installing, NotInstalled};
+    pub use module_lifecycle_birth::{Error, Installed, Installing, NotInstalled, Offered};
 
     use kernel::Kernel;
     use model_store::ModelStore;
     use reactions_and_clock::Clock;
 
     use crate::Sets;
+
+    /// What there is to install, and what is.
+    pub fn offered(
+        kernel: &Kernel,
+        graph: &ModelStore,
+        sets: &Sets<'_>,
+    ) -> Result<Vec<Offered>, Error> {
+        module_lifecycle_birth::offered(kernel, graph, &sets.0)
+    }
 
     pub fn install(
         kernel: &mut Kernel,

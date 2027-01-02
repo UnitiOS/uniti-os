@@ -34,6 +34,7 @@ mod confirming;
 #[cfg(any(test, feature = "trial"))]
 mod example;
 mod founding;
+mod modules;
 mod passkeys;
 #[cfg(test)]
 mod tests;
@@ -65,6 +66,7 @@ pub use founding::trial;
 pub use founding::{Founded, Founding, NotFounded, found};
 pub use identity_clients::{Address, Error as OAuthError, Goes, NotFit, SCOPE, Wrong};
 pub use identity_logins::{Held, Token};
+pub use modules::{Installs, Module};
 
 const REGISTER: &str = "uniti-base/system/register_passkey";
 /// Where these facts come from (FACT-19).
@@ -137,6 +139,9 @@ pub struct Pages {
     /// The page of a person's own passkeys; its style is the same.
     pub passkeys_page: Vec<u8>,
     pub passkeys_script: Vec<u8>,
+    /// The page of the modules there are; its style is the same.
+    pub modules_page: Vec<u8>,
+    pub modules_script: Vec<u8>,
     /// The page "allow this client"; its style is the same.
     pub allow_page: Vec<u8>,
     pub allow_script: Vec<u8>,
@@ -170,6 +175,8 @@ enum Asked {
         act: String,
         shown: String,
     },
+    /// A version of a module, as it was shown.
+    Installs(Showing, modules::Wanted),
     /// A client, as it was shown.
     Allows(Showing, Box<allowing::Touch>),
 }
