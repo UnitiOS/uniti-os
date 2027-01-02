@@ -140,6 +140,8 @@ const IS_MEMBER: &str = "uniti-base/permissions/is_member";
 /// Whether agents are let in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agents {
+    /// Nor is any allowed, or given a token.
+    NotAtAll,
     /// `/mcp` is a door that is not there.
     NoDoor,
     AtMcp,
@@ -179,7 +181,7 @@ pub fn organisation(
         Ok(None) => return Err(Error::NotReady("what is installed: nothing")),
         Err(_) => return Err(Error::NotReady("what is installed")),
     }
-    let by = (at, Agents::NoDoor, "web");
+    let by = (at, Agents::NotAtAll, "web");
     serve(listener, build, opened, again, (shell, by))
 }
 
