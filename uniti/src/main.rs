@@ -1,13 +1,17 @@
 //! The Uniti OS program.
 //!
-//! Started with nothing said, as on the preview's server, it does one thing:
-//! it answers its address of health with the number of its build, so that
-//! installing by pull can check that a new build runs before keeping it
-//! (implementation guide, *where v1 runs*, D-306 point 3). That answer rests
-//! on the standard library alone. **The components are not served there
-//! before the safeguards of slice 3**, and no release holds them: `uniti
-//! trial`, built with the feature `trial`, tries them on a developer's machine.
+//! Started with nothing said, as on a server, it serves **the organisation the
+//! server is for**, where its operator wrote one down ([`organisation`]). A
+//! server with none does one thing: it answers its address of health with the
+//! number of its build, so that installing by pull can check that a new build
+//! runs before keeping it (implementation guide, *where v1 runs*, D-306 point
+//! 3); that answer rests on the standard library alone.
+//!
+//! `uniti trial`, built with the feature `trial` and in no release, tries the
+//! components on a developer's machine.
 
+mod opening;
+mod organisation;
 #[cfg(feature = "trial")]
 mod trial;
 
@@ -46,6 +50,19 @@ fn main() {
         }
     }
     let address = std::env::var("UNITI_LISTEN").unwrap_or_else(|_| DEFAULT_LISTEN.to_owned());
+    let served = organisation::Settings::read().and_then(|of| match of {
+        Some(of) => organisation::with_room(BUILD, &address, &of).map(|()| true),
+        None => Ok(false),
+    });
+    match served {
+        Ok(true) => return,
+        Ok(false) => {}
+        // Settings that are wrong are said, and never passed over.
+        Err(why) => {
+            eprintln!("uniti: {why}");
+            std::process::exit(1);
+        }
+    }
     let listener = match TcpListener::bind(&address) {
         Ok(listener) => listener,
         Err(error) => {

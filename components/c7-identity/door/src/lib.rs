@@ -332,57 +332,85 @@ pub mod door_12 {
 }
 
 /// **Door 13 — found an organisation** (D-345, D-354, D-364): by the
-/// operator, a command on the server. *Not yet:* any but a trial (B-13):
-/// nothing of it is in a release, and what follows the founding is refused of
-/// any kernel but a test kernel.
-#[cfg(feature = "trial")]
+/// operator, who starts the program on the server. *In a trial alone* (B-13),
+/// and in no release: a trial, the founder's link once more, and an agent let
+/// in on the founder's word; all but the first refused of any kernel but a
+/// test kernel.
 pub mod door_13 {
-    pub use identity_people::{Corrected, Founded, Founding, NotFounded, Proposed};
+    pub use identity_people::{Founded, Founding, NotFounded};
+    #[cfg(feature = "trial")]
+    pub use tried::*;
 
     use std::path::Path;
 
-    use kernel::{Id, Kernel};
     use model_store::ModelStore;
     use module_lifecycle::Sets;
     use reactions_and_clock::Clock;
 
-    use crate::{People, With};
+    use crate::People;
 
-    /// The founder's link once more, for a trial stopped before it was used;
-    /// it ends when the first would have. `None` once someone can log in.
-    pub fn invite_again(people: &mut People, of: &Kernel) -> Result<Option<String>, String> {
-        people.0.invite_again(of)
-    }
-
-    /// In a trial: an agent the founder allowed, and what it proposes, each
-    /// waiting for the founder's yes (B-32). Called at a later second than
-    /// the founding; `of`: the founder, and when it was.
-    pub fn example(
-        with: &mut With<'_>,
-        of: (&Id, i64),
-        all: Vec<Proposed>,
-    ) -> Result<Vec<Id>, String> {
-        example_correcting(with, of, all, Vec::new())
-    }
-
-    /// The same, and corrections it proposes of what the founder recorded.
-    pub fn example_correcting(
-        with: &mut With<'_>,
-        of: (&Id, i64),
-        all: Vec<Proposed>,
-        corrected: Vec<Corrected>,
-    ) -> Result<Vec<Id>, String> {
-        identity_people::example(with, of, all, corrected)
-    }
-
-    /// A trial organisation, its test kernel made in `at`.
-    pub fn trial(
+    /// The organisation, its main kernel made in `at`.
+    pub fn found(
         people: &mut People,
         at: &Path,
         of: (&ModelStore, &Sets<'_>, &Clock),
         founding: &Founding,
-        application: &str,
     ) -> Result<Founded, NotFounded> {
-        identity_people::trial(&mut people.0, at, of, founding, application)
+        identity_people::found(&mut people.0, at, of, founding)
+    }
+
+    /// Apart, so that a release holds not even the names of it.
+    #[cfg(feature = "trial")]
+    mod tried {
+        pub use identity_people::{Corrected, Proposed};
+
+        use std::path::Path;
+
+        use kernel::{Id, Kernel};
+        use model_store::ModelStore;
+        use module_lifecycle::Sets;
+        use reactions_and_clock::Clock;
+
+        use super::{Founded, Founding, NotFounded};
+        use crate::{People, With};
+
+        /// The founder's link once more, for a trial stopped before it was
+        /// used; it ends when the first would have. `None` once someone can
+        /// log in.
+        pub fn invite_again(people: &mut People, of: &Kernel) -> Result<Option<String>, String> {
+            people.0.invite_again(of)
+        }
+
+        /// In a trial: an agent the founder allowed, and what it proposes,
+        /// each waiting for the founder's yes (B-32). Called at a later
+        /// second than the founding; `of`: the founder, and when it was.
+        pub fn example(
+            with: &mut With<'_>,
+            of: (&Id, i64),
+            all: Vec<Proposed>,
+        ) -> Result<Vec<Id>, String> {
+            example_correcting(with, of, all, Vec::new())
+        }
+
+        /// The same, and corrections it proposes of what the founder recorded.
+        pub fn example_correcting(
+            with: &mut With<'_>,
+            of: (&Id, i64),
+            all: Vec<Proposed>,
+            corrected: Vec<Corrected>,
+        ) -> Result<Vec<Id>, String> {
+            identity_people::example(with, of, all, corrected)
+        }
+
+        /// A trial organisation, its test kernel made in `at`.
+        pub fn trial(
+            people: &mut People,
+            at: &Path,
+            of: (&ModelStore, &Sets<'_>, &Clock),
+            founding: &Founding,
+            application: &str,
+        ) -> Result<Founded, NotFounded> {
+            identity_people::trial(&mut people.0, at, of, founding, application)
+        }
     }
 }

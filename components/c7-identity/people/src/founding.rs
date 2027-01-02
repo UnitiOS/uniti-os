@@ -2,16 +2,17 @@
 //! made, the organisation born, its founder given a login and the first
 //! invitation, which the operator hands over.
 //!
-//! *Not yet:* an organisation of its own, in a main kernel, with the keys
-//! made at founding; only a trial (B-13), so that nothing of this file is in
-//! a release: the feature `trial`.
+//! *Not yet:* the keys made at founding. A trial, in a test kernel (B-13), is
+//! in no release: the feature `trial`.
 
 use std::path::Path;
 
-use kernel::{Id, Kernel, door_9, door_13};
+#[cfg(any(test, feature = "trial"))]
+use kernel::door_13;
+use kernel::{Id, Kernel, door_9};
 use model_store::ModelStore;
 use module_lifecycle::Sets;
-use module_lifecycle::door_2::{self, NotBorn};
+use module_lifecycle::door_2::{self, Born, NotBorn};
 use reactions_and_clock::Clock;
 
 use crate::{KERNEL, People};
@@ -59,6 +60,7 @@ impl std::error::Error for NotFounded {}
 /// Whatever is a trial's alone is refused of any other kernel: the feature
 /// keeps it out of a release, and this out of a true organisation that a
 /// program built for trials would open.
+#[cfg(any(test, feature = "trial"))]
 pub(crate) fn of_a_trial(kernel: &Kernel) -> Result<(), String> {
     match door_13::state(kernel).kind {
         door_13::Kind::Test => Ok(()),
@@ -66,6 +68,7 @@ pub(crate) fn of_a_trial(kernel: &Kernel) -> Result<(), String> {
     }
 }
 
+#[cfg(any(test, feature = "trial"))]
 impl People {
     /// The founder's link once more, in a trial stopped before it was used.
     pub fn invite_again(&mut self, kernel: &Kernel) -> Result<Option<String>, String> {
@@ -75,15 +78,44 @@ impl People {
     }
 }
 
+/// What those the kernel is born with need: the graph, the sets, the clock.
+type Of<'a> = (&'a ModelStore, &'a Sets<'a>, &'a Clock);
+
+/// The organisation itself, in a main kernel made in `at`, with the birth
+/// package alone.
+pub fn found(
+    people: &mut People,
+    at: &Path,
+    (graph, sets, clock): Of<'_>,
+    founding: &Founding,
+) -> Result<Founded, NotFounded> {
+    let born =
+        |kernel: &mut Kernel, of: &door_2::Founding| door_2::found(kernel, graph, sets, clock, of);
+    founded(people, (at, door_9::Kind::Main), founding, born)
+}
+
 /// A trial organisation, in a test kernel made in `at`.
+#[cfg(any(test, feature = "trial"))]
 pub fn trial(
     people: &mut People,
     at: &Path,
-    (graph, sets, clock): (&ModelStore, &Sets<'_>, &Clock),
+    (graph, sets, clock): Of<'_>,
     founding: &Founding,
     application: &str,
 ) -> Result<Founded, NotFounded> {
-    let made = door_9::birth(at, door_9::Kind::Test, &founding.time_zone);
+    let born = |kernel: &mut Kernel, of: &door_2::Founding| {
+        door_2::trial(kernel, graph, sets, clock, of, application)
+    };
+    founded(people, (at, door_9::Kind::Test), founding, born)
+}
+
+fn founded(
+    people: &mut People,
+    (at, kind): (&Path, door_9::Kind),
+    founding: &Founding,
+    born: impl FnOnce(&mut Kernel, &door_2::Founding) -> Result<Born, NotBorn>,
+) -> Result<Founded, NotFounded> {
+    let made = door_9::birth(at, kind, &founding.time_zone);
     let mut kernel = made.map_err(NotFounded::Kernel)?;
     let of = door_2::Founding {
         name: founding.name.clone(),
@@ -92,8 +124,7 @@ pub fn trial(
         founder_email: founding.founder_email.clone(),
         shell: founding.shell.clone(),
     };
-    let born = door_2::trial(&mut kernel, graph, sets, clock, &of, application);
-    let born = born.map_err(NotFounded::NotBorn)?;
+    let born = born(&mut kernel, &of).map_err(NotFounded::NotBorn)?;
     let logins = &mut people.logins;
     let wrong = |e: identity_logins::Error| NotFounded::Logins(e.to_string());
     let login = logins.login(KERNEL, born.founder.as_str()).map_err(wrong)?;
