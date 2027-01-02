@@ -2,6 +2,20 @@
 
 *In short:* v1 is built through [stages](#stages) 0 – 8 cut by capability, each a vertical slice through every layer; stage 1 takes a thin part of some later components, and the format of the data is frozen at the end of stage 8, only when its gates pass (D-317, D-320 – D-322, D-350). The stages are laid in [a frame](#the-frame-of-implementation) of two environments, a preview and production, and four phases (D-318). The code keeps the specification's components, checked in CI through [manifests](#component-manifests) (D-323 – D-325, D-352). The matters the specification leaves to implementation are [listed](#matters-decided-at-implementation), each with its evidence and its stage.
 
+## Thin first
+
+*(B-38)* **The order of building since 2 January 2027.** Every capability is built thin and usable, then made better in steps; [the stages](#stages) stay as the list of all that v1 holds, and no longer as the order.
+
+| Round | What the system's owner can do at its end | Taken from stage |
+|---|---|---|
+| **1. Built-in modules, and installing** | Installs a module in an organisation that already runs, and uses it: people, items, payments, tasks | 1, 5 |
+| **2. The Studio** | Says to the AI what they need, sees the module change, installs it, changes it again | 5 |
+| **3. Answers** | Sees computed values, asks why, corrects what was recorded | 1, 2 |
+| **4. Noticing and acting** | Is told what falls due; the AI proposes what to do next | 3, 4 |
+| **5. Anticipating, and documents** | Asks "what if", and issues one document | 6, 7 |
+
+After round 5, what hinders the system's owner most is made better; then comes Community OS. What thin means, and what is not loosened: [the rules of work, §13](../../CLAUDE.md#13-thin-first).
+
 ## Stages
 
 *(D-320)* **Stages cut by capability, each a vertical slice.** Every stage adds one capability of the system — Remember; Understand, Answer & Explain; Act; Notice; Learn and build; Anticipate — and **cuts through every layer**: the kernel, the gates, the evaluator, the doors of API and MCP, the shell, and agents; each layer built only as far as that capability needs. *Why:* the seams between components are found from the first stage; progress is seen and tried in the preview; every stage ends with the example of its capability from [§1](../../specification/spec/1-scope.md#when-v1-is-done), criterion 7. *Not chosen:* by component, the foundation first — tidy for coding agents, but nothing seen for long and the seams found last; by the needs of Community OS — quick to it, but the order of one case. *B-5:* **within stage 1 too, a thin path through every layer comes first** — an organisation born, one person recorded and read back, by tests and then in the shell —, and the components are completed after it; *B-6:* in [six slices](#stage-1-in-slices).

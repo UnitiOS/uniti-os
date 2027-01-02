@@ -37,6 +37,22 @@ Built in [stages](docs/guide/2-stages.md#stages) 0 – 8, each adding one capabi
 | 7 | Presentation and documents | — |
 | 8 | Hardening and freezing | — |
 
+### Thin first — the order since 2 January 2027
+
+Every capability thin and usable first, then made better ([B-38](docs/decisions.md), [the rounds](docs/guide/2-stages.md#thin-first)). What stage 1 had left, below, is taken up where a round needs it.
+
+| Round | Status |
+|---|---|
+| **1. Built-in modules, and installing** | **Under way** — the content of the built-in modules is to be shown to the system's owner first |
+| 2. The Studio | — |
+| 3. Answers | — |
+| 4. Noticing and acting | — |
+| 5. Anticipating, and documents | — |
+
+#### For later
+
+What a round refuses with a clear message and does not build ([B-39](docs/decisions.md)). Worked through before anyone from outside uses the system. *Nothing of round 1 yet; what the slices of stage 1 left out is [below](#what-slice-1-leaves-out).*
+
 ### Stage 1 — remember
 
 **Done when:** the standard's conformance cases with no calculation rule pass; **a person records and reads in the shell, and an agent on an outside platform reads and writes through MCP**; reading at two times. Tried on a local installation (`localhost`) until a domain exists (D-386).
