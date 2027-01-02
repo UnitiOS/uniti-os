@@ -9,10 +9,17 @@
 #   UNITI_BUILDS_URL   where builds are fetched; by default the latest release
 #                      of the repository named in config/host.env
 #   UNITI_DOMAIN       the server's domain; with one, HTTPS by Caddy, with its
-#                      certificate made by itself; without, plain HTTP on port 80
+#                      certificate made by itself. Not given, it is the one of
+#                      the organisation's settings, if there are any. Plain HTTP
+#                      on port 80 stays beside it: it tells the health of the
+#                      build, and leads to the domain
 #   UNITI_ROOT_KEY     the root's public key file; by default keys/root.pub
 #
-# Running it again is safe: it brings the server to the same state.
+# Running it again is safe: it brings the server to the same state. A file of
+# Caddy's that says something else is kept beside the new one.
+#
+# The organisation the server is for is written by hand, once:
+# deploy/organisation.env.example.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -62,12 +69,19 @@ systemctl enable uniti.service >/dev/null 2>&1
 systemctl enable --now uniti-update.timer >/dev/null 2>&1
 
 echo "== HTTPS in front (Caddy)"
-if [[ -n "${UNITI_DOMAIN:-}" ]]; then site="$UNITI_DOMAIN"; else site=":80"; fi
-cat > /etc/caddy/Caddyfile <<EOF
-$site {
-    reverse_proxy $LISTEN
-}
-EOF
+domain="${UNITI_DOMAIN:-}"
+if [[ -z "$domain" && -f /etc/uniti/organisation.env ]]; then
+    domain="$(sed -n "s/^ *ADDRESS *= *[\"']\{0,1\}https:\/\/\([^\"' ]*\).*$/\1/p" /etc/uniti/organisation.env)"
+fi
+caddyfile="$(mktemp)"
+for site in :80 $domain; do
+    printf '%s {\n    reverse_proxy %s\n}\n' "$site" "$LISTEN"
+done > "$caddyfile"
+if [[ -f /etc/caddy/Caddyfile ]] && ! cmp -s "$caddyfile" /etc/caddy/Caddyfile; then
+    cp -a /etc/caddy/Caddyfile "/etc/caddy/Caddyfile.before-$(date +%Y%m%d%H%M%S)"
+fi
+install -m 0644 "$caddyfile" /etc/caddy/Caddyfile
+rm -f "$caddyfile"
 systemctl reload-or-restart caddy
 
 echo "== the first build"
