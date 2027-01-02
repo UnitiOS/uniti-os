@@ -21,6 +21,7 @@ ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
 StateDirectory=uniti
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target
