@@ -163,10 +163,9 @@ fn a_module_is_drafted_installed_used_and_changed() {
     let corpus = std::env::var_os("UNITI_CORPUS").expect("the corpus");
     let item = Path::new(&corpus).join("standard/item");
     let built_in = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/built-in");
-    for file in [std::fs::read_dir(item).expect("a folder").next()] {
-        let path = file.expect("a file").expect("a file").path();
-        package.push(std::fs::read_to_string(path).expect("a document"));
-    }
+    let file = std::fs::read_dir(item).expect("a folder").next();
+    let file = file.expect("a file").expect("a file").path();
+    package.push(std::fs::read_to_string(file).expect("a document"));
     package.push(std::fs::read_to_string(built_in.join("items@v1.json")).expect("a document"));
     let at = folder("own");
     let graph = store(&at, &package);
@@ -227,7 +226,7 @@ fn a_module_is_drafted_installed_used_and_changed() {
         },
     ];
     let draft = w.steps(&sari, "community-ideas", steps);
-    assert_eq!(w.waits(&sari), [draft.clone()]);
+    assert_eq!(w.waits(&sari), std::slice::from_ref(&draft));
 
     // Another than the one shown is not installed.
     let other = w.step(&sari, "community-ideas", value("Later", Is::Date));
@@ -341,4 +340,64 @@ fn a_module_is_drafted_installed_used_and_changed() {
     assert_eq!((w.waits(&sari).len(), w.waits(&budi).len()), (1, 0));
     let refused = w.installs(&budi, &last.expect("made"));
     assert!(matches!(refused, Err(NotInstalled::NoRight)), "{refused:?}");
+}
+
+/// What a person calls a thing may be what another module, or the system in
+/// this very one, calls something else (ADDRESS-3, NOTATION-9).
+#[test]
+fn no_ordinary_name_stands_in_the_way() {
+    let Some(package) = package() else { return };
+    let at = folder("own-names");
+    let graph = store(&at, &package);
+    let (mut w, sari, _) = world(&at, &graph);
+    let clock = w.clock();
+    door_6::begin(w.at(&clock), &sari, "System").expect("begun");
+    for (thing, values) in [
+        ("Person", "Name"),
+        ("Client", "Kind"),
+        ("Record", "Patient"),
+        ("Patient", "Name"),
+        ("Request", "Title"),
+        ("Change", "Request"),
+        ("Member", "At"),
+        ("Idea", "Title"),
+        ("Private idea", "Title"),
+        ("Is", "Member"),
+        ("Responsible", "Party"),
+        ("Organisation", "Name"),
+    ] {
+        let add = Step::AddThing {
+            label: thing.into(),
+            means: None,
+        };
+        let draft = w.step(&sari, "system", add).expect("a thing");
+        let thing = draft.things.last().expect("a thing").name.clone();
+        for (label, is, personal) in [
+            (values, Is::Text, false),
+            (
+                "Status",
+                Is::Choice(["Done", "Open"].map(str::to_owned).into()),
+                false,
+            ),
+            ("Secret", Is::Text, true),
+        ] {
+            let add = Step::AddValue {
+                thing: thing.clone(),
+                label: label.into(),
+                means: None,
+                is,
+                required: false,
+                personal,
+            };
+            w.step(&sari, "system", add).expect("a value");
+        }
+    }
+    let clock = w.clock();
+    let draft = door_6::draft(w.at(&clock), &sari, "system").expect("a draft");
+    w.installs(&sari, &draft).expect("installed");
+    let named = [
+        ("p01_person_name", text("Budi")),
+        ("p03_person_secret", text("x")),
+    ];
+    w.made(&sari, "local/system/record_person", "person", &named);
 }

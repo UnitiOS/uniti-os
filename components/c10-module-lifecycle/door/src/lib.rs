@@ -9,11 +9,13 @@
 
 pub use module_lifecycle_birth::Error;
 
-pub use module_lifecycle_drafts::Drafts;
-
 /// Which module set a kernel uses: the one of the program, given to every
 /// component that asks (B-7).
 pub struct Sets<'a>(module_lifecycle_birth::Sets<'a>);
+
+/// Where the drafts of the organisation's own modules are kept. What is in it
+/// is reached by doors 6 and 8 alone, which ask for the right first.
+pub struct Drafts(module_lifecycle_drafts::Drafts);
 
 /// **The program's alone**, when it starts (B-4).
 pub mod start {
@@ -25,7 +27,7 @@ pub mod start {
 
     /// The draft workspace, in this folder of the organisation's (D-171).
     pub fn drafts(folder: &Path) -> Drafts {
-        Drafts::in_folder(folder)
+        Drafts(module_lifecycle_drafts::Drafts::in_folder(folder))
     }
 
     pub fn sets(graph: &ModelStore) -> Sets<'_> {
@@ -181,12 +183,12 @@ pub mod door_6 {
 
     pub fn all(at: At<'_>, who: &Id) -> Result<Vec<Draft>, NotMade> {
         let has = (at.kernel, at.graph, &at.sets.0);
-        module_lifecycle_birth::all(has, at.clock, at.drafts, who)
+        module_lifecycle_birth::all(has, at.clock, &at.drafts.0, who)
     }
 
     pub fn draft(at: At<'_>, who: &Id, module: &str) -> Result<Draft, NotMade> {
         let has = (at.kernel, at.graph, &at.sets.0);
-        module_lifecycle_birth::draft(has, at.clock, at.drafts, who, module)
+        module_lifecycle_birth::draft(has, at.clock, &at.drafts.0, who, module)
     }
 
     /// What a value may point to outside its draft.
@@ -196,17 +198,17 @@ pub mod door_6 {
 
     pub fn begin(at: At<'_>, who: &Id, label: &str) -> Result<Draft, NotMade> {
         let has = (at.kernel, at.graph, &at.sets.0);
-        module_lifecycle_birth::begin(has, at.clock, at.drafts, who, label)
+        module_lifecycle_birth::begin(has, at.clock, &at.drafts.0, who, label)
     }
 
     pub fn step(at: At<'_>, who: &Id, module: &str, step: Step) -> Result<Draft, NotMade> {
         let has = (at.kernel, at.graph, &at.sets.0);
-        module_lifecycle_birth::make(has, at.clock, at.drafts, who, (module, step))
+        module_lifecycle_birth::make(has, at.clock, &at.drafts.0, who, (module, step))
     }
 
     pub fn discard(at: At<'_>, who: &Id, module: &str) -> Result<(), NotMade> {
         let has = (at.kernel, at.graph, &at.sets.0);
-        module_lifecycle_birth::discard(has, at.clock, at.drafts, who, module)
+        module_lifecycle_birth::discard(has, at.clock, &at.drafts.0, who, module)
     }
 }
 
@@ -216,7 +218,7 @@ pub mod door_6 {
 /// before anything is frozen.
 pub mod door_8 {
     pub use module_lifecycle_birth::{Error, Installed, NotInstalled};
-    pub use module_lifecycle_drafts::{Draft, Is, Thing, Value};
+    pub use module_lifecycle_drafts::{Draft, Is, Thing, Value, fingerprint};
 
     use kernel::{Id, Kernel};
     use model_store::ModelStore;
@@ -232,7 +234,7 @@ pub mod door_8 {
         drafts: &Drafts,
         who: &Id,
     ) -> Result<Vec<Draft>, Error> {
-        module_lifecycle_birth::waiting((kernel, graph, &sets.0), clock, drafts, who)
+        module_lifecycle_birth::waiting((kernel, graph, &sets.0), clock, &drafts.0, who)
     }
 
     fn of_drafts(e: module_lifecycle_drafts::Error) -> Error {
@@ -248,7 +250,7 @@ pub mod door_8 {
         person: &Id,
         (draft, request_key): (&Draft, Option<String>),
     ) -> Result<Installed, NotInstalled> {
-        let kept = drafts.of(&draft.module).map_err(of_drafts)?;
+        let kept = drafts.0.of(&draft.module).map_err(of_drafts)?;
         if kept.as_ref() != Some(draft) {
             return Err(NotInstalled::NotThere("the draft as it was shown".into()));
         }
@@ -265,7 +267,7 @@ pub mod door_8 {
         // held against what is in use when it is next frozen.
         let mut draft = draft.clone();
         draft.is_installed(&frozen.version);
-        let _ = drafts.keep(&draft);
+        let _ = drafts.0.keep(&draft);
         Ok(done)
     }
 }

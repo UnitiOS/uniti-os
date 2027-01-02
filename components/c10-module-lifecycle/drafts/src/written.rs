@@ -6,8 +6,9 @@
 //! rules, as the built-in modules have them: members record it, members
 //! change it, members see it. *Not yet:* other rules, and who else may.
 //!
-//! A thing is named by its whole address: a module this one uses may have
-//! one of the same name.
+//! **Every name is written as its whole address** (NOTATION-9): a module this
+//! one uses may have one of the same name, and a person who calls a thing
+//! "Person" knows nothing of that.
 
 use std::collections::BTreeMap;
 
@@ -43,8 +44,10 @@ const FORMS: [&str; 14] = [
 
 /// The one who acts, or whom an agent acts for, is a member when it is
 /// recorded.
-const BY_A_MEMBER: &str = r#"{"op":"helper","name":"member_at","args":[
- {"op":"helper","name":"responsible_party","args":[
+///
+/// `OWN`: this module's address.
+const BY_A_MEMBER: &str = r#"{"op":"helper","name":"OWN/member_at","args":[
+ {"op":"helper","name":"uniti-base/permissions/responsible_party","args":[
   {"op":"get","name":"actor","from":{"op":"this_action"}},
   {"op":"get","name":"approver","from":{"op":"this_action"}}]},
  {"op":"get","name":"recorded","from":{"op":"this_action"}}]}"#;
@@ -54,12 +57,12 @@ const MEMBER_AT: &str = r#"{"form":"helper","label":{"en":"Is a member at a time
 "parameters":["who","when"],"result":{"type":"yes_no"},
 "formula":{"op":"call","name":"at","args":[{"op":"name","name":"when"},
  {"op":"and",
-  "a":{"op":"call","name":"exists","args":[{"op":"get","name":"is_member","from":{"op":"name","name":"who"}}]},
-  "b":{"op":"get","name":"is_member","from":{"op":"name","name":"who"}}}]}}"#;
+  "a":{"op":"call","name":"exists","args":[{"op":"get","name":"uniti-base/permissions/is_member","from":{"op":"name","name":"who"}}]},
+  "b":{"op":"get","name":"uniti-base/permissions/is_member","from":{"op":"name","name":"who"}}}]}}"#;
 
 const READER_IS_MEMBER: &str = r#"{"op":"and",
-"a":{"op":"call","name":"exists","args":[{"op":"get","name":"is_member","from":{"op":"reader"}}]},
-"b":{"op":"get","name":"is_member","from":{"op":"reader"}}}"#;
+"a":{"op":"call","name":"exists","args":[{"op":"get","name":"uniti-base/permissions/is_member","from":{"op":"reader"}}]},
+"b":{"op":"get","name":"uniti-base/permissions/is_member","from":{"op":"reader"}}}"#;
 
 fn text(of: &str) -> Json {
     Json::Text(of.to_owned())
@@ -109,6 +112,44 @@ fn choice_of(value: &Value, n: usize, choice: &str) -> String {
     }
 }
 
+/// The module's own address.
+fn address(draft: &Draft) -> String {
+    format!("{OWNER}/{}", draft.module)
+}
+
+/// The address of one of its names.
+fn own(draft: &Draft, name: &str) -> String {
+    format!("{}/{name}", address(draft))
+}
+
+/// Every name the module holds, or will once a value of a thing is private:
+/// no two may be one (ADDRESS-3).
+pub(crate) fn names(draft: &Draft) -> Vec<String> {
+    let mut all = vec!["member_at".to_owned()];
+    for thing in &draft.things {
+        let name = snake(&thing.name);
+        all.push(thing.name.clone());
+        let with = [
+            "record",
+            "change",
+            "who_records",
+            "who_changes",
+            "who_sees",
+            "who_sees_private",
+        ];
+        all.extend(with.map(|w| format!("{w}_{name}")));
+        for value in &thing.values {
+            all.push(value.name.clone());
+            if let Is::Choice(choices) = &value.is {
+                all.push(list_of(value));
+                let each = choices.iter().enumerate();
+                all.extend(each.map(|(n, c)| choice_of(value, n, c)));
+            }
+        }
+    }
+    all
+}
+
 struct Writing<'a> {
     draft: &'a Draft,
     cards: Vec<(String, Json)>,
@@ -128,7 +169,15 @@ impl Writing<'_> {
         if of.contains('/') {
             return text(of);
         }
-        text(&format!("{OWNER}/{}/{of}", self.draft.module))
+        text(&self.own(of))
+    }
+
+    fn own(&self, name: &str) -> String {
+        own(self.draft, name)
+    }
+
+    fn by_a_member(&self) -> Json {
+        fixed(&BY_A_MEMBER.replace("OWN", &address(self.draft)))
     }
 
     fn property(&mut self, value: &Value) {
@@ -136,7 +185,9 @@ impl Writing<'_> {
         let number = |of: Option<Json>| {
             let mut all = vec![
                 ("type".to_owned(), text("number")),
-                ("direction".to_owned(), text("no_direction")),
+                // A count, a price, a balance: how much there is, and never a
+                // change (VALUE-17).
+                ("direction".to_owned(), text("position")),
             ];
             all.extend(of.map(|q| ("quantity".to_owned(), q)));
             Json::Object(all)
@@ -154,7 +205,7 @@ impl Writing<'_> {
                 // Each has a card of its own, in the list's own module: so it
                 // keeps its author's words, and two lists may hold the same.
                 for (n, choice) in all.iter().enumerate() {
-                    let parts = [("list", text(&list)), ("label", en(choice))];
+                    let parts = [("list", text(&self.own(&list))), ("label", en(choice))];
                     self.card(choice_of(value, n, choice), "choice", parts);
                 }
                 let parts = [
@@ -164,7 +215,7 @@ impl Writing<'_> {
                     ("definition", en(&said)),
                 ];
                 self.card(list.clone(), "choice_list", parts);
-                object([("type", text("choice")), ("to", text(&list))])
+                object([("type", text("choice")), ("to", text(&self.own(&list)))])
             }
         };
         let means = value.means.as_deref().unwrap_or(&value.label);
@@ -185,13 +236,13 @@ impl Writing<'_> {
     /// place, since a form without a view of its own asks in the order of
     /// their names (F-48).
     fn kinds(&mut self, thing: &Thing) {
-        let name = snake(&thing.name);
+        let (draft, name) = (self.draft, snake(&thing.name));
         let title = thing.title().map(|v| &v.name);
         let given = |new: bool| {
             let one = |(n, v): (usize, &Value)| {
                 let mut part = vec![
                     ("entity".to_owned(), text(&name)),
-                    ("property".to_owned(), text(&v.name)),
+                    ("property".to_owned(), text(&own(draft, &v.name))),
                 ];
                 if new && (v.required || Some(&v.name) == title) {
                     part.push(("required".to_owned(), yes()));
@@ -221,23 +272,26 @@ impl Writing<'_> {
     }
 
     fn rules(&mut self, thing: &Thing) {
-        let name = snake(&thing.name);
+        let (draft, name) = (self.draft, snake(&thing.name));
         let concept = self.concept(&thing.name);
         let of = |values: &mut dyn Iterator<Item = &Value>| {
-            Json::List(values.map(|v| text(&v.name)).collect())
+            Json::List(values.map(|v| text(&own(draft, &v.name))).collect())
         };
         let message = || en("Only a member may do this.");
         let recorded = format!(
             r#"{{"op":"if",
 "condition":{{"op":"and",
  "a":{{"op":"call","name":"exists","args":[{{"op":"get","name":"kind","from":{{"op":"this_action"}}}}]}},
- "b":{{"op":"equal","a":{{"op":"get","name":"kind","from":{{"op":"this_action"}}}},"b":{{"op":"name","name":"record_{name}"}}}}}},
+ "b":{{"op":"equal","a":{{"op":"get","name":"kind","from":{{"op":"this_action"}}}},"b":{{"op":"name","name":"OWN/record_{name}"}}}}}},
 "then":{{"op":"call","name":"before_action","args":[{BY_A_MEMBER}]}},
 "else":{{"op":"value","value":{{"yes_no":true}}}}}}"#
         );
         let parts = [
             ("concept", concept.clone()),
-            ("formula", fixed(&recorded)),
+            (
+                "formula",
+                fixed(&recorded.replace("OWN", &address(self.draft))),
+            ),
             ("label", en(&format!("Who records: {}", thing.label))),
             ("definition", en("It is recorded only by a member.")),
             ("message", message()),
@@ -250,7 +304,7 @@ impl Writing<'_> {
                     "applies_to",
                     object([("concept", concept.clone()), ("properties", all)]),
                 ),
-                ("condition", fixed(BY_A_MEMBER)),
+                ("condition", self.by_a_member()),
                 ("label", en(&format!("Who changes: {}", thing.label))),
                 (
                     "definition",
@@ -305,7 +359,8 @@ impl Writing<'_> {
             let says = object([("en", Json::List(vec![text(&says)]))]);
             card.push((part.to_owned(), says));
         }
-        card.extend(thing.title().map(|v| ("title".to_owned(), text(&v.name))));
+        let title = thing.title().map(|v| text(&self.own(&v.name)));
+        card.extend(title.map(|v| ("title".to_owned(), v)));
         self.cards.push((thing.name.clone(), Json::Object(card)));
         for value in &thing.values {
             self.property(value);
@@ -331,9 +386,10 @@ pub fn document(draft: &Draft, version: &str, of: &BTreeMap<String, String>) -> 
         let values = thing.values.iter().map(|v| {
             let required = v.required || Some(&v.name) == title;
             let required = required.then(|| ("required".to_owned(), yes()));
-            (v.name.clone(), Json::Object(required.into_iter().collect()))
+            let at = own(draft, &v.name);
+            (at, Json::Object(required.into_iter().collect()))
         });
-        let at = format!("{OWNER}/{}/{}", draft.module, thing.name);
+        let at = own(draft, &thing.name);
         (at, Json::Object(values.collect()))
     });
     let values = draft.things.iter().flat_map(|t| &t.values);
@@ -349,7 +405,7 @@ pub fn document(draft: &Draft, version: &str, of: &BTreeMap<String, String>) -> 
     let uses = uses.into_iter().map(|(m, v)| (m.to_owned(), text(v)));
     let forms = FORMS.map(|f| (f.to_owned(), text("1")));
     let all = object([
-        ("module", text(&format!("{OWNER}/{}", draft.module))),
+        ("module", text(&address(draft))),
         ("version", text(version)),
         ("forms", Json::Object(forms.into())),
         ("uses", Json::Object(uses.collect())),

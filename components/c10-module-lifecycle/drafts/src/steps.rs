@@ -1,9 +1,12 @@
 //! **The steps a draft is changed by**: a closed list (D-164, point 4), each
 //! refused whole with its reason, in a sentence for who makes it.
 
+use std::collections::BTreeSet;
+
 use unicode_normalization::UnicodeNormalization;
 
 use crate::draft::{Draft, Is, Thing, Value};
+use crate::written::names;
 
 /// Far more than a page of a module shows well.
 pub const MOST_THINGS: usize = 20;
@@ -124,11 +127,21 @@ pub fn began(label: &str, by: &str) -> Result<Draft, Wrong> {
     })
 }
 
-/// The first of `name`, `name2`, … that is free.
-fn free(name: &str, taken: impl Fn(&str) -> bool) -> String {
-    let more = (2..).map(|n| format!("{name}{n}"));
-    let mut all = std::iter::once(name.to_owned()).chain(more);
-    all.find(|n| !taken(n)).unwrap_or_default()
+/// Names what is new in a draft: the first of `name`, `name2`, … with which
+/// the whole module holds no name twice.
+fn free(draft: &mut Draft, name: &str, mut call: impl FnMut(&mut Draft, String)) -> bool {
+    let more = (2..1000).map(|n| format!("{name}{n}"));
+    std::iter::once(name.to_owned()).chain(more).any(|name| {
+        call(draft, name);
+        !twice(draft)
+    })
+}
+
+/// Whether the module would hold one name twice (ADDRESS-3).
+fn twice(draft: &Draft) -> bool {
+    let all = names(draft);
+    let each: BTreeSet<&String> = all.iter().collect();
+    each.len() < all.len()
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -148,14 +161,6 @@ impl Draft {
             }
         }
         wrong(format!("There is no “{name}” in this draft."))
-    }
-
-    /// Whether a name stands in the module already, as a value of any thing.
-    fn names(&self, name: &str) -> bool {
-        self.things
-            .iter()
-            .flat_map(|t| &t.values)
-            .any(|v| v.name == name)
     }
 }
 
@@ -254,6 +259,11 @@ pub fn step(draft: &Draft, step: Step, by: &str, known: &[String]) -> Result<Dra
                 return wrong("It is no list of choices.");
             };
             *all = with_choice(std::mem::take(all), &choice)?;
+            if twice(&next) {
+                return wrong(format!(
+                    "“{choice}” cannot be used here. Say it in other words."
+                ));
+            }
         }
         Step::RemoveValue { value } => {
             let (thing, n) = next.value(&value)?;
@@ -287,14 +297,21 @@ fn add_thing(draft: &mut Draft, label: &str, m: Option<&String>) -> Result<(), W
     let Some(name) = grand(&label) else {
         return wrong(format!("The name {UNWRITABLE}"));
     };
-    let name = free(&name, |n| draft.things.iter().any(|t| t.name == n));
     draft.things.push(Thing {
-        name,
+        name: String::new(),
         label,
         means,
         values: Vec::new(),
         installed: false,
     });
+    let call = |d: &mut Draft, name| {
+        if let Some(thing) = d.things.last_mut() {
+            thing.name = name;
+        }
+    };
+    if !free(draft, &name, call) {
+        return wrong("Give it another name.");
+    }
     Ok(())
 }
 
@@ -320,10 +337,8 @@ fn add_value(
         }
         is => is,
     };
-    // With the thing's name before it, it is nobody else's in the modules
-    // this one uses.
     let name = format!("{}_{after}", snake(thing));
-    let name = free(&name, |n| draft.names(n));
+    let of = thing;
     let thing = draft.thing(thing)?;
     if thing.values.len() == MOST_VALUES {
         return wrong(format!("A thing holds at most {MOST_VALUES} values."));
@@ -338,7 +353,7 @@ fn add_value(
         ));
     }
     thing.values.push(Value {
-        name,
+        name: String::new(),
         label,
         means,
         is,
@@ -346,6 +361,15 @@ fn add_value(
         personal,
         installed: false,
     });
+    let call = |d: &mut Draft, name| {
+        let thing = d.things.iter_mut().find(|t| t.name == of);
+        if let Some(value) = thing.and_then(|t| t.values.last_mut()) {
+            value.name = name;
+        }
+    };
+    if !free(draft, &name, call) {
+        return wrong("Give it another name.");
+    }
     Ok(())
 }
 

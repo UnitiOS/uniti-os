@@ -38,9 +38,24 @@ fn only_an_administrator_drafts_and_only_by_the_steps_there_are() {
         assert_eq!(at(&told, &["outcome"]), "not_made", "{path}");
         assert!(!format!("{told:?}").contains("Idea\""), "{told:?}");
     }
-    let of = r#"{"module": "local/ideas", "version": "draft"}"#;
-    assert_eq!(budi.code("/modules/ask", of), none);
-    assert_eq!(sari.say("/modules/ask", of).0, 200);
+    let shown = || {
+        let (_, listed) = sari.say("/modules/list", "{}");
+        let all = listed.get("of").and_then(Json::as_list).expect("a list");
+        let of = all.iter().find(|m| at(m, &["module"]) == "local/ideas");
+        let version = at(of.expect("the draft"), &["version"]).to_owned();
+        format!(r#"{{"module": "local/ideas", "version": "{version}"}}"#)
+    };
+    let of = shown();
+    assert_eq!(budi.code("/modules/ask", &of), none);
+    assert_eq!(sari.say("/modules/ask", &of).0, 200);
+    // Changed after the page showed it: another is not asked for in its name.
+    sari.say(
+        "/api/drafts/step",
+        r#"{"do": "add_thing", "module": "ideas", "label": "Vote"}"#,
+    );
+    let changed = (409, "confirmation_changed".to_owned());
+    assert_eq!(sari.code("/modules/ask", &of), changed);
+    assert_eq!(sari.say("/modules/ask", &shown()).0, 200);
     let (_, listed) = budi.say("/modules/list", "{}");
     assert!(!format!("{listed:?}").contains("ideas"), "{listed:?}");
 }

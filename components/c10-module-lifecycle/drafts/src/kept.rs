@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use shared::canonical::canonical;
+use shared::canonical::{canonical, sha256};
 use shared::json::{Json, read};
 
 use crate::draft::{Draft, Is, Thing, Value};
@@ -59,7 +59,12 @@ impl Drafts {
             let path = file?.path();
             // One that was being written when the program ended is not there.
             if path.extension().is_some_and(|x| x == "json") {
-                all.push(one(&path)?);
+                match one(&path) {
+                    // One damaged file closes none of the others. It is told
+                    // where it is opened by its name.
+                    Err(Error::Damaged(_)) => {}
+                    found => all.push(found?),
+                }
             }
         }
         all.sort_by(|a, b| a.module.cmp(&b.module));
@@ -103,6 +108,11 @@ impl Drafts {
         }
         Ok(())
     }
+}
+
+/// All of a draft in one word: another, where anything in it is another.
+pub fn fingerprint(draft: &Draft) -> String {
+    sha256(&canonical(&write(draft)))
 }
 
 fn one(at: &Path) -> Result<Draft, Error> {
@@ -285,7 +295,8 @@ mod tests {
             assert!(drafts.of(name).expect("read").is_none(), "{name}");
         }
         fs::write(at.join("other.json"), "{}").expect("written");
-        assert!(matches!(drafts.all(), Err(Error::Damaged(_))));
+        assert_eq!(drafts.all().expect("read").len(), 1, "the others are there");
+        assert!(matches!(drafts.of("other"), Err(Error::Damaged(_))));
         drafts.discard("ideas").expect("gone");
         assert!(drafts.of("ideas").expect("read").is_none());
         let _ = fs::remove_dir_all(&at);

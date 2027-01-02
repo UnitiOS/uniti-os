@@ -287,7 +287,7 @@ pub mod door_11 {
 /// recorded, and carried out. `person`: who is logged in. Carried by the
 /// doors in (C6).
 pub mod door_12 {
-    pub use identity_people::{Done, Installs, Module, Shown, Stands, Words};
+    pub use identity_people::{Done, Drafted, Installs, Module, Shown, Stands, Words};
 
     use kernel::Id;
 

@@ -18,6 +18,8 @@ function why(told: Modules): string {
   switch (told.code) {
     case "not_recognised":
       return "This is not a passkey of yours, or it took too long. Nothing was installed.";
+    case "confirmation_changed":
+      return "It was changed after this page showed it, so nothing was installed. What it holds now is shown: read it, then try again.";
     case "recording_unknown":
       return "It is not known whether it was installed. Wait a little, then open this page again.";
     default:
@@ -37,6 +39,7 @@ async function install(m: Module): Promise<void> {
     words = (await show()) ?? `${named(m)} is installed. Its pages are in the menu of the system.`;
     part("all").focus();
   }
+  if (typeof told !== "string" && told.code === "confirmation_changed") words = (await show()) ?? words;
   part("said").textContent = words;
   busy = false;
 }
@@ -47,7 +50,7 @@ function item(m: Module): HTMLLIElement {
   const [name, does] = [document.createElement("p"), document.createElement("p")];
   name.textContent = m.holds ? `${named(m)}, ${m.installed ? "the changes made in the Studio" : "made in the Studio"}` : m.installed && m.installed !== m.version ? `${named(m)}, ${m.version} in place of ${m.installed}` : named(m);
   name.id = `name-${m.module}`;
-  does.textContent = m.holds ? m.holds.map((t) => `${t.label}: ${t.values.join(", ")}`).join(" · ") : m.acts.join(" · ");
+  does.textContent = m.holds ? m.holds.map((t) => `${t.label}: ${t.values.join(", ")}.`).join(" ") : m.acts.join(" · ");
   does.className = "soft";
   words.append(name, does);
   li.append(words);

@@ -7,7 +7,7 @@
 //! one touch.
 
 use kernel::Id;
-use module_lifecycle::door_8::{self, Draft};
+use module_lifecycle::door_8::{self, Draft, Is, Value};
 use module_lifecycle::door_9::{self, Installing, NotInstalled};
 use write_gate::door_1::identifier;
 use write_gate::{Answer, Fault};
@@ -18,8 +18,9 @@ const LANGUAGE: &str = "en";
 const MODULES: &str = "identity: the modules there are";
 /// The modules an organisation makes for itself (F-98).
 const OWN: &str = "local/";
-/// Stands for the version of one that is none yet.
-const DRAFT: &str = "draft";
+/// Stands before the fingerprint of a draft, in place of a version: what was
+/// shown is what is asked for, and another is another.
+const DRAFT: &str = "draft-";
 
 /// A module there is, as the page tells of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,8 +31,15 @@ pub struct Module {
     pub installed: Option<String>,
     /// What one does with it, in the system's main language where it can.
     pub acts: Vec<String>,
-    /// Of a draft: its name, and each thing it holds with its values.
-    pub draft: Option<(String, Vec<(String, Vec<String>)>)>,
+    pub draft: Option<Drafted>,
+}
+
+/// What a draft holds, in its author's words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Drafted {
+    pub label: String,
+    /// Each thing, with its values: what each holds, and how it is marked.
+    pub things: Vec<(String, Vec<String>)>,
 }
 
 /// One version of a module, and the one of it installed when it was asked.
@@ -83,17 +91,47 @@ fn said(why: &NotInstalled) -> String {
     }
 }
 
+fn as_draft(d: &Draft) -> String {
+    format!("{DRAFT}{}", door_8::fingerprint(d))
+}
+
+/// A value as its author reads it: `Status (New / Done; private)`.
+fn holds(d: &Draft, v: &Value, title: bool) -> String {
+    let is = match &v.is {
+        Is::Text => "text".to_owned(),
+        Is::Number => "number".to_owned(),
+        Is::Money => "money".to_owned(),
+        Is::Date => "date".to_owned(),
+        Is::YesNo => "yes or no".to_owned(),
+        Is::Choice(all) => all.join(" / "),
+        Is::Reference(to) => {
+            let own = d.things.iter().find(|t| t.name == *to);
+            let other = to.rsplit('/').next().unwrap_or(to);
+            own.map_or(other, |t| &t.label).to_owned()
+        }
+    };
+    let mut marks = vec![&*is];
+    marks.extend((v.required || title).then_some("required"));
+    marks.extend(v.personal.then_some("private"));
+    format!("{} ({})", v.label, marks.join("; "))
+}
+
 fn of_draft(d: &Draft) -> Module {
     let things = d.things.iter().map(|t| {
-        let values = t.values.iter().map(|v| v.label.clone());
+        let title = t.title().map(|v| &v.name);
+        let values = t.values.iter();
+        let values = values.map(|v| holds(d, v, title == Some(&v.name)));
         (t.label.clone(), values.collect())
     });
     Module {
         module: format!("{OWN}{}", d.module),
-        version: DRAFT.to_owned(),
+        version: as_draft(d),
         installed: d.installed.clone(),
         acts: Vec::new(),
-        draft: Some((d.label.clone(), things.collect())),
+        draft: Some(Drafted {
+            label: d.label.clone(),
+            things: things.collect(),
+        }),
     }
 }
 
@@ -131,13 +169,16 @@ impl People {
     }
 
     fn wanted(&self, with: &With<'_>, who: &Id, of: (&str, &str)) -> Result<Wanted, Refused> {
-        if let (Some(module), DRAFT) = (of.0.strip_prefix(OWN), of.1) {
+        if let (Some(module), true) = (of.0.strip_prefix(OWN), of.1.starts_with(DRAFT)) {
             let all = self.drafts(with, who)?.into_iter();
             let draft = all.into_iter().find(|d| d.module == module);
             let draft = draft.ok_or(Refused::NotThere)?;
+            if as_draft(&draft) != of.1 {
+                return Err(Refused::Changed);
+            }
             return Ok(Wanted {
                 module: of.0.to_owned(),
-                version: DRAFT.to_owned(),
+                version: of.1.to_owned(),
                 was: draft.installed.clone(),
                 draft: Some(draft),
             });
@@ -182,7 +223,8 @@ impl People {
         let login = login.map_err(fault(LOGINS))?;
         let login = login.ok_or(Refused::NotRecognised)?;
         self.prove(with, (showing, answer), Some(&login), now)?;
-        if self.wanted(with, person, (&wanted.module, &wanted.version))? != wanted {
+        let still = self.wanted(with, person, (&wanted.module, &wanted.version))?;
+        if still != wanted {
             return Err(Refused::Changed);
         }
         let key = identifier().map_err(fault("identity: an identifier"))?;

@@ -21,6 +21,6 @@ mod steps;
 mod written;
 
 pub use draft::{Draft, Is, Thing, Value};
-pub use kept::{Drafts, Error};
+pub use kept::{Drafts, Error, fingerprint};
 pub use steps::{MOST_THINGS, MOST_VALUES, Step, Wrong, began, step};
 pub use written::{OWNER, document};

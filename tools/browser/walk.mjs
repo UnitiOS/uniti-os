@@ -85,6 +85,7 @@ async function adds(label, is, more = async () => {}) {
 async function studio() {
   step("in the Studio a person makes a module of their own, and sees its form");
   await go("/");
+  await there("main h1");
   if (await js("innerWidth < 600")) await press("Menu");
   await press("Studio");
   await see("Make a module of your own");
@@ -112,7 +113,7 @@ async function studio() {
   step("installed with a passkey, it is used at once");
   await press("Install…");
   await see("Community ideas, made in the Studio");
-  await see("Idea: Title, What it is, From, Since, Status");
+  await see("Idea: Title (text; required), What it is (text), From (Person), Since (date), Status (New / In discussion / Done).");
   const install = async () => {
     await sleep(1000);
     await js(`[...document.querySelectorAll("#list li")].find((li) => li.innerText.startsWith("Community ideas")).querySelector("button").click()`);

@@ -220,7 +220,9 @@ pub fn discard(
     module: &str,
 ) -> Result<(), NotMade> {
     let draft = draft(has, at, kept, who, module)?;
-    if draft.installed.is_some() {
+    // The draft itself may not know: the disk failed after it was installed.
+    let of = door_37::modules(has.1, &in_use(has)?)?;
+    if draft.installed.is_some() || of.contains_key(&format!("{OWNER}/{module}")) {
         let why = format!("“{}” is installed, so it stays.", draft.label);
         return Err(NotMade::Wrong(why));
     }

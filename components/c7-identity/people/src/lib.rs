@@ -66,7 +66,7 @@ pub use founding::trial;
 pub use founding::{Founded, Founding, NotFounded, found};
 pub use identity_clients::{Address, Error as OAuthError, Goes, NotFit, SCOPE, Wrong};
 pub use identity_logins::{Held, Token};
-pub use modules::{Installs, Module};
+pub use modules::{Drafted, Installs, Module};
 
 const REGISTER: &str = "uniti-base/system/register_passkey";
 /// Where these facts come from (FACT-19).
