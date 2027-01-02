@@ -76,7 +76,7 @@ What a round refuses with a clear message and does not build ([B-39](docs/decisi
 | 2 | At freezing: examples, what a concept includes and excludes, the warnings of quality, the words in another language than the main one, a freeze record of its own | The author's words stand as the meaning; they are marked as English; who froze is who installed, in that action |
 | 2 | The one judge asked while one drafts ([F-101](docs/findings.md)) | Asked at installing, before anything is frozen; what the Studio itself can see is missing is said there at once |
 | 2 | A version frozen whose installing then failed leaves its names unused in the store; the meaning of an installed thing may be rewritten, where the standard allows only making it clearer | No fact is touched by either. The next version takes the next number |
-| 2 | A damaged file of a draft | Left out of the list, and told as a fault where it is opened; the others, and the page of modules, go on |
+| 2 | A damaged file of a draft | Left out of the list, and named in the server's log; the others, and the page of modules, go on |
 | 2 | More than one draft of a module; two persons who change one draft at the same moment | One draft for each module; the later step stands beside the earlier one, and neither is lost |
 
 ### Stage 1 — remember

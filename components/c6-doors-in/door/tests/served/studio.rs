@@ -40,7 +40,9 @@ fn only_an_administrator_drafts_and_only_by_the_steps_there_are() {
     }
     let shown = || {
         let (_, listed) = sari.say("/modules/list", "{}");
-        let all = listed.get("of").and_then(Json::as_list).expect("a list");
+        let Some(Json::List(all)) = listed.get("of") else {
+            panic!("no list: {listed:?}");
+        };
         let of = all.iter().find(|m| at(m, &["module"]) == "local/ideas");
         let version = at(of.expect("the draft"), &["version"]).to_owned();
         format!(r#"{{"module": "local/ideas", "version": "{version}"}}"#)

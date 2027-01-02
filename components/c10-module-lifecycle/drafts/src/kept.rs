@@ -60,9 +60,9 @@ impl Drafts {
             // One that was being written when the program ended is not there.
             if path.extension().is_some_and(|x| x == "json") {
                 match one(&path) {
-                    // One damaged file closes none of the others. It is told
-                    // where it is opened by its name.
-                    Err(Error::Damaged(_)) => {}
+                    // One damaged file closes none of the others; the
+                    // operator is told of it.
+                    Err(e @ Error::Damaged(_)) => eprintln!("uniti: drafts: {e}"),
                     found => all.push(found?),
                 }
             }
@@ -116,8 +116,10 @@ pub fn fingerprint(draft: &Draft) -> String {
 }
 
 fn one(at: &Path) -> Result<Draft, Error> {
-    let text = fs::read_to_string(at)?;
-    let json = read(&text).ok();
+    let text = fs::read(at)?;
+    // Bytes that are no text are damage too, and no fault of the disk.
+    let text = String::from_utf8(text).ok();
+    let json = text.and_then(|t| read(&t).ok());
     let draft = json.as_ref().and_then(draft);
     draft.ok_or_else(|| Error::Damaged(at.to_owned()))
 }
@@ -295,6 +297,7 @@ mod tests {
             assert!(drafts.of(name).expect("read").is_none(), "{name}");
         }
         fs::write(at.join("other.json"), "{}").expect("written");
+        fs::write(at.join("torn.json"), [0xff, 0x00]).expect("written");
         assert_eq!(drafts.all().expect("read").len(), 1, "the others are there");
         assert!(matches!(drafts.of("other"), Err(Error::Damaged(_))));
         drafts.discard("ideas").expect("gone");
