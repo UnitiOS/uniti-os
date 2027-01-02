@@ -188,21 +188,18 @@ fn a_module_is_installed_used_and_moved_to_its_next_version() {
 
     start::bring_in(&graph, &[&shopping("v1", "", "thing_name")]).expect("stored");
     let done = w.installs(&sari, "v1").expect("installed");
-    let installed = w.seconds;
     assert_eq!(done.application, "local/application@v1");
     assert_eq!(w.application(), [text("local/application@v1")]);
+    // In the second in which one was installed, another waits.
+    start::bring_in(&graph, &[&with_count()]).expect("stored");
+    w.seconds -= 1;
+    let soon = w.installs(&sari, "v2");
+    assert!(matches!(soon, Err(NotInstalled::TooSoon)), "{soon:?}");
     let tent = new_one(&w.does(&sari, tent()));
     let again = w.installs(&sari, "v1");
     assert!(matches!(again, Err(NotInstalled::Already)), "{again:?}");
 
-    // Its next version: what was recorded is still there. In the second in
-    // which one was installed already, another waits.
-    start::bring_in(&graph, &[&with_count()]).expect("stored");
-    let seconds = w.seconds;
-    w.seconds = installed - 1;
-    let soon = w.installs(&sari, "v2");
-    assert!(matches!(soon, Err(NotInstalled::TooSoon)), "{soon:?}");
-    w.seconds = seconds;
+    // Its next version: what was recorded is still there.
     assert_eq!(
         w.installs(&sari, "v2").expect("installed").application,
         "local/application@v2"

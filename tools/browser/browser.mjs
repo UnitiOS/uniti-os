@@ -40,6 +40,12 @@ export async function open(program, site) {
   await new Promise((done, failed) => Object.assign(socket, { onopen: done, onerror: failed }));
 
   const waiting = new Map();
+  // A browser that ends answers nothing more: said, and not waited for.
+  let ended;
+  socket.onclose = () => {
+    ended = `the browser ended: ${told.slice(-500)}`;
+    for (const done of waiting.values()) done({ error: { message: ended } });
+  };
   /** What the pages broke on: none is expected. */
   const faults = [];
   let asked = 0;
@@ -56,6 +62,7 @@ export async function open(program, site) {
   const tell = async (method, params = {}) => {
     const id = ++asked;
     const of = await new Promise((done) => {
+      if (ended) return done({ error: { message: ended } });
       waiting.set(id, done);
       socket.send(JSON.stringify({ id, method, params }));
     });

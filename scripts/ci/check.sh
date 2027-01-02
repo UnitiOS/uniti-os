@@ -31,4 +31,6 @@ echo "== shell scripts"
 for script in scripts/*.sh scripts/ci/*.sh deploy/*.sh deploy/uniti-update keys/*.sh; do
     bash -n "$script"
 done
+echo "== the updater, broken off at each of its commands"
+bash deploy/check-update.sh
 echo "== all checks passed"

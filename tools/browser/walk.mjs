@@ -557,6 +557,12 @@ async function walk() {
   await fits();
   await set(`[name="payment.date"]`, "2026-12-01");
   await there(`[name="payment.to"] option:nth-child(2)`);
+  // Of many, a form offers some: another is found by its name.
+  if (await js(`!!document.querySelector('[id="payment.to-find"], [id$="to-find"]')`)) {
+    await type(`[id$="to-find"]`, "Toko Jaya");
+    await js(`document.querySelector('[id$="to-find"]').parentElement.querySelector("button").click()`);
+    await see("1 found: choose it below.");
+  }
   await set(`[name="payment.to"]`, "Toko Jaya");
   await submit();
   await see("Recorded.");
