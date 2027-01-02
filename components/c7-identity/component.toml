@@ -80,7 +80,7 @@ doors = []
 
 [[uses]]
 component = "c10-module-lifecycle"
-doors = [2]
+doors = [2, 9]
 
 [[uses]]
 component = "c12-read-gate"

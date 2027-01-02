@@ -59,6 +59,8 @@ fn people_at(at: &Path) -> People {
         style: Vec::new(),
         confirm_page: Vec::new(),
         confirm_script: Vec::new(),
+        modules_page: Vec::new(),
+        modules_script: Vec::new(),
         passkeys_page: Vec::new(),
         passkeys_script: Vec::new(),
         allow_page: Vec::new(),

@@ -287,7 +287,7 @@ pub mod door_11 {
 /// recorded, and carried out. `person`: who is logged in. Carried by the
 /// doors in (C6).
 pub mod door_12 {
-    pub use identity_people::{Done, Shown, Stands, Words};
+    pub use identity_people::{Done, Installs, Module, Shown, Stands, Words};
 
     use kernel::Id;
 
@@ -328,6 +328,32 @@ pub mod door_12 {
         now: i64,
     ) -> Result<Done, Refused> {
         people.0.confirm(with, person, answered, now)
+    }
+
+    /// The modules there are, and which are installed (F-98).
+    pub fn modules(people: &People, with: &With<'_>) -> Result<Vec<Module>, Refused> {
+        people.0.modules(with)
+    }
+
+    /// `of`: a module, and its version, as the page showed it.
+    pub fn ask_to_install(
+        people: &mut People,
+        with: &With<'_>,
+        of: (&str, &str),
+        now: i64,
+    ) -> Result<Question, Refused> {
+        people.0.ask_to_install(with, of, now)
+    }
+
+    /// Their passkey shown: installed, or why not.
+    pub fn install(
+        people: &mut People,
+        with: &mut With<'_>,
+        person: &Id,
+        answered: (&str, &str),
+        now: i64,
+    ) -> Result<Installs, Refused> {
+        people.0.install(with, person, answered, now)
     }
 }
 

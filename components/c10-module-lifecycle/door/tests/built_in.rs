@@ -74,7 +74,7 @@ impl World<'_> {
         self.sends(who, kind, BTreeMap::from([(on.0.to_owned(), vec![one])]))
     }
 
-    fn new(&mut self, who: &Id, kind: &str, role: &str, parts: Parts<'_>) -> Id {
+    fn made(&mut self, who: &Id, kind: &str, role: &str, parts: Parts<'_>) -> Id {
         match self.does(who, kind, (role, None), parts) {
             Answer::Recorded(r) => r.new.first().expect("a new entity").1.clone(),
             other => panic!("{kind}: {other:?}"),
@@ -157,7 +157,7 @@ fn the_four_are_installed_and_used() {
     }
 
     // People: by administrators. Budi is a member, and no administrator.
-    let budi = w.new(
+    let budi = w.made(
         &sari,
         "system/record_person",
         "person",
@@ -182,7 +182,7 @@ fn the_four_are_installed_and_used() {
         ("organization", None),
         shop,
     );
-    let shop = w.new(&sari, "people/record_organization", "organization", shop);
+    let shop = w.made(&sari, "people/record_organization", "organization", shop);
     let phone: Parts<'_> = &[("phone", text("0812 3456"))];
     let note: Parts<'_> = &[("note", text("Comes on Mondays"))];
     let contact = "people/change_contact";
@@ -199,7 +199,7 @@ fn the_four_are_installed_and_used() {
 
     // Items.
     let paint: Parts<'_> = &[("name", text("Paint")), ("unit", text("tin"))];
-    let paint = w.new(&budi, "items/record_item", "item", paint);
+    let paint = w.made(&budi, "items/record_item", "item", paint);
     let changed: Parts<'_> = &[("note", text("White only"))];
     let answer = w.does(&budi, "items/change_item", ("item", Some(&paint)), changed);
     assert!(matches!(answer, Answer::Recorded(_)), "{answer:?}");
@@ -217,21 +217,21 @@ fn the_four_are_installed_and_used() {
     };
     let payment = "payments/record_payment";
     let of = [("from", to(&budi)), ("to", to(&shop))];
-    w.new(&budi, payment, "payment", &paid("500000", &of));
+    w.made(&budi, payment, "payment", &paid("500000", &of));
     // Left empty, it is this organisation; both empty says nothing.
-    w.new(&budi, payment, "payment", &paid("500000", &of[1..]));
+    w.made(&budi, payment, "payment", &paid("500000", &of[1..]));
     w.refused(&budi, payment, ("payment", None), &paid("500000", &[]));
     w.refused(&budi, payment, ("payment", None), &paid("-500000", &of));
 
     // Tasks: one waits for the other, and none for itself.
     let buy: Parts<'_> = &[("what", text("Buy paint")), ("due", day("2026-12-04"))];
-    let buy = w.new(&budi, "tasks/record_task", "task", buy);
+    let buy = w.made(&budi, "tasks/record_task", "task", buy);
     let front: Parts<'_> = &[
         ("what", text("Paint the front")),
         ("who", to(&budi)),
         ("waits_for", to(&buy)),
     ];
-    w.new(&budi, "tasks/record_task", "task", front);
+    w.made(&budi, "tasks/record_task", "task", front);
     let itself: Parts<'_> = &[("waits_for", to(&buy))];
     w.refused(&budi, "tasks/change_task", ("task", Some(&buy)), itself);
     let done: Parts<'_> = &[("state", Value::Choice("uniti-base/tasks/done".into()))];
@@ -239,7 +239,7 @@ fn the_four_are_installed_and_used() {
     assert!(matches!(answer, Answer::Recorded(_)), "{answer:?}");
 
     // One who is no member records nothing.
-    let joko = w.new(
+    let joko = w.made(
         &sari,
         "system/record_person",
         "person",

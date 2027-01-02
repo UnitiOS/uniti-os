@@ -82,6 +82,9 @@ function Reader({ of }: { of: Frame }) {
         Logged in as <Other of={of.reader} />
       </p>
       <p>
+        <a href="/modules">Modules</a>
+      </p>
+      <p>
         <a href="/passkeys">Your passkeys</a>
       </p>
       <button

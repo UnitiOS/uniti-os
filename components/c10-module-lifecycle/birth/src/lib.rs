@@ -15,7 +15,7 @@ mod install;
 mod sets;
 
 pub use birth::{Born, Founding, NotBorn, found, trial};
-pub use install::{Installed, Installing, NotInstalled, install};
+pub use install::{Installed, Installing, NotInstalled, Offered, install, offered};
 pub use sets::{Error, Sets};
 
 use model_store::{ModelStore, door_49};

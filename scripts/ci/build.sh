@@ -22,7 +22,7 @@ UNITI_BUILD="$build" cargo build --release --locked --package uniti
 install -m 0755 "${CARGO_TARGET_DIR:-target}/release/uniti" "$stage/uniti"
 mkdir "$stage/shell" "$stage/login" "$stage/modules"
 cp components/c14-web-shell/dist/{index.html,main.js,shell.css,icon.svg} "$stage/shell/"
-cp components/c7-identity/pages/dist/{login,confirm,passkeys,allow}.{html,js} \
+cp components/c7-identity/pages/dist/{login,confirm,modules,passkeys,allow}.{html,js} \
     components/c7-identity/pages/dist/login.css "$stage/login/"
 
 # The base modules, the built-in ones, and the words of the standard they use,

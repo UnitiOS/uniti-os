@@ -201,6 +201,27 @@ impl Versions {
         held
     }
 
+    /// The last version stored of every module, with the labels of its kinds
+    /// of action by language: what one can do with it.
+    pub fn last(&self) -> BTreeMap<String, (String, Vec<BTreeMap<String, String>>)> {
+        let inside = self.inside();
+        let mut last: BTreeMap<String, (u32, String, Arc<Module>)> = BTreeMap::new();
+        for ((address, version), module) in &inside.versions {
+            let n = number(version).unwrap_or(0);
+            if last.get(address).is_none_or(|(there, ..)| *there < n) {
+                last.insert(address.clone(), (n, version.clone(), module.clone()));
+            }
+        }
+        let acts = |m: &Module| {
+            let cards = m.cards.iter().flat_map(|c| c.values());
+            let acts = cards.filter(|c| matches!(c.body, model_store_ir::Body::ActionKind(_)));
+            acts.filter_map(|c| c.text.label.clone()).collect()
+        };
+        let all = last.into_iter();
+        all.map(|(a, (_, version, m))| (a, (version, acts(&m))))
+            .collect()
+    }
+
     /// The set of these versions and everything they use, the drafts among
     /// them taken before what is stored. A draft compiles as far as it can,
     /// what it lacks told (D-64).

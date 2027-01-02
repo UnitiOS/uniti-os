@@ -674,6 +674,24 @@ pub mod door_37 {
         Ok(all.map(|(a, m)| (a.clone(), m.version.clone())).collect())
     }
 
+    /// The last version of a module in the store, used or not.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Stored {
+        pub module: Address,
+        pub version: String,
+        /// The labels of its kinds of action, each by language.
+        pub acts: Vec<BTreeMap<String, String>>,
+    }
+
+    pub fn stored(graph: &ModelStore) -> Vec<Stored> {
+        let one = |(module, (version, acts))| Stored {
+            module,
+            version,
+            acts,
+        };
+        graph.0.last().into_iter().map(one).collect()
+    }
+
     /// The concepts, properties, lists, choices, and kinds of action of `now`
     /// that `next` has no longer, or a property or a list that is not what it
     /// was: what is recorded with them would no longer be understood.

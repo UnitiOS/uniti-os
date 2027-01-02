@@ -174,7 +174,8 @@ button.plain {
   background: none;
   color: var(--accent);
 }
-#list {
+#list,
+#there {
   display: grid;
   gap: 0.75rem;
   margin: 0;
@@ -182,7 +183,8 @@ button.plain {
   border-block: 1px solid var(--line);
   list-style: none;
 }
-#list li {
+#list li,
+#there li {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;

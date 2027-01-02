@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Modules — Uniti OS</title>
+    <link rel="icon" href="/shell/icon.svg" />
+    <link rel="stylesheet" href="/login/login.css" />
+    <script type="module" src="/modules/modules.js"></script>
+  </head>
+  <body>
+    <main>
+      <p class="whose">Uniti OS</p>
+      <section id="modules" hidden>
+        <h1 id="all" tabindex="-1">Modules</h1>
+        <p>Each module brings things to record, and the pages for them. You install one with your passkey. What is recorded already stays.</p>
+        <h2 id="to-install">To install</h2>
+        <p id="none" hidden>Everything there is, is installed.</p>
+        <ul id="list" aria-labelledby="to-install"></ul>
+        <h2 id="installed">Installed</h2>
+        <ul id="there" aria-labelledby="installed"></ul>
+      </section>
+      <a href="/">Back to the system</a>
+      <p id="said" role="status"></p>
+      <noscript><p>This page needs JavaScript.</p></noscript>
+    </main>
+  </body>
+</html>
