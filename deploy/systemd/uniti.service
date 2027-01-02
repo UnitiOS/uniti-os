@@ -7,6 +7,8 @@ Wants=network-online.target
 User=uniti
 Group=uniti
 EnvironmentFile=/etc/uniti/uniti.env
+# Not while the updater puts the organisation back.
+ExecCondition=/bin/sh -c '! grep -qs ^back /opt/uniti/underway'
 ExecStart=/opt/uniti/current/uniti
 Restart=on-failure
 RestartSec=2

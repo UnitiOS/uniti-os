@@ -17,6 +17,7 @@ addresses = [
     "uniti-base/approvals/propose",
     "uniti-base/permissions/found",
     "uniti-base/permissions/may_add_facts_directly",
+    "uniti-base/permissions/may_freeze",
     "uniti-base/permissions/may_install",
     "uniti-base/permissions/may_repair",
     "uniti-base/permissions/own_acts_only_organisation",

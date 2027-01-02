@@ -73,9 +73,11 @@ const REGISTER: &str = "uniti-base/system/register_passkey";
 const SOURCE: &str = "identity";
 
 /// How long a question waits for its answer, and how many wait at once: the
-/// oldest makes room, so that asking without end fills no memory.
+/// oldest makes room, so that asking without end fills no memory. More than one
+/// address may ask in that time (50 a second, at the doors), so that no one
+/// machine pushes out what others are about to answer.
 const ANSWERED_WITHIN: i64 = 5 * 60;
-const WAITING_AT_ONCE: usize = 1000;
+const WAITING_AT_ONCE: usize = 20_000;
 
 /// Why one did not come in.
 #[derive(Clone, Debug, PartialEq, Eq)]

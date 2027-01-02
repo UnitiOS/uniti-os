@@ -11,6 +11,10 @@
 # program stopped; going back puts the copy in its place, for the build before
 # may not read what the newer one wrote. What was there then is set aside,
 # never removed here.
+#
+# Broken off anywhere, as by a machine that stops, the next run ends what was
+# begun before it looks for anything newer: $UNDERWAY says what that is. So a
+# copy made before a build is never made again from what that build left.
 set -euo pipefail
 
 # shellcheck source=/dev/null
@@ -26,8 +30,101 @@ KEEP=3
 # reach.
 ORGANISATION=/var/lib/uniti/organisation
 COPIES=/var/backups/uniti
+# While a build is tried: "<what is done> <its number> <the build before>".
+# Root's alone, for what it says is done as root. While it says "back", the
+# program does not start (uniti.service).
+UNDERWAY=/opt/uniti/underway
 
 log() { echo "uniti-update: $*"; }
+
+# noted <file> <words>: on the disk, whole, before anything else is done.
+noted() { echo "$2" > "$1.part" && sync "$1.part" && mv -T "$1.part" "$1" && sync "$(dirname "$1")"; }
+# now <build>: the one that runs when the program is next started.
+now() { ln -sfn "releases/$1" "$ROOT/current.new" && mv -T "$ROOT/current.new" "$ROOT/current" && sync "$ROOT"; }
+
+# healthy <number>: waits up to 30 seconds for the program to answer as that build.
+healthy() {
+    for _ in $(seq 1 30); do
+        [[ "$(curl -fsS --max-time 2 "$HEALTH_URL" 2>/dev/null)" == "ok $1" ]] && return 0
+        sleep 1
+    done
+    return 1
+}
+
+# put_back <number>: the organisation as it was before that build. Done again
+# after it was broken off, it ends the same.
+put_back() {
+    local copy="$COPIES/before-$1" aside
+    [[ -d "$copy" ]] || return 0
+    aside="$COPIES/tried-$1-$(date +%s%N)"
+    # Gone in between, it is missed by the program, and none is founded anew.
+    rm -rf "$ORGANISATION.back" && cp -a "$copy" "$ORGANISATION.back" && sync -f "$ORGANISATION.back" &&
+        { [[ ! -e "$ORGANISATION" ]] || mv -T "$ORGANISATION" "$aside"; } &&
+        mv -T "$ORGANISATION.back" "$ORGANISATION" && sync "$(dirname "$ORGANISATION")" || return 1
+    log "the organisation is as before build $1; what that build left is in $aside"
+}
+
+# go_back <number> <the build before, or 0>
+go_back() {
+    log "build $1 is not healthy: going back to build $2"
+    # Never tried again, and first: whatever happens from here on.
+    mkdir -p "$FAILED" && noted "$FAILED/$1" "build $1 was not healthy; went back to build $2"
+    noted "$UNDERWAY" "back $1 $2"
+    systemctl stop uniti.service
+    if [[ "$2" == 0 ]]; then
+        rm -f "$ROOT/current" "$UNDERWAY"
+        rm -rf "${ROOT:?}/releases/$1"
+        return 0
+    fi
+    if ! now "$2" || ! put_back "$1"; then
+        log "ALARM: the organisation was not put back, and is tried again; its copy is in $COPIES/before-$1"
+        return 1
+    fi
+    rm -f "$UNDERWAY"; sync "$(dirname "$UNDERWAY")"
+    systemctl start uniti.service || true
+    if healthy "$2"; then
+        log "build $2 running again"
+    else
+        log "ALARM: build $2 does not answer either"
+    fi
+    rm -rf "${ROOT:?}/releases/$1"
+}
+
+# tried <number> <the build before, or 0>: the build in place is kept, or taken back.
+tried() {
+    # One that does not start is found not healthy below.
+    systemctl start uniti.service || true
+    if ! healthy "$1"; then
+        go_back "$1" "$2" || true
+        return 1
+    fi
+    rm -f "$UNDERWAY"
+    log "build $1 installed and healthy"
+    # Keep the newest few builds, so that going back stays possible.
+    ls -1 "$ROOT/releases" | sort -n | head -n "-$KEEP" | while read -r old; do
+        rm -rf "${ROOT:?}/releases/$old"
+    done
+    if [[ -d "$COPIES" ]]; then
+        find "$COPIES" -maxdepth 1 -name 'before-*' -printf '%f\n' | sort -t- -k2 -n |
+            head -n "-$KEEP" | while read -r old; do rm -rf "${COPIES:?}/$old"; done
+    fi
+}
+
+if [[ -e "$UNDERWAY" ]]; then
+    read -r doing build before < "$UNDERWAY"
+    if ! [[ "$doing $build $before" =~ ^(try|back)\ [0-9]+\ [0-9]+$ ]]; then
+        log "ALARM: $UNDERWAY says nothing known"; exit 1
+    fi
+    log "build $build: what was broken off is ended"
+    if [[ "$doing" == back ]]; then
+        go_back "$build" "$before" || exit 1
+    elif [[ "$(readlink "$ROOT/current" || true)" == "releases/$build" ]]; then
+        tried "$build" "$before" || exit 1
+    else
+        # It never ran: begun anew below, with a copy of what is there now.
+        rm -f "$UNDERWAY"
+    fi
+fi
 
 installed="$(cat "$ROOT/current/BUILD" 2>/dev/null || echo 0)"
 newest="$(curl -fsSL --max-time 30 "$BUILDS_URL/build.txt" | tr -d '[:space:]')"
@@ -67,72 +164,38 @@ if [[ "$(cat "$target/BUILD")" != "$newest" ]]; then
     fail "REFUSED build $newest: the package names another build"
 fi
 
-# healthy <number>: waits up to 30 seconds for the program to answer as that build.
-healthy() {
-    for _ in $(seq 1 30); do
-        [[ "$(curl -fsS --max-time 2 "$HEALTH_URL" 2>/dev/null)" == "ok $1" ]] && return 0
-        sleep 1
-    done
-    return 1
-}
-
 copy="$COPIES/before-$newest"
+# room: whether a copy fits, twice over: going back needs another.
+room() {
+    [[ -d "$ORGANISATION" ]] || return 0
+    install -d -m 0700 "$COPIES"
+    local needs has
+    needs="$(du -sk "$ORGANISATION" | cut -f1)"
+    has="$(df -Pk "$COPIES" | awk 'NR == 2 { print $4 }')"
+    (( has > 2 * needs + 102400 ))
+}
 # copied: the organisation as it is now, whole on the disk, or nothing.
 copied() {
     [[ -d "$ORGANISATION" ]] || return 0
-    install -d -m 0700 "$COPIES" && rm -rf "$copy" "$copy.part" &&
-        cp -a "$ORGANISATION" "$copy.part" && sync -f "$copy.part" && mv -T "$copy.part" "$copy"
+    rm -rf "$copy" "$copy.part" && cp -a "$ORGANISATION" "$copy.part" &&
+        sync -f "$copy.part" && mv -T "$copy.part" "$copy" && sync "$COPIES"
 }
 
-previous="$(readlink "$ROOT/current" || true)"
-# However this ends, the program is not left stopped.
-trap 'rm -rf "$work"; [[ ! -e "$ROOT/current" ]] || systemctl start uniti.service' EXIT
+if ! room; then
+    rm -rf "$target"
+    log "ALARM: build $newest NOT installed: no room on the disk for a copy of the organisation"
+    exit 1
+fi
+# However this ends, the program is not left stopped, unless the organisation
+# is not in its place again.
+trap 'rm -rf "$work"; [[ ! -e "$ROOT/current" || "$(cat "$UNDERWAY" 2>/dev/null)" == back* ]] || systemctl start uniti.service' EXIT
 systemctl stop uniti.service
 if ! copied; then
     rm -rf "$copy.part" "$target"
     log "build $newest NOT installed: the organisation could not be copied; tried again next time"
     exit 1
 fi
-ln -sfn "releases/$newest" "$ROOT/current.new" && mv -T "$ROOT/current.new" "$ROOT/current"
-# One that does not start is found not healthy below.
-systemctl start uniti.service || true
-
-if healthy "$newest"; then
-    log "build $newest installed and healthy"
-    # Keep the newest few builds, so that going back stays possible.
-    ls -1 "$ROOT/releases" | sort -n | head -n "-$KEEP" | while read -r old; do
-        rm -rf "${ROOT:?}/releases/$old"
-    done
-    if [[ -d "$COPIES" ]]; then
-        find "$COPIES" -maxdepth 1 -name 'before-*' -printf '%f\n' | sort -t- -k2 -n |
-            head -n "-$KEEP" | while read -r old; do rm -rf "${COPIES:?}/$old"; done
-    fi
-    exit 0
-fi
-
-log "build $newest is not healthy: going back to build $installed"
-systemctl stop uniti.service
-if [[ -n "$previous" ]]; then
-    ln -sfn "$previous" "$ROOT/current.new" && mv -T "$ROOT/current.new" "$ROOT/current"
-    if [[ -d "$copy" ]]; then
-        aside="$COPIES/tried-$newest-$(date +%s)"
-        # Gone in between, it is missed by the program, and none is founded anew.
-        if rm -rf "$ORGANISATION.back" && cp -a "$copy" "$ORGANISATION.back" &&
-            { [[ ! -e "$ORGANISATION" ]] || mv -T "$ORGANISATION" "$aside"; } &&
-            mv -T "$ORGANISATION.back" "$ORGANISATION"; then
-            log "the organisation is as before build $newest; what that build left is in $aside"
-        else
-            log "ALARM: the organisation was not put back; its copy is in $copy"
-        fi
-    fi
-    systemctl start uniti.service || true
-    if healthy "$installed"; then
-        log "build $installed running again"
-    else
-        log "ALARM: build $installed does not answer either"
-    fi
-else
-    rm -f "$ROOT/current"
-fi
-rm -rf "$target"
-fail "build $newest was not healthy; went back to build $installed"
+sync -f "$target"
+noted "$UNDERWAY" "try $newest $installed"
+now "$newest"
+tried "$newest" "$installed"

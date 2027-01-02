@@ -71,6 +71,8 @@ impl Server {
                     "login.css",
                     "confirm.html",
                     "confirm.js",
+                    "modules.html",
+                    "modules.js",
                     "passkeys.html",
                     "passkeys.js",
                     "allow.html",

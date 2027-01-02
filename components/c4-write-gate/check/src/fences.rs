@@ -22,6 +22,7 @@ use crate::state::{Frame, TYPE, concept, touched};
 use crate::words::{self, Says};
 
 const MAY_ADD_FACTS: &str = "uniti-base/permissions/may_add_facts_directly";
+const MAY_FREEZE: &str = "uniti-base/permissions/may_freeze";
 const MAY_INSTALL: &str = "uniti-base/permissions/may_install";
 const MAY_REPAIR: &str = "uniti-base/permissions/may_repair";
 /// Changed only by installing (F-7): no right, and no kind of action, does.
@@ -70,7 +71,12 @@ pub fn may_try(frame: &Frame<'_>, by: &By, sent: &Sent) -> Checked<()> {
         // Not by the right to add facts, and nothing else beside it.
         Content::Facts(facts) if matches!(by, By::Install) => {
             let of_it = |f: &Given| INSTALLED.contains(&f.property.as_str());
-            if facts.iter().all(of_it) && frame.may(MAY_INSTALL, responsible)? {
+            // The next version of the application is frozen by it (D-167).
+            let mut may = facts.iter().all(of_it);
+            for right in [MAY_INSTALL, MAY_FREEZE] {
+                may = may && frame.may(right, responsible)?;
+            }
+            if may {
                 return Ok(());
             }
             misfit(INSTALLED[0], words::INSTALLING)
