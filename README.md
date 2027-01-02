@@ -51,7 +51,13 @@ Every capability thin and usable first, then made better ([B-38](docs/decisions.
 
 #### For later
 
-What a round refuses with a clear message and does not build ([B-39](docs/decisions.md)). Worked through before anyone from outside uses the system. *Nothing of round 1 yet; what the slices of stage 1 left out is [below](#what-slice-1-leaves-out).*
+What a round refuses with a clear message and does not build ([B-39](docs/decisions.md)). Worked through before anyone from outside uses the system. *What the slices of stage 1 left out is [below](#what-slice-1-leaves-out).*
+
+| Round | Left for later | Until then |
+|---|---|---|
+| 1 | Installing a module that has settings of its own ([F-98](docs/findings.md)) | Refused, naming the settings |
+| 1 | Removing a module; the report of what will behave differently; the chain of other authors' modules | Not offered |
+| 1 | The owner name of an organisation's own application ([F-98](docs/findings.md)) | `local/application` for every organisation |
 
 ### Stage 1 — remember
 

@@ -1,0 +1,363 @@
+{
+  "applies_to": {
+    "Item": {
+      "counted_in": {},
+      "item_name": {
+        "title": true
+      },
+      "item_note": {}
+    }
+  },
+  "content": {
+    "change_item": {
+      "definition": {
+        "en": "Changes the name, unit, or note of an item already recorded."
+      },
+      "entities": {
+        "item": {
+          "concept": "Item",
+          "is": "existing"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "name": {
+          "entity": "item",
+          "property": "item_name"
+        },
+        "note": {
+          "entity": "item",
+          "property": "item_note"
+        },
+        "unit": {
+          "entity": "item",
+          "property": "counted_in"
+        }
+      },
+      "label": {
+        "en": "Change an item"
+      }
+    },
+    "changed_by_members": {
+      "applies_to": {
+        "concept": "Item",
+        "properties": [
+          "item_name",
+          "counted_in",
+          "item_note"
+        ]
+      },
+      "condition": {
+        "args": [
+          {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "actor",
+                "op": "get"
+              },
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "approver",
+                "op": "get"
+              }
+            ],
+            "name": "responsible_party",
+            "op": "helper"
+          },
+          {
+            "from": {
+              "op": "this_action"
+            },
+            "name": "recorded",
+            "op": "get"
+          }
+        ],
+        "name": "member_at",
+        "op": "helper"
+      },
+      "definition": {
+        "en": "One of the items already recorded is changed only by a member."
+      },
+      "form": "change_rule",
+      "label": {
+        "en": "Only a member changes items"
+      },
+      "message": {
+        "en": "Only a member may do this."
+      }
+    },
+    "counted_in": {
+      "definition": {
+        "en": "What the item is counted in, such as piece, box, or kilogram."
+      },
+      "form": "property",
+      "label": {
+        "en": "Unit"
+      },
+      "personal": false,
+      "type": {
+        "type": "text"
+      }
+    },
+    "item_name": {
+      "definition": {
+        "en": "What the item is called."
+      },
+      "form": "property",
+      "label": {
+        "en": "Name"
+      },
+      "personal": false,
+      "searchable": true,
+      "type": {
+        "type": "text"
+      }
+    },
+    "item_note": {
+      "definition": {
+        "en": "What is worth remembering of the item."
+      },
+      "form": "property",
+      "label": {
+        "en": "Note"
+      },
+      "personal": false,
+      "type": {
+        "type": "text"
+      }
+    },
+    "member_at": {
+      "definition": {
+        "en": "The party is a member at the time given, asked as administrator_at is."
+      },
+      "form": "helper",
+      "formula": {
+        "args": [
+          {
+            "name": "when",
+            "op": "name"
+          },
+          {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "name": "who",
+                    "op": "name"
+                  },
+                  "name": "is_member",
+                  "op": "get"
+                }
+              ],
+              "name": "exists",
+              "op": "call"
+            },
+            "b": {
+              "from": {
+                "name": "who",
+                "op": "name"
+              },
+              "name": "is_member",
+              "op": "get"
+            },
+            "op": "and"
+          }
+        ],
+        "name": "at",
+        "op": "call"
+      },
+      "label": {
+        "en": "Is a member at a time"
+      },
+      "parameters": [
+        "who",
+        "when"
+      ],
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "members_see": {
+      "applies_to": {
+        "concept": "Item"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "reader"
+              },
+              "name": "is_member",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "op": "reader"
+          },
+          "name": "is_member",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "All items, to members."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Members see items"
+      }
+    },
+    "record_item": {
+      "definition": {
+        "en": "Records one kind of item."
+      },
+      "entities": {
+        "item": {
+          "concept": "Item",
+          "is": "new"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "name": {
+          "entity": "item",
+          "property": "item_name",
+          "required": true
+        },
+        "note": {
+          "entity": "item",
+          "property": "item_note"
+        },
+        "unit": {
+          "entity": "item",
+          "property": "counted_in"
+        }
+      },
+      "label": {
+        "en": "Record an item"
+      }
+    },
+    "who_records": {
+      "concept": "Item",
+      "definition": {
+        "en": "One of the items is recorded only when the responsible party is a member."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "record_item",
+              "op": "name"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "args": [
+            {
+              "args": [
+                {
+                  "args": [
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "actor",
+                      "op": "get"
+                    },
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "approver",
+                      "op": "get"
+                    }
+                  ],
+                  "name": "responsible_party",
+                  "op": "helper"
+                },
+                {
+                  "from": {
+                    "op": "this_action"
+                  },
+                  "name": "recorded",
+                  "op": "get"
+                }
+              ],
+              "name": "member_at",
+              "op": "helper"
+            }
+          ],
+          "name": "before_action",
+          "op": "call"
+        }
+      },
+      "label": {
+        "en": "Who records items"
+      },
+      "message": {
+        "en": "Only a member may do this."
+      }
+    }
+  },
+  "forms": {
+    "action_kind": "1",
+    "action_parts": "1",
+    "applies_to": "1",
+    "change_rule": "1",
+    "constraint": "1",
+    "formula": "1",
+    "helper": "1",
+    "module": "1",
+    "property": "1",
+    "read_rule": "1",
+    "title": "1"
+  },
+  "module": "uniti-base/items",
+  "uses": {
+    "uniti-base/permissions": "v1",
+    "uniti-base/system": "v1",
+    "uniti/item": "v1",
+    "uniti/party": "v1"
+  },
+  "version": "v1"
+}

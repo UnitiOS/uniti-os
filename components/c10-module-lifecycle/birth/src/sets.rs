@@ -86,7 +86,11 @@ impl<'a> Sets<'a> {
 }
 
 /// The text a property was last given, as known at `r`, with its place.
-fn installed(kernel: &Kernel, property: &str, r: AsOf) -> Result<Option<(String, u64)>, Error> {
+pub(crate) fn installed(
+    kernel: &Kernel,
+    property: &str,
+    r: AsOf,
+) -> Result<Option<(String, u64)>, Error> {
     let Some(last) = door_2::last_of(kernel, property, r)? else {
         return Ok(None);
     };

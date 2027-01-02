@@ -7,13 +7,15 @@
 //! whole" (D-88); the approved findings F-6, F-7, and F-10.
 //!
 //! **Not yet:** the signature of the birth package (slice 5 of stage 1);
-//! the birth of an example kernel and of a test kernel; installing anything
-//! after a birth (stage 5).
+//! the birth of an example kernel and of a test kernel. **Installing after a
+//! birth is thin** (B-38): what it leaves out is said in `install`.
 
 mod birth;
+mod install;
 mod sets;
 
 pub use birth::{Born, Founding, NotBorn, found, trial};
+pub use install::{Installed, Installing, NotInstalled, install};
 pub use sets::{Error, Sets};
 
 use model_store::{ModelStore, door_49};

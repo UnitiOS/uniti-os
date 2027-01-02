@@ -10,6 +10,7 @@
 //! (D-85) — has one form for each property it may name, opened from where
 //! the property stands.
 
+use std::collections::BTreeMap;
 use std::fmt::Display;
 
 use kernel::{Id, Kernel};
@@ -272,6 +273,30 @@ fn only(among: &page::Among) -> Option<&page::Reference> {
     }
 }
 
+/// The units a number of this quantity may be typed in, the first standing
+/// until another is chosen; none for a bare number, nor for a quantity of
+/// more than one, such as money a day. *A heuristic, until an organisation
+/// states its own currency:* the rupiah first.
+fn units(quantity: Option<&BTreeMap<String, i64>>) -> Vec<page::Choice> {
+    let quantity: Vec<(&str, i64)> = quantity
+        .into_iter()
+        .flatten()
+        .map(|(name, power)| (name.as_str(), *power))
+        .collect();
+    let codes: &[&str] = match quantity[..] {
+        [("money", 1)] => &["IDR", "USD", "EUR", "SGD"],
+        [("duration", 1)] => &["day", "hour", "minute"],
+        [("mass", 1)] => &["kg", "g"],
+        [("length", 1)] => &["m", "cm", "km"],
+        _ => &[],
+    };
+    let choice = |code: &&str| page::Choice {
+        address: (*code).to_owned(),
+        label: crate::words(code),
+    };
+    codes.iter().map(choice).collect()
+}
+
 /// `property`: the one named, where the kind leaves it to its caller;
 /// `among`: what it is, where the form was opened for it.
 fn input<S>(
@@ -290,7 +315,7 @@ where
     let kind = match shape.as_ref().and_then(|s| s.of.clone()) {
         None => page::Kind::Text,
         Some(t) => match t.kind {
-            TypeKind::Number => page::Kind::Number(Vec::new()),
+            TypeKind::Number => page::Kind::Number(units(t.quantity.as_ref())),
             TypeKind::YesNo => page::Kind::YesNo,
             TypeKind::Date => page::Kind::Date,
             TypeKind::Instant => page::Kind::Instant,

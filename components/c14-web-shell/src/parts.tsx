@@ -82,7 +82,7 @@ export function Locked({ signal }: { signal: Signal }) {
 }
 
 /** Written with the marks of the reader's language, no digit lost. */
-function number(text: string, language: string): string {
+export function number(text: string, language: string): string {
   if (!/^-?\d+(\.\d+)?$/.test(text)) return text;
   const digits = Math.min(text.split(".")[1]?.length ?? 0, 100);
   const as = { minimumFractionDigits: digits, maximumFractionDigits: digits };

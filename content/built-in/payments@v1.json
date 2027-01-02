@@ -1,0 +1,475 @@
+{
+  "applies_to": {
+    "Payment": {
+      "paid_by": {},
+      "paid_to": {},
+      "what_for": {
+        "title": true
+      }
+    }
+  },
+  "content": {
+    "change_payment": {
+      "definition": {
+        "en": "Changes what is recorded of a payment, when it was written down wrongly."
+      },
+      "entities": {
+        "payment": {
+          "concept": "Payment",
+          "is": "existing"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "amount": {
+          "entity": "payment",
+          "property": "amount"
+        },
+        "date": {
+          "entity": "payment",
+          "property": "date"
+        },
+        "from": {
+          "entity": "payment",
+          "property": "paid_by"
+        },
+        "method": {
+          "entity": "payment",
+          "property": "method"
+        },
+        "to": {
+          "entity": "payment",
+          "property": "paid_to"
+        },
+        "what_for": {
+          "entity": "payment",
+          "property": "what_for"
+        }
+      },
+      "label": {
+        "en": "Change a payment"
+      }
+    },
+    "changed_by_members": {
+      "applies_to": {
+        "concept": "Payment",
+        "properties": [
+          "what_for",
+          "paid_by",
+          "paid_to",
+          "amount",
+          "date",
+          "method"
+        ]
+      },
+      "condition": {
+        "args": [
+          {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "actor",
+                "op": "get"
+              },
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "approver",
+                "op": "get"
+              }
+            ],
+            "name": "responsible_party",
+            "op": "helper"
+          },
+          {
+            "from": {
+              "op": "this_action"
+            },
+            "name": "recorded",
+            "op": "get"
+          }
+        ],
+        "name": "member_at",
+        "op": "helper"
+      },
+      "definition": {
+        "en": "One of the payments already recorded is changed only by a member."
+      },
+      "form": "change_rule",
+      "label": {
+        "en": "Only a member changes payments"
+      },
+      "message": {
+        "en": "Only a member may do this."
+      }
+    },
+    "member_at": {
+      "definition": {
+        "en": "The party is a member at the time given, asked as administrator_at is."
+      },
+      "form": "helper",
+      "formula": {
+        "args": [
+          {
+            "name": "when",
+            "op": "name"
+          },
+          {
+            "a": {
+              "args": [
+                {
+                  "from": {
+                    "name": "who",
+                    "op": "name"
+                  },
+                  "name": "is_member",
+                  "op": "get"
+                }
+              ],
+              "name": "exists",
+              "op": "call"
+            },
+            "b": {
+              "from": {
+                "name": "who",
+                "op": "name"
+              },
+              "name": "is_member",
+              "op": "get"
+            },
+            "op": "and"
+          }
+        ],
+        "name": "at",
+        "op": "call"
+      },
+      "label": {
+        "en": "Is a member at a time"
+      },
+      "parameters": [
+        "who",
+        "when"
+      ],
+      "result": {
+        "type": "yes_no"
+      }
+    },
+    "members_see": {
+      "applies_to": {
+        "concept": "Payment"
+      },
+      "condition": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "reader"
+              },
+              "name": "is_member",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "from": {
+            "op": "reader"
+          },
+          "name": "is_member",
+          "op": "get"
+        },
+        "op": "and"
+      },
+      "definition": {
+        "en": "All payments, to members."
+      },
+      "form": "read_rule",
+      "label": {
+        "en": "Members see payments"
+      }
+    },
+    "not_negative": {
+      "concept": "Payment",
+      "definition": {
+        "en": "The amount of a payment is never below zero."
+      },
+      "form": "constraint",
+      "formula": {
+        "a": {
+          "from": {
+            "op": "this"
+          },
+          "name": "amount",
+          "op": "get"
+        },
+        "b": {
+          "a": {
+            "from": {
+              "op": "this"
+            },
+            "name": "amount",
+            "op": "get"
+          },
+          "b": {
+            "op": "value",
+            "value": {
+              "number": "0"
+            }
+          },
+          "op": "multiply"
+        },
+        "op": "at_least"
+      },
+      "label": {
+        "en": "An amount is not negative"
+      },
+      "message": {
+        "en": "The amount is below zero."
+      }
+    },
+    "paid_by": {
+      "definition": {
+        "en": "Who paid. Left empty, it is this organisation."
+      },
+      "form": "property",
+      "label": {
+        "en": "From"
+      },
+      "personal": false,
+      "type": {
+        "to": "Party",
+        "type": "reference"
+      }
+    },
+    "paid_to": {
+      "definition": {
+        "en": "Who was paid. Left empty, it is this organisation."
+      },
+      "form": "property",
+      "label": {
+        "en": "To"
+      },
+      "personal": false,
+      "type": {
+        "to": "Party",
+        "type": "reference"
+      }
+    },
+    "record_payment": {
+      "definition": {
+        "en": "Records money that was paid."
+      },
+      "entities": {
+        "payment": {
+          "concept": "Payment",
+          "is": "new"
+        }
+      },
+      "form": "action_kind",
+      "given": {
+        "amount": {
+          "entity": "payment",
+          "property": "amount",
+          "required": true
+        },
+        "date": {
+          "entity": "payment",
+          "property": "date",
+          "required": true
+        },
+        "from": {
+          "entity": "payment",
+          "property": "paid_by"
+        },
+        "method": {
+          "entity": "payment",
+          "property": "method"
+        },
+        "to": {
+          "entity": "payment",
+          "property": "paid_to"
+        },
+        "what_for": {
+          "entity": "payment",
+          "property": "what_for",
+          "required": true
+        }
+      },
+      "label": {
+        "en": "Record a payment"
+      }
+    },
+    "someone_named": {
+      "concept": "Payment",
+      "definition": {
+        "en": "A payment names who paid, who was paid, or both: the one left empty is this organisation."
+      },
+      "form": "constraint",
+      "formula": {
+        "a": {
+          "args": [
+            {
+              "from": {
+                "op": "this"
+              },
+              "name": "paid_by",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "b": {
+          "args": [
+            {
+              "from": {
+                "op": "this"
+              },
+              "name": "paid_to",
+              "op": "get"
+            }
+          ],
+          "name": "exists",
+          "op": "call"
+        },
+        "op": "or"
+      },
+      "label": {
+        "en": "Someone is named"
+      },
+      "message": {
+        "en": "Say who paid, or who was paid."
+      }
+    },
+    "what_for": {
+      "definition": {
+        "en": "What was paid, in a few words."
+      },
+      "form": "property",
+      "label": {
+        "en": "What for"
+      },
+      "personal": false,
+      "searchable": true,
+      "type": {
+        "type": "text"
+      }
+    },
+    "who_records": {
+      "concept": "Payment",
+      "definition": {
+        "en": "One of the payments is recorded only when the responsible party is a member."
+      },
+      "form": "constraint",
+      "formula": {
+        "condition": {
+          "a": {
+            "args": [
+              {
+                "from": {
+                  "op": "this_action"
+                },
+                "name": "kind",
+                "op": "get"
+              }
+            ],
+            "name": "exists",
+            "op": "call"
+          },
+          "b": {
+            "a": {
+              "from": {
+                "op": "this_action"
+              },
+              "name": "kind",
+              "op": "get"
+            },
+            "b": {
+              "name": "record_payment",
+              "op": "name"
+            },
+            "op": "equal"
+          },
+          "op": "and"
+        },
+        "else": {
+          "op": "value",
+          "value": {
+            "yes_no": true
+          }
+        },
+        "op": "if",
+        "then": {
+          "args": [
+            {
+              "args": [
+                {
+                  "args": [
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "actor",
+                      "op": "get"
+                    },
+                    {
+                      "from": {
+                        "op": "this_action"
+                      },
+                      "name": "approver",
+                      "op": "get"
+                    }
+                  ],
+                  "name": "responsible_party",
+                  "op": "helper"
+                },
+                {
+                  "from": {
+                    "op": "this_action"
+                  },
+                  "name": "recorded",
+                  "op": "get"
+                }
+              ],
+              "name": "member_at",
+              "op": "helper"
+            }
+          ],
+          "name": "before_action",
+          "op": "call"
+        }
+      },
+      "label": {
+        "en": "Who records payments"
+      },
+      "message": {
+        "en": "Only a member may do this."
+      }
+    }
+  },
+  "forms": {
+    "action_kind": "1",
+    "action_parts": "1",
+    "applies_to": "1",
+    "change_rule": "1",
+    "constraint": "1",
+    "formula": "1",
+    "helper": "1",
+    "module": "1",
+    "property": "1",
+    "read_rule": "1",
+    "title": "1"
+  },
+  "module": "uniti-base/payments",
+  "uses": {
+    "uniti-base/permissions": "v1",
+    "uniti-base/system": "v1",
+    "uniti/party": "v1",
+    "uniti/payment": "v1"
+  },
+  "version": "v1"
+}

@@ -846,6 +846,33 @@ pub fn set_fingerprint(modules: &BTreeMap<String, Member>) -> String {
 }
 
 impl Set {
+    /// What of this set is not in `next` as it is here, and recorded facts
+    /// may rest on: an address gone (CHANGE-6), or one that means something
+    /// else (CHANGE-7) — a concept below another, a property of another type
+    /// or no longer recorded, or no longer personal.
+    pub fn lost_in(&self, next: &Set) -> Vec<Address> {
+        let concepts = self.concepts.iter().filter(|(a, c)| {
+            let there = next.concepts.get(*a);
+            there.is_none_or(|n| n.parent != c.parent)
+        });
+        let properties = self.properties.iter().filter(|(a, p)| {
+            let there = next.properties.get(*a);
+            there.is_none_or(|n| {
+                let opened = p.personal != Some(false) && n.personal == Some(false);
+                n.computed != p.computed || n.value_type != p.value_type || opened
+            })
+        });
+        let lists = self.choice_lists.iter().filter(|(a, l)| {
+            let there = next.choice_lists.get(*a);
+            there.is_none_or(|n| l.choices.iter().any(|c| !n.choices.contains(c)))
+        });
+        let kinds = self.action_kinds.keys();
+        let kinds = kinds.filter(|a| !next.action_kinds.contains_key(*a));
+        let all = concepts.map(|(a, _)| a).chain(properties.map(|(a, _)| a));
+        let all = all.chain(lists.map(|(a, _)| a)).chain(kinds);
+        all.cloned().collect()
+    }
+
     /// The property that names an entity of a concept: its own card's, or its
     /// nearest parent's (D-289); never round a loop of parents.
     pub fn title_of(&self, concept: &str) -> Option<Address> {

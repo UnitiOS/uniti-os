@@ -27,8 +27,22 @@ export function offset(instant: string): string {
   return /(?:Z|[+-]\d\d:\d\d)$/.exec(instant)?.[0] ?? "Z";
 }
 
+/** A number typed with its unit: what is typed, and the unit after it. The
+ *  first of the units stands until another is chosen. */
+export function measured(i: Input, text: string): { number: string; unit: string } {
+  const units = (i.units ?? []).map((u) => u.address);
+  const unit = units.find((u) => text.endsWith(` ${u}`));
+  return unit === undefined
+    ? { number: text, unit: units[0] ?? "" }
+    : { number: text.slice(0, -unit.length - 1), unit };
+}
+
 function value(i: Input, text: string, zone: string): unknown {
   switch (i.type) {
+    case "number": {
+      const { number, unit } = measured(i, text);
+      return unit === "" ? { number } : { number: number.trim(), unit: { [unit]: "1" } };
+    }
     case "yes_no":
       return { yes_no: text === "yes" };
     case "instant":
@@ -49,7 +63,7 @@ export function call(form: Form, filled: Filled, reason: string, zone: string, r
   }
   for (const i of form.groups.flatMap((g) => g.items)) {
     // A field left empty says nothing: it is not sent.
-    const texts = (filled[key(i)] ?? proposed(i.first)).filter((t) => t.trim() !== "");
+    const texts = (filled[key(i)] ?? proposed(i.first)).filter((t) => (i.type === "number" ? measured(i, t).number : t).trim() !== "");
     const given = entities[i.entity]?.[0]?.given;
     if (texts.length === 0 || !given) continue;
     const values = texts.map((t) => value(i, t, zone));

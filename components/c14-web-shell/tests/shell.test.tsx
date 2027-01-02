@@ -92,6 +92,19 @@ test("a form becomes the call of its kind of action", () => {
   assert.deepEqual(of("text", ["a", "", "b"], { many: true }), [{ text: "a" }, { text: "b" }]);
 });
 
+test("an amount is sent with its unit, and is read back before it is", () => {
+  const page = sample("form");
+  const [input] = page.regions.groups[0].items;
+  const units = ["IDR", "USD"].map((u) => ({ address: u, label: { text: u } }));
+  page.regions.groups[0].items = [{ ...input, type: "number", units }];
+  const sent = (text) => call(page.regions, { "person.name": [text] }, "", "+07:00", KEY).entities.person[0].given;
+  assert.deepEqual(sent("500000"), { name: { number: "500000", unit: { IDR: "1" } } });
+  assert.deepEqual(sent("12.50 USD"), { name: { number: "12.50", unit: { USD: "1" } } });
+  // A unit chosen and no number typed says nothing.
+  assert.deepEqual(sent(" USD"), {});
+  assert.match(drawn(page), /<option value="IDR" selected="">/);
+});
+
 test("a form that changes someone says whom", () => {
   const page = sample("form");
   const concept = { text: "Person" };

@@ -653,6 +653,43 @@ pub mod door_36 {
     }
 }
 
+/// **Door 37 — for a plan of installing**: what is in a set, and what would be
+/// lost by another in its place (B-38; CHANGE-6, CHANGE-7). Called by the
+/// module lifecycle (C10). *Not yet:* the chain of other authors' modules
+/// that must move with one.
+pub mod door_37 {
+    use std::collections::BTreeMap;
+
+    use crate::door_1::SetFingerprint;
+    use crate::door_14::Address;
+    use crate::{Error, ModelStore};
+
+    /// The version of every module of the set, by its address.
+    pub fn modules(
+        graph: &ModelStore,
+        set: &SetFingerprint,
+    ) -> Result<BTreeMap<Address, String>, Error> {
+        let compiled = graph.0.compiled(set.as_str())?;
+        let all = compiled.set.modules.iter();
+        Ok(all.map(|(a, m)| (a.clone(), m.version.clone())).collect())
+    }
+
+    /// The concepts, properties, lists, choices, and kinds of action of `now`
+    /// that `next` has no longer, or a property or a list that is not what it
+    /// was: what is recorded with them would no longer be understood.
+    pub fn lost(
+        graph: &ModelStore,
+        now: &SetFingerprint,
+        next: &SetFingerprint,
+    ) -> Result<Vec<Address>, Error> {
+        let (now, next) = (
+            graph.0.compiled(now.as_str())?,
+            graph.0.compiled(next.as_str())?,
+        );
+        Ok(now.set.lost_in(&next.set))
+    }
+}
+
 /// **Door 40 — the defaults of settings to record at a birth** (D-79, D-88).
 /// Called by the module lifecycle (C10).
 pub mod door_40 {
