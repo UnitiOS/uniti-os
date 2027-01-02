@@ -289,11 +289,20 @@ fn nothing_is_founded_over_what_is_there_nor_from_wrong_settings() {
     );
     assert_eq!(std::fs::read(place.join("kept")).expect("there"), b"kept");
 
-    // A version of a module there that says something else: the build stops.
+    // One that is gone is missed, and no other founded in its place.
     std::fs::remove_dir_all(&place).expect("removed");
+    std::fs::remove_file(server.at.join("state/organisation.founded")).expect("removed");
     let running = server.starts();
-    assert!(server.healthy());
+    let said = running.said();
+    assert!(server.healthy(), "{said:?}");
     drop(running);
+    let away = server.at.join("away");
+    std::fs::rename(&place, &away).expect("moved");
+    let said = server.starts().refuses();
+    assert!(said.contains("put back from a copy"), "{said}");
+    std::fs::rename(&away, &place).expect("moved");
+
+    // A version of a module there that says something else: the build stops.
     let system = server.at.join("package/modules/uniti-base/system@v1.json");
     let text = std::fs::read_to_string(&system).expect("there");
     let changed = text.replacen("Holds a passkey not revoked", "Holds a passkey", 1);
