@@ -24,7 +24,8 @@
 //!
 //! - **A person allows a client**, on a page of its own ([`allowing`]).
 //!
-//! *Not yet:* ending a login.
+//! *Not yet:* ending a login; until then the doors in let in no one whose
+//! membership has ended.
 
 mod agents;
 mod allowing;
@@ -32,7 +33,6 @@ mod approving;
 mod confirming;
 #[cfg(any(test, feature = "trial"))]
 mod example;
-#[cfg(any(test, feature = "trial"))]
 mod founding;
 mod passkeys;
 #[cfg(test)]
@@ -61,7 +61,8 @@ pub use confirming::{Done, STATED, Shown, Stands, Words, confirms};
 #[cfg(any(test, feature = "trial"))]
 pub use example::{Corrected, Proposed, example};
 #[cfg(any(test, feature = "trial"))]
-pub use founding::{Founded, Founding, NotFounded, trial};
+pub use founding::trial;
+pub use founding::{Founded, Founding, NotFounded, found};
 pub use identity_clients::{Address, Error as OAuthError, Goes, NotFit, SCOPE, Wrong};
 pub use identity_logins::{Held, Token};
 

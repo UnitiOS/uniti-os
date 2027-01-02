@@ -13,12 +13,13 @@ mod stand_in;
 
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
-use doors_in::start::Again;
-use doors_in::{Opened, Shell};
+use doors_in::Opened;
 use identity::{Pages, People, With, door_13};
-use kernel::{Id, Kernel, Value};
+use kernel::{Id, Value};
+
+use crate::opening::{self, KERNEL, Kept, MODELS};
 
 /// Where a trial listens unless `UNITI_LISTEN` says otherwise.
 const DEFAULT_LISTEN: &str = "127.0.0.1:8081";
@@ -36,14 +37,6 @@ fn nusantara(address: &str) -> door_13::Founding {
     }
 }
 
-fn founder(address: &str, invitation: &str) -> String {
-    format!("{address}/login#invitation={invitation}")
-}
-
-/// The folders of the kernel and of the graph, in the trial's.
-const KERNEL: &str = "kernel";
-const MODELS: &str = "models";
-
 /// Those who come to the trial; the one client they know is its own
 /// stand-in, and no real one (F-75).
 fn people(folder: &Path, address: &str, pages: &Pages) -> Result<People, String> {
@@ -51,72 +44,6 @@ fn people(folder: &Path, address: &str, pages: &Pages) -> Result<People, String>
     let known = identity::start::knows(&mut people, stand_in::CLIENT, &stand_in::document());
     known.map_err(|e| format!("the stand-in agent: {e:?}"))?;
     Ok(people)
-}
-
-/// Where a trial is kept, to open it again after a fault, as if the program
-/// were started again (F-59) — but for the founder's link: the one shown
-/// stays good.
-struct Trial<'a> {
-    folder: &'a Path,
-    address: &'a str,
-    pages: Pages,
-    /// Carrying out what waited broke the program off: left, for else every
-    /// opening would break off so. Each login's own is tried when it is used.
-    left: AtomicBool,
-}
-
-impl Again for Trial<'_> {
-    fn stuck(&self, kernel: &Kernel) -> bool {
-        kernel::start::stuck(kernel)
-    }
-
-    fn has_room(&self, kernel: &Kernel) -> bool {
-        kernel::start::has_room(kernel)
-    }
-
-    fn open(&self, serve: &mut dyn FnMut(Opened<'_>)) -> Result<(), &'static str> {
-        fn part<E>(name: &'static str) -> impl FnOnce(E) -> &'static str {
-            move |_| name
-        }
-        let graph = model_store::start::open(&self.folder.join(MODELS));
-        let graph = graph.map_err(part("the graph"))?;
-        let people = people(self.folder, self.address, &self.pages);
-        let people = people.map_err(part("identity"))?;
-        let kernel = kernel::start::open_again(&self.folder.join(KERNEL));
-        let kernel = kernel.map_err(part("the kernel"))?;
-        let releases = read_gate::start::releases(&kernel);
-        let mut opened = Opened {
-            graph: &graph,
-            sets: module_lifecycle::start::sets(&graph),
-            clock: reactions_and_clock::start::clock(),
-            releases: releases.map_err(part("the record of releases"))?,
-            kernel,
-            people,
-        };
-        if self.left.swap(true, Ordering::Relaxed) {
-            eprintln!("uniti: what waits to be registered or revoked is left as it is");
-        } else {
-            catch_up(&mut opened);
-            self.left.store(false, Ordering::Relaxed);
-        }
-        serve(opened);
-        Ok(())
-    }
-}
-
-/// What was broken off is carried out. What cannot be recorded now waits on;
-/// who can log in still reads.
-fn catch_up(opened: &mut Opened<'_>) {
-    let mut with = With {
-        kernel: &mut opened.kernel,
-        graph: opened.graph,
-        sets: &opened.sets,
-        clock: &opened.clock,
-        releases: &mut opened.releases,
-    };
-    if let Err(why) = identity::start::catch_up(&mut opened.people, &mut with) {
-        eprintln!("uniti: a passkey waits to be registered or revoked: {why:?}");
-    }
 }
 
 /// An agent proposes three things to the founder (B-32), at a later second
@@ -198,34 +125,9 @@ fn run(build: &'static str, given: &[String]) -> Result<(), String> {
             return Err(how.into());
         }
     };
-    let file = |of: &Path, name: &str| {
-        let path = of.join(name);
-        std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
-    };
-    let shell = Shell {
-        page: file(shell, "index.html")?,
-        script: file(shell, "main.js")?,
-        style: file(shell, "shell.css")?,
-        icon: file(shell, "icon.svg")?,
-    };
-    let pages = Pages {
-        page: file(login, "login.html")?,
-        script: file(login, "login.js")?,
-        style: file(login, "login.css")?,
-        confirm_page: file(login, "confirm.html")?,
-        confirm_script: file(login, "confirm.js")?,
-        passkeys_page: file(login, "passkeys.html")?,
-        passkeys_script: file(login, "passkeys.js")?,
-        allow_page: file(login, "allow.html")?,
-        allow_script: file(login, "allow.js")?,
-    };
-    let mut documents = Vec::new();
-    for from in modules {
-        for path in json_files(Path::new(from))? {
-            let text = std::fs::read_to_string(&path);
-            documents.push(text.map_err(|e| format!("{}: {e}", path.display()))?);
-        }
-    }
+    let (shell, pages) = opening::files(shell, login)?;
+    let modules: Vec<PathBuf> = modules.iter().map(PathBuf::from).collect();
+    let documents = opening::documents(&modules)?;
 
     let address = std::env::var("UNITI_LISTEN").unwrap_or_else(|_| DEFAULT_LISTEN.to_owned());
     let listener = TcpListener::bind(&address);
@@ -233,12 +135,7 @@ fn run(build: &'static str, given: &[String]) -> Result<(), String> {
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let address = format!("http://localhost:{port}");
 
-    // Where the program broke off, and never the words of it, which may hold a
-    // value (D-230).
-    std::panic::set_hook(Box::new(|broken| match broken.location() {
-        Some(at) => eprintln!("uniti: broken off at {}, line {}", at.file(), at.line()),
-        None => eprintln!("uniti: broken off"),
-    }));
+    opening::tell_where_it_broke_off();
     // Never into a folder that holds something else.
     let at = folder.join(KERNEL);
     let again = at.is_dir();
@@ -253,7 +150,9 @@ fn run(build: &'static str, given: &[String]) -> Result<(), String> {
     let (kernel, founder_is, link) = if again {
         let kernel = kernel::start::open(&at).map_err(|e| e.to_string())?;
         let again = door_13::invite_again(&mut people, &kernel)?;
-        let link = again.map_or(format!("{address}/"), |i| founder(&address, &i));
+        let link = again.map_or(format!("{address}/"), |i| {
+            opening::for_its_founder(&address, &i)
+        });
         (kernel, None, link)
     } else {
         let all: Vec<&str> = documents.iter().map(String::as_str).collect();
@@ -262,7 +161,7 @@ fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         let of = nusantara(&address);
         let founded = door_13::trial(&mut people, &at, with, &of, APPLICATION);
         let founded = founded.map_err(|e| e.to_string())?;
-        let link = founder(&address, &founded.invitation);
+        let link = opening::for_its_founder(&address, &founded.invitation);
         (founded.kernel, Some((founded.founder, founded.at)), link)
     };
     let releases = read_gate::start::releases(&kernel).map_err(|e| e.to_string())?;
@@ -274,7 +173,7 @@ fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         releases,
         people,
     };
-    catch_up(&mut opened);
+    opening::catch_up(&mut opened);
     if let Some((founder, at)) = founder_is
         && let Err(why) = example(&mut opened, (&founder, at))
     {
@@ -297,25 +196,13 @@ fn run(build: &'static str, given: &[String]) -> Result<(), String> {
         }
         Err(why) => eprintln!("uniti: no agent asks to come in, in this trial: {why}"),
     }
-    let again = Trial {
+    let again = Kept {
         folder,
         address: &address,
         pages,
+        people: self::people,
         left: AtomicBool::new(false),
     };
     let served = doors_in::start::trial(listener, build, opened, &again, &shell);
     served.map_err(|e| e.to_string())
-}
-
-fn json_files(folder: &Path) -> Result<Vec<PathBuf>, String> {
-    let why = |e: std::io::Error| format!("{}: {e}", folder.display());
-    let mut out = Vec::new();
-    for file in std::fs::read_dir(folder).map_err(why)? {
-        let path = file.map_err(why)?.path();
-        if path.extension().is_some_and(|x| x == "json") {
-            out.push(path);
-        }
-    }
-    out.sort();
-    Ok(out)
 }

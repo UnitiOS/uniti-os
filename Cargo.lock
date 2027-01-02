@@ -2513,8 +2513,10 @@ dependencies = [
  "kernel",
  "model-store",
  "module-lifecycle",
+ "p256",
  "reactions-and-clock",
  "read-gate",
+ "serde_json",
  "shared",
 ]
 
