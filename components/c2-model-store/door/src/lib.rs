@@ -658,7 +658,7 @@ pub mod door_36 {
 /// module lifecycle (C10). *Not yet:* the chain of other authors' modules
 /// that must move with one.
 pub mod door_37 {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use crate::door_1::SetFingerprint;
     use crate::door_14::Address;
@@ -690,6 +690,29 @@ pub mod door_37 {
             acts,
         };
         graph.0.last().into_iter().map(one).collect()
+    }
+
+    /// A concept one is recorded of by some kind of action of the set.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Recorded {
+        pub concept: Address,
+        /// By language.
+        pub label: BTreeMap<String, String>,
+    }
+
+    /// What another module's value may point to: each concept that a kind of
+    /// action of the set records a new one of, by its address.
+    pub fn recorded(graph: &ModelStore, set: &SetFingerprint) -> Result<Vec<Recorded>, Error> {
+        let compiled = graph.0.compiled(set.as_str())?;
+        let kinds = compiled.set.action_kinds.values();
+        let new = kinds.flat_map(|k| k.entities.values());
+        let new = new.filter(|e| e.is == Some(model_store_ir::EntityIs::New));
+        let all: BTreeSet<&Address> = new.filter_map(|e| e.concept.as_ref()).collect();
+        let one = |concept: &Address| Recorded {
+            concept: concept.clone(),
+            label: compiled.words(concept).map(|w| w.label).unwrap_or_default(),
+        };
+        Ok(all.into_iter().map(one).collect())
     }
 
     /// The concepts, properties, lists, choices, and kinds of action of `now`

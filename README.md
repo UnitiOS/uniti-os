@@ -43,8 +43,8 @@ Every capability thin and usable first, then made better ([B-38](docs/decisions.
 
 | Round | Status |
 |---|---|
-| **1. Built-in modules, and installing** | **Under way** — people, items, payments, and tasks are built, with the content the system's owner approved ([F-99](docs/findings.md)); a module is installed from a page of the system ([F-98](docs/findings.md)); the released program serves an organisation at its domain ([B-40](docs/decisions.md)). Checked separately, and repaired. Left: the merge, and the founding on the server |
-| 2. The Studio | — |
+| **1. Built-in modules, and installing** | **Done, 2 Jan 2027** — people, items, payments, and tasks are built, with the content the system's owner approved ([F-99](docs/findings.md)); a module is installed from a page of the system ([F-98](docs/findings.md)); the released program serves an organisation at its domain ([B-40](docs/decisions.md)). Checked separately, and repaired. Founded on the server, where the system's owner logged in with their passkey |
+| **2. The Studio** | **Under way**, in three steps ([B-41](docs/decisions.md)). **1. A module of one's own**: built — drafted on a page, its form seen beside it, installed with a passkey, changed and installed again ([F-101](docs/findings.md)). 2. How it looks: columns, order, a board: —. 3. Made by one's own AI, checked and installed by a person: — |
 | 3. Answers | — |
 | 4. Noticing and acting | — |
 | 5. Anticipating, and documents | — |
@@ -68,6 +68,16 @@ What a round refuses with a clear message and does not build ([B-39](docs/decisi
 | 1 | What a build that failed left behind (`tried-*`) is never removed; copies are kept by their number, and not for 30 days at most (D-230) | By hand. The updater refuses, loudly, where there is no room for a copy |
 | 1 | Three departures of an agent's way in, each to be explained to the system's owner and decided by them: an agent is named by where it comes from ([F-90](docs/findings.md)); an action with too many things is refused with one reason ([F-95](docs/findings.md), 3); whether an agent's list of actions follows its person's rights ([F-96](docs/findings.md)) | The door for agents stays shut in every release, and opens only after the three are decided |
 | 1 | Two entries named Task in the menu, one of them what an agent works under | Both shown; the look is made better in every round |
+| 1 | **How the whole system looks: the main complaint of the system's owner**, 2 Jan 2027, at their first login | It works, and is plain. It is made beautiful after the Studio |
+| 2 | Removing an installed module of one's own, or setting aside only the changes made since it was installed ([F-101](docs/findings.md)) | A draft never installed is discarded; an installed one stays, and is renamed and added to. The organisation to try with is emptied as a whole, by the operator |
+| 2 | In the Studio: calculations, rules of one's own, who may other than every member, values of more than one, the order of values changed, a choice renamed | Not offered |
+| 2 | A value that points to what another module of one's own records: a new version of that module would then wait for this one (CHANGE-16) | Not among those to choose; two things that point to each other are made in one module |
+| 2 | A built-in module moved to its next version while a module of one's own uses the one before (CHANGE-16) | There is only v1 of each. Before the first v2: the modules of one's own are written again on it, and installed together |
+| 2 | At freezing: examples, what a concept includes and excludes, the warnings of quality, the words in another language than the main one, a freeze record of its own | The author's words stand as the meaning; they are marked as English; who froze is who installed, in that action |
+| 2 | The one judge asked while one drafts ([F-101](docs/findings.md)) | Asked at installing, before anything is frozen; what the Studio itself can see is missing is said there at once |
+| 2 | A version frozen whose installing then failed leaves its names unused in the store; the meaning of an installed thing may be rewritten, where the standard allows only making it clearer | No fact is touched by either. The next version takes the next number |
+| 2 | A damaged file of a draft | Left out of the list, and named in the server's log; the others, and the page of modules, go on |
+| 2 | More than one draft of a module; two persons who change one draft at the same moment | One draft for each module; the later step stands beside the earlier one, and neither is lost |
 
 ### Stage 1 — remember
 

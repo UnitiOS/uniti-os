@@ -48,7 +48,7 @@ use identity_logins::{Logins, Waiting};
 use identity_passkey::{Making, Showing, Site, Whose};
 use kernel::{Id, Kernel};
 use model_store::ModelStore;
-use module_lifecycle::Sets;
+use module_lifecycle::{Drafts, Sets};
 use reactions_and_clock::Clock;
 use read_gate::{Releases, door_8};
 use write_gate::door_1::{After, By, Call, Content, One, Part, Sent, identifier, submit};
@@ -66,7 +66,7 @@ pub use founding::trial;
 pub use founding::{Founded, Founding, NotFounded, found};
 pub use identity_clients::{Address, Error as OAuthError, Goes, NotFit, SCOPE, Wrong};
 pub use identity_logins::{Held, Token};
-pub use modules::{Installs, Module};
+pub use modules::{Drafted, Installs, Module};
 
 const REGISTER: &str = "uniti-base/system/register_passkey";
 /// Where these facts come from (FACT-19).
@@ -154,6 +154,7 @@ pub struct With<'a> {
     pub kernel: &'a mut Kernel,
     pub graph: &'a ModelStore,
     pub sets: &'a Sets<'a>,
+    pub drafts: &'a Drafts,
     pub clock: &'a Clock,
     pub releases: &'a mut Releases,
 }

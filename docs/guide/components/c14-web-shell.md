@@ -23,3 +23,4 @@
 ## Other notes for building
 
 - *From [the specification](../../../specification/spec/3-components/c14-web-shell.md#specification):* **its technology in the browser** (D-301; [§5](../../../specification/spec/5-technology.md#specification)): TypeScript and React, with React Aria.
+- *F-101:* **The Studio** is a page of the shell (`studio-page.tsx`), at `#studio`, and no page described by presentation: what it shows is a draft, which is no fact. Its preview draws the form with the fields of the true one.

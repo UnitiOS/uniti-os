@@ -9,7 +9,7 @@
 | Round | What the system's owner can do at its end | Taken from stage |
 |---|---|---|
 | **1. Built-in modules, and installing** | Installs a module in an organisation that already runs, and uses it: people, items, payments, tasks | 1, 5 |
-| **2. The Studio** | Says to the AI what they need, sees the module change, installs it, changes it again | 5 |
+| **2. The Studio** | Makes a module of their own, arranges how it looks, and then has their own AI make one; installs it, changes it again ([B-41](../decisions.md)) | 5 |
 | **3. Answers** | Sees computed values, asks why, corrects what was recorded | 1, 2 |
 | **4. Noticing and acting** | Is told what falls due; the AI proposes what to do next | 3, 4 |
 | **5. Anticipating, and documents** | Asks "what if", and issues one document | 6, 7 |

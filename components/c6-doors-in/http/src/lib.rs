@@ -22,6 +22,7 @@
 //! | `POST /mcp` | An agent, with its token (F-73), in the words of MCP (F-84): `MCP.md` beside this crate. *Not opened by the program yet* |
 //! | `GET /modules`, `GET /modules/modules.js` | Identity's page of the modules there are (F-98) |
 //! | `POST /modules/list`, `/modules/ask`, `/modules/install` | Those there are; a passkey asked for, and shown: one is installed |
+//! | `POST /api/drafts`, `/api/drafts/open`, `/api/drafts/step` | The modules the organisation makes for itself: every draft, one, and one step of it (F-101) |
 //! | `GET /passkeys`, `GET /passkeys/passkeys.js` | Identity's page of a person's own passkeys |
 //! | `POST /passkeys/list`, `/passkeys/ask`, `/passkeys/shown`, `/passkeys/add` | Those they have; one asked for, and shown; another made |
 //! | `POST /passkeys/link`; `/login/linked`, `/login/added` | In its place, a link for another device; opened there, and a passkey made |
@@ -58,12 +59,12 @@ use std::fmt::Display;
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
-use doors_in_shape::{Asked, Code, FACTS, Refusal};
+use doors_in_shape::{Asked, Code, Drafting, FACTS, Refusal};
 use identity::{People, Refused, With, door_1, door_7, door_8, door_10, door_11, door_12};
 use kernel::{Id, Kernel};
 use model_store::ModelStore;
 use model_store::door_1::{At, SetResolver};
-use module_lifecycle::Sets;
+use module_lifecycle::{Drafts, Sets, door_6};
 use presentation::door_1::{self as pages, compose};
 use reactions_and_clock::{Clock, door_1 as clock};
 use read_gate::door_1::{Asked as Reading, Cell, OnBehalf, Shown, Value, one};
@@ -81,6 +82,7 @@ pub struct Opened<'a> {
     pub kernel: Kernel,
     pub graph: &'a ModelStore,
     pub sets: Sets<'a>,
+    pub drafts: Drafts,
     pub clock: Clock,
     pub releases: Releases,
     pub people: People,
@@ -343,6 +345,14 @@ pub(crate) enum Own {
     Link,
 }
 
+/// What is asked of the drafts.
+#[derive(Clone, Copy)]
+pub(crate) enum OfDrafts {
+    All,
+    Open,
+    Step,
+}
+
 /// What the page of the modules asks.
 #[derive(Clone, Copy)]
 pub(crate) enum Modules {
@@ -372,6 +382,7 @@ impl Behind<'_> {
             kernel: &mut o.kernel,
             graph: o.graph,
             sets: &o.sets,
+            drafts: &o.drafts,
             clock: &o.clock,
             releases: &mut o.releases,
         };
@@ -693,6 +704,52 @@ impl Behind<'_> {
         }
     }
 
+    /// The drafts of the organisation's own modules, for one who may draft
+    /// (F-101).
+    pub fn drafts(&mut self, who: &Id, door: OfDrafts, body: &[u8], request: u64) -> Answered {
+        let o = &self.opened;
+        let at = door_6::At {
+            kernel: &o.kernel,
+            graph: o.graph,
+            sets: &o.sets,
+            clock: &o.clock,
+            drafts: &o.drafts,
+        };
+        let read = |r: Refusal| (doors_in_shape::refused(&r, request), None);
+        let whole = |d: door_6::Draft| {
+            let others = door_6::others(at)?;
+            Ok(doors_in_shape::draft(&d, &others))
+        };
+        let told = match door {
+            OfDrafts::All => door_6::all(at, who).map(|all| doors_in_shape::drafts(&all)),
+            OfDrafts::Open => match doors_in_shape::draft_of(body) {
+                Ok(module) => door_6::draft(at, who, &module).and_then(whole),
+                Err(r) => return read(r),
+            },
+            OfDrafts::Step => match doors_in_shape::drafting(body) {
+                Ok(Drafting::Begin { label }) => door_6::begin(at, who, &label).and_then(whole),
+                Ok(Drafting::Step { module, step }) => {
+                    door_6::step(at, who, &module, step).and_then(whole)
+                }
+                Ok(Drafting::Discard { module }) => {
+                    door_6::discard(at, who, &module).map(|()| doors_in_shape::discarded())
+                }
+                Err(r) => return read(r),
+            },
+        };
+        match told {
+            Ok(told) => (told, None),
+            Err(door_6::NotMade::Wrong(why)) => (doors_in_shape::not_made(&why), None),
+            Err(door_6::NotMade::NoRight) => {
+                let why = "Only an administrator makes modules here.";
+                (doors_in_shape::not_made(why), None)
+            }
+            Err(door_6::NotMade::NotThere) => (doors_in_shape::closed(), None),
+            Err(door_6::NotMade::Drafts(_)) => fault("drafts: their folder", request),
+            Err(door_6::NotMade::Error(_)) => fault("drafts: what is installed", request),
+        }
+    }
+
     /// Identity's page of the modules there are, for the person logged in
     /// (F-98).
     pub fn modules(&mut self, who: &Id, door: Modules, body: &[u8], request: u64) -> Answered {
@@ -700,10 +757,12 @@ impl Behind<'_> {
         let (i, mut with) = self.identity();
         let read = |r: Refusal| (doors_in_shape::refused(&r, request), None);
         let told = match door {
-            Modules::List => door_12::modules(i, &with).map(|all| doors_in_shape::modules(&all)),
+            Modules::List => {
+                door_12::modules(i, &with, who).map(|all| doors_in_shape::modules(&all))
+            }
             Modules::Ask => match doors_in_shape::wanted(body) {
                 Ok((module, version)) => {
-                    let asked = door_12::ask_to_install(i, &with, (&module, &version), now);
+                    let asked = door_12::ask_to_install(i, &with, who, (&module, &version), now);
                     asked.map(|q| doors_in_shape::asked(&q.question, &q.ask))
                 }
                 Err(r) => return read(r),

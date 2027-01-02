@@ -6,6 +6,7 @@ import { all, waiting, watch as watchDrafts } from "./drafts";
 import { logOut } from "./doors";
 import { written } from "./link";
 import type { Entry, Frame, Group } from "./page";
+import { inStudio, studio } from "./studio";
 import { Language, Other, time, To, Words } from "./parts";
 
 export function Framed({ of, said, children }: { of: Frame; said?: string | undefined; children: ReactNode }) {
@@ -28,10 +29,12 @@ export function Framed({ of, said, children }: { of: Frame; said?: string | unde
             <h1>
               <Words of={of.title} />
             </h1>
+            {(of.page.model ?? of.page.view) !== undefined && (
             <p className="as">
               {of.times.now ? "Now" : "As we knew it on"},{" "}
               <time dateTime={of.times.known}>{time(of.times.known, of.language)}</time>. <Words of={of.scope} />
             </p>
+            )}
           </header>
           <Telling said={said} here={written({ link: of.page })} />
           {children}
@@ -67,6 +70,17 @@ function Navigation({ of }: { of: Frame }) {
         {of.navigation.map((g) => (
           <Module key={g.name} of={g} here={here} />
         ))}
+        <h2>Your modules</h2>
+        <ul>
+          <li>
+            <a href={studio()} aria-current={inStudio(globalThis.location?.hash ?? "") === undefined ? undefined : "page"}>
+              Studio
+            </a>
+          </li>
+          <li>
+            <a href="/modules">Install modules</a>
+          </li>
+        </ul>
         <Reader of={of} />
       </details>
     </nav>
@@ -80,9 +94,6 @@ function Reader({ of }: { of: Frame }) {
     <div className="reader">
       <p>
         Logged in as <Other of={of.reader} />
-      </p>
-      <p>
-        <a href="/modules">Modules</a>
       </p>
       <p>
         <a href="/passkeys">Your passkeys</a>

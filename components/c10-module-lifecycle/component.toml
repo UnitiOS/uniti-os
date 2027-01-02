@@ -10,10 +10,18 @@ judges = "model-in"
 # The content addresses it relies on (D-84).
 addresses = [
     "uniti-base/birth",
+    "uniti-base/permissions",
     "uniti-base/permissions/found",
+    "uniti-base/permissions/is_member",
+    "uniti-base/permissions/may_draft",
+    "uniti-base/permissions/may_freeze",
+    "uniti-base/permissions/may_install",
+    "uniti-base/permissions/responsible_party",
+    "uniti-base/system",
     "uniti-base/system/Organisation",
     "uniti-base/system/installed_application",
     "uniti-base/system/installed_set",
+    "uniti/party",
 ]
 
 # Its doors, one [[offers]] per door of its door crate, as each is built:
@@ -34,6 +42,14 @@ door = 4
 name = "Run examples"
 
 [[offers]]
+door = 6
+name = "Draft operations"
+
+[[offers]]
+door = 8
+name = "Freeze; confirm an expected result"
+
+[[offers]]
 door = 9
 name = "Install"
 
@@ -52,7 +68,7 @@ doors = [1, 36, 37, 40, 42, 44, 49]
 
 [[uses]]
 component = "c3-evaluator"
-doors = [6]
+doors = [4, 6]
 
 [[uses]]
 component = "c4-write-gate"
@@ -68,6 +84,8 @@ doors = [1]
 
 # Its reach outside the process; an empty list means none.
 [reach]
-files = []
+files = [
+    "the draft workspace, in the organisation's folder (drafts)",
+]
 tables = []
 network = []

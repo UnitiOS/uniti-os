@@ -34,6 +34,7 @@ members = [
     "components/c7-identity/people",
     "components/c10-module-lifecycle/birth",
     "components/c10-module-lifecycle/door",
+    "components/c10-module-lifecycle/drafts",
     "components/c10-module-lifecycle/examples",
     "components/c12-read-gate/door",
     "components/c12-read-gate/judge",

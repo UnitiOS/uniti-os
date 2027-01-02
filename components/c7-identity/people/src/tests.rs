@@ -46,6 +46,7 @@ struct Trial {
     kernel: Kernel,
     graph: &'static ModelStore,
     sets: Sets<'static>,
+    drafts: Drafts,
     clock: Clock,
     releases: Releases,
     invitation: String,
@@ -114,6 +115,7 @@ impl Trial {
         let founded = founded.expect("founded");
         let releases = read_gate::start::releases(&founded.kernel).expect("a record");
         Some(Trial {
+            drafts: module_lifecycle::start::drafts(&at.join("drafts")),
             at,
             people,
             kernel: founded.kernel,
@@ -131,6 +133,7 @@ impl Trial {
             kernel: &mut self.kernel,
             graph: self.graph,
             sets: &self.sets,
+            drafts: &self.drafts,
             clock: &self.clock,
             releases: &mut self.releases,
         };
