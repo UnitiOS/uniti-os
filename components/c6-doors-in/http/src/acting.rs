@@ -18,7 +18,7 @@ use write_gate::Answer;
 use write_gate::door_1::{After, By, CONFIRMED, FOUND, submit};
 
 use crate::readings::Reader;
-use crate::{Answered, Behind, PROPOSE, SOURCE};
+use crate::{Answered, Behind, PROPOSE};
 
 /// The write gate refuses it to everybody until stage 3.
 const CORRECT_TIME_ZONE: &str = "uniti-base/system/correct_time_zone";
@@ -44,8 +44,9 @@ impl Behind<'_> {
         request: u64,
     ) -> Answered {
         let wrong = |r: &Refusal| (doors_in_shape::refused(r, request), None);
+        let source = self.source;
         let read =
-            |given| doors_in_shape::proposal(kind, given, (&agent.agent, &agent.task), SOURCE);
+            |given| doors_in_shape::proposal(kind, given, (&agent.agent, &agent.task), source);
         let sent = match given.map_err(Clone::clone).and_then(read) {
             Ok(sent) => sent,
             Err(r) => return wrong(&r),
@@ -96,7 +97,7 @@ impl Behind<'_> {
         let here = door_7::published(people).organisation;
         let here = here.get("resource").and_then(Json::as_text);
         let here = here.ok_or(failed)?.trim_end_matches('/').to_owned();
-        let sent = doors_in_shape::approval(proposal, person, SOURCE);
+        let sent = doors_in_shape::approval(proposal, person, self.source);
         let act = door_11::handed(people, sent, clock::instant(&self.opened.clock));
         let act = act.map_err(|_| failed)?;
         Ok(format!("{here}/confirm#act={act}"))
