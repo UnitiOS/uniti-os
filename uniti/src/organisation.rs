@@ -4,7 +4,8 @@
 //!
 //! - **Never founded over one that is there**: it is made beside its place,
 //!   and put there whole; what is in its place is opened, or the program
-//!   stops and says why.
+//!   stops and says why. Nor in the place of one that is gone: a mark beside it
+//!   says that there was one.
 //! - Its files — the shell, identity's pages, the modules — stand beside the
 //!   program, in the package of the build.
 //! - It listens to this machine alone; a proxy there ends HTTPS (B-14).
@@ -31,6 +32,8 @@ const STATE: &str = "/var/lib/uniti";
 /// Its folder there; and where it is made.
 const FOLDER: &str = "organisation";
 const MADE_IN: &str = "organisation.founding";
+/// Says that one was founded here, wherever it is now.
+const FOUNDED: &str = "organisation.founded";
 
 const ADDRESS: &str = "ADDRESS";
 const NAME: &str = "ORGANISATION_NAME";
@@ -194,10 +197,23 @@ fn run(build: &'static str, listen: &str, of: &Settings) -> Result<(), String> {
     // First, so that two programs never found at once.
     let listener = TcpListener::bind(listen);
     let listener = listener.map_err(|e| format!("cannot listen on {listen}: {e}"))?;
-    let there = folder.try_exists();
-    if !there.map_err(|e| format!("{}: {e}", folder.display()))? {
+    let mark = state.join(FOUNDED);
+    let there = |at: &Path| {
+        let there = at.try_exists();
+        there.map_err(|e| format!("{}: {e}", at.display()))
+    };
+    if !there(&folder)? {
+        if there(&mark)? {
+            return Err(format!(
+                "{} is gone, and one was founded here: it is put back from a copy; \
+                 or, to begin anew, {} is removed too",
+                folder.display(),
+                mark.display()
+            ));
+        }
         found(&state, &folder, of, (&pages, &documents))?;
     }
+    std::fs::write(&mark, "").map_err(|e| format!("{}: {e}", mark.display()))?;
     let graph = open_graph(&folder, &documents)?;
     let kernel = kernel::start::open(&folder.join(KERNEL));
     let kernel = kernel.map_err(|e| format!("the kernel in {}: {e}", folder.display()))?;
